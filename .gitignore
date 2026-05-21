@@ -1,0 +1,48 @@
+# Environment and local configuration
+.env
+.env.*
+!.env.example
+*.local
+
+# Go build outputs
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/rekar-backend
+
+# Go workspace and vendored dependencies
+go.work
+go.work.sum
+/vendor/
+
+# Test and coverage artifacts
+coverage.out
+coverage.html
+*.cover
+*.prof
+
+# Logs and runtime files
+*.log
+logs/
+tmp/
+temp/
+*.pid
+
+# Docker and compose local overrides
+docker-compose.override.yml
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
