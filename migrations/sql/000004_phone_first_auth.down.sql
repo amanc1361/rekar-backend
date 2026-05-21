@@ -1,0 +1,7 @@
+BEGIN;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_phone_verified_consistency;
+ALTER TABLE users DROP COLUMN IF EXISTS phone_verified_at;
+DROP INDEX IF EXISTS idx_users_phone;
+ALTER TABLE users ALTER COLUMN phone DROP NOT NULL;
+ALTER TABLE users ALTER COLUMN email SET NOT NULL;
+COMMIT;

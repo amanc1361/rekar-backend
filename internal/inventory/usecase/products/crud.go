@@ -1,0 +1,75 @@
+package products
+
+import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+type CRUDUseCase struct {
+	products domain.ProductRepository
+}
+
+func NewCRUDUseCase(products domain.ProductRepository) *CRUDUseCase {
+	return &CRUDUseCase{products: products}
+}
+
+func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput) (*domain.Product, error) {
+	in.Code = strings.TrimSpace(in.Code)
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Code == "" || in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+	}
+	if in.BaseUnit == "" {
+		in.BaseUnit = "عدد"
+	}
+	if in.ProductType == "" {
+		in.ProductType = domain.ProductTypeGoods
+	}
+	if in.ValuationMethod == "" {
+		in.ValuationMethod = domain.ValuationWeightedAvg
+	}
+	// خدمات track stock نمی‌شوند
+	if in.ProductType == domain.ProductTypeService {
+		in.TrackStock = false
+	}
+	return uc.products.Create(ctx, in)
+}
+
+func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateProductInput) (*domain.Product, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "name is required", 400)
+	}
+	return uc.products.Update(ctx, tenantID, id, in)
+}
+
+func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
+	hasMovements, err := uc.products.HasMovements(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if hasMovements {
+		return apperror.New("HAS_MOVEMENTS",
+			"product has stock movements — cannot delete. consider deactivating instead", 400)
+	}
+	return uc.products.Delete(ctx, tenantID, id)
+}
+
+func (uc *CRUDUseCase) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain.Product, error) {
+	return uc.products.GetByID(ctx, tenantID, id)
+}
+
+func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListProductOptions) ([]*domain.Product, error) {
+	return uc.products.List(ctx, tenantID, opts)
+}
+
+func (uc *CRUDUseCase) Search(ctx context.Context, tenantID uuid.UUID, query string) ([]*domain.Product, error) {
+	if strings.TrimSpace(query) == "" {
+		return []*domain.Product{}, nil
+	}
+	return uc.products.Search(ctx, tenantID, query, 20)
+}

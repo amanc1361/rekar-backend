@@ -1,0 +1,189 @@
+package http
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/inventory/delivery/dto"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/pkg/validator"
+	"github.com/shopspring/decimal"
+)
+
+func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+	opts := domain.ListProductOptions{
+		ActiveOnly: q.Get("active") == "true",
+		Search:     q.Get("search"),
+	}
+	if cat := q.Get("category"); cat != "" {
+		if id, err := uuid.Parse(cat); err == nil {
+			opts.CategoryID = &id
+		}
+	}
+	if pt := q.Get("type"); pt != "" {
+		t := domain.ProductType(pt)
+		opts.ProductType = &t
+	}
+
+	products, err := h.products.List(r.Context(), tenantID, opts)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.ProductResponse, 0, len(products))
+	for _, p := range products {
+		out = append(out, dto.ToProductResponse(p))
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) SearchProducts(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	query := r.URL.Query().Get("q")
+	products, err := h.products.Search(r.Context(), tenantID, query)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.ProductResponse, 0, len(products))
+	for _, p := range products {
+		out = append(out, dto.ToProductResponse(p))
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) GetProduct(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	p, err := h.products.Get(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToProductResponse(p))
+}
+
+func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	var req dto.CreateProductRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	in := &domain.CreateProductInput{
+		TenantID: tenantID, CategoryID: req.CategoryID,
+		Code: req.Code, Name: req.Name, Description: req.Description,
+		ProductType:     domain.ProductType(req.ProductType),
+		BaseUnit:        req.BaseUnit,
+		ValuationMethod: domain.ValuationMethod(req.ValuationMethod),
+		TrackStock:      req.TrackStock,
+		Barcode:         req.Barcode, SKU: req.SKU,
+		InventoryAccountID: req.InventoryAccountID,
+		COGSAccountID:      req.CogsAccountID,
+		RevenueAccountID:   req.RevenueAccountID,
+	}
+	if v, err := decimal.NewFromString(req.MinStockLevel); err == nil {
+		in.MinStockLevel = v
+	}
+	if req.MaxStockLevel != nil {
+		if v, err := decimal.NewFromString(*req.MaxStockLevel); err == nil {
+			in.MaxStockLevel = &v
+		}
+	}
+	if req.ReorderPoint != nil {
+		if v, err := decimal.NewFromString(*req.ReorderPoint); err == nil {
+			in.ReorderPoint = &v
+		}
+	}
+	if v, err := decimal.NewFromString(req.TaxRate); err == nil {
+		in.TaxRate = v
+	}
+
+	p, err := h.products.Create(r.Context(), in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Created(w, dto.ToProductResponse(p))
+}
+
+func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+
+	var req dto.UpdateProductRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	in := &domain.UpdateProductInput{
+		CategoryID: req.CategoryID, Name: req.Name, Description: req.Description,
+		BaseUnit: req.BaseUnit,
+		Barcode:  req.Barcode, SKU: req.SKU,
+		InventoryAccountID: req.InventoryAccountID,
+		COGSAccountID:      req.CogsAccountID,
+		RevenueAccountID:   req.RevenueAccountID,
+		IsActive:           req.IsActive,
+	}
+	if v, err := decimal.NewFromString(req.MinStockLevel); err == nil {
+		in.MinStockLevel = v
+	}
+	if req.MaxStockLevel != nil {
+		if v, err := decimal.NewFromString(*req.MaxStockLevel); err == nil {
+			in.MaxStockLevel = &v
+		}
+	}
+	if req.ReorderPoint != nil {
+		if v, err := decimal.NewFromString(*req.ReorderPoint); err == nil {
+			in.ReorderPoint = &v
+		}
+	}
+	if v, err := decimal.NewFromString(req.TaxRate); err == nil {
+		in.TaxRate = v
+	}
+
+	p, err := h.products.Update(r.Context(), tenantID, id, in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToProductResponse(p))
+}
+
+func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	if err := h.products.Delete(r.Context(), tenantID, id); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}

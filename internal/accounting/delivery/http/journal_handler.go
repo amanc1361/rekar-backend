@@ -1,0 +1,270 @@
+package http
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/pkg/validator"
+	"github.com/shopspring/decimal"
+)
+
+// CreateJournal POST /accounting/journal
+func (h *Handler) CreateJournal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	var req dto.CreateJournalRequest
+	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+
+	in, err := buildJournalInput(&req, tenantID)
+	if err != nil { response.Error(w, err); return }
+
+	created, err := h.createDraft.Execute(r.Context(), in, userID)
+	if err != nil { response.Error(w, err); return }
+	response.Created(w, dto.ToJournalResponse(created))
+}
+
+// UpdateJournal PUT /accounting/journal/:id
+func (h *Handler) UpdateJournal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+
+	var req dto.CreateJournalRequest
+	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+
+	in, err := buildJournalInput(&req, tenantID)
+	if err != nil { response.Error(w, err); return }
+
+	updated, err := h.updateDraft.Execute(r.Context(), tenantID, id, in, userID)
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToJournalResponse(updated))
+}
+
+// DeleteJournal DELETE /accounting/journal/:id (فقط draft)
+func (h *Handler) DeleteJournal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err := h.deleteDraft.Execute(r.Context(), tenantID, id, userID); err != nil {
+		response.Error(w, err); return
+	}
+	response.NoContent(w)
+}
+
+// PromoteJournalToTemp POST /accounting/journal/:id/promote-temp
+func (h *Handler) PromoteJournalToTemp(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err := h.promoteTemp.Execute(r.Context(), tenantID, id, userID); err != nil {
+		response.Error(w, err); return
+	}
+	response.OK(w, map[string]any{"message": "promoted to temp"})
+}
+
+// PostJournalFinal POST /accounting/journal/:id/post-final
+func (h *Handler) PostJournalFinal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err := h.postFinal.Execute(r.Context(), tenantID, id, userID); err != nil {
+		response.Error(w, err); return
+	}
+	response.OK(w, map[string]any{"message": "posted as final"})
+}
+
+// DowngradeJournalToDraft POST /accounting/journal/:id/downgrade-draft
+func (h *Handler) DowngradeJournalToDraft(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err := h.downgradeDraft.Execute(r.Context(), tenantID, id, userID); err != nil {
+		response.Error(w, err); return
+	}
+	response.OK(w, map[string]any{"message": "downgraded to draft"})
+}
+
+// VoidJournal POST /accounting/journal/:id/void
+func (h *Handler) VoidJournal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+
+	var req dto.VoidJournalRequest
+	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+
+	if err := h.voidEntry.Execute(r.Context(), tenantID, id, userID, req.Reason); err != nil {
+		response.Error(w, err); return
+	}
+	response.OK(w, map[string]any{"message": "entry voided"})
+}
+
+// GetJournal GET /accounting/journal/:id
+func (h *Handler) GetJournal(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	entry, err := h.getJournal.Execute(r.Context(), tenantID, id)
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToJournalResponse(entry))
+}
+
+// ListJournals GET /accounting/journal
+func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 { page = 1 }
+	perPage, _ := strconv.Atoi(q.Get("per_page"))
+	if perPage <= 0 { perPage = 25 }
+
+	filter := domain.JournalFilter{SearchQuery: q.Get("q")}
+	if v := q.Get("fiscal_year_id"); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			filter.FiscalYearID = &id
+		}
+	}
+	if v := q.Get("status"); v != "" {
+		s := domain.JournalStatus(v)
+		filter.Status = &s
+	}
+	if v := q.Get("source"); v != "" {
+		s := domain.JournalSource(v)
+		filter.Source = &s
+	}
+	if v := q.Get("from"); v != "" {
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			filter.FromDate = &t
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			filter.ToDate = &t
+		}
+	}
+	if v := q.Get("account_id"); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			filter.AccountID = &id
+		}
+	}
+
+	entries, total, err := h.listJournal.Execute(r.Context(), tenantID, filter, page, perPage)
+	if err != nil { response.Error(w, err); return }
+
+	out := make([]*dto.JournalEntryResponse, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, dto.ToJournalResponse(e))
+	}
+	response.OKWithMeta(w, out, response.NewMeta(page, perPage, total))
+}
+
+// buildJournalInput تبدیل DTO به domain input + parse تاریخ‌ها و decimal ها
+func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*domain.CreateJournalInput, error) {
+	fyID, err := uuid.Parse(req.FiscalYearID)
+	if err != nil {
+		return nil, apperror.New("INVALID_FISCAL_YEAR_ID", "invalid fiscal_year_id", 400)
+	}
+	entryDate, err := time.Parse("2006-01-02", req.EntryDate)
+	if err != nil {
+		return nil, apperror.New("INVALID_DATE", "invalid entry_date format (YYYY-MM-DD)", 400)
+	}
+
+	var sourceRef *uuid.UUID
+	if req.SourceRef != nil && *req.SourceRef != "" {
+		sid, err := uuid.Parse(*req.SourceRef)
+		if err != nil {
+			return nil, apperror.New("INVALID_SOURCE_REF", "invalid source_ref", 400)
+		}
+		sourceRef = &sid
+	}
+
+	source := domain.JournalSource(req.Source)
+	if source == "" {
+		source = domain.SourceManual
+	}
+
+	in := &domain.CreateJournalInput{
+		TenantID: tenantID, FiscalYearID: fyID,
+		EntryDate: entryDate, Description: req.Description,
+		ReferenceNumber: req.ReferenceNumber,
+		Source: source, SourceRef: sourceRef,
+		Lines: make([]domain.CreateLineInput, 0, len(req.Lines)),
+	}
+
+	for idx, line := range req.Lines {
+		debit, err := parseDecimal(line.Debit)
+		if err != nil {
+			return nil, apperror.New("INVALID_DEBIT",
+				lineErrMsg(idx, "invalid debit value"), 400)
+		}
+		credit, err := parseDecimal(line.Credit)
+		if err != nil {
+			return nil, apperror.New("INVALID_CREDIT",
+				lineErrMsg(idx, "invalid credit value"), 400)
+		}
+		fcAmount, _ := parseDecimal(line.FCAmount)
+		exRate, _ := parseDecimal(line.ExchangeRate)
+
+		accID, err := uuid.Parse(line.AccountID)
+		if err != nil {
+			return nil, apperror.New("INVALID_ACCOUNT_ID",
+				lineErrMsg(idx, "invalid account_id"), 400)
+		}
+
+		dims := make([]domain.LineDimensionInput, 0, len(line.Dimensions))
+		for _, d := range line.Dimensions {
+			dimID, err := uuid.Parse(d.DimensionTypeID)
+			if err != nil {
+				return nil, apperror.New("INVALID_DIMENSION_TYPE_ID",
+					lineErrMsg(idx, "invalid dimension_type_id"), 400)
+			}
+			subID, err := uuid.Parse(d.FloatingSubID)
+			if err != nil {
+				return nil, apperror.New("INVALID_FLOATING_SUB_ID",
+					lineErrMsg(idx, "invalid floating_sub_id"), 400)
+			}
+			dims = append(dims, domain.LineDimensionInput{
+				DimensionTypeID: dimID, FloatingSubID: subID,
+			})
+		}
+
+		in.Lines = append(in.Lines, domain.CreateLineInput{
+			AccountID: accID, Description: line.Description,
+			Debit: debit, Credit: credit,
+			CurrencyCode: line.CurrencyCode,
+			FCAmount: fcAmount, ExchangeRate: exRate,
+			Dimensions: dims,
+		})
+	}
+
+	return in, nil
+}
+
+func parseDecimal(s string) (decimal.Decimal, error) {
+	if s == "" { return decimal.Zero, nil }
+	return decimal.NewFromString(s)
+}
+
+func lineErrMsg(idx int, msg string) string {
+	return "line " + strconv.Itoa(idx+1) + ": " + msg
+}

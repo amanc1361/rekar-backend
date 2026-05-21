@@ -1,0 +1,539 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
+)
+
+type journalRepo struct{ db *pgxpool.Pool }
+
+func NewJournalRepo(db *pgxpool.Pool) domain.JournalRepository {
+	return &journalRepo{db: db}
+}
+
+const entrySelectCols = `
+	je.id, je.tenant_id, je.fiscal_year_id,
+	je.document_number, je.journal_number, COALESCE(je.reference_number,''),
+	je.entry_date, je.description, je.status, je.source, je.source_ref,
+	je.total_debit, je.total_credit,
+	je.created_at, je.created_by, je.updated_at, je.updated_by,
+	je.posted_at, je.posted_by, je.voided_at, je.voided_by,
+	COALESCE(je.void_reason,''), je.locked
+`
+
+func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
+	e := &domain.JournalEntry{}
+	var totalDebit, totalCredit decimal.Decimal
+	err := row.Scan(
+		&e.ID, &e.TenantID, &e.FiscalYearID,
+		&e.DocumentNumber, &e.JournalNumber, &e.ReferenceNumber,
+		&e.EntryDate, &e.Description, &e.Status, &e.Source, &e.SourceRef,
+		&totalDebit, &totalCredit,
+		&e.CreatedAt, &e.CreatedBy, &e.UpdatedAt, &e.UpdatedBy,
+		&e.PostedAt, &e.PostedBy, &e.VoidedAt, &e.VoidedBy,
+		&e.VoidReason, &e.Locked,
+	)
+	if err != nil {
+		return nil, err
+	}
+	e.TotalDebit = totalDebit
+	e.TotalCredit = totalCredit
+	e.Metadata = map[string]any{}
+	return e, nil
+}
+
+// allocateNextNumberTx در transaction شماره بعدی را به صورت atomic allocate می‌کند
+// از SELECT FOR UPDATE استفاده می‌کند تا race condition نداشته باشیم
+func allocateNextNumberTx(
+	ctx context.Context, tx pgx.Tx,
+	tenantID, fyID uuid.UUID, seqType domain.SequenceType,
+) (int, error) {
+	// upsert با on conflict — اگر ندارد، ایجاد کن، در غیر این صورت قفل کن
+	_, err := tx.Exec(ctx, `
+		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
+		VALUES ($1, $2, $3, 1)
+		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO NOTHING`,
+		tenantID, fyID, seqType)
+	if err != nil {
+		return 0, fmt.Errorf("init sequence: %w", err)
+	}
+
+	// قفل ردیف و خواندن next_number
+	var current int
+	err = tx.QueryRow(ctx, `
+		SELECT next_number FROM journal_sequences
+		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND sequence_type=$3
+		FOR UPDATE`,
+		tenantID, fyID, seqType).Scan(&current)
+	if err != nil {
+		return 0, fmt.Errorf("lock sequence: %w", err)
+	}
+
+	// به‌روزرسانی برای دفعه‌ی بعد
+	_, err = tx.Exec(ctx, `
+		UPDATE journal_sequences SET next_number=$1, updated_at=NOW()
+		WHERE tenant_id=$2 AND fiscal_year_id=$3 AND sequence_type=$4`,
+		current+1, tenantID, fyID, seqType)
+	if err != nil {
+		return 0, fmt.Errorf("update sequence: %w", err)
+	}
+
+	return current, nil
+}
+
+// AllocateNextNumber پیاده‌سازی public از interface
+func (r *journalRepo) AllocateNextNumber(ctx context.Context, txWrap domain.Tx, tenantID, fyID uuid.UUID, seqType domain.SequenceType) (int, error) {
+	t, ok := txWrap.(*pgTx)
+	if !ok {
+		return 0, fmt.Errorf("invalid tx type")
+	}
+	return allocateNextNumberTx(ctx, t.tx, tenantID, fyID, seqType)
+}
+
+// Create یک سند draft می‌سازد
+func (r *journalRepo) Create(ctx context.Context, in *domain.CreateJournalInput, createdBy uuid.UUID) (*domain.JournalEntry, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// allocate document number
+	docNum, err := allocateNextNumberTx(ctx, tx, in.TenantID, in.FiscalYearID, domain.SequenceDocument)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// محاسبه totals
+	totalDebit, totalCredit := computeTotals(in.Lines)
+
+	// insert entry
+	var entryID uuid.UUID
+	err = tx.QueryRow(ctx, `
+		INSERT INTO journal_entries (
+			tenant_id, fiscal_year_id, document_number, reference_number,
+			entry_date, description, status, source, source_ref,
+			total_debit, total_credit, created_by
+		) VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,'draft',$7,$8,$9,$10,$11)
+		RETURNING id`,
+		in.TenantID, in.FiscalYearID, docNum, in.ReferenceNumber,
+		in.EntryDate, in.Description, in.Source, in.SourceRef,
+		totalDebit, totalCredit, createdBy,
+	).Scan(&entryID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("insert entry: %w", err))
+	}
+
+	// insert lines + dimensions
+	if err := insertLinesTx(ctx, tx, entryID, in.Lines); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	return r.GetByID(ctx, in.TenantID, entryID)
+}
+
+// computeTotals
+func computeTotals(lines []domain.CreateLineInput) (decimal.Decimal, decimal.Decimal) {
+	td := decimal.Zero
+	tc := decimal.Zero
+	for _, l := range lines {
+		td = td.Add(l.Debit)
+		tc = tc.Add(l.Credit)
+	}
+	return td, tc
+}
+
+// insertLinesTx ثبت ردیف‌ها در transaction
+func insertLinesTx(ctx context.Context, tx pgx.Tx, entryID uuid.UUID, lines []domain.CreateLineInput) error {
+	for idx, l := range lines {
+		var lineID uuid.UUID
+		var fcAmt, exRate any
+		var ccode any
+		if l.CurrencyCode != "" {
+			ccode = l.CurrencyCode
+			fcAmt = l.FCAmount
+			exRate = l.ExchangeRate
+		}
+		err := tx.QueryRow(ctx, `
+			INSERT INTO journal_lines (
+				entry_id, line_no, account_id, description,
+				debit, credit, currency_code, fc_amount, exchange_rate
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			RETURNING id`,
+			entryID, idx+1, l.AccountID, l.Description,
+			l.Debit, l.Credit, ccode, fcAmt, exRate,
+		).Scan(&lineID)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(fmt.Errorf("insert line %d: %w", idx+1, err))
+		}
+
+		// dimensions
+		for _, d := range l.Dimensions {
+			_, err := tx.Exec(ctx, `
+				INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
+				VALUES ($1,$2,$3)`,
+				lineID, d.DimensionTypeID, d.FloatingSubID)
+			if err != nil {
+				return apperror.ErrInternal.Wrap(fmt.Errorf("insert dim line %d: %w", idx+1, err))
+			}
+		}
+	}
+	return nil
+}
+
+// loadLines خواندن ردیف‌های سند با dimensions
+func (r *journalRepo) loadLines(ctx context.Context, entryID uuid.UUID) ([]*domain.JournalLine, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, entry_id, line_no, account_id, COALESCE(description,''),
+		       debit, credit, COALESCE(currency_code,''), fc_amount, exchange_rate
+		FROM journal_lines WHERE entry_id=$1 ORDER BY line_no`, entryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	lines := []*domain.JournalLine{}
+	lineMap := map[uuid.UUID]*domain.JournalLine{}
+	for rows.Next() {
+		l := &domain.JournalLine{}
+		var fcAmt, exRate *decimal.Decimal
+		err := rows.Scan(
+			&l.ID, &l.EntryID, &l.LineNo, &l.AccountID, &l.Description,
+			&l.Debit, &l.Credit, &l.CurrencyCode, &fcAmt, &exRate,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if fcAmt != nil {
+			l.FCAmount = *fcAmt
+		}
+		if exRate != nil {
+			l.ExchangeRate = *exRate
+		}
+		l.Dimensions = []*domain.LineDimension{}
+		lines = append(lines, l)
+		lineMap[l.ID] = l
+	}
+
+	// load dimensions
+	if len(lines) == 0 {
+		return lines, nil
+	}
+	lineIDs := make([]uuid.UUID, 0, len(lines))
+	for _, l := range lines {
+		lineIDs = append(lineIDs, l.ID)
+	}
+
+	dimRows, err := r.db.Query(ctx, `
+		SELECT jld.id, jld.line_id, jld.dimension_type_id, dt.code, dt.name,
+		       jld.floating_sub_id, fs.code, fs.name
+		FROM journal_line_dimensions jld
+		JOIN dimension_types dt ON dt.id = jld.dimension_type_id
+		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE jld.line_id = ANY($1)`, lineIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer dimRows.Close()
+
+	for dimRows.Next() {
+		d := &domain.LineDimension{}
+		var dtName string
+		err := dimRows.Scan(
+			&d.ID, &d.LineID, &d.DimensionTypeID, &d.DimensionTypeCode, &dtName,
+			&d.FloatingSubID, &d.FloatingSubCode, &d.FloatingSubName,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if l, ok := lineMap[d.LineID]; ok {
+			l.Dimensions = append(l.Dimensions, d)
+		}
+	}
+
+	return lines, nil
+}
+
+func (r *journalRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.JournalEntry, error) {
+	row := r.db.QueryRow(ctx,
+		`SELECT `+entrySelectCols+` FROM journal_entries je
+		 WHERE je.id=$1 AND je.tenant_id=$2`, id, tenantID)
+	e, err := scanEntry(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("ENTRY_NOT_FOUND", "journal entry not found", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	lines, err := r.loadLines(ctx, e.ID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	e.Lines = lines
+	return e, nil
+}
+
+func (r *journalRepo) GetByDocumentNumber(ctx context.Context, tenantID, fyID uuid.UUID, docNum int) (*domain.JournalEntry, error) {
+	row := r.db.QueryRow(ctx,
+		`SELECT `+entrySelectCols+` FROM journal_entries je
+		 WHERE je.tenant_id=$1 AND je.fiscal_year_id=$2 AND je.document_number=$3`,
+		tenantID, fyID, docNum)
+	e, err := scanEntry(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("ENTRY_NOT_FOUND", "journal entry not found", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	lines, err := r.loadLines(ctx, e.ID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	e.Lines = lines
+	return e, nil
+}
+
+// Update پاک کردن ردیف‌های قبلی و insert جدید
+func (r *journalRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.CreateJournalInput, updatedBy uuid.UUID) (*domain.JournalEntry, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// چک: status باید editable باشد
+	var status string
+	err = tx.QueryRow(ctx,
+		`SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+		id, tenantID).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("ENTRY_NOT_FOUND", "entry not found", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if status != "draft" && status != "temp" {
+		return nil, apperror.New("ENTRY_NOT_EDITABLE", "entry not editable in status: "+status, 400)
+	}
+
+	// محاسبه totals
+	totalDebit, totalCredit := computeTotals(in.Lines)
+
+	_, err = tx.Exec(ctx, `
+		UPDATE journal_entries SET
+			entry_date=$1, description=$2, reference_number=NULLIF($3,''),
+			total_debit=$4, total_credit=$5,
+			updated_by=$6, updated_at=NOW()
+		WHERE id=$7 AND tenant_id=$8`,
+		in.EntryDate, in.Description, in.ReferenceNumber,
+		totalDebit, totalCredit, updatedBy, id, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// حذف ردیف‌های قبلی (cascade dimensions را پاک می‌کند)
+	_, err = tx.Exec(ctx, `DELETE FROM journal_lines WHERE entry_id=$1`, id)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// insert جدید
+	if err := insertLinesTx(ctx, tx, id, in.Lines); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	return r.GetByID(ctx, tenantID, id)
+}
+
+func (r *journalRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx,
+		`DELETE FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND status='draft'`,
+		id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("ENTRY_NOT_FOUND_OR_NOT_DRAFT",
+			"entry not found or not in draft status", 400)
+	}
+	return nil
+}
+
+func (r *journalRepo) PromoteToTemp(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries SET status='temp', updated_by=$1, updated_at=NOW()
+		WHERE id=$2 AND tenant_id=$3 AND status='draft'`,
+		by, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("INVALID_TRANSITION", "entry not in draft status", 400)
+	}
+	return nil
+}
+
+func (r *journalRepo) PostFinal(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// چک status و گرفتن fiscal_year_id برای allocate
+	var fyID uuid.UUID
+	var status string
+	err = tx.QueryRow(ctx,
+		`SELECT fiscal_year_id, status FROM journal_entries
+		 WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, id, tenantID).Scan(&fyID, &status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("ENTRY_NOT_FOUND", "entry not found", 404)
+		}
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if status != "temp" {
+		return apperror.New("INVALID_TRANSITION", "entry not in temp status (current: "+status+")", 400)
+	}
+
+	// allocate journal_number
+	jnum, err := allocateNextNumberTx(ctx, tx, tenantID, fyID, domain.SequenceJournal)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
+	_, err = tx.Exec(ctx, `
+		UPDATE journal_entries SET
+			status='final', journal_number=$1, locked=true,
+			posted_at=NOW(), posted_by=$2, updated_by=$2, updated_at=NOW()
+		WHERE id=$3 AND tenant_id=$4`,
+		jnum, by, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
+	// TODO: به‌روزرسانی account_balances (در فاز ۳ کامل می‌شود)
+
+	return tx.Commit(ctx)
+}
+
+func (r *journalRepo) DowngradeToDraft(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries SET status='draft', updated_by=$1, updated_at=NOW()
+		WHERE id=$2 AND tenant_id=$3 AND status='temp'`,
+		by, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("INVALID_TRANSITION", "entry not in temp status", 400)
+	}
+	return nil
+}
+
+func (r *journalRepo) Void(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID, reason string) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries SET status='voided', voided_by=$1, voided_at=NOW(),
+		       void_reason=$2, updated_at=NOW()
+		WHERE id=$3 AND tenant_id=$4 AND status IN ('draft','temp')`,
+		by, reason, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("INVALID_TRANSITION",
+			"entry cannot be voided (must be draft or temp)", 400)
+	}
+	return nil
+}
+
+func (r *journalRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.JournalFilter, page, perPage int) ([]*domain.JournalEntry, int64, error) {
+	args := []any{tenantID}
+	where := []string{"je.tenant_id = $1"}
+	i := 2
+	if filter.FiscalYearID != nil {
+		where = append(where, fmt.Sprintf("je.fiscal_year_id = $%d", i))
+		args = append(args, *filter.FiscalYearID)
+		i++
+	}
+	if filter.Status != nil {
+		where = append(where, fmt.Sprintf("je.status = $%d", i))
+		args = append(args, *filter.Status)
+		i++
+	}
+	if filter.Source != nil {
+		where = append(where, fmt.Sprintf("je.source = $%d", i))
+		args = append(args, *filter.Source)
+		i++
+	}
+	if filter.FromDate != nil {
+		where = append(where, fmt.Sprintf("je.entry_date >= $%d", i))
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		where = append(where, fmt.Sprintf("je.entry_date <= $%d", i))
+		args = append(args, *filter.ToDate)
+		i++
+	}
+	if filter.SearchQuery != "" {
+		where = append(where, fmt.Sprintf("(je.description ILIKE $%d OR je.reference_number ILIKE $%d)", i, i))
+		args = append(args, "%"+filter.SearchQuery+"%")
+		i++
+	}
+	if filter.AccountID != nil {
+		where = append(where, fmt.Sprintf("EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.entry_id=je.id AND jl.account_id=$%d)", i))
+		args = append(args, *filter.AccountID)
+		i++
+	}
+
+	whereClause := strings.Join(where, " AND ")
+	var total int64
+	err := r.db.QueryRow(ctx,
+		"SELECT COUNT(*) FROM journal_entries je WHERE "+whereClause, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	args = append(args, perPage, (page-1)*perPage)
+	q := "SELECT " + entrySelectCols + " FROM journal_entries je WHERE " + whereClause +
+		fmt.Sprintf(" ORDER BY je.entry_date DESC, je.document_number DESC LIMIT $%d OFFSET $%d", i, i+1)
+
+	rows, err := r.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	entries := []*domain.JournalEntry{}
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		entries = append(entries, e)
+	}
+
+	return entries, total, nil
+}
+
+// silence unused import
+var _ = time.Now

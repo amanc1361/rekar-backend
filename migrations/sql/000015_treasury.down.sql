@@ -1,0 +1,15 @@
+DROP TABLE IF EXISTS bank_statement_lines CASCADE;
+DROP TABLE IF EXISTS bank_statements CASCADE;
+DROP TABLE IF EXISTS internal_transfers CASCADE;
+DROP TABLE IF EXISTS treasury_transactions CASCADE;
+DROP TABLE IF EXISTS cheques CASCADE;
+DROP TABLE IF EXISTS cheque_books CASCADE;
+DROP TABLE IF EXISTS bank_accounts CASCADE;
+DROP TABLE IF EXISTS cash_boxes CASCADE;
+DROP TABLE IF EXISTS treasury_settings CASCADE;
+DROP TYPE IF EXISTS treasury_method CASCADE;
+DROP TYPE IF EXISTS treasury_direction CASCADE;
+DROP TYPE IF EXISTS treasury_account_type CASCADE;
+DROP TYPE IF EXISTS cheque_status CASCADE;
+DROP TYPE IF EXISTS cheque_direction CASCADE;
+DELETE FROM permissions WHERE module_code = 'TREASURY';

@@ -1,0 +1,99 @@
+package middleware
+
+import (
+	"net/http"
+
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+)
+
+// RequirePermission — middleware که فقط اگر کاربر یکی از permissions مشخص شده را داشته باشد، اجازه‌ی عبور می‌دهد
+//
+// استفاده:
+//
+//	r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/invoices", h.Create)
+//	r.With(middleware.RequirePermission("sales:invoice:read", "sales:invoice:list")).Get("/sales/invoices", h.List)
+//
+// نکته: مالک شرکت همیشه از همه‌ی permission ها برخوردار است (در LoadContextData)
+//
+// در صورت نبود دسترسی: 403 Forbidden با کد PERMISSION_DENIED
+func RequirePermission(codes ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// IsOwner را اول چک کن — مالک همه چی را دارد
+			if contextkey.IsOwner(r.Context()) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			perms := contextkey.Permissions(r.Context())
+			permSet := make(map[string]struct{}, len(perms))
+			for _, p := range perms {
+				permSet[p] = struct{}{}
+			}
+
+			// منطق OR — اگر یکی از permissions حاضر باشد، اجازه می‌دهیم
+			for _, code := range codes {
+				if _, ok := permSet[code]; ok {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+
+			response.Error(w, apperror.New(
+				"PERMISSION_DENIED",
+				"شما اجازه‌ی این عملیات را ندارید",
+				http.StatusForbidden,
+			))
+		})
+	}
+}
+
+// RequireAllPermissions — مثل RequirePermission ولی AND
+func RequireAllPermissions(codes ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if contextkey.IsOwner(r.Context()) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			perms := contextkey.Permissions(r.Context())
+			permSet := make(map[string]struct{}, len(perms))
+			for _, p := range perms {
+				permSet[p] = struct{}{}
+			}
+
+			for _, code := range codes {
+				if _, ok := permSet[code]; !ok {
+					response.Error(w, apperror.New(
+						"PERMISSION_DENIED",
+						"شما اجازه‌ی این عملیات را ندارید",
+						http.StatusForbidden,
+					))
+					return
+				}
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RequireOwner — middleware فقط برای مالکان
+func RequireOwner() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !contextkey.IsOwner(r.Context()) {
+				response.Error(w, apperror.New(
+					"OWNER_ONLY",
+					"این عملیات فقط برای مالک شرکت مجاز است",
+					http.StatusForbidden,
+				))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

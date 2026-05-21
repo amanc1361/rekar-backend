@@ -1,0 +1,310 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/internal/tenant/delivery/dto"
+	"github.com/saas-accounting/backend/internal/tenant/usecase"
+	"github.com/saas-accounting/backend/pkg/validator"
+)
+
+type Handler struct {
+	createTenant     *usecase.CreateTenantUseCase
+	getTenant        *usecase.GetTenantUseCase
+	listTenants      *usecase.ListTenantsUseCase
+	updateSettings   *usecase.UpdateSettingsUseCase
+	createFiscalYear *usecase.CreateFiscalYearUseCase
+	listFiscalYears  *usecase.ListFiscalYearsUseCase
+	closeFiscalYear  *usecase.CloseFiscalYearUseCase
+	inviteUser       *usecase.InviteUserUseCase
+	listMembers      *usecase.ListMembersUseCase
+	removeMember     *usecase.RemoveMemberUseCase
+}
+
+func NewHandler(
+	create *usecase.CreateTenantUseCase,
+	get *usecase.GetTenantUseCase,
+	list *usecase.ListTenantsUseCase,
+	updateSettings *usecase.UpdateSettingsUseCase,
+	createFY *usecase.CreateFiscalYearUseCase,
+	listFY *usecase.ListFiscalYearsUseCase,
+	closeFY *usecase.CloseFiscalYearUseCase,
+	invite *usecase.InviteUserUseCase,
+	listMem *usecase.ListMembersUseCase,
+	removeMem *usecase.RemoveMemberUseCase,
+) *Handler {
+	return &Handler{
+		createTenant: create, getTenant: get, listTenants: list,
+		updateSettings: updateSettings, createFiscalYear: createFY,
+		listFiscalYears: listFY, closeFiscalYear: closeFY,
+		inviteUser: invite, listMembers: listMem, removeMember: removeMem,
+	}
+}
+
+// Create POST /api/v1/tenants
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreateTenantRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	out, err := h.createTenant.Execute(r.Context(), contextkey.UserID(r.Context()), usecase.CreateTenantInput{
+		Name: req.Name, LegalName: req.LegalName, NationalID: req.NationalID,
+		TaxID: req.TaxID, BaseCurrencyCode: req.BaseCurrencyCode,
+		FiscalYearStart: req.FiscalYearStart, DateFormat: req.DateFormat,
+		Language: req.Language, Timezone: req.Timezone,
+	})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	tr := dto.ToTenantResponse(out.Tenant)
+	tr.Settings = dto.ToSettingsResponse(out.Settings)
+	response.Created(w, map[string]any{"tenant": tr})
+}
+
+// List GET /api/v1/tenants
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.listTenants.Execute(r.Context(), contextkey.UserID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	res := make([]*dto.TenantListItemResponse, len(items))
+	for i, item := range items {
+		res[i] = dto.ToListItemResponse(item)
+	}
+	response.OK(w, res)
+}
+
+// Get GET /api/v1/tenants/{tenantID}
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	out, err := h.getTenant.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToDetailResponse(out))
+}
+
+// UpdateSettings PUT /api/v1/tenants/{tenantID}/settings
+func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	var req dto.UpdateSettingsRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	out, err := h.updateSettings.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()),
+		usecase.UpdateSettingsInput{
+			BaseCurrencyCode: req.BaseCurrencyCode, FiscalYearStart: req.FiscalYearStart,
+			DateFormat: req.DateFormat, Language: req.Language,
+			Timezone: req.Timezone, DecimalPlaces: req.DecimalPlaces,
+		})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToSettingsResponse(out))
+}
+
+// CreateFiscalYear POST /api/v1/tenants/{tenantID}/fiscal-years
+func (h *Handler) CreateFiscalYear(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	var req dto.CreateFiscalYearRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	fy, err := h.createFiscalYear.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()),
+		usecase.CreateFiscalYearInput{Name: req.Name, StartDate: req.StartDate, EndDate: req.EndDate})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Created(w, dto.ToFiscalYearResponse(fy))
+}
+
+// ListFiscalYears GET /api/v1/tenants/{tenantID}/fiscal-years
+func (h *Handler) ListFiscalYears(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	list, err := h.listFiscalYears.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	res := make([]*dto.FiscalYearResponse, len(list))
+	for i, fy := range list {
+		res[i] = dto.ToFiscalYearResponse(fy)
+	}
+	response.OK(w, res)
+}
+
+// CloseFiscalYear POST /api/v1/tenants/{tenantID}/fiscal-years/{fyID}/close
+func (h *Handler) CloseFiscalYear(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	fyID, err := uuidParam(r, "fyID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if err := h.closeFiscalYear.Execute(r.Context(), fyID, tenantID, contextkey.UserID(r.Context())); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// InviteUser POST /api/v1/tenants/{tenantID}/members/invite
+func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	var req dto.InviteUserRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	member, err := h.inviteUser.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()),
+		usecase.InviteUserInput{
+			Phone: validator.NormalizePhone(req.Phone),
+			Email: req.Email,
+		})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Created(w, dto.ToMemberResponse(member))
+}
+
+// ListMembers GET /api/v1/tenants/{tenantID}/members
+func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	page := queryInt(r, "page", 1)
+	limit := queryInt(r, "limit", 20)
+
+	members, total, err := h.listMembers.Execute(r.Context(), tenantID, page, limit)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	res := make([]*dto.MemberWithUserResponse, len(members))
+	for i, m := range members {
+		res[i] = dto.ToMemberWithUserResponse(m)
+	}
+	response.OKWithMeta(w, res, response.NewMeta(page, limit, total))
+}
+
+// RemoveMember DELETE /api/v1/tenants/{tenantID}/members/{memberID}
+func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	memberID, err := uuidParam(r, "memberID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if err := h.removeMember.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()), memberID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// ── helpers ───────────────────────────────────────────────────────
+
+func decode(r *http.Request, dst interface{}) error {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		return apperror.ErrInvalidJSON.Wrap(err)
+	}
+	return nil
+}
+
+func uuidParam(r *http.Request, key string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, key))
+	if err != nil {
+		return uuid.Nil, apperror.ErrInvalidID
+	}
+	return id, nil
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	v := r.URL.Query().Get(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return def
+	}
+	return n
+}

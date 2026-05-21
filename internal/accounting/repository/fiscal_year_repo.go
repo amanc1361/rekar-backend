@@ -1,0 +1,248 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+type fiscalYearRepo struct{ db *pgxpool.Pool }
+
+func NewFiscalYearRepo(db *pgxpool.Pool) domain.FiscalYearRepository {
+	return &fiscalYearRepo{db: db}
+}
+
+const fySelectCols = `id, tenant_id, name, start_date, end_date, status,
+	closed_at, closed_by,
+	closing_revenue_expense_entry_id, closing_profit_loss_entry_id,
+	closing_balance_sheet_entry_id, opening_entry_id,
+	retained_earnings_account_id, current_profit_loss_account_id,
+	opening_balance_account_id, closing_balance_account_id,
+	revenue_expense_closed_at, profit_loss_transferred_at,
+	balance_sheet_closed_at, opening_entry_created_at,
+	created_at, updated_at`
+
+const fiscalYearSelectCols = fySelectCols
+
+func scanFY(row pgx.Row) (*domain.FiscalYear, error) {
+	fy := &domain.FiscalYear{}
+	err := row.Scan(
+		&fy.ID, &fy.TenantID, &fy.Name, &fy.StartDate, &fy.EndDate, &fy.Status,
+		&fy.ClosedAt, &fy.ClosedBy,
+		&fy.ClosingRevenueExpenseEntryID, &fy.ClosingProfitLossEntryID,
+		&fy.ClosingBalanceSheetEntryID, &fy.OpeningEntryID,
+		&fy.RetainedEarningsAccountID, &fy.CurrentProfitLossAccountID,
+		&fy.OpeningBalanceAccountID, &fy.ClosingBalanceAccountID,
+		&fy.RevenueExpenseClosedAt, &fy.ProfitLossTransferredAt,
+		&fy.BalanceSheetClosedAt, &fy.OpeningEntryCreatedAt,
+		&fy.CreatedAt, &fy.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return fy, nil
+}
+
+func (r *fiscalYearRepo) scanFY(row pgx.Row) (*domain.FiscalYear, error) {
+	return scanFY(row)
+}
+
+func (r *fiscalYearRepo) Create(ctx context.Context, in *domain.CreateFiscalYearInput) (*domain.FiscalYear, error) {
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO fiscal_years (tenant_id, name, start_date, end_date)
+		VALUES ($1,$2,$3,$4)
+		RETURNING `+fySelectCols,
+		in.TenantID, in.Name, in.StartDate, in.EndDate)
+	fy, err := scanFY(row)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create fiscal year: %w", err))
+	}
+	return fy, nil
+}
+
+func (r *fiscalYearRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.FiscalYear, error) {
+	row := r.db.QueryRow(ctx,
+		`SELECT `+fySelectCols+` FROM fiscal_years WHERE id=$1 AND tenant_id=$2`,
+		id, tenantID)
+	fy, err := scanFY(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return fy, nil
+}
+
+func (r *fiscalYearRepo) GetActive(ctx context.Context, tenantID uuid.UUID) (*domain.FiscalYear, error) {
+	row := r.db.QueryRow(ctx,
+		`SELECT `+fySelectCols+` FROM fiscal_years
+		 WHERE tenant_id=$1 AND status='open' ORDER BY start_date DESC LIMIT 1`,
+		tenantID)
+	fy, err := scanFY(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return fy, nil
+}
+
+func (r *fiscalYearRepo) List(ctx context.Context, tenantID uuid.UUID) ([]*domain.FiscalYear, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT `+fySelectCols+` FROM fiscal_years
+		 WHERE tenant_id=$1 ORDER BY start_date DESC`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	results := []*domain.FiscalYear{}
+	for rows.Next() {
+		fy, err := scanFY(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		results = append(results, fy)
+	}
+	return results, nil
+}
+
+func (r *fiscalYearRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status domain.FiscalYearStatus, by uuid.UUID) error {
+	if status == domain.FYClosed {
+		_, err := r.db.Exec(ctx, `
+			UPDATE fiscal_years SET status=$1, closed_at=NOW(), closed_by=$2, updated_at=NOW()
+			WHERE id=$3 AND tenant_id=$4`, status, by, id, tenantID)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		return nil
+	}
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years SET status=$1, updated_at=NOW() WHERE id=$2 AND tenant_id=$3`,
+		status, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) Update(
+	ctx context.Context, tenantID, id uuid.UUID,
+	name string, startDate, endDate time.Time,
+) (*domain.FiscalYear, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE fiscal_years
+		SET name = $1, start_date = $2, end_date = $3, updated_at = NOW()
+		WHERE id = $4 AND tenant_id = $5
+		RETURNING `+fySelectCols,
+		name, startDate, endDate, id, tenantID)
+	fy, err := scanFY(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return fy, nil
+}
+
+func (r *fiscalYearRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx,
+		`DELETE FROM fiscal_years WHERE id = $1 AND tenant_id = $2`,
+		id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) HasEntries(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM journal_entries
+			WHERE tenant_id = $1 AND fiscal_year_id = $2 LIMIT 1)`,
+		tenantID, id).Scan(&exists)
+	if err != nil {
+		return false, apperror.ErrInternal.Wrap(err)
+	}
+	return exists, nil
+}
+
+// ── New: closing/opening linkage ──────────────────────────────────
+
+func (r *fiscalYearRepo) SetClosingRevenueExpenseEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET closing_revenue_expense_entry_id = $1, revenue_expense_closed_at = NOW(), updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3`,
+		entryID, fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) SetClosingProfitLossEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET closing_profit_loss_entry_id = $1, profit_loss_transferred_at = NOW(), updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3`,
+		entryID, fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) SetClosingBalanceSheetEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET closing_balance_sheet_entry_id = $1, balance_sheet_closed_at = NOW(), updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3`,
+		entryID, fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) SetOpeningEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET opening_entry_id = $1, opening_entry_created_at = NOW(), updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3`,
+		entryID, fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *fiscalYearRepo) ClearClosingEntries(ctx context.Context, tenantID, fyID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET closing_revenue_expense_entry_id = NULL,
+		    closing_profit_loss_entry_id = NULL,
+		    closing_balance_sheet_entry_id = NULL,
+		    revenue_expense_closed_at = NULL,
+		    profit_loss_transferred_at = NULL,
+		    balance_sheet_closed_at = NULL,
+		    updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2`,
+		fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}

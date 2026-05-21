@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS purchase_payment_allocations CASCADE;
+DROP TABLE IF EXISTS purchase_payments CASCADE;
+DROP TABLE IF EXISTS purchase_document_lines CASCADE;
+DROP TABLE IF EXISTS purchase_documents CASCADE;
+DROP TABLE IF EXISTS purchases_settings CASCADE;
+DROP TABLE IF EXISTS suppliers CASCADE;
+DROP TYPE IF EXISTS purchase_doc_type CASCADE;
+DROP TYPE IF EXISTS purchase_doc_status CASCADE;
+DROP TYPE IF EXISTS purchase_payment_method CASCADE;
+DELETE FROM permissions WHERE module_code = 'PURCHASES';

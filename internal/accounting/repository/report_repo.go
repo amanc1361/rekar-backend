@@ -1,0 +1,403 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
+)
+
+type reportRepo struct{ db *pgxpool.Pool }
+
+func NewReportRepo(db *pgxpool.Pool) domain.ReportRepository {
+	return &reportRepo{db: db}
+}
+
+// ── Helpers ──────────────────────────────────────────────────────
+
+// statusFilter SQL condition برای فیلتر کردن status اسناد
+// final → فقط final
+// final+temp → final و temp
+// همه → بدون فیلتر (شامل draft هم)
+func statusFilter(includeNonFinal bool) string {
+	if includeNonFinal {
+		return "je.status IN ('temp', 'final')"
+	}
+	return "je.status = 'final'"
+}
+
+// ── AccountBalances — برای Trial Balance ─────────────────────────
+
+func (r *reportRepo) AccountBalances(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	accountID *uuid.UUID,
+) ([]*domain.TrialBalanceRow, error) {
+	// approach:
+	// 1. fetch all accounts (with optional filter on id)
+	// 2. for each, calculate opening (before from_date) and period (in range)
+	// عمدتاً همه را در یک کوئری CTE می‌گیریم
+	//
+	// منطق: opening = sum(debit/credit) for all lines with je.entry_date < from_date
+	//         period  = sum(debit/credit) for all lines with from_date <= je.entry_date <= to_date
+
+	statusCond := statusFilter(filter.IncludeNonFinal)
+
+	// تعیین بازه‌ی period
+	fromDate := time.Time{}
+	toDate := time.Now()
+	if filter.FromDate != nil {
+		fromDate = *filter.FromDate
+	}
+	if filter.ToDate != nil {
+		toDate = *filter.ToDate
+	}
+
+	accFilter := ""
+	args := []any{filter.TenantID, filter.FiscalYearID, fromDate, toDate}
+	if accountID != nil {
+		accFilter = " AND a.id = $5"
+		args = append(args, *accountID)
+	}
+
+	query := fmt.Sprintf(`
+		WITH balance_calc AS (
+			SELECT
+				a.id, a.code, a.name, a.account_type,
+				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.debit ELSE 0 END), 0) AS opening_debit,
+				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.credit ELSE 0 END), 0) AS opening_credit,
+				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4 THEN jl.debit ELSE 0 END), 0) AS period_debit,
+				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4 THEN jl.credit ELSE 0 END), 0) AS period_credit
+			FROM ledger_accounts a
+			LEFT JOIN journal_lines jl ON jl.account_id = a.id
+			LEFT JOIN journal_entries je ON je.id = jl.entry_id
+				AND je.tenant_id = $1
+				AND je.fiscal_year_id = $2
+				AND %s
+			WHERE a.tenant_id = $1
+			  AND a.is_postable = true
+			  %s
+			GROUP BY a.id, a.code, a.name, a.account_type
+		)
+		SELECT id, code, name, account_type,
+			opening_debit, opening_credit,
+			period_debit, period_credit
+		FROM balance_calc
+		ORDER BY code`,
+		statusCond, accFilter)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query account balances: %w", err))
+	}
+	defer rows.Close()
+
+	results := []*domain.TrialBalanceRow{}
+	for rows.Next() {
+		tr := &domain.TrialBalanceRow{}
+		err := rows.Scan(
+			&tr.AccountID, &tr.AccountCode, &tr.AccountName, &tr.AccountType,
+			&tr.OpeningDebit, &tr.OpeningCredit,
+			&tr.PeriodDebit, &tr.PeriodCredit,
+		)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		// محاسبه closing
+		tr.ClosingDebit = tr.OpeningDebit.Add(tr.PeriodDebit)
+		tr.ClosingCredit = tr.OpeningCredit.Add(tr.PeriodCredit)
+		results = append(results, tr)
+	}
+	return results, nil
+}
+
+// ── GeneralLedgerLines ───────────────────────────────────────────
+
+func (r *reportRepo) GeneralLedgerLines(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	accountID uuid.UUID,
+) ([]*domain.GeneralLedgerRow, error) {
+	statusCond := statusFilter(filter.IncludeNonFinal)
+	args := []any{filter.TenantID, filter.FiscalYearID, accountID}
+	dateFilter := ""
+	i := 4
+	if filter.FromDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date >= $%d", i)
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date <= $%d", i)
+		args = append(args, *filter.ToDate)
+		i++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			je.id, je.document_number, je.journal_number,
+			je.entry_date, je.description,
+			COALESCE(jl.description, ''),
+			jl.debit, jl.credit
+		FROM journal_lines jl
+		JOIN journal_entries je ON je.id = jl.entry_id
+		WHERE jl.account_id = $3
+		  AND je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND %s
+		  %s
+		ORDER BY je.entry_date, je.document_number, jl.line_no`,
+		statusCond, dateFilter)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query general ledger: %w", err))
+	}
+	defer rows.Close()
+
+	results := []*domain.GeneralLedgerRow{}
+	// running balance محاسبه می‌شود
+	running := decimal.Zero
+	for rows.Next() {
+		row := &domain.GeneralLedgerRow{}
+		err := rows.Scan(
+			&row.EntryID, &row.DocumentNumber, &row.JournalNumber,
+			&row.EntryDate, &row.EntryDescription, &row.LineDescription,
+			&row.Debit, &row.Credit,
+		)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		running = running.Add(row.Debit).Sub(row.Credit)
+		row.RunningBalance = running
+		results = append(results, row)
+	}
+	return results, nil
+}
+
+// ── SubsidiaryLedgerLines ────────────────────────────────────────
+
+func (r *reportRepo) SubsidiaryLedgerLines(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	accountID, dimensionTypeID uuid.UUID,
+) (map[string]*domain.SubsidiaryLedgerGroup, error) {
+	statusCond := statusFilter(filter.IncludeNonFinal)
+	args := []any{filter.TenantID, filter.FiscalYearID, accountID, dimensionTypeID}
+	dateFilter := ""
+	i := 5
+	if filter.FromDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date >= $%d", i)
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date <= $%d", i)
+		args = append(args, *filter.ToDate)
+		i++
+	}
+
+	// در گزارش subsidiary، ردیف‌هایی که این dimension را دارند
+	query := fmt.Sprintf(`
+		SELECT
+			jld.floating_sub_id, fs.code, fs.name,
+			je.id, je.document_number, je.journal_number,
+			je.entry_date, je.description, COALESCE(jl.description, ''),
+			jl.debit, jl.credit
+		FROM journal_line_dimensions jld
+		JOIN journal_lines jl ON jl.id = jld.line_id
+		JOIN journal_entries je ON je.id = jl.entry_id
+		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE jl.account_id = $3
+		  AND jld.dimension_type_id = $4
+		  AND je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND %s
+		  %s
+		ORDER BY fs.code, je.entry_date, je.document_number`,
+		statusCond, dateFilter)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query subsidiary ledger: %w", err))
+	}
+	defer rows.Close()
+
+	groups := map[string]*domain.SubsidiaryLedgerGroup{}
+	// running balance per group
+	runnings := map[string]decimal.Decimal{}
+	for rows.Next() {
+		var subID uuid.UUID
+		var subCode, subName string
+		row := &domain.SubsidiaryLedgerRow{}
+		err := rows.Scan(
+			&subID, &subCode, &subName,
+			&row.EntryID, &row.DocumentNumber, &row.JournalNumber,
+			&row.EntryDate, &row.EntryDescription, &row.LineDescription,
+			&row.Debit, &row.Credit,
+		)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+
+		key := subID.String()
+		group, ok := groups[key]
+		if !ok {
+			group = &domain.SubsidiaryLedgerGroup{
+				GroupKey:   key,
+				GroupLabel: subCode + " — " + subName,
+				Rows:       []*domain.SubsidiaryLedgerRow{},
+			}
+			groups[key] = group
+			runnings[key] = decimal.Zero
+		}
+
+		runnings[key] = runnings[key].Add(row.Debit).Sub(row.Credit)
+		row.RunningBalance = runnings[key]
+		group.Rows = append(group.Rows, row)
+		group.TotalDebit = group.TotalDebit.Add(row.Debit)
+		group.TotalCredit = group.TotalCredit.Add(row.Credit)
+		group.ClosingBalance = runnings[key]
+	}
+
+	return groups, nil
+}
+
+// ── JournalLedgerEntries ─────────────────────────────────────────
+
+func (r *reportRepo) JournalLedgerEntries(
+	ctx context.Context,
+	filter domain.ReportFilter,
+) ([]*domain.JournalLedgerRow, error) {
+	statusCond := statusFilter(filter.IncludeNonFinal)
+	args := []any{filter.TenantID, filter.FiscalYearID}
+	dateFilter := ""
+	i := 3
+	if filter.FromDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date >= $%d", i)
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date <= $%d", i)
+		args = append(args, *filter.ToDate)
+		i++
+	}
+
+	// مرحله ۱: گرفتن همه entries
+	headerQuery := fmt.Sprintf(`
+		SELECT je.id, je.document_number, je.journal_number,
+			je.entry_date, je.description, je.status,
+			je.total_debit, je.total_credit
+		FROM journal_entries je
+		WHERE je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND %s
+		  %s
+		ORDER BY je.entry_date, je.document_number`,
+		statusCond, dateFilter)
+
+	rows, err := r.db.Query(ctx, headerQuery, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query journal ledger headers: %w", err))
+	}
+	defer rows.Close()
+
+	entries := []*domain.JournalLedgerRow{}
+	entryMap := map[uuid.UUID]*domain.JournalLedgerRow{}
+	entryIDs := []uuid.UUID{}
+	for rows.Next() {
+		e := &domain.JournalLedgerRow{Lines: []*domain.JournalLedgerLine{}}
+		err := rows.Scan(
+			&e.EntryID, &e.DocumentNumber, &e.JournalNumber,
+			&e.EntryDate, &e.Description, &e.Status,
+			&e.TotalDebit, &e.TotalCredit,
+		)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		entries = append(entries, e)
+		entryMap[e.EntryID] = e
+		entryIDs = append(entryIDs, e.EntryID)
+	}
+
+	if len(entryIDs) == 0 {
+		return entries, nil
+	}
+
+	// مرحله ۲: گرفتن همه lines (با dimensions به صورت aggregated string)
+	lineQuery := `
+		SELECT
+			jl.entry_id, jl.line_no, a.code, a.name, COALESCE(jl.description, ''),
+			jl.debit, jl.credit,
+			COALESCE(
+				STRING_AGG(dt.code || ': ' || fs.name, ', ' ORDER BY dt.sort_order),
+				''
+			) AS dimensions_label
+		FROM journal_lines jl
+		JOIN ledger_accounts a ON a.id = jl.account_id
+		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
+		LEFT JOIN dimension_types dt ON dt.id = jld.dimension_type_id
+		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE jl.entry_id = ANY($1)
+		GROUP BY jl.id, jl.entry_id, jl.line_no, a.code, a.name, jl.description, jl.debit, jl.credit
+		ORDER BY jl.entry_id, jl.line_no`
+
+	lineRows, err := r.db.Query(ctx, lineQuery, entryIDs)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query journal ledger lines: %w", err))
+	}
+	defer lineRows.Close()
+
+	for lineRows.Next() {
+		var entryID uuid.UUID
+		ll := &domain.JournalLedgerLine{}
+		err := lineRows.Scan(
+			&entryID, &ll.LineNo, &ll.AccountCode, &ll.AccountName,
+			&ll.Description, &ll.Debit, &ll.Credit, &ll.DimensionsLabel,
+		)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if e, ok := entryMap[entryID]; ok {
+			e.Lines = append(e.Lines, ll)
+		}
+	}
+
+	return entries, nil
+}
+
+// ── OpeningBalance ───────────────────────────────────────────────
+
+func (r *reportRepo) OpeningBalance(
+	ctx context.Context,
+	tenantID, fyID, accountID uuid.UUID,
+	beforeDate time.Time,
+) (decimal.Decimal, decimal.Decimal, error) {
+	// همه ردیف‌های final قبل از beforeDate
+	var debit, credit decimal.Decimal
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
+		FROM journal_lines jl
+		JOIN journal_entries je ON je.id = jl.entry_id
+		WHERE jl.account_id = $1
+		  AND je.tenant_id = $2
+		  AND je.fiscal_year_id = $3
+		  AND je.status = 'final'
+		  AND je.entry_date < $4`,
+		accountID, tenantID, fyID, beforeDate,
+	).Scan(&debit, &credit)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
+	}
+	return debit, credit, nil
+}
+
+// silence import
+var _ = strings.Builder{}

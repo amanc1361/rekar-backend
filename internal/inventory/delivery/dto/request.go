@@ -1,0 +1,111 @@
+package dto
+
+import "github.com/google/uuid"
+
+// ── Product DTOs ────────────────────────────────────────────────
+
+type CreateProductRequest struct {
+	CategoryID         *uuid.UUID `json:"category_id"`
+	Code               string     `json:"code"             validate:"required,min=1,max=50"`
+	Name               string     `json:"name"             validate:"required,min=1,max=200"`
+	Description        string     `json:"description"`
+	ProductType        string     `json:"product_type"     validate:"omitempty,oneof=goods service raw_material semi_finished finished_goods"`
+	BaseUnit           string     `json:"base_unit"`
+	ValuationMethod    string     `json:"valuation_method" validate:"omitempty,oneof=fifo weighted_average moving_average"`
+	TrackStock         bool       `json:"track_stock"`
+	MinStockLevel      string     `json:"min_stock_level"`
+	MaxStockLevel      *string    `json:"max_stock_level"`
+	ReorderPoint       *string    `json:"reorder_point"`
+	Barcode            string     `json:"barcode"`
+	SKU                string     `json:"sku"`
+	ImageURL           string     `json:"image_url"`
+	TaxRate            string     `json:"tax_rate"`
+	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
+	CogsAccountID      *uuid.UUID `json:"cogs_account_id"`
+	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
+}
+
+type UpdateProductRequest struct {
+	CategoryID         *uuid.UUID `json:"category_id"`
+	Name               string     `json:"name"             validate:"required,min=1,max=200"`
+	Description        string     `json:"description"`
+	BaseUnit           string     `json:"base_unit"`
+	TrackStock         bool       `json:"track_stock"`
+	MinStockLevel      string     `json:"min_stock_level"`
+	MaxStockLevel      *string    `json:"max_stock_level"`
+	ReorderPoint       *string    `json:"reorder_point"`
+	Barcode            string     `json:"barcode"`
+	SKU                string     `json:"sku"`
+	ImageURL           string     `json:"image_url"`
+	TaxRate            string     `json:"tax_rate"`
+	IsActive           bool       `json:"is_active"`
+	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
+	CogsAccountID      *uuid.UUID `json:"cogs_account_id"`
+	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
+}
+
+// ── Category DTOs ───────────────────────────────────────────────
+
+type CreateCategoryRequest struct {
+	ParentID    *uuid.UUID `json:"parent_id"`
+	Name        string     `json:"name"        validate:"required,min=1,max=100"`
+	Description string     `json:"description"`
+}
+
+type UpdateCategoryRequest struct {
+	Name        string `json:"name"        validate:"required,min=1,max=100"`
+	Description string `json:"description"`
+}
+
+// ── Warehouse DTOs ──────────────────────────────────────────────
+
+type CreateWarehouseRequest struct {
+	Code        string `json:"code"        validate:"required,min=1,max=50"`
+	Name        string `json:"name"        validate:"required,min=1,max=200"`
+	Description string `json:"description"`
+	Address     string `json:"address"`
+	IsDefault   bool   `json:"is_default"`
+}
+
+type UpdateWarehouseRequest struct {
+	Name        string `json:"name"        validate:"required,min=1,max=200"`
+	Description string `json:"description"`
+	Address     string `json:"address"`
+	IsActive    bool   `json:"is_active"`
+}
+
+// ── Document DTOs ───────────────────────────────────────────────
+
+type DocumentLineRequest struct {
+	ProductID   string `json:"product_id"   validate:"required,uuid"`
+	Quantity    string `json:"quantity"     validate:"required"`
+	UnitCost    string `json:"unit_cost"`
+	Description string `json:"description"`
+}
+
+type CreateDocumentRequest struct {
+	FiscalYearID           string                 `json:"fiscal_year_id"           validate:"required,uuid"`
+	DocumentType           string                 `json:"document_type"            validate:"required,oneof=receipt issue transfer adjustment_in adjustment_out return_in return_out opening"`
+	DocumentDate           string                 `json:"document_date"            validate:"required"`
+	SourceWarehouseID      *string                `json:"source_warehouse_id"`
+	DestinationWarehouseID *string                `json:"destination_warehouse_id"`
+	Reference              string                 `json:"reference"`
+	CounterpartyID         *string                `json:"counterparty_id"`
+	Description            string                 `json:"description"`
+	Lines                  []DocumentLineRequest  `json:"lines"                    validate:"required,min=1,dive"`
+}
+
+// ── Settings ────────────────────────────────────────────────────
+
+type UpdateSettingsRequest struct {
+	DefaultInventoryAccountID       string `json:"default_inventory_account_id"        validate:"omitempty,uuid4"`
+	DefaultCOGSAccountID            string `json:"default_cogs_account_id"             validate:"omitempty,uuid4"`
+	DefaultRevenueAccountID         string `json:"default_revenue_account_id"          validate:"omitempty,uuid4"`
+	DefaultPurchasePayableAccountID string `json:"default_purchase_payable_account_id" validate:"omitempty,uuid4"`
+	DefaultSalesReceivableAccountID string `json:"default_sales_receivable_account_id" validate:"omitempty,uuid4"`
+	DefaultCashAccountID            string `json:"default_cash_account_id"             validate:"omitempty,uuid4"`
+	DefaultInventoryGainAccountID   string `json:"default_inventory_gain_account_id"   validate:"omitempty,uuid4"`
+	DefaultInventoryLossAccountID   string `json:"default_inventory_loss_account_id"   validate:"omitempty,uuid4"`
+	AutoPostJournal                 bool   `json:"auto_post_journal"`
+	RequireCounterparty             bool   `json:"require_counterparty"`
+}

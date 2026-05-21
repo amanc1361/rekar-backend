@@ -1,0 +1,140 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/closing"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/fiscal_year"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/floating_subs"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/recurring"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/reports"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/templates"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+// Handler ماژول حسابداری
+type Handler struct {
+	// chart of accounts
+	createAcc *chart_of_accounts.CreateUseCase
+	updateAcc *chart_of_accounts.UpdateUseCase
+	deleteAcc *chart_of_accounts.DeleteUseCase
+	getAcc    *chart_of_accounts.GetUseCase
+	listAcc   *chart_of_accounts.ListUseCase
+	treeAcc   *chart_of_accounts.GetTreeUseCase
+	searchAcc *chart_of_accounts.SearchUseCase
+	seedAcc   *chart_of_accounts.SeedDefaultUseCase
+
+	subsCRUD *floating_subs.CRUDUseCase
+
+	createDraft    *journal.CreateDraftUseCase
+	updateDraft    *journal.UpdateDraftUseCase
+	deleteDraft    *journal.DeleteDraftUseCase
+	promoteTemp    *journal.PromoteToTempUseCase
+	postFinal      *journal.PostFinalUseCase
+	downgradeDraft *journal.DowngradeToDraftUseCase
+	voidEntry      *journal.VoidUseCase
+	listJournal    *journal.ListUseCase
+	getJournal     *journal.GetUseCase
+
+	copyEntry    *journal.CopyEntryUseCase
+	reverseEntry *journal.ReverseEntryUseCase
+
+	templatesCRUD  *templates.CRUDUseCase
+	expandTemplate *templates.ExpandUseCase
+
+	recurringCRUD *recurring.CRUDUseCase
+	runDue        *recurring.RunDueUseCase
+
+	aggregate *aggregation.AggregateUseCase
+
+	fiscalYear    *fiscal_year.CRUDUseCase
+	closingEngine *closing.Engine
+
+	// Phase 3 — Reports
+	trialBalance     *reports.TrialBalanceUseCase
+	generalLedger    *reports.GeneralLedgerUseCase
+	subsidiaryLedger *reports.SubsidiaryLedgerUseCase
+	journalLedger    *reports.JournalLedgerUseCase
+	balanceSheet     *reports.BalanceSheetUseCase
+	profitLoss       *reports.ProfitLossUseCase
+	accountBrowse    *reports.AccountBrowseUseCase
+	excelExport      *reports.ExcelExporter
+}
+
+func NewHandler(
+	createAcc *chart_of_accounts.CreateUseCase,
+	updateAcc *chart_of_accounts.UpdateUseCase,
+	deleteAcc *chart_of_accounts.DeleteUseCase,
+	getAcc *chart_of_accounts.GetUseCase,
+	listAcc *chart_of_accounts.ListUseCase,
+	treeAcc *chart_of_accounts.GetTreeUseCase,
+	searchAcc *chart_of_accounts.SearchUseCase,
+	seedAcc *chart_of_accounts.SeedDefaultUseCase,
+	subsCRUD *floating_subs.CRUDUseCase,
+	createDraft *journal.CreateDraftUseCase,
+	updateDraft *journal.UpdateDraftUseCase,
+	deleteDraft *journal.DeleteDraftUseCase,
+	promoteTemp *journal.PromoteToTempUseCase,
+	postFinal *journal.PostFinalUseCase,
+	downgradeDraft *journal.DowngradeToDraftUseCase,
+	voidEntry *journal.VoidUseCase,
+	listJournal *journal.ListUseCase,
+	getJournal *journal.GetUseCase,
+	copyEntry *journal.CopyEntryUseCase,
+	reverseEntry *journal.ReverseEntryUseCase,
+	templatesCRUD *templates.CRUDUseCase,
+	expandTemplate *templates.ExpandUseCase,
+	recurringCRUD *recurring.CRUDUseCase,
+	runDue *recurring.RunDueUseCase,
+	aggregate *aggregation.AggregateUseCase,
+	fiscalYear *fiscal_year.CRUDUseCase,
+	closingEngine *closing.Engine,
+	trialBalance *reports.TrialBalanceUseCase,
+	generalLedger *reports.GeneralLedgerUseCase,
+	subsidiaryLedger *reports.SubsidiaryLedgerUseCase,
+	journalLedger *reports.JournalLedgerUseCase,
+	balanceSheet *reports.BalanceSheetUseCase,
+	profitLoss *reports.ProfitLossUseCase,
+	accountBrowse *reports.AccountBrowseUseCase,
+	excelExport *reports.ExcelExporter,
+) *Handler {
+	return &Handler{
+		createAcc: createAcc, updateAcc: updateAcc, deleteAcc: deleteAcc,
+		listAcc: listAcc, getAcc: getAcc, treeAcc: treeAcc, searchAcc: searchAcc, seedAcc: seedAcc,
+		subsCRUD:    subsCRUD,
+		createDraft: createDraft, updateDraft: updateDraft, deleteDraft: deleteDraft,
+		promoteTemp: promoteTemp, postFinal: postFinal, downgradeDraft: downgradeDraft,
+		voidEntry: voidEntry, listJournal: listJournal, getJournal: getJournal,
+		copyEntry: copyEntry, reverseEntry: reverseEntry,
+		templatesCRUD: templatesCRUD, expandTemplate: expandTemplate,
+		recurringCRUD: recurringCRUD, runDue: runDue,
+		aggregate:     aggregate,
+		fiscalYear:    fiscalYear,
+		closingEngine: closingEngine,
+		trialBalance:  trialBalance, generalLedger: generalLedger,
+		subsidiaryLedger: subsidiaryLedger, journalLedger: journalLedger,
+		balanceSheet: balanceSheet, profitLoss: profitLoss,
+		accountBrowse: accountBrowse, excelExport: excelExport,
+	}
+}
+
+func decode(r *http.Request, dst any) error {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		return apperror.ErrInvalidJSON.Wrap(err)
+	}
+	return nil
+}
+
+func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
+	if err != nil {
+		return uuid.Nil, apperror.ErrInvalidID
+	}
+	return id, nil
+}

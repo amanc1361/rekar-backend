@@ -1,0 +1,182 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/tenant/domain"
+)
+
+// postgresMemberRepo implements domain.MemberRepository
+type postgresMemberRepo struct{ db *pgxpool.Pool }
+
+func NewMemberRepo(db *pgxpool.Pool) domain.MemberRepository {
+	return &postgresMemberRepo{db: db}
+}
+
+func (r *postgresMemberRepo) GetMember(ctx context.Context, tenantID, userID uuid.UUID) (*domain.TenantMember, error) {
+	m := &domain.TenantMember{}
+	err := r.db.QueryRow(ctx, `
+		SELECT id, tenant_id, user_id, is_owner, is_active, joined_at
+		FROM tenant_users WHERE tenant_id=$1 AND user_id=$2`,
+		tenantID, userID,
+	).Scan(&m.ID, &m.TenantID, &m.UserID, &m.IsOwner, &m.IsActive, &m.JoinedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil // عضو نیست — nil, nil
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("get member: %w", err))
+	}
+	return m, nil
+}
+
+func (r *postgresMemberRepo) AddMember(ctx context.Context, tenantID, userID uuid.UUID) (*domain.TenantMember, error) {
+	m := &domain.TenantMember{}
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO tenant_users (tenant_id, user_id, is_owner)
+		VALUES ($1,$2,false)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET is_active=true
+		RETURNING id, tenant_id, user_id, is_owner, is_active, joined_at`,
+		tenantID, userID,
+	).Scan(&m.ID, &m.TenantID, &m.UserID, &m.IsOwner, &m.IsActive, &m.JoinedAt)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("add member: %w", err))
+	}
+	return m, nil
+}
+
+// LoadContextData — یک query بهینه: اطلاعات عضویت + ماژول‌ها + سال مالی + دسترسی‌ها
+func (r *postgresMemberRepo) LoadContextData(ctx context.Context, tenantID, userID uuid.UUID) (*domain.TenantContextData, error) {
+	data := &domain.TenantContextData{}
+	var fyID *uuid.UUID
+
+	err := r.db.QueryRow(ctx, `
+		SELECT
+			tu.id,
+			tu.is_owner,
+			tu.is_active,
+			COALESCE(ARRAY(
+				SELECT ts.module_code FROM tenant_subscriptions ts
+				WHERE ts.tenant_id = $1
+				  AND ts.is_active = true
+				  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+			), ARRAY[]::VARCHAR[]) AS active_modules,
+			(SELECT fy.id FROM fiscal_years fy
+			 WHERE fy.tenant_id = $1 AND fy.status = 'open'
+			 ORDER BY fy.start_date DESC LIMIT 1) AS fiscal_year_id,
+			CASE WHEN tu.is_owner THEN
+				ARRAY(SELECT code FROM permissions ORDER BY code)
+			ELSE
+				COALESCE(ARRAY(
+					SELECT DISTINCT p.code
+					FROM user_roles ur
+					JOIN role_permissions rp ON rp.role_id = ur.role_id
+					JOIN permissions p ON p.id = rp.permission_id
+					WHERE ur.tenant_user_id = tu.id
+
+					UNION
+
+					SELECT p.code
+					FROM user_permissions up2
+					JOIN permissions p ON p.id = up2.permission_id
+					WHERE up2.tenant_user_id = tu.id AND up2.granted = true
+
+					EXCEPT
+
+					SELECT p.code
+					FROM user_permissions up3
+					JOIN permissions p ON p.id = up3.permission_id
+					WHERE up3.tenant_user_id = tu.id AND up3.granted = false
+				), ARRAY[]::TEXT[])
+			END AS user_permissions
+		FROM tenant_users tu
+		WHERE tu.tenant_id = $1 AND tu.user_id = $2`,
+		tenantID, userID,
+	).Scan(
+		&data.MemberID,
+		&data.IsOwner,
+		&data.IsActive,
+		&data.ActiveModules,
+		&fyID,
+		&data.Permissions,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.ErrNotTenantMember
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("load context: %w", err))
+	}
+	data.FiscalYearID = fyID
+	return data, nil
+}
+
+// ListMembers لیست اعضا به همراه اطلاعات کاربر — با pagination
+func (r *postgresMemberRepo) ListMembers(ctx context.Context, tenantID uuid.UUID, page, perPage int) ([]*domain.TenantMemberWithUser, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
+	offset := (page - 1) * perPage
+
+	var total int64
+	err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM tenant_users WHERE tenant_id = $1`, tenantID,
+	).Scan(&total)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	rows, err := r.db.Query(ctx, `
+		SELECT
+			tu.id, tu.tenant_id, tu.user_id, tu.is_owner, tu.is_active, tu.joined_at,
+			u.full_name, u.phone, u.email, u.avatar_url
+		FROM tenant_users tu
+		JOIN users u ON u.id = tu.user_id
+		WHERE tu.tenant_id = $1
+		ORDER BY tu.is_owner DESC, tu.joined_at ASC
+		LIMIT $2 OFFSET $3`,
+		tenantID, perPage, offset,
+	)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	var list []*domain.TenantMemberWithUser
+	for rows.Next() {
+		m := &domain.TenantMemberWithUser{}
+		if err := rows.Scan(
+			&m.ID, &m.TenantID, &m.UserID, &m.IsOwner, &m.IsActive, &m.JoinedAt,
+			&m.FullName, &m.Phone, &m.Email, &m.AvatarURL,
+		); err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		list = append(list, m)
+	}
+	return list, total, nil
+}
+
+// RemoveMember غیرفعال کردن عضو — owner را نمی‌توان حذف کرد
+func (r *postgresMemberRepo) RemoveMember(ctx context.Context, tenantID, memberID uuid.UUID) error {
+	result, err := r.db.Exec(ctx, `
+		UPDATE tenant_users
+		SET is_active = false
+		WHERE id = $1 AND tenant_id = $2 AND is_owner = false`,
+		memberID, tenantID,
+	)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(fmt.Errorf("remove member: %w", err))
+	}
+	if result.RowsAffected() == 0 {
+		return apperror.ErrNotFound
+	}
+	return nil
+}

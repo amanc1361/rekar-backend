@@ -1,0 +1,130 @@
+package jwt
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/pkg/config"
+)
+
+type TokenType string
+
+const (
+	AccessToken  TokenType = "access"
+	RefreshToken TokenType = "refresh"
+)
+
+type Claims struct {
+	UserID    uuid.UUID `json:"uid"`
+	TokenType TokenType `json:"type"`
+	jwt.RegisteredClaims
+}
+
+type TokenPair struct {
+	AccessToken  string
+	RefreshToken string
+	ExpiresAt    int64
+}
+
+type Service struct {
+	secret        []byte
+	accessExpiry  time.Duration
+	refreshExpiry time.Duration
+}
+
+func NewService(cfg config.JWTConfig) *Service {
+	return &Service{
+		secret:        []byte(cfg.Secret),
+		accessExpiry:  cfg.AccessExpiry,
+		refreshExpiry: cfg.RefreshExpiry,
+	}
+}
+
+func (s *Service) GeneratePair(userID uuid.UUID) (*TokenPair, error) {
+	access, expiresAt, err := s.sign(userID, AccessToken, s.accessExpiry)
+	if err != nil {
+		return nil, fmt.Errorf("sign access token: %w", err)
+	}
+	refresh, _, err := s.sign(userID, RefreshToken, s.refreshExpiry)
+	if err != nil {
+		return nil, fmt.Errorf("sign refresh token: %w", err)
+	}
+	return &TokenPair{AccessToken: access, RefreshToken: refresh, ExpiresAt: expiresAt}, nil
+}
+
+func (s *Service) ValidateAccess(token string) (*Claims, error) {
+	return s.parse(token, AccessToken)
+}
+
+func (s *Service) ValidateRefresh(token string) (*Claims, error) {
+	return s.parse(token, RefreshToken)
+}
+
+func (s *Service) RefreshExpiry() time.Duration {
+	return s.refreshExpiry
+}
+
+func (s *Service) sign(userID uuid.UUID, t TokenType, expiry time.Duration) (string, int64, error) {
+	now := time.Now()
+	exp := now.Add(expiry)
+	claims := &Claims{
+		UserID:    userID,
+		TokenType: t,
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(exp),
+			Issuer:    "saas-accounting",
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString(s.secret)
+	return signed, exp.Unix(), err
+}
+
+func (s *Service) parse(tokenStr string, expected TokenType) (*Claims, error) {
+	token, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method")
+		}
+		return s.secret, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("invalid token: %w", err)
+	}
+	claims, ok := token.Claims.(*Claims)
+	if !ok || !token.Valid {
+		return nil, fmt.Errorf("invalid token claims")
+	}
+	if claims.TokenType != expected {
+		return nil, fmt.Errorf("wrong token type")
+	}
+	return claims, nil
+}
+
+// AccessTTL مدت اعتبار access token
+func (s *Service) AccessTTL() time.Duration { return s.accessExpiry }
+
+// RefreshTTL مدت اعتبار refresh token (alias for RefreshExpiry برای هم‌خوانی)
+func (s *Service) RefreshTTL() time.Duration { return s.refreshExpiry }
+
+// GenerateAccess فقط access token
+func (s *Service) GenerateAccess(userIDStr string) (string, error) {
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		return "", err
+	}
+	tok, _, err := s.sign(userID, AccessToken, s.accessExpiry)
+	return tok, err
+}
+
+// GenerateRefresh فقط refresh token
+func (s *Service) GenerateRefresh(userIDStr string) (string, error) {
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		return "", err
+	}
+	tok, _, err := s.sign(userID, RefreshToken, s.refreshExpiry)
+	return tok, err
+}

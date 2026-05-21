@@ -1,0 +1,98 @@
+package chart_of_accounts
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+//go:embed default_accounts.json
+var defaultAccountsJSON []byte
+
+type seedAccount struct {
+	Code         string   `json:"code"`
+	Name         string   `json:"name"`
+	Parent       string   `json:"parent"`
+	Type         string   `json:"type"`
+	Nature       string   `json:"nature"`
+	Postable     bool     `json:"postable"`
+	RequiredDims []string `json:"required_dims"`
+	Path         string   `json:"path"`
+	Level        int      `json:"level"`
+}
+
+// SeedDefaultUseCase ایجاد سرفصل‌های پیش‌فرض و dimension types برای شرکت جدید
+type SeedDefaultUseCase struct {
+	accounts       domain.AccountRepository
+	dimensionTypes domain.DimensionTypeRepository
+}
+
+func NewSeedDefaultUseCase(
+	accounts domain.AccountRepository,
+	dimensionTypes domain.DimensionTypeRepository,
+) *SeedDefaultUseCase {
+	return &SeedDefaultUseCase{accounts: accounts, dimensionTypes: dimensionTypes}
+}
+
+// Execute در یک transaction:
+//  1. ایجاد dimension types پیش‌فرض
+//  2. ایجاد ۲۱۲ سرفصل به ترتیب (parent قبل از child)
+func (uc *SeedDefaultUseCase) Execute(ctx context.Context, tenantID uuid.UUID) error {
+	// مرحله ۱
+	if err := uc.dimensionTypes.BulkCreateSystem(ctx, tenantID); err != nil {
+		return apperror.ErrInternal.Wrap(fmt.Errorf("seed dimension types: %w", err))
+	}
+
+	// مرحله ۲: parse
+	var seeds []seedAccount
+	if err := json.Unmarshal(defaultAccountsJSON, &seeds); err != nil {
+		return apperror.ErrInternal.Wrap(fmt.Errorf("parse default accounts: %w", err))
+	}
+
+	// چون JSON ترتیب topological دارد (parent قبل از child)،
+	// می‌توانیم به ترتیب insert کنیم و در طول insert از code به id map کنیم
+	codeToID := make(map[string]uuid.UUID, len(seeds))
+
+	for _, s := range seeds {
+		var parentID *uuid.UUID
+		if s.Parent != "" {
+			pid, ok := codeToID[s.Parent]
+			if !ok {
+				return apperror.ErrInternal.Wrap(
+					fmt.Errorf("parent code %s not found while seeding %s", s.Parent, s.Code))
+			}
+			parentID = &pid
+		}
+
+		input := &domain.CreateAccountInput{
+			TenantID:           tenantID,
+			ParentID:           parentID,
+			Code:               s.Code,
+			Name:               s.Name,
+			AccountType:        domain.AccountType(s.Type),
+			Nature:             domain.AccountNature(s.Nature),
+			IsPostable:         s.Postable,
+			IsSystem:           false,
+			RequiredDimensions: s.RequiredDims,
+			AllowedDimensions:  []string{},
+			CurrencyCode:       "IRR",
+		}
+		if input.RequiredDimensions == nil {
+			input.RequiredDimensions = []string{}
+		}
+
+		created, err := uc.accounts.Create(ctx, input)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(
+				fmt.Errorf("create account %s: %w", s.Code, err))
+		}
+		codeToID[s.Code] = created.ID
+	}
+
+	return nil
+}

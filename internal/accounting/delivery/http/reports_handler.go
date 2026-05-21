@@ -1,0 +1,293 @@
+package http
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/reports"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+)
+
+// parseReportFilter از query parameters
+func parseReportFilter(r *http.Request, tenantID uuid.UUID) (domain.ReportFilter, error) {
+	q := r.URL.Query()
+
+	fyStr := q.Get("fiscal_year_id")
+	fyID, err := uuid.Parse(fyStr)
+	if err != nil {
+		return domain.ReportFilter{}, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400)
+	}
+
+	filter := domain.ReportFilter{
+		TenantID:        tenantID,
+		FiscalYearID:    fyID,
+		IncludeNonFinal: q.Get("include_non_final") == "true",
+	}
+
+	if v := q.Get("from_date"); v != "" {
+		t, err := time.Parse("2006-01-02", v)
+		if err != nil {
+			return filter, apperror.New("INVALID_DATE", "invalid from_date", 400)
+		}
+		filter.FromDate = &t
+	}
+	if v := q.Get("to_date"); v != "" {
+		t, err := time.Parse("2006-01-02", v)
+		if err != nil {
+			return filter, apperror.New("INVALID_DATE", "invalid to_date", 400)
+		}
+		filter.ToDate = &t
+	}
+	return filter, nil
+}
+
+// TrialBalance GET /accounting/reports/trial-balance
+func (h *Handler) TrialBalanceReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	report, err := h.trialBalance.Execute(r.Context(), filter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	// خروجی Excel
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportTrialBalance(report)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		writeExcel(w, "trial-balance.xlsx", buf.Bytes())
+		return
+	}
+
+	response.OK(w, dto.ToTrialBalanceResponse(report))
+}
+
+// GeneralLedger GET /accounting/reports/general-ledger/:accountId
+func (h *Handler) GeneralLedgerReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	accountID, err := uuid.Parse(chi.URLParam(r, "accountId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	report, err := h.generalLedger.Execute(r.Context(), filter, accountID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportGeneralLedger(report)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		filename := fmt.Sprintf("general-ledger-%s.xlsx", report.AccountCode)
+		writeExcel(w, filename, buf.Bytes())
+		return
+	}
+
+	response.OK(w, dto.ToGLResponse(report))
+}
+
+// SubsidiaryLedger GET /accounting/reports/subsidiary-ledger/:accountId/:dimensionTypeId
+func (h *Handler) SubsidiaryLedgerReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	accountID, err := uuid.Parse(chi.URLParam(r, "accountId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	dimID, err := uuid.Parse(chi.URLParam(r, "dimensionTypeId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	report, err := h.subsidiaryLedger.Execute(r.Context(), filter, accountID, dimID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToSLResponse(report))
+}
+
+// JournalLedger GET /accounting/reports/journal-ledger
+func (h *Handler) JournalLedgerReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	rows, err := h.journalLedger.Execute(r.Context(), filter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToJournalLedgerRows(rows))
+}
+
+// BalanceSheet GET /accounting/reports/balance-sheet
+func (h *Handler) BalanceSheetReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+
+	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		return
+	}
+	asOfStr := q.Get("as_of_date")
+	if asOfStr == "" {
+		response.Error(w, apperror.New("MISSING_DATE", "as_of_date is required", 400))
+		return
+	}
+	asOfDate, err := time.Parse("2006-01-02", asOfStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "invalid as_of_date", 400))
+		return
+	}
+	includeNonFinal := q.Get("include_non_final") == "true"
+
+	report, err := h.balanceSheet.Execute(r.Context(), tenantID, fyID, asOfDate, includeNonFinal)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if q.Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportBalanceSheet(report)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		writeExcel(w, "balance-sheet.xlsx", buf.Bytes())
+		return
+	}
+
+	response.OK(w, dto.ToBalanceSheetResponse(report))
+}
+
+// ProfitLoss GET /accounting/reports/profit-loss
+func (h *Handler) ProfitLossReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+
+	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		return
+	}
+	fromStr, toStr := q.Get("from_date"), q.Get("to_date")
+	if fromStr == "" || toStr == "" {
+		response.Error(w, apperror.New("MISSING_DATE", "from_date and to_date are required", 400))
+		return
+	}
+	from, err := time.Parse("2006-01-02", fromStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		return
+	}
+	to, err := time.Parse("2006-01-02", toStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		return
+	}
+	includeNonFinal := q.Get("include_non_final") == "true"
+
+	report, err := h.profitLoss.Execute(r.Context(), tenantID, fyID, from, to, includeNonFinal)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if q.Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportPnL(report)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		writeExcel(w, "profit-loss.xlsx", buf.Bytes())
+		return
+	}
+
+	response.OK(w, dto.ToPnLResponse(report))
+}
+
+// AccountBrowse GET /accounting/reports/account-browse
+func (h *Handler) AccountBrowseReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	nodes, err := h.accountBrowse.Execute(r.Context(), filter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	// تبدیل به DTO
+	result := make([]*dto.AccountBrowseNodeDTO, 0, len(nodes))
+	for _, n := range nodes {
+		result = append(result, convertBrowseNode(n))
+	}
+	response.OK(w, result)
+}
+
+// convertBrowseNode تبدیل
+func convertBrowseNode(node *reports.BrowseNode) *dto.AccountBrowseNodeDTO {
+	row := node.AccountBrowseRow
+	d := &dto.AccountBrowseNodeDTO{
+		AccountID: row.AccountID, AccountCode: row.AccountCode,
+		AccountName: row.AccountName, AccountType: string(row.AccountType),
+		Level:    row.Level, ParentID: row.ParentID,
+		OpeningDebit:  row.OpeningDebit.String(),
+		OpeningCredit: row.OpeningCredit.String(),
+		PeriodDebit:   row.PeriodDebit.String(),
+		PeriodCredit:  row.PeriodCredit.String(),
+		ClosingDebit:  row.ClosingDebit.String(),
+		ClosingCredit: row.ClosingCredit.String(),
+		NetBalance:    row.NetBalance.String(),
+		Children:      []*dto.AccountBrowseNodeDTO{},
+	}
+	for _, c := range node.Children {
+		d.Children = append(d.Children, convertBrowseNode(c))
+	}
+	return d
+}
+
+// writeExcel headers + body
+func writeExcel(w http.ResponseWriter, filename string, body []byte) {
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(body)
+}

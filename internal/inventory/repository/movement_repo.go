@@ -1,0 +1,129 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
+)
+
+type movementRepo struct{ db *pgxpool.Pool }
+
+func NewMovementRepo(db *pgxpool.Pool) domain.MovementRepository {
+	return &movementRepo{db: db}
+}
+
+func (r *movementRepo) Create(ctx context.Context, m *domain.StockMovement) error {
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO stock_movements
+		  (tenant_id, document_id, document_line_id, movement_type, movement_date,
+		   product_id, warehouse_id, quantity, unit_cost, total_cost,
+		   balance_after_qty, balance_after_value, avg_cost_after)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		RETURNING id`,
+		m.TenantID, m.DocumentID, m.DocumentLineID, m.MovementType, m.MovementDate,
+		m.ProductID, m.WarehouseID, m.Quantity, m.UnitCost, m.TotalCost,
+		m.BalanceAfterQty, m.BalanceAfterValue, m.AvgCostAfter,
+	).Scan(&m.ID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *movementRepo) ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*domain.StockMovement, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
+		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       balance_after_qty, balance_after_value, avg_cost_after, created_at
+		FROM stock_movements WHERE document_id = $1 ORDER BY created_at`,
+		documentID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	return scanMovements(rows)
+}
+
+func (r *movementRepo) Kardex(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, from, to *time.Time) ([]*domain.StockMovement, error) {
+	query := `
+		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
+		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       balance_after_qty, balance_after_value, avg_cost_after, created_at
+		FROM stock_movements
+		WHERE tenant_id = $1 AND product_id = $2`
+	args := []any{tenantID, productID}
+	i := 3
+	if warehouseID != nil {
+		query += fmt.Sprintf(" AND warehouse_id = $%d", i)
+		args = append(args, *warehouseID)
+		i++
+	}
+	if from != nil {
+		query += fmt.Sprintf(" AND movement_date >= $%d", i)
+		args = append(args, *from)
+		i++
+	}
+	if to != nil {
+		query += fmt.Sprintf(" AND movement_date <= $%d", i)
+		args = append(args, *to)
+		i++
+	}
+	query += " ORDER BY movement_date, created_at"
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	return scanMovements(rows)
+}
+
+func (r *movementRepo) DeleteByDocument(ctx context.Context, documentID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM stock_movements WHERE document_id = $1`, documentID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// helper
+type rowsScanner interface {
+	Next() bool
+	Scan(dest ...any) error
+}
+
+// UpdateBalance — به‌روزرسانی snapshot روی یک movement
+func (r *movementRepo) UpdateBalance(
+	ctx context.Context, movementID uuid.UUID,
+	qty, value, avgCost decimal.Decimal,
+) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE stock_movements
+		SET balance_after_qty = $1, balance_after_value = $2, avg_cost_after = $3
+		WHERE id = $4`,
+		qty, value, avgCost, movementID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func scanMovements(rows rowsScanner) ([]*domain.StockMovement, error) {
+	result := []*domain.StockMovement{}
+	for rows.Next() {
+		m := &domain.StockMovement{}
+		err := rows.Scan(&m.ID, &m.TenantID, &m.DocumentID, &m.DocumentLineID, &m.MovementType,
+			&m.MovementDate, &m.ProductID, &m.WarehouseID, &m.Quantity, &m.UnitCost, &m.TotalCost,
+			&m.BalanceAfterQty, &m.BalanceAfterValue, &m.AvgCostAfter, &m.CreatedAt)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		result = append(result, m)
+	}
+	return result, nil
+}

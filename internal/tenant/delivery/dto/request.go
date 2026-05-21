@@ -1,0 +1,35 @@
+package dto
+
+type CreateTenantRequest struct {
+	Name             string `json:"name"               validate:"required,min=2,max=200"`
+	LegalName        string `json:"legal_name"         validate:"omitempty,max=200"`
+	NationalID       string `json:"national_id"        validate:"omitempty,max=20"`
+	TaxID            string `json:"tax_id"             validate:"omitempty,max=20"`
+	BaseCurrencyCode string `json:"base_currency_code" validate:"required,len=3"`
+	FiscalYearStart  int16  `json:"fiscal_year_start"  validate:"required,min=1,max=12"`
+	DateFormat       string `json:"date_format"        validate:"required,oneof=jalali gregorian"`
+	Language         string `json:"language"           validate:"required,oneof=fa en"`
+	Timezone         string `json:"timezone"           validate:"required"`
+}
+
+type UpdateSettingsRequest struct {
+	BaseCurrencyCode *string `json:"base_currency_code" validate:"omitempty,len=3"`
+	FiscalYearStart  *int16  `json:"fiscal_year_start"  validate:"omitempty,min=1,max=12"`
+	DateFormat       *string `json:"date_format"        validate:"omitempty,oneof=jalali gregorian"`
+	Language         *string `json:"language"           validate:"omitempty,oneof=fa en"`
+	Timezone         *string `json:"timezone"           validate:"omitempty"`
+	DecimalPlaces    *int16  `json:"decimal_places"     validate:"omitempty,min=0,max=4"`
+}
+
+type CreateFiscalYearRequest struct {
+	Name      string `json:"name"       validate:"required,min=2,max=100"`
+	StartDate string `json:"start_date" validate:"required"`
+	EndDate   string `json:"end_date"   validate:"required"`
+}
+
+// InviteUserRequest — می‌توان عضو را با phone یا email دعوت کرد
+// حداقل یکی از این دو باید باشد
+type InviteUserRequest struct {
+	Phone string `json:"phone,omitempty" validate:"omitempty,iran_mobile"`
+	Email string `json:"email,omitempty" validate:"omitempty,email"`
+}

@@ -1,0 +1,107 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// AccountType نوع حساب — تعیین می‌کند در کدام صورت مالی نمایش یابد
+type AccountType string
+
+const (
+	AccountTypeAsset         AccountType = "asset"
+	AccountTypeLiability     AccountType = "liability"
+	AccountTypeEquity        AccountType = "equity"
+	AccountTypeRevenue       AccountType = "revenue"
+	AccountTypeExpense       AccountType = "expense"
+	AccountTypeContraAsset   AccountType = "contra_asset"
+	AccountTypeContraRevenue AccountType = "contra_revenue"
+)
+
+// AccountNature ماهیت طبیعی حساب
+type AccountNature string
+
+const (
+	NatureDebit  AccountNature = "debit"
+	NatureCredit AccountNature = "credit"
+)
+
+// IsBalanceSheet آیا این نوع حساب در ترازنامه است (دائمی)
+func (t AccountType) IsBalanceSheet() bool {
+	switch t {
+	case AccountTypeAsset, AccountTypeLiability, AccountTypeEquity, AccountTypeContraAsset:
+		return true
+	}
+	return false
+}
+
+// IsIncomeStatement آیا این نوع حساب در سود و زیان است (موقت)
+func (t AccountType) IsIncomeStatement() bool {
+	return !t.IsBalanceSheet()
+}
+
+// LedgerAccount سرفصل حسابداری — ساختار درختی نامحدود
+type LedgerAccount struct {
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	ParentID            *uuid.UUID
+	Code                string
+	Name                string
+	Description         string
+	AccountType         AccountType
+	Nature              AccountNature
+	Level               int
+	Path                string
+	IsPostable          bool
+	IsSystem            bool
+	IsActive            bool
+	RequiredDimensions  []string
+	AllowedDimensions   []string
+	CurrencyCode        string
+	Metadata            map[string]any
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// CanBeChildOf آیا این حساب می‌تواند فرزند parent باشد
+func (a *LedgerAccount) CanBeChildOf(parent *LedgerAccount) bool {
+	if parent == nil {
+		return a.Level == 0
+	}
+	if a.AccountType == parent.AccountType {
+		return true
+	}
+	if parent.AccountType == AccountTypeAsset && a.AccountType == AccountTypeContraAsset {
+		return true
+	}
+	if parent.AccountType == AccountTypeRevenue && a.AccountType == AccountTypeContraRevenue {
+		return true
+	}
+	return false
+}
+
+// CreateAccountInput ورودی ایجاد سرفصل
+type CreateAccountInput struct {
+	TenantID            uuid.UUID
+	ParentID            *uuid.UUID
+	Code                string
+	Name                string
+	Description         string
+	AccountType         AccountType
+	Nature              AccountNature
+	IsPostable          bool
+	IsSystem            bool
+	RequiredDimensions  []string
+	AllowedDimensions   []string
+	CurrencyCode        string
+}
+
+// UpdateAccountInput
+type UpdateAccountInput struct {
+	Name                string
+	Description         string
+	IsActive            bool
+	RequiredDimensions  []string
+	AllowedDimensions   []string
+}
