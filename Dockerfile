@@ -1,24 +1,30 @@
-# ─── Build stage ────────────────────────────────────────────────────
-FROM golang:1.25.5-alpine AS builder
+ARG GO_VERSION=1.25.5
+ARG ALPINE_VERSION=3.20
+ARG GOPROXY=https://proxy.golang.org|https://goproxy.io|https://goproxy.cn|direct
 
-WORKDIR /build
+# Build stage
+FROM golang:${GO_VERSION} AS builder
 
-# نصب dependencies سیستمی
-RUN apk add --no-cache ca-certificates git
+WORKDIR /src
 
-# دانلود dependencies
+ARG GOPROXY
+ENV GOPROXY=${GOPROXY}
+
 COPY go.mod go.sum ./
 RUN go mod download
 
-# کپی سورس و build
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build \
-    -ldflags="-w -s" \
-    -o /build/server \
-    ./cmd/server/main.go
+COPY main.go ./
+COPY internal ./internal
+COPY pkg ./pkg
 
-# ─── Runtime stage ──────────────────────────────────────────────────
-FROM alpine:3.20
+RUN CGO_ENABLED=0 GOOS=linux go build \
+      -trimpath \
+      -ldflags="-w -s" \
+      -o /out/server \
+      .
+
+# Runtime stage
+FROM alpine:${ALPINE_VERSION}
 
 RUN apk add --no-cache ca-certificates tzdata && \
     cp /usr/share/zoneinfo/Asia/Tehran /etc/localtime && \
@@ -27,8 +33,8 @@ RUN apk add --no-cache ca-certificates tzdata && \
 
 WORKDIR /app
 
-COPY --from=builder /build/server /app/server
-COPY --from=builder /build/migrations /app/migrations
+COPY --from=builder /out/server /app/server
+COPY migrations ./migrations
 
 USER app
 

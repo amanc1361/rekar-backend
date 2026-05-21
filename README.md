@@ -107,7 +107,7 @@ delivery -> usecase -> domain <- repository
 
 ```text
 .
-├── cmd/server/             # نقطه شروع برنامه
+├── main.go                 # نقطه شروع برنامه
 ├── internal/
 │   ├── accounting/         # حسابداری، سند، سال مالی، گزارش‌ها
 │   ├── auth/               # ثبت‌نام، ورود، OTP، فراموشی رمز

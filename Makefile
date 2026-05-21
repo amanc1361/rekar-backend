@@ -41,10 +41,10 @@ help: ## نمایش راهنما
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 run: ## اجرای سرور به صورت local (نیاز به docker-up و migrate-up)
-	@DB_HOST=$(DB_HOST_RESOLVED) REDIS_HOST=$(REDIS_HOST_RESOLVED) go run ./cmd/server/main.go
+	@DB_HOST=$(DB_HOST_RESOLVED) REDIS_HOST=$(REDIS_HOST_RESOLVED) go run .
 
 build: ## build باینری
-	go build -o $(BINARY) ./cmd/server/main.go
+	go build -o $(BINARY) .
 
 tidy: ## مرتب کردن go.mod
 	go mod tidy

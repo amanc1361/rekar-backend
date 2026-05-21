@@ -8,6 +8,7 @@
 /bin/
 /build/
 /dist/
+/backend
 *.exe
 *.exe~
 *.dll
