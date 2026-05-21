@@ -1,400 +1,707 @@
-# رکار — بکند نرم‌افزار حسابداری SaaS
+# Rekar Backend
 
-> نسخه `1.2.0` — Auth با OTP موبایل + Tenant + RBAC
+بک‌اند **رکار**، یک سامانه حسابداری و عملیات تجاری SaaS چندمستاجره است که با Go، PostgreSQL و Redis توسعه داده شده است.
 
-سیستم حسابداری چند-شرکته (multi-tenant) با Go، PostgreSQL، Redis. معماری Clean Architecture، احراز هویت با OTP پیامکی (sms.ir)، و سیستم نقش/دسترسی کامل.
+این پروژه برای مدیریت شرکت‌های مختلف در یک بستر مشترک طراحی شده و ماژول‌های احراز هویت، مدیریت مستاجر، کنترل دسترسی، حسابداری، انبار، فروش، خرید و خزانه‌داری را پوشش می‌دهد.
 
 ---
 
 ## فهرست
 
+- [معرفی](#معرفی)
+- [قابلیت‌ها](#قابلیت‌ها)
 - [معماری](#معماری)
-- [ماژول‌ها](#ماژول‌ها)
-- [Quick Start](#quick-start)
-- [فلو ثبت‌نام](#فلو-ثبت‌نام)
-- [API کامل](#api-کامل)
-- [SMS و OTP](#sms-و-otp)
-- [نقش‌های پیش‌فرض](#نقش‌های-پیش‌فرض)
-- [Deploy روی سرور](#deploy-روی-سرور)
-- [Tech Stack](#tech-stack)
+- [تکنولوژی‌ها](#تکنولوژی‌ها)
+- [ساختار پروژه](#ساختار-پروژه)
+- [پیش‌نیازها](#پیشنیازها)
+- [تنظیمات](#تنظیمات)
+- [راه‌اندازی سریع](#راهاندازی-سریع)
+- [Docker](#docker)
+- [Migrationها](#migrationها)
+- [مسیرهای API](#مسیرهای-api)
+- [فرآیند احراز هویت](#فرآیند-احراز-هویت)
+- [کنترل دسترسی](#کنترل-دسترسی)
+- [دستورهای Make](#دستورهای-make)
+- [نکات Production](#نکات-production)
+
+---
+
+## معرفی
+
+Rekar Backend لایه API سامانه رکار است. این سرویس با رویکرد modular و Clean Architecture پیاده‌سازی شده و برای سناریوهای مالی چندشرکته، کنترل دسترسی دقیق، ثبت رویدادهای مالی و عملیات روزمره کسب‌وکار طراحی شده است.
+
+آدرس پایه API:
+
+```text
+/api/v1
+```
+
+بررسی سلامت سرویس:
+
+```text
+GET /api/v1/health
+```
+
+---
+
+## قابلیت‌ها
+
+- مدیریت چند شرکت یا tenant در یک سیستم واحد
+- ثبت‌نام phone-first با OTP
+- احراز هویت JWT با access token و refresh token
+- نگهداری OTP، refresh token و blacklist خروج در Redis
+- RBAC با نقش‌ها و دسترسی‌های tenant-scoped
+- نقشه حساب، اسناد حسابداری، سال مالی، بستن سال مالی و گزارش‌های مالی
+- مدیریت کالا، دسته‌بندی، انبار، موجودی، اسناد انبار و گزارش‌های انبار
+- مدیریت مشتری، اسناد فروش، دریافت‌ها، صورتحساب و گزارش‌های فروش
+- مدیریت تامین‌کننده، اسناد خرید، پرداخت‌ها، صورتحساب و گزارش‌های خرید
+- خزانه‌داری شامل صندوق، بانک، چک، انتقال، تراکنش، مغایرت‌گیری و صورتحساب بانکی
+- Migrationهای PostgreSQL برای schema و داده‌های اولیه
+- راه‌اندازی محلی و production با Docker Compose
 
 ---
 
 ## معماری
 
-پیاده‌سازی Clean Architecture. هر ماژول چهار لایه دارد:
+پروژه بر اساس اصول Clean Architecture سازمان‌دهی شده است. هر ماژول تجاری، لایه‌های domain، usecase، repository و delivery خودش را دارد.
 
-```
+```text
 internal/<module>/
-├── domain/       # entity + repository interfaces — صفر وابستگی خارجی
-├── usecase/      # business logic — یک فایل = یک use case
-├── repository/   # پیاده‌سازی domain interfaces (postgres / redis)
+├── domain/       # entityها و interfaceهای repository
+├── usecase/      # منطق کسب‌وکار و workflowها
+├── repository/   # پیاده‌سازی PostgreSQL / Redis
 └── delivery/
-    ├── http/     # handler + routes
-    └── dto/      # request + response models
+    ├── http/     # handlerها و routeها
+    └── dto/      # مدل‌های request و response
 ```
 
-**اصل وابستگی:** فقط از بیرون به داخل. `delivery → usecase → domain ← repository`.
-دامنه (`domain`) به هیچ پکیج بیرونی وابسته نیست.
+جهت وابستگی:
+
+```text
+delivery -> usecase -> domain <- repository
+```
+
+لایه `domain` به HTTP، دیتابیس، Redis، frameworkها و سرویس‌های خارجی وابسته نیست.
 
 ---
 
-## ماژول‌ها
+## تکنولوژی‌ها
 
-| ماژول    | وضعیت     | توضیح                                                |
-|----------|-----------|------------------------------------------------------|
-| `auth`   | ✅ کامل   | register با OTP، verify، login، refresh، change-pwd  |
-| `tenant` | ✅ کامل   | create (verified-only)، settings، fiscal-year، invite |
-| `rbac`   | ✅ کامل   | roles، permissions، member-roles                     |
-| `acc`    | ⏳ بعدی   | حسابداری — نقشه حساب، سند، دفتر کل                  |
+- Go `1.25.5`
+- PostgreSQL `16`
+- Redis `7`
+- `chi` برای routing
+- `pgx/v5` برای اتصال به PostgreSQL
+- `go-redis/v9` برای اتصال به Redis
+- `zap` برای structured logging
+- `validator/v10` برای validation
+- `jwt/v5` برای مدیریت JWT
+- `bcrypt` برای hash کردن رمز عبور
+- `shopspring/decimal` برای محاسبات مالی دقیق
+- `excelize` برای workflowهای مرتبط با فایل Excel
+- Docker و Docker Compose
 
 ---
 
-## Quick Start
+## ساختار پروژه
 
-### Local Development
+```text
+.
+├── cmd/server/             # نقطه شروع برنامه
+├── internal/
+│   ├── accounting/         # حسابداری، سند، سال مالی، گزارش‌ها
+│   ├── auth/               # ثبت‌نام، ورود، OTP، فراموشی رمز
+│   ├── container/          # wiring وابستگی‌ها
+│   ├── inventory/          # کالا، انبار، موجودی، اسناد انبار
+│   ├── purchases/          # تامین‌کنندگان، خرید، پرداخت، گزارش‌ها
+│   ├── rbac/               # نقش‌ها، دسترسی‌ها، مجوز اعضا
+│   ├── router/             # ثبت routeها و middlewareها
+│   ├── sales/              # مشتریان، فروش، دریافت، گزارش‌ها
+│   ├── shared/             # خطاها، middlewareها، response مشترک
+│   ├── tenant/             # شرکت‌ها، اعضا، سال مالی
+│   └── treasury/           # بانک، صندوق، چک، تراکنش، مغایرت‌گیری
+├── migrations/sql/         # migrationهای دیتابیس
+├── pkg/
+│   ├── config/             # بارگذاری تنظیمات
+│   ├── database/           # کلاینت PostgreSQL و Redis
+│   ├── jwt/                # سرویس JWT
+│   ├── logger/             # تنظیم logger
+│   ├── sms/                # providerهای پیامک
+│   └── utils/              # ابزارهای عمومی
+├── Dockerfile
+├── docker-compose.yml
+├── Makefile
+├── go.mod
+└── go.sum
+```
+
+---
+
+## پیش‌نیازها
+
+برای توسعه محلی به موارد زیر نیاز دارید:
+
+- Go `1.25+`
+- Docker و Docker Compose
+- `make`
+- ابزار `golang-migrate`
+
+نصب `golang-migrate`:
 
 ```bash
-# ۱. کپی env
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+```
+
+---
+
+## تنظیمات
+
+برنامه تنظیمات را از environment variableها می‌خواند و در محیط توسعه فایل `.env` را هم به صورت خودکار load می‌کند.
+
+اگر فایل نمونه دارید:
+
+```bash
 cp .env.example .env
-# ⚠️ JWT_SECRET را عوض کنید
+```
 
-# ۲. اجرای postgres + redis
+در غیر این صورت یک فایل `.env` بسازید:
+
+```env
+APP_ENV=development
+APP_PORT=8080
+APP_NAME=rekar
+APP_VERSION=1.0.0
+
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=postgres
+DB_NAME=rekar
+DB_SSLMODE=disable
+DB_MAX_CONNS=25
+DB_MIN_CONNS=5
+DB_CONN_MAX_LIFETIME=5m
+
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=
+REDIS_DB=0
+
+JWT_SECRET=change-me-to-a-long-random-secret
+JWT_ACCESS_EXPIRY=15m
+JWT_REFRESH_EXPIRY=168h
+
+LOG_LEVEL=info
+LOG_FORMAT=console
+
+CORS_ALLOWED_ORIGINS=http://localhost:3000
+
+SMS_PROVIDER=mock
+SMS_API_KEY=
+SMS_TEMPLATE_ID=0
+SMS_PARAM_NAME=Code
+
+OTP_CODE_TTL=2m
+OTP_RESEND_COOLDOWN=60s
+OTP_HOURLY_LIMIT=5
+```
+
+نکات مهم:
+
+- مقدار `JWT_SECRET` باید طولانی، تصادفی و محرمانه باشد.
+- مقدار `DB_PASSWORD` در production نباید مقدار پیش‌فرض باشد.
+- مقدار `CORS_ALLOWED_ORIGINS` باید دامنه واقعی frontend باشد.
+- اگر `SMS_PROVIDER=smsir` باشد، مقدارهای `SMS_API_KEY` و `SMS_TEMPLATE_ID` الزامی هستند.
+
+---
+
+## راه‌اندازی سریع
+
+اجرای PostgreSQL و Redis:
+
+```bash
 make docker-up
+```
 
-# ۳. اجرای migration ها
+اجرای migrationها:
+
+```bash
 make migrate-up
+```
 
-# ۴. اجرای سرور
+اجرای سرور:
+
+```bash
 make run
 ```
 
-سرور روی `http://localhost:8080` بالا می‌آید. در dev از `SMS_PROVIDER=mock` استفاده می‌شود — کد OTP در لاگ چاپ می‌شود:
+آدرس API:
 
-```
-INFO  📱 [MOCK SMS] OTP sent  mobile=09120000000  code=482910
-```
-
----
-
-## فلو ثبت‌نام
-
-سیستم phone-first است: موبایل اجباری، ایمیل اختیاری.
-
-```
-1. POST /auth/register {phone, password, full_name, email?}
-   ↓ کاربر ساخته می‌شود (is_verified=false)
-   ↓ OTP به موبایل ارسال می‌شود
-   ← پاسخ: { user_id, otp_expires_in_sec, resend_cooldown_sec }
-   ❌ توکن صادر نمی‌شود
-
-2. POST /auth/verify-otp {phone, code}
-   ↓ کد چک می‌شود (constant-time compare)
-   ↓ is_verified=true، phone_verified_at=NOW()
-   ← پاسخ: { access_token, refresh_token, user }
-
-3. ← کاربر می‌تواند tenant بسازد ✅
+```text
+http://localhost:8080/api/v1
 ```
 
-اگر OTP فراموش شد، `POST /auth/resend-otp {phone}` (با cooldown ۶۰ ثانیه و حداکثر ۵ بار در ساعت).
-
----
-
-## API کامل
-
-تمام endpoint ها زیر `/api/v1` هستند.
-
-### Auth — Public
-
-| Method | Path | Body | توضیح |
-|--------|------|------|-------|
-| `POST` | `/auth/register` | `{phone, password, full_name, email?}` | ثبت‌نام، OTP می‌فرستد |
-| `POST` | `/auth/verify-otp` | `{phone, code}` | تایید OTP و دریافت توکن |
-| `POST` | `/auth/resend-otp` | `{phone}` | ارسال مجدد با rate limit |
-| `POST` | `/auth/login` | `{phone, password}` | ورود — اگر verify نشده، 403 |
-| `POST` | `/auth/refresh` | `{refresh_token}` | تجدید توکن |
-| `POST` | `/auth/forgot-password` | `{phone}` | درخواست reset، OTP می‌فرستد |
-| `POST` | `/auth/forgot-password/verify` | `{phone, code}` | تایید OTP و دریافت reset_token |
-| `POST` | `/auth/reset-password` | `{reset_token, new_password}` | تغییر رمز با reset_token |
-
-### Auth — Protected (نیاز به `Authorization: Bearer <token>`)
-
-| Method | Path | توضیح |
-|--------|------|-------|
-| `GET` | `/auth/me` | اطلاعات کاربر |
-| `POST` | `/auth/logout` | خروج (blacklist توکن) |
-| `PUT` | `/auth/change-password` | تغییر رمز |
-
-### Tenant — نیاز به Auth (و Verified برای create)
-
-| Method | Path | توضیح |
-|--------|------|-------|
-| `POST` | `/tenants` | ⚠️ نیاز به موبایل verified — ایجاد شرکت، کاربر سازنده owner می‌شود |
-| `GET` | `/tenants` | لیست شرکت‌های کاربر |
-| `GET` | `/tenants/{id}` | جزئیات شرکت + سال مالی فعال |
-| `PUT` | `/tenants/{id}/settings` | به‌روزرسانی تنظیمات (currency، language، …) |
-| `POST` | `/tenants/{id}/fiscal-years` | ایجاد سال مالی |
-| `GET` | `/tenants/{id}/fiscal-years` | لیست سال‌های مالی |
-| `POST` | `/tenants/{id}/fiscal-years/{fyID}/close` | بستن سال مالی |
-| `POST` | `/tenants/{id}/members/invite` | دعوت کاربر با ایمیل |
-| `GET` | `/tenants/{id}/members` | لیست اعضا (paginated) |
-| `DELETE` | `/tenants/{id}/members/{memberID}` | حذف عضو (فقط owner) |
-
-### RBAC — نیاز به Auth + Tenant header
-
-| Method | Path | توضیح |
-|--------|------|-------|
-| `GET` | `/permissions?module=ACC` | لیست همه دسترسی‌ها (با فیلتر ماژول) |
-| `GET` | `/tenants/{id}/roles` | لیست نقش‌های شرکت (system + custom) |
-| `POST` | `/tenants/{id}/roles` | ایجاد نقش جدید |
-| `GET` | `/tenants/{id}/roles/{roleID}` | جزئیات نقش + permissions |
-| `DELETE` | `/tenants/{id}/roles/{roleID}` | حذف نقش (فقط custom) |
-| `PUT` | `/tenants/{id}/roles/{roleID}/permissions` | تنظیم permissions نقش |
-| `GET` | `/tenants/{id}/members/{memberID}/roles` | نقش‌ها + دسترسی‌های عضو |
-| `PUT` | `/tenants/{id}/members/{memberID}/roles` | اختصاص نقش به عضو |
-
-### Headers مهم
-- `Authorization: Bearer <access_token>` — برای endpoint های protected
-- `X-Tenant-ID: <uuid>` — برای endpoint های tenant-scoped (tenant + RBAC)
-
-### ساختار Response
-
-```json
-// موفق
-{
-  "success": true,
-  "data": { ... },
-  "meta": { "page": 1, "per_page": 20, "total": 100 }
-}
-
-// خطا
-{
-  "success": false,
-  "error": {
-    "code": "PHONE_NOT_VERIFIED",
-    "message": "phone number not verified — please verify with OTP first"
-  }
-}
-```
-
----
-
-## SMS و OTP
-
-### Provider انتخابی
-
-| Provider | کاربرد |
-|----------|--------|
-| `mock` | برای dev — کد را در لاگ چاپ می‌کند، SMS واقعی نمی‌فرستد |
-| `smsir` | برای production — استفاده از API.sms.ir |
-
-### راه‌اندازی sms.ir
-
-1. در [panel.sms.ir](https://panel.sms.ir) ثبت‌نام کنید
-2. یک خط سرویسی فعال کنید (هزینه شارژ)
-3. در «وب‌سرویس > سرویس API»، کلید API را بگیرید (`SMS_API_KEY`)
-4. در «ارسال سریع > قالب»، قالب OTP بسازید با متن:
-   ```
-   کد تایید رکار: %Code%
-   از این کد برای ورود به حساب خود استفاده کنید.
-   ```
-5. شناسه قالب را در `SMS_TEMPLATE_ID` و کلید API را در `SMS_API_KEY` قرار دهید
-6. در `.env`:
-   ```
-   SMS_PROVIDER=smsir
-   SMS_API_KEY=<your-api-key>
-   SMS_TEMPLATE_ID=<your-template-id>
-   SMS_PARAM_NAME=Code
-   ```
-
-### تنظیمات OTP
-
-| متغیر | پیش‌فرض | توضیح |
-|-------|---------|-------|
-| `OTP_CODE_TTL` | `2m` | اعتبار کد |
-| `OTP_RESEND_COOLDOWN` | `60s` | فاصله بین درخواست‌های ارسال |
-| `OTP_HOURLY_LIMIT` | `5` | حداکثر OTP در ساعت برای هر شماره |
-
-### امنیت
-
-- **constant-time compare** برای جلوگیری از timing attack
-- **rate limit چندلایه:** cooldown 60s + hourly limit + max 5 attempts
-- **enumeration protection:** `resend-otp` برای شماره ناموجود همان پاسخ موفق می‌دهد
-- **OTP 6 رقمی** با `crypto/rand` — نه `math/rand`
-- **بعد از verify، OTP حذف می‌شود** و قابل استفاده مجدد نیست
-
----
-
-## نقش‌های پیش‌فرض
-
-پس از migration، این نقش‌های سیستمی ساخته می‌شوند (`tenant_id = NULL`):
-
-| نقش | توضیح |
-|-----|-------|
-| `owner` | همه permissions — به سازنده tenant داده می‌شود |
-| `admin` | همه به‌جز delete و approve |
-| `accountant` | حسابداری + صندوق + read-only بقیه |
-| `viewer` | فقط read و view |
-| `member` | بدون دسترسی پیش‌فرض — owner اضافه می‌کند (پیش‌فرض هنگام invite) |
-
-نقش‌های سیستمی **قابل ویرایش/حذف نیستند**. هر شرکت می‌تواند نقش‌های سفارشی (`is_system=false`) بسازد.
-
----
-
-## Deploy روی سرور
+تست سلامت سرویس:
 
 ```bash
-# روی سرور
-git clone <repo>
-cd rekar-backend
+curl http://localhost:8080/api/v1/health
+```
 
-# تنظیم env با مقادیر production
-cp .env.example .env
-# ⚠️ این مقادیر را عوض کنید:
-#   - JWT_SECRET (تصادفی، حداقل ۳۲ کاراکتر)
-#   - DB_PASSWORD
-#   - CORS_ALLOWED_ORIGINS (دامنه فرانت)
-#   - SMS_PROVIDER=smsir + SMS_API_KEY + SMS_TEMPLATE_ID
+برای توسعه محلی، provider پیامک را mock بگذارید:
 
-# اجرای کامل (postgres + redis + app)
-make docker-all
+```env
+SMS_PROVIDER=mock
+```
 
-# یکبار migration
+در حالت mock، کد OTP در log برنامه چاپ می‌شود و پیامک واقعی ارسال نمی‌شود.
+
+---
+
+## Docker
+
+اجرای فقط سرویس‌های زیرساختی:
+
+```bash
+make docker-up
+```
+
+اجرای migration داخل Docker:
+
+```bash
 make docker-migrate
 ```
 
-سرور روی پورت `8080` بالا می‌آید. حتماً پشت reverse proxy (nginx/caddy) با SSL بگذارید.
-
----
-
-## Tech Stack
-
-- **Go 1.25+**
-- **PostgreSQL 16** — `pgx/v5` (نه ORM)
-- **Redis 7** — برای OTP، blacklist توکن، refresh tokens
-- **chi** — router
-- **zap** — structured logging
-- **validator/v10** — validation
-- **bcrypt** — password hashing
-- **JWT (HS256)** — `github.com/golang-jwt/jwt/v5`
-- **crypto/rand** — تولید OTP و JWT secret
-- **sms.ir** — SMS provider برای production
-
----
-
-## Make Targets
-
-```
-make help            # نمایش راهنما
-make run             # اجرای local
-make build           # build باینری
-make test            # اجرای تست‌ها
-make tidy            # مرتب کردن go.mod
-make migrate-up      # اجرای migration ها
-make migrate-down    # بازگشت یک migration
-make migrate-create  # ایجاد migration جدید: make migrate-create NAME=add_xyz
-make docker-up       # postgres + redis
-make docker-all      # کل stack
-make docker-migrate  # migration در docker
-```
-
----
-
-## ماژول حسابداری (فاز ۱)
-
-این نسخه شامل فاز ۱ ماژول حسابداری است:
-
-### قابلیت‌ها
-- ✅ نقشه حساب درختی نامحدود با ۲۱۲ سرفصل پیش‌فرض ایرانی
-- ✅ تفصیلی شناور چند-بعدی (۰، ۱، ۲، ۳ یا بیشتر بُعد روی هر ردیف)
-- ✅ ۸ نوع تفصیلی پیش‌فرض: مشتری، تأمین‌کننده، پرسنل، حساب بانکی، مرکز هزینه، پروژه، سهامدار، انبار
-- ✅ ثبت سند با چرخه پیش‌نویس → موقت → قطعی
-- ✅ شماره‌گذاری gap-free (document_number + journal_number) — atomic با SELECT FOR UPDATE
-- ✅ ارز خارجی روی هر ردیف با نرخ تبدیل
-- ✅ Audit log برای همه تغییرات
-
-### راه‌اندازی فاز ۱
+اجرای کل stack:
 
 ```bash
-# ۱. اجرای migration های جدید
+make docker-all
+```
+
+توقف سرویس‌ها:
+
+```bash
+make docker-down
+```
+
+سرویس‌های تعریف‌شده در `docker-compose.yml`:
+
+- `postgres`
+- `redis`
+- `app`
+- `migrate`
+
+---
+
+## Migrationها
+
+مسیر migrationها:
+
+```text
+migrations/sql
+```
+
+اجرای همه migrationهای اجرا نشده:
+
+```bash
 make migrate-up
-
-# ۲. اضافه کردن dependency جدید (shopspring/decimal)
-go mod tidy
-
-# ۳. اجرا
-make run
 ```
 
-### Endpoint های جدید (همه protected با authMW + tenantMW)
-
-```
-# نقشه حساب
-GET    /api/v1/accounting/accounts            — لیست
-GET    /api/v1/accounting/accounts/tree       — درختی
-GET    /api/v1/accounting/accounts/search     — autocomplete
-POST   /api/v1/accounting/accounts            — ساخت
-POST   /api/v1/accounting/accounts/seed-default  — افزودن ۲۱۲ سرفصل پیش‌فرض
-PUT    /api/v1/accounting/accounts/:id        — ویرایش
-DELETE /api/v1/accounting/accounts/:id        — حذف
-
-# تفصیلی شناور
-GET    /api/v1/accounting/floating-subs       — لیست
-POST   /api/v1/accounting/floating-subs       — ساخت
-PUT    /api/v1/accounting/floating-subs/:id   — ویرایش
-DELETE /api/v1/accounting/floating-subs/:id   — حذف
-
-# انواع تفصیلی
-GET    /api/v1/accounting/dimension-types     — لیست
-
-# اسناد
-GET    /api/v1/accounting/journal             — لیست با فیلتر
-GET    /api/v1/accounting/journal/:id         — جزئیات
-POST   /api/v1/accounting/journal             — ساخت (draft)
-PUT    /api/v1/accounting/journal/:id         — ویرایش (فقط draft و temp)
-DELETE /api/v1/accounting/journal/:id         — حذف (فقط draft)
-POST   /api/v1/accounting/journal/:id/promote-temp     — draft → temp
-POST   /api/v1/accounting/journal/:id/post-final       — temp → final (lock)
-POST   /api/v1/accounting/journal/:id/downgrade-draft  — temp → draft
-POST   /api/v1/accounting/journal/:id/void             — باطل کردن
-
-# سال مالی
-GET    /api/v1/accounting/fiscal-years        — لیست
-GET    /api/v1/accounting/fiscal-years/active — سال فعال
-POST   /api/v1/accounting/fiscal-years        — ساخت
-```
-
-### نمونه workflow
+برگشت یک migration:
 
 ```bash
-# ۱. ساخت سال مالی
-curl -X POST http://localhost:8080/api/v1/accounting/fiscal-years \
-  -H "Authorization: Bearer $TOKEN" -H "X-Tenant-ID: $TENANT" \
-  -d '{"name":"۱۴۰۳","start_date":"2024-03-21","end_date":"2025-03-20"}'
-
-# ۲. seed سرفصل‌های پیش‌فرض (یکبار برای هر شرکت)
-curl -X POST http://localhost:8080/api/v1/accounting/accounts/seed-default \
-  -H "Authorization: Bearer $TOKEN" -H "X-Tenant-ID: $TENANT"
-
-# ۳. ساخت تفصیلی شناور (مثلاً مشتری)
-curl -X POST http://localhost:8080/api/v1/accounting/floating-subs \
-  -d '{"dimension_type_id":"...","code":"C001","name":"شرکت آلفا"}'
-
-# ۴. ساخت سند
-curl -X POST http://localhost:8080/api/v1/accounting/journal \
-  -d '{
-    "fiscal_year_id":"...",
-    "entry_date":"2024-04-15",
-    "description":"فروش نقدی",
-    "lines":[
-      {"account_id":"<صندوق>","debit":"1000000","credit":"0"},
-      {"account_id":"<درآمد فروش>","debit":"0","credit":"1000000"}
-    ]
-  }'
-
-# ۵. ارتقا به موقت
-curl -X POST http://localhost:8080/api/v1/accounting/journal/<id>/promote-temp
-
-# ۶. ثبت قطعی
-curl -X POST http://localhost:8080/api/v1/accounting/journal/<id>/post-final
+make migrate-down
 ```
+
+ساخت migration جدید:
+
+```bash
+make migrate-create NAME=add_new_feature
+```
+
+نمایش نسخه فعلی migration:
+
+```bash
+make migrate-status
+```
+
+---
+
+## مسیرهای API
+
+تمام مسیرها زیر `/api/v1` هستند.
+
+### Auth
+
+مسیرهای عمومی:
+
+```text
+POST /auth/register
+POST /auth/verify-otp
+POST /auth/resend-otp
+POST /auth/login
+POST /auth/refresh
+POST /auth/forgot-password
+POST /auth/verify-reset-otp
+POST /auth/reset-password
+```
+
+مسیرهای محافظت‌شده:
+
+```text
+GET  /auth/me
+POST /auth/logout
+PUT  /auth/change-password
+```
+
+### Tenant
+
+```text
+GET    /tenants
+POST   /tenants
+GET    /tenants/{tenantID}
+PUT    /tenants/{tenantID}/settings
+GET    /tenants/{tenantID}/fiscal-years
+POST   /tenants/{tenantID}/fiscal-years
+POST   /tenants/{tenantID}/fiscal-years/{fyID}/close
+POST   /tenants/{tenantID}/members/invite
+GET    /tenants/{tenantID}/members
+DELETE /tenants/{tenantID}/members/{memberID}
+```
+
+### RBAC
+
+```text
+GET    /permissions
+GET    /tenants/{tenantID}/roles
+POST   /tenants/{tenantID}/roles
+GET    /tenants/{tenantID}/roles/{roleID}
+PUT    /tenants/{tenantID}/roles/{roleID}
+DELETE /tenants/{tenantID}/roles/{roleID}
+PUT    /tenants/{tenantID}/roles/{roleID}/permissions
+GET    /tenants/{tenantID}/members/{memberID}/roles
+PUT    /tenants/{tenantID}/members/{memberID}/roles
+GET    /tenants/{tenantID}/members/{memberID}/permissions
+PUT    /tenants/{tenantID}/members/{memberID}/permissions
+GET    /tenants/{tenantID}/members/{memberID}/effective-permissions
+GET    /tenants/{tenantID}/permission-matrix
+GET    /tenants/{tenantID}/my-permissions
+```
+
+### Accounting
+
+```text
+GET    /accounting/accounts
+GET    /accounting/accounts/tree
+GET    /accounting/accounts/search
+GET    /accounting/accounts/{id}
+POST   /accounting/accounts
+POST   /accounting/accounts/seed-default
+PUT    /accounting/accounts/{id}
+DELETE /accounting/accounts/{id}
+
+GET    /accounting/floating-subs
+POST   /accounting/floating-subs
+PUT    /accounting/floating-subs/{id}
+DELETE /accounting/floating-subs/{id}
+GET    /accounting/dimension-types
+
+GET    /accounting/journal
+POST   /accounting/journal
+GET    /accounting/journal/{id}
+PUT    /accounting/journal/{id}
+DELETE /accounting/journal/{id}
+POST   /accounting/journal/{id}/promote-temp
+POST   /accounting/journal/{id}/post-final
+POST   /accounting/journal/{id}/downgrade-draft
+POST   /accounting/journal/{id}/void
+POST   /accounting/journal/{id}/copy
+POST   /accounting/journal/{id}/reverse
+
+GET    /accounting/fiscal-years
+GET    /accounting/fiscal-years/active
+GET    /accounting/fiscal-years/{id}
+POST   /accounting/fiscal-years
+PUT    /accounting/fiscal-years/{id}
+DELETE /accounting/fiscal-years/{id}
+POST   /accounting/fiscal-years/{id}/close
+POST   /accounting/fiscal-years/{id}/reopen
+
+GET    /accounting/reports/trial-balance
+GET    /accounting/reports/general-ledger/{accountId}
+GET    /accounting/reports/subsidiary-ledger/{accountId}/{dimensionTypeId}
+GET    /accounting/reports/journal-ledger
+GET    /accounting/reports/balance-sheet
+GET    /accounting/reports/profit-loss
+GET    /accounting/reports/account-browse
+```
+
+### Inventory
+
+```text
+GET    /inventory/categories
+POST   /inventory/categories
+PUT    /inventory/categories/{id}
+DELETE /inventory/categories/{id}
+
+GET    /inventory/products
+GET    /inventory/products/search
+GET    /inventory/products/{id}
+POST   /inventory/products
+PUT    /inventory/products/{id}
+DELETE /inventory/products/{id}
+
+GET    /inventory/warehouses
+GET    /inventory/warehouses/{id}
+POST   /inventory/warehouses
+PUT    /inventory/warehouses/{id}
+DELETE /inventory/warehouses/{id}
+POST   /inventory/warehouses/{id}/set-default
+
+GET    /inventory/documents
+GET    /inventory/documents/{id}
+POST   /inventory/documents
+PUT    /inventory/documents/{id}
+DELETE /inventory/documents/{id}
+POST   /inventory/documents/{id}/confirm
+POST   /inventory/documents/{id}/void
+
+GET    /inventory/stock
+GET    /inventory/stock/products/{id}
+GET    /inventory/reports/kardex/{productId}
+GET    /inventory/reports/low-stock
+GET    /inventory/reports/valuation
+GET    /inventory/settings
+PUT    /inventory/settings
+```
+
+### Sales
+
+```text
+GET    /sales/customers
+GET    /sales/customers/search
+GET    /sales/customers/{id}
+POST   /sales/customers
+PUT    /sales/customers/{id}
+DELETE /sales/customers/{id}
+GET    /sales/customers/{id}/balance
+GET    /sales/customers/{id}/statement
+
+GET    /sales/documents
+GET    /sales/documents/{id}
+POST   /sales/documents
+PUT    /sales/documents/{id}
+DELETE /sales/documents/{id}
+POST   /sales/documents/{id}/confirm
+POST   /sales/documents/{id}/void
+POST   /sales/documents/{id}/convert-to-invoice
+POST   /sales/documents/{id}/duplicate
+
+GET    /sales/payments
+GET    /sales/payments/{id}
+POST   /sales/payments
+POST   /sales/payments/{id}/void
+GET    /sales/payments/{id}/allocations
+
+GET    /sales/settings
+PUT    /sales/settings
+GET    /sales/reports/summary
+GET    /sales/reports/by-period
+GET    /sales/reports/top-customers
+GET    /sales/reports/top-products
+GET    /sales/reports/aging
+```
+
+### Purchases
+
+```text
+GET    /purchases/suppliers
+GET    /purchases/suppliers/search
+GET    /purchases/suppliers/{id}
+GET    /purchases/suppliers/{id}/balance
+GET    /purchases/suppliers/{id}/statement
+POST   /purchases/suppliers
+PUT    /purchases/suppliers/{id}
+DELETE /purchases/suppliers/{id}
+
+GET    /purchases/documents
+GET    /purchases/documents/{id}
+POST   /purchases/documents
+PUT    /purchases/documents/{id}
+DELETE /purchases/documents/{id}
+POST   /purchases/documents/{id}/confirm
+POST   /purchases/documents/{id}/void
+POST   /purchases/documents/{id}/convert-to-invoice
+POST   /purchases/documents/{id}/duplicate
+
+GET    /purchases/payments
+GET    /purchases/payments/{id}
+POST   /purchases/payments
+POST   /purchases/payments/{id}/void
+
+GET    /purchases/settings
+PUT    /purchases/settings
+GET    /purchases/reports/summary
+GET    /purchases/reports/by-period
+GET    /purchases/reports/top-suppliers
+GET    /purchases/reports/top-products
+GET    /purchases/reports/aging
+```
+
+### Treasury
+
+```text
+GET    /treasury/cash-boxes
+GET    /treasury/cash-boxes/{id}
+POST   /treasury/cash-boxes
+PUT    /treasury/cash-boxes/{id}
+DELETE /treasury/cash-boxes/{id}
+
+GET    /treasury/banks
+GET    /treasury/banks/{id}
+POST   /treasury/banks
+PUT    /treasury/banks/{id}
+DELETE /treasury/banks/{id}
+
+GET    /treasury/cheque-books
+POST   /treasury/cheque-books
+DELETE /treasury/cheque-books/{id}
+
+GET    /treasury/cheques
+GET    /treasury/cheques/{id}
+POST   /treasury/cheques
+DELETE /treasury/cheques/{id}
+POST   /treasury/cheques/{id}/deposit
+POST   /treasury/cheques/{id}/clear
+POST   /treasury/cheques/{id}/bounce
+POST   /treasury/cheques/{id}/return-to-payer
+POST   /treasury/cheques/{id}/issue
+POST   /treasury/cheques/{id}/pay
+POST   /treasury/cheques/{id}/bounce-issued
+POST   /treasury/cheques/{id}/cancel
+
+GET    /treasury/transactions
+GET    /treasury/transactions/{id}
+POST   /treasury/transactions
+POST   /treasury/transactions/{id}/void
+POST   /treasury/transactions/{id}/reconcile
+POST   /treasury/transactions/{id}/unreconcile
+
+GET    /treasury/transfers
+GET    /treasury/transfers/{id}
+POST   /treasury/transfers
+POST   /treasury/transfers/{id}/void
+
+GET    /treasury/statements
+GET    /treasury/statements/{id}
+POST   /treasury/statements
+DELETE /treasury/statements/{id}
+POST   /treasury/statements/{id}/suggest-matches
+POST   /treasury/statement-lines/{lineId}/match
+POST   /treasury/statement-lines/{lineId}/unmatch
+
+GET    /treasury/settings
+PUT    /treasury/settings
+```
+
+---
+
+## فرآیند احراز هویت
+
+ثبت‌نام در رکار phone-first است.
+
+```text
+1. POST /auth/register
+   - کاربر با وضعیت تایید نشده ساخته می‌شود.
+   - کد OTP ارسال می‌شود.
+   - در این مرحله token صادر نمی‌شود.
+
+2. POST /auth/verify-otp
+   - کد OTP تایید می‌شود.
+   - شماره موبایل کاربر verified می‌شود.
+   - access token و refresh token صادر می‌شود.
+
+3. POST /tenants
+   - نیازمند authentication است.
+   - فقط کاربر verified می‌تواند tenant بسازد.
+   - سازنده tenant نقش owner می‌گیرد.
+```
+
+درخواست‌های محافظت‌شده:
+
+```text
+Authorization: Bearer <access_token>
+```
+
+درخواست‌های وابسته به tenant:
+
+```text
+X-Tenant-ID: <tenant_uuid>
+```
+
+---
+
+## کنترل دسترسی
+
+سیستم دسترسی بر پایه RBAC پیاده‌سازی شده است. دسترسی‌ها tenant-scoped هستند و به نقش‌ها یا مستقیم به اعضا اختصاص داده می‌شوند.
+
+الگوی نام‌گذاری permissionها:
+
+```text
+<module>:<resource>:<action>
+```
+
+نمونه‌ها:
+
+```text
+acc:journal:create
+inv:product:read
+sales:invoice:confirm
+purchases:supplier:update
+treasury:cheque:change_status
+```
+
+نقش‌ها و permissionهای سیستمی از طریق migrationها seed می‌شوند. هر tenant می‌تواند نقش‌های سفارشی خودش را نیز تعریف کند.
+
+---
+
+## دستورهای Make
+
+```text
+make help             نمایش دستورهای موجود
+make run              اجرای سرور local
+make build            ساخت binary در bin/server
+make tidy             اجرای go mod tidy
+make fmt              فرمت کدهای Go
+make test             اجرای تست‌ها با race detector
+make test-cover       ساخت گزارش coverage
+make lint             اجرای golangci-lint
+make migrate-up       اجرای migrationها
+make migrate-down     برگشت یک migration
+make migrate-create   ساخت migration جدید: make migrate-create NAME=add_table
+make migrate-status   نمایش نسخه فعلی migration
+make docker-up        اجرای PostgreSQL و Redis
+make docker-down      توقف سرویس‌های Docker Compose
+make docker-build     build image
+make docker-migrate   اجرای migration در Docker
+make docker-all       اجرای کل stack
+```
+
+---
+
+## نکات Production
+
+- فایل `.env` نباید وارد Git شود.
+- مقدار `JWT_SECRET` باید امن، طولانی و تصادفی باشد.
+- برای production از `SMS_PROVIDER=smsir` با credential معتبر استفاده کنید.
+- مقدار `CORS_ALLOWED_ORIGINS` را فقط به دامنه‌های قابل اعتماد محدود کنید.
+- قبل از deploy نسخه جدید، migrationها را اجرا کنید.
+- برنامه را پشت reverse proxy مثل Nginx یا Caddy قرار دهید.
+- TLS را در reverse proxy یا load balancer terminate کنید.
+- وضعیت PostgreSQL، Redis، logهای برنامه و خطاهای migration را مانیتور کنید.
+- backup دیتابیس و فرآیند restore را به صورت دوره‌ای تست کنید.
+
+---
+
+## License
+
+Private project. All rights reserved.
