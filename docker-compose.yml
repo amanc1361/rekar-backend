@@ -43,6 +43,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       APP_ENV: ${APP_ENV:-production}
       APP_PORT: 8080
@@ -63,10 +65,9 @@ services:
     ports:
       - "${APP_PORT:-8080}:8080"
 
-  # سرویس migration — یکبار اجرا می‌شود
+  # سرویس migration — قبل از app اجرا می‌شود و بعد از موفقیت خارج می‌شود
   migrate:
     image: migrate/migrate:v4.17.1
-    profiles: ["migrate"]
     depends_on:
       postgres:
         condition: service_healthy

@@ -277,6 +277,8 @@ make docker-migrate
 make docker-all
 ```
 
+در این حالت سرویس `migrate` قبل از `app` اجرا می‌شود. اگر migration موفق نباشد، app بالا نمی‌آید.
+
 توقف سرویس‌ها:
 
 ```bash
@@ -299,6 +301,8 @@ make docker-down
 ```text
 migrations/sql
 ```
+
+در زمان اجرای برنامه، migrationها قبل از شروع HTTP server به صورت خودکار اجرا می‌شوند. فایل‌های SQL داخل binary نیز embed شده‌اند، بنابراین در deploymentهای بدون Docker هم برنامه می‌تواند جدول‌ها را بسازد یا به‌روزرسانی کند.
 
 اجرای همه migrationهای اجرا نشده:
 

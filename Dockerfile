@@ -15,6 +15,7 @@ RUN go mod download
 
 COPY main.go ./
 COPY internal ./internal
+COPY migrations ./migrations
 COPY pkg ./pkg
 
 RUN CGO_ENABLED=0 GOOS=linux go build \
