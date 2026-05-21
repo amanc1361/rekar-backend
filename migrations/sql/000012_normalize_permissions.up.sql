@@ -6,6 +6,13 @@
 -- ════════════════════════════════════════════════════════════════════
 
 -- ──────────────────────────────────────────────────────────────
+-- Module records required by the normalized permissions below
+-- ──────────────────────────────────────────────────────────────
+INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
+  ('TENANT', 'مدیریت شرکت', 'تنظیمات شرکت، اعضا، نقش‌ها و دسترسی‌ها', 0, TRUE)
+ON CONFLICT (code) DO NOTHING;
+
+-- ──────────────────────────────────────────────────────────────
 -- پاک‌سازی permissions قدیمی که با convention جدید ناسازگارند
 -- ──────────────────────────────────────────────────────────────
 DELETE FROM permissions WHERE code IN (
