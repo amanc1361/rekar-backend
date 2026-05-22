@@ -1,10 +1,12 @@
 # Environment and local configuration
 .env
+.envprod
 .env.*
 !.env.example
 *.local
 
 # Go build outputs
+Dockerfile
 /bin/
 /build/
 /dist/
