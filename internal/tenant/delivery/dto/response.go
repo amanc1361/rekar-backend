@@ -9,17 +9,16 @@ import (
 )
 
 type TenantResponse struct {
-	ID         uuid.UUID               `json:"id"`
-	OwnerID    uuid.UUID               `json:"owner_id"`
-	Name       string                  `json:"name"`
-	LegalName  *string                 `json:"legal_name,omitempty"`
-	NationalID *string                 `json:"national_id,omitempty"`
-	TaxID      *string                 `json:"tax_id,omitempty"`
-	LogoURL    *string                 `json:"logo_url,omitempty"`
-	IsActive   bool                    `json:"is_active"`
-	Settings   *TenantSettingsResponse `json:"settings,omitempty"`
-	CreatedAt  time.Time               `json:"created_at"`
-	UpdatedAt  time.Time               `json:"updated_at"`
+	ID         uuid.UUID `json:"id"`
+	OwnerID    uuid.UUID `json:"owner_id"`
+	Name       string    `json:"name"`
+	LegalName  *string   `json:"legal_name"`
+	NationalID *string   `json:"national_id"`
+	TaxID      *string   `json:"tax_id"`
+	LogoURL    *string   `json:"logo_url"`
+	IsActive   bool      `json:"is_active"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type TenantSettingsResponse struct {
@@ -34,7 +33,7 @@ type TenantSettingsResponse struct {
 type TenantDetailResponse struct {
 	Tenant        *TenantResponse         `json:"tenant"`
 	Settings      *TenantSettingsResponse `json:"settings"`
-	ActiveFY      *FiscalYearResponse     `json:"active_fiscal_year,omitempty"`
+	ActiveFY      *FiscalYearResponse     `json:"active_fiscal_year"`
 	ActiveModules []string                `json:"active_modules"`
 	IsOwner       bool                    `json:"is_owner"`
 }
@@ -47,11 +46,12 @@ type TenantListItemResponse struct {
 
 type FiscalYearResponse struct {
 	ID        uuid.UUID  `json:"id"`
+	TenantID  uuid.UUID  `json:"tenant_id"`
 	Name      string     `json:"name"`
 	StartDate time.Time  `json:"start_date"`
 	EndDate   time.Time  `json:"end_date"`
 	Status    string     `json:"status"`
-	ClosedAt  *time.Time `json:"closed_at,omitempty"`
+	ClosedAt  *time.Time `json:"closed_at"`
 	CreatedAt time.Time  `json:"created_at"`
 }
 
@@ -67,9 +67,10 @@ type MemberResponse struct {
 
 func ToTenantResponse(t *domain.Tenant) *TenantResponse {
 	return &TenantResponse{
-		ID: t.ID, OwnerID: t.OwnerID, Name: t.Name, LegalName: t.LegalName,
-		NationalID: t.NationalID, TaxID: t.TaxID,
-		LogoURL: t.LogoURL, IsActive: t.IsActive, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		ID: t.ID, OwnerID: t.OwnerID, Name: t.Name,
+		LegalName: t.LegalName, NationalID: t.NationalID, TaxID: t.TaxID,
+		LogoURL: t.LogoURL, IsActive: t.IsActive,
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -83,21 +84,21 @@ func ToSettingsResponse(s *domain.TenantSettings) *TenantSettingsResponse {
 
 func ToFiscalYearResponse(fy *domain.FiscalYear) *FiscalYearResponse {
 	return &FiscalYearResponse{
-		ID: fy.ID, Name: fy.Name, StartDate: fy.StartDate, EndDate: fy.EndDate,
+		ID: fy.ID, TenantID: fy.TenantID, Name: fy.Name,
+		StartDate: fy.StartDate, EndDate: fy.EndDate,
 		Status: string(fy.Status), ClosedAt: fy.ClosedAt, CreatedAt: fy.CreatedAt,
 	}
 }
 
 func ToDetailResponse(out *usecase.TenantDetailOutput) *TenantDetailResponse {
-	mods := out.ActiveModules
-	if mods == nil {
-		mods = []string{}
-	}
 	res := &TenantDetailResponse{
 		Tenant:        ToTenantResponse(out.Tenant),
 		Settings:      ToSettingsResponse(out.Settings),
-		ActiveModules: mods,
+		ActiveModules: out.ActiveModules,
 		IsOwner:       out.IsOwner,
+	}
+	if res.ActiveModules == nil {
+		res.ActiveModules = []string{}
 	}
 	if out.ActiveFY != nil {
 		res.ActiveFY = ToFiscalYearResponse(out.ActiveFY)

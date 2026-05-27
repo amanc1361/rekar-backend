@@ -26,7 +26,8 @@ func scanFloatingSub(row pgx.Row) (*domain.FloatingSub, error) {
 	s := &domain.FloatingSub{}
 	var meta []byte
 	err := row.Scan(
-		&s.ID, &s.TenantID, &s.DimensionTypeID, &s.Code, &s.Name, &s.Description,
+		&s.ID, &s.TenantID, &s.DimensionTypeID,
+		&s.Code, &s.Name, &s.Description,
 		&s.IsActive, &meta, &s.CreatedAt, &s.UpdatedAt,
 	)
 	if err != nil {
@@ -46,7 +47,7 @@ func (r *floatingSubRepo) Create(ctx context.Context, in *domain.CreateFloatingS
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, apperror.New("FLOATING_SUB_CODE_DUPLICATE",
-				"a floating sub with this code already exists in this dimension type", 409)
+				"تفصیلی با این کد قبلاً در این نوع ثبت شده است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create floating sub: %w", err))
 	}
@@ -59,7 +60,7 @@ func (r *floatingSubRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (
 	s, err := scanFloatingSub(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("FLOATING_SUB_NOT_FOUND", "floating sub not found", 404)
+			return nil, apperror.New("FLOATING_SUB_NOT_FOUND", "تفصیلی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -80,7 +81,7 @@ func (r *floatingSubRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in
 	s, err := scanFloatingSub(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("FLOATING_SUB_NOT_FOUND", "floating sub not found", 404)
+			return nil, apperror.New("FLOATING_SUB_NOT_FOUND", "تفصیلی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -94,12 +95,14 @@ func (r *floatingSubRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) er
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("FLOATING_SUB_NOT_FOUND", "not found", 404)
+		return apperror.New("FLOATING_SUB_NOT_FOUND", "تفصیلی یافت نشد", 404)
 	}
 	return nil
 }
 
-func (r *floatingSubRepo) List(ctx context.Context, tenantID, dimensionTypeID uuid.UUID, page, perPage int, search string) ([]*domain.FloatingSub, int64, error) {
+func (r *floatingSubRepo) List(
+	ctx context.Context, tenantID, dimensionTypeID uuid.UUID, page, perPage int, search string,
+) ([]*domain.FloatingSub, int64, error) {
 	args := []any{tenantID}
 	where := []string{"tenant_id = $1"}
 	i := 2
@@ -115,7 +118,6 @@ func (r *floatingSubRepo) List(ctx context.Context, tenantID, dimensionTypeID uu
 	}
 	whereClause := strings.Join(where, " AND ")
 
-	// total count
 	var total int64
 	err := r.db.QueryRow(ctx,
 		"SELECT COUNT(*) FROM floating_subs WHERE "+whereClause, args...).Scan(&total)
@@ -123,10 +125,9 @@ func (r *floatingSubRepo) List(ctx context.Context, tenantID, dimensionTypeID uu
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 
-	// data
 	args = append(args, perPage, (page-1)*perPage)
 	q := "SELECT " + subSelectCols + " FROM floating_subs WHERE " + whereClause +
-		fmt.Sprintf(" ORDER BY name LIMIT $%d OFFSET $%d", i, i+1)
+		fmt.Sprintf(" ORDER BY code LIMIT $%d OFFSET $%d", i, i+1)
 	rows, err := r.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
@@ -155,4 +156,34 @@ func (r *floatingSubRepo) HasJournalUsage(ctx context.Context, tenantID, id uuid
 		return false, apperror.ErrInternal.Wrap(err)
 	}
 	return n > 0, nil
+}
+
+// NextSubCode — کد ترتیبی ۴ رقمی بعدی در سطح dimension_type
+func (r *floatingSubRepo) NextSubCode(
+	ctx context.Context, tenantID, dimensionTypeID uuid.UUID,
+) (string, error) {
+	var maxCode string
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(MAX(code), '')
+		FROM floating_subs
+		WHERE tenant_id=$1 AND dimension_type_id=$2
+		  AND code ~ '^[0-9]+$'`,
+		tenantID, dimensionTypeID,
+	).Scan(&maxCode)
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	next := 1
+	if maxCode != "" {
+		n := 0
+		for _, c := range maxCode {
+			if c < '0' || c > '9' {
+				n = 0
+				break
+			}
+			n = n*10 + int(c-'0')
+		}
+		next = n + 1
+	}
+	return fmt.Sprintf("%04d", next), nil
 }

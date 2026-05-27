@@ -25,10 +25,6 @@ import (
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
 	tenantrepo "github.com/saas-accounting/backend/internal/tenant/repository"
 	tenantusecase "github.com/saas-accounting/backend/internal/tenant/usecase"
-	treasurydelivery "github.com/saas-accounting/backend/internal/treasury/delivery/http"
-	treasuryposting "github.com/saas-accounting/backend/internal/treasury/posting"
-	treasuryrepo "github.com/saas-accounting/backend/internal/treasury/repository"
-	treasuryuc "github.com/saas-accounting/backend/internal/treasury/usecase"
 
 	"github.com/saas-accounting/backend/pkg/config"
 	"github.com/saas-accounting/backend/pkg/database"
@@ -38,6 +34,7 @@ import (
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
 	accountingdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingcoa "github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
 	accountingclosing "github.com/saas-accounting/backend/internal/accounting/usecase/closing"
@@ -59,6 +56,33 @@ import (
 	salessettings "github.com/saas-accounting/backend/internal/sales/usecase/settings"
 	salesstatements "github.com/saas-accounting/backend/internal/sales/usecase/statements"
 
+	purchaseshttp "github.com/saas-accounting/backend/internal/purchases/delivery/http"
+	purchasesdomain "github.com/saas-accounting/backend/internal/purchases/domain"
+	purchasesposting "github.com/saas-accounting/backend/internal/purchases/posting"
+	purchasesrepo "github.com/saas-accounting/backend/internal/purchases/repository"
+	purchasesuc "github.com/saas-accounting/backend/internal/purchases/usecase"
+	purchasesreports "github.com/saas-accounting/backend/internal/purchases/usecase/reports"
+	purchasesstatements "github.com/saas-accounting/backend/internal/purchases/usecase/statements"
+
+	moadianclient "github.com/saas-accounting/backend/internal/moadian/client"
+	moadiandelivery "github.com/saas-accounting/backend/internal/moadian/delivery/http"
+	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
+	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
+
+	subdelivery "github.com/saas-accounting/backend/internal/subscription/delivery/http"
+	backupdelivery "github.com/saas-accounting/backend/internal/backup/delivery/http"
+	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
+	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
+	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
+	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
+	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
+	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
+
+	treasurydelivery "github.com/saas-accounting/backend/internal/treasury/delivery/http"
+	treasuryposting "github.com/saas-accounting/backend/internal/treasury/posting"
+	treasuryrepo "github.com/saas-accounting/backend/internal/treasury/repository"
+	treasuryuc "github.com/saas-accounting/backend/internal/treasury/usecase"
+
 	accountingtemplates "github.com/saas-accounting/backend/internal/accounting/usecase/templates"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
@@ -72,33 +96,30 @@ import (
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
-	purchaseshttp "github.com/saas-accounting/backend/internal/purchases/delivery/http"
-	purchasesdomain "github.com/saas-accounting/backend/internal/purchases/domain"
-	purchasesposting "github.com/saas-accounting/backend/internal/purchases/posting"
-	purchasesrepo "github.com/saas-accounting/backend/internal/purchases/repository"
-	purchasesuc "github.com/saas-accounting/backend/internal/purchases/usecase"
-	purchasesreports "github.com/saas-accounting/backend/internal/purchases/usecase/reports"
-	purchasesstatements "github.com/saas-accounting/backend/internal/purchases/usecase/statements"
 	"github.com/shopspring/decimal"
 )
 
 // Container نگهداری تمام dependencies
 type Container struct {
-	db    *pgxpool.Pool
+	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler       *authhttp.Handler
-	AccountingHandler *accountinghttp.Handler
-	InventoryHandler  *inventoryhttp.Handler
-	SalesHandler      *saleshttp.Handler
-	PurchasesHandler  *purchaseshttp.Handler
-	TreasuryHandler   *treasurydelivery.Handler
-	TenantHandler     *tenanthttp.Handler
-	RBACHandler       *rbachttp.Handler
+	AuthHandler         *authhttp.Handler
+	AccountingHandler   *accountinghttp.Handler
+	InventoryHandler    *inventoryhttp.Handler
+	SalesHandler        *saleshttp.Handler
+	PurchasesHandler    *purchaseshttp.Handler
+	TreasuryHandler     *treasurydelivery.Handler
+	MoadianHandler      *moadiandelivery.Handler
+	SubscriptionHandler *subdelivery.Handler
+	BackupHandler       *backupdelivery.Handler
+	TenantHandler       *tenanthttp.Handler
+	RBACHandler         *rbachttp.Handler
 
-	AuthMW     func(http.Handler) http.Handler
-	TenantMW   func(http.Handler) http.Handler
-	VerifiedMW func(http.Handler) http.Handler
+	AuthMW         func(http.Handler) http.Handler
+	TenantMW       func(http.Handler) http.Handler
+	VerifiedMW     func(http.Handler) http.Handler
+	SubscriptionMW func(http.Handler) http.Handler
 
 	HealthHandler http.HandlerFunc
 }
@@ -111,7 +132,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
-	c.db = db
+	c.DB = db
 
 	rdb, err := database.NewRedisClient(cfg.Redis)
 	if err != nil {
@@ -172,24 +193,11 @@ func Build(cfg *config.Config) (*Container, error) {
 		rbacusecase.NewGetPermissionMatrix(memberPermRepo),
 	)
 
-	// ── Tenant ────────────────────────────────────────────────────
+	// ── Tenant repos (handler ساخته می‌شود بعد از accounting init) ──
 	tenantRepo := tenantrepo.NewTenantRepo(db)
 	memberRepo := tenantrepo.NewMemberRepo(db)
 	fiscalYearRepo := tenantrepo.NewFiscalYearRepo(db)
 	userLookup := &userLookupAdapter{users: userRepo}
-
-	c.TenantHandler = tenanthttp.NewHandler(
-		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer),
-		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
-		tenantusecase.NewListTenantsUseCase(tenantRepo),
-		tenantusecase.NewUpdateSettingsUseCase(tenantRepo, memberRepo),
-		tenantusecase.NewCreateFiscalYearUseCase(fiscalYearRepo, memberRepo),
-		tenantusecase.NewListFiscalYearsUseCase(fiscalYearRepo, memberRepo),
-		tenantusecase.NewCloseFiscalYearUseCase(fiscalYearRepo, memberRepo),
-		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
-		tenantusecase.NewListMembersUseCase(memberRepo),
-		tenantusecase.NewRemoveMemberUseCase(memberRepo),
-	)
 
 	// ── Accounting Module ─────────────────────────────────────────
 	accountRepo := accountingrepo.NewAccountRepo(db)
@@ -221,6 +229,24 @@ func Build(cfg *config.Config) (*Container, error) {
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
 	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
 
+	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
+	seedDefaultUC := accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo)
+
+	// ── Tenant Handler — حالا با accounting initializer ──
+	accountingInit := accountingadapter.NewAccountingInitializer(seedDefaultUC)
+	c.TenantHandler = tenanthttp.NewHandler(
+		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
+		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
+		tenantusecase.NewListTenantsUseCase(tenantRepo),
+		tenantusecase.NewUpdateSettingsUseCase(tenantRepo, memberRepo),
+		tenantusecase.NewCreateFiscalYearUseCase(fiscalYearRepo, memberRepo),
+		tenantusecase.NewListFiscalYearsUseCase(fiscalYearRepo, memberRepo),
+		tenantusecase.NewCloseFiscalYearUseCase(fiscalYearRepo, memberRepo),
+		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
+		tenantusecase.NewListMembersUseCase(memberRepo),
+		tenantusecase.NewRemoveMemberUseCase(memberRepo),
+	)
+
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, auditRepo),
 		accountingcoa.NewUpdateUseCase(accountRepo, auditRepo),
@@ -229,8 +255,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingcoa.NewListUseCase(accountRepo),
 		accountingcoa.NewGetTreeUseCase(accountRepo),
 		accountingcoa.NewSearchUseCase(accountRepo),
-		accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo),
+		seedDefaultUC,
+		accountingcoa.NewNextCodeUseCase(accountRepo),
 		accountingsubs.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, auditRepo),
+		floatingSubRepo,
 		journalCreateDraft,
 		accountingjournal.NewUpdateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewDeleteDraftUseCase(journalRepo, auditRepo),
@@ -388,6 +416,57 @@ func Build(cfg *config.Config) (*Container, error) {
 		treasTxUC, treasTransferUC, treasStmtUC, treasSettingsUC,
 	)
 
+	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────
+	moadianConfigRepo := moadianrepo.NewConfigRepo(db)
+	moadianSubmissionRepo := moadianrepo.NewSubmissionRepo(db)
+	moadianClient := moadianclient.NewClient()
+
+	moadianConfigUC := moadianuc.NewConfigUseCase(moadianConfigRepo)
+	moadianSubmissionUC := moadianuc.NewSubmissionUseCase(
+		moadianConfigRepo, moadianSubmissionRepo, moadianClient, db,
+	)
+	c.MoadianHandler = moadiandelivery.NewHandler(moadianConfigUC, moadianSubmissionUC)
+
+	// ── Subscription (پلن، اشتراک، خرید) ─────────────────
+	subPlanRepo := subrepo.NewPlanRepo(db)
+	subSubRepo := subrepo.NewSubscriptionRepo(db)
+	subPayRepo := subrepo.NewPaymentRepo(db)
+	subCfgRepo := subrepo.NewConfigRepo(db)
+
+	subPlanUC := subuc.NewPlanUseCase(subPlanRepo)
+	subSubUC := subuc.NewSubscriptionUseCase(subSubRepo)
+	subCfgUC := subuc.NewConfigUseCase(subCfgRepo)
+
+	// frontend URL برای ساخت callback
+	frontendURL := cfg.App.FrontendURL
+	if frontendURL == "" {
+		frontendURL = "http://localhost:3000"
+	}
+	subPayUC := subuc.NewPaymentUseCase(subPayRepo, subPlanRepo, subSubRepo, subCfgRepo, subSubUC, frontendURL)
+
+	c.SubscriptionHandler = subdelivery.NewHandler(subPlanUC, subSubUC, subPayUC, subCfgUC)
+
+	// ── Backup / Restore ─────────────────────────────────────────
+	backupDataDir := cfg.App.BackupDataDir
+	if backupDataDir == "" {
+		backupDataDir = "/data/backups"
+	}
+	bkBackupRepo := backuprepo.NewBackupRepo(db)
+	bkScheduleRepo := backuprepo.NewScheduleRepo(db)
+	bkExporter := backupsvc.NewExporter(db, backupDataDir)
+	bkRestorer := backupsvc.NewRestorer(db)
+	bkSMTP := backupuc.SMTPConfig{
+		Host:     cfg.App.SMTPHost,
+		Port:     cfg.App.SMTPPort,
+		User:     cfg.App.SMTPUser,
+		Password: cfg.App.SMTPPass,
+		From:     cfg.App.SMTPFrom,
+	}
+	bkBackupUC := backupuc.NewBackupUseCase(bkBackupRepo, bkScheduleRepo, bkExporter, bkRestorer, bkSMTP)
+	bkScheduleUC := backupuc.NewScheduleUseCase(bkScheduleRepo, bkBackupUC)
+	c.BackupHandler = backupdelivery.NewHandler(bkBackupUC, bkScheduleUC)
+	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
+
 	// ── Middleware ────────────────────────────────────────────────
 	c.AuthMW = middleware.NewAuth(jwtSvc, func(token string) bool {
 		return tokenStore.IsBlacklisted(context.Background(), token)
@@ -411,8 +490,8 @@ func MustBuild(cfg *config.Config) *Container {
 }
 
 func (c *Container) Close() {
-	if c.db != nil {
-		c.db.Close()
+	if c.DB != nil {
+		c.DB.Close()
 	}
 	if c.redis != nil {
 		_ = c.redis.Close()

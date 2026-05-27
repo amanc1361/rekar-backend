@@ -22,11 +22,18 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Env     string
-	Port    string
-	Name    string
-	Version string
-	IsProd  bool
+	Env         string
+	Port        string
+	Name        string
+	Version     string
+	IsProd      bool
+	FrontendURL   string
+	BackupDataDir string
+	SMTPHost      string
+	SMTPPort      string
+	SMTPUser      string
+	SMTPPass      string
+	SMTPFrom      string
 }
 
 type DBConfig struct {
@@ -87,7 +94,14 @@ func Load() (*Config, error) {
 	cfg.App.Port    = env("APP_PORT", "8080")
 	cfg.App.Name    = env("APP_NAME", "rekar")
 	cfg.App.Version = env("APP_VERSION", "1.0.0")
-	cfg.App.IsProd  = cfg.App.Env == "production"
+	cfg.App.IsProd      = cfg.App.Env == "production"
+	cfg.App.FrontendURL   = env("FRONTEND_URL", "http://localhost:3000")
+	cfg.App.BackupDataDir = env("BACKUP_DATA_DIR", "/data/backups")
+	cfg.App.SMTPHost      = env("SMTP_HOST", "")
+	cfg.App.SMTPPort      = env("SMTP_PORT", "587")
+	cfg.App.SMTPUser      = env("SMTP_USER", "")
+	cfg.App.SMTPPass      = env("SMTP_PASS", "")
+	cfg.App.SMTPFrom      = env("SMTP_FROM", "")
 
 	cfg.DB.Host            = env("DB_HOST", "localhost")
 	cfg.DB.Port            = env("DB_PORT", "5432")

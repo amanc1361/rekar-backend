@@ -21,7 +21,18 @@ func New(code, message string, status int) *AppError {
 	return &AppError{Code: code, Message: message, Status: status}
 }
 
-// Wrap پوشاندن خطای موجود
+// Wrap (free function) — بسته‌بندی یک خطای موجود به AppError با status=500
+// استفاده: return apperror.Wrap(err, "DB_ERROR", "خطای دیتابیس")
+func Wrap(cause error, code, message string) *AppError {
+	return &AppError{
+		Code:    code,
+		Message: message,
+		Status:  http.StatusInternalServerError,
+		Cause:   cause,
+	}
+}
+
+// Wrap method پوشاندن خطای موجود روی یک AppError ثابت
 func (e *AppError) Wrap(cause error) *AppError {
 	return &AppError{Code: e.Code, Message: e.Message, Status: e.Status, Cause: cause}
 }

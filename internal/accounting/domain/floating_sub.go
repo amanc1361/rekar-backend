@@ -45,7 +45,7 @@ type CreateDimensionTypeInput struct {
 type CreateFloatingSubInput struct {
 	TenantID        uuid.UUID
 	DimensionTypeID uuid.UUID
-	Code            string
+	Code            string // اگر خالی، خودکار محاسبه
 	Name            string
 	Description     string
 	Metadata        map[string]any

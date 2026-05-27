@@ -138,3 +138,11 @@ type RoleInitializer interface {
 	// AssignDefaultRole نقش پایه را به عضو جدید اختصاص می‌دهد
 	AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error
 }
+
+// AccountingInitializer واسط راه‌اندازی داده‌های حسابداری پیش‌فرض
+// (انواع تفصیلی + سرفصل‌های پیش‌فرض)
+// پیاده‌سازی در ماژول accounting — تعریف اینجا برای جلوگیری از circular import
+type AccountingInitializer interface {
+	// InitForTenant انواع تفصیلی پایه و سرفصل‌های پیش‌فرض را برای شرکت جدید می‌سازد
+	InitForTenant(ctx context.Context, tenantID uuid.UUID) error
+}

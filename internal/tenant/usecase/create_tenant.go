@@ -27,17 +27,19 @@ type CreateTenantOutput struct {
 }
 
 type CreateTenantUseCase struct {
-	tenants domain.TenantRepository
-	members domain.MemberRepository
-	roles   domain.RoleInitializer // اختیاری
+	tenants    domain.TenantRepository
+	members    domain.MemberRepository
+	roles      domain.RoleInitializer       // اختیاری
+	accounting domain.AccountingInitializer // اختیاری
 }
 
 func NewCreateTenantUseCase(
 	tenants domain.TenantRepository,
 	members domain.MemberRepository,
 	roles domain.RoleInitializer,
+	accounting domain.AccountingInitializer,
 ) *CreateTenantUseCase {
-	return &CreateTenantUseCase{tenants: tenants, members: members, roles: roles}
+	return &CreateTenantUseCase{tenants: tenants, members: members, roles: roles, accounting: accounting}
 }
 
 func (uc *CreateTenantUseCase) Execute(ctx context.Context, ownerID uuid.UUID, in CreateTenantInput) (*CreateTenantOutput, error) {
@@ -72,6 +74,12 @@ func (uc *CreateTenantUseCase) Execute(ctx context.Context, ownerID uuid.UUID, i
 	// راه‌اندازی نقش‌های پیش‌فرض و اختصاص نقش owner — non-fatal
 	if uc.roles != nil {
 		_ = uc.roles.InitForTenant(ctx, tenant.ID, member.ID)
+	}
+
+	// راه‌اندازی انواع تفصیلی + سرفصل‌های پیش‌فرض — non-fatal
+	// اگر شکست خورد، کاربر می‌تواند بعداً از دکمه «بارگذاری سرفصل‌های پیش‌فرض» استفاده کند
+	if uc.accounting != nil {
+		_ = uc.accounting.InitForTenant(ctx, tenant.ID)
 	}
 
 	return &CreateTenantOutput{Tenant: tenant, Settings: settings}, nil

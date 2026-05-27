@@ -63,10 +63,23 @@ func (uc *SeedDefaultUseCase) Execute(ctx context.Context, tenantID uuid.UUID) e
 		if s.Parent != "" {
 			pid, ok := codeToID[s.Parent]
 			if !ok {
-				return apperror.ErrInternal.Wrap(
-					fmt.Errorf("parent code %s not found while seeding %s", s.Parent, s.Code))
+				// شاید parent از قبل وجود داشته (در حالت idempotent از قبلاً seed شده)
+				existing, err := uc.accounts.GetByCode(ctx, tenantID, s.Parent)
+				if err == nil && existing != nil {
+					codeToID[s.Parent] = existing.ID
+					pid = existing.ID
+				} else {
+					return apperror.ErrInternal.Wrap(
+						fmt.Errorf("parent code %s not found while seeding %s", s.Parent, s.Code))
+				}
 			}
 			parentID = &pid
+		}
+
+		// اگر سرفصل با این کد از قبل وجود دارد، رد شو (idempotent)
+		if existing, err := uc.accounts.GetByCode(ctx, tenantID, s.Code); err == nil && existing != nil {
+			codeToID[s.Code] = existing.ID
+			continue
 		}
 
 		input := &domain.CreateAccountInput{

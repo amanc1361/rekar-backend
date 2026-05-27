@@ -8,10 +8,6 @@
 -- — Bank Reconciliation (تطبیق بانکی)
 -- ════════════════════════════════════════════════════════════════════
 
-INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
-  ('TREASURY', 'خزانه‌داری', 'صندوق، بانک، چک، انتقال و تطبیق بانکی', 8, TRUE)
-ON CONFLICT (code) DO NOTHING;
-
 -- ── Cash Boxes ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS cash_boxes (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

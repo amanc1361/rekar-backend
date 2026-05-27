@@ -52,3 +52,7 @@ type ResetPasswordRequest struct {
 	ResetToken  string `json:"reset_token"  validate:"required"`
 	NewPassword string `json:"new_password" validate:"required,min=8,max=72"`
 }
+
+type LogoutRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}

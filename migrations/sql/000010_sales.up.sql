@@ -2,6 +2,24 @@
 -- Migration 000010: Sales module
 -- ════════════════════════════════════════════════════════════════════
 
+-- ── Module registry backfill ────────────────────────────────────────
+-- Some older databases only have the short legacy codes from 000001
+-- (for example SAL), while later migrations use normalized module codes
+-- such as SALES, PURCHASES, TREASURY, and MOADIAN.
+INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
+  ('SALES',        'فروش',              'فاکتور، مشتریان، وصول',              3, TRUE),
+  ('PURCHASES',    'خرید',              'تامین‌کنندگان، فاکتور و پرداخت خرید', 4, TRUE),
+  ('TREASURY',     'خزانه‌داری',        'صندوق، بانک، چک و مغایرت بانکی',      5, TRUE),
+  ('MOADIAN',      'سامانه مؤدیان',     'ارسال و پیگیری صورتحساب مالیاتی',     6, TRUE),
+  ('SUBSCRIPTION', 'اشتراک',            'پلن‌ها، اشتراک و پرداخت‌ها',          7, TRUE),
+  ('TENANT',       'مدیریت شرکت',       'تنظیمات، اعضا و نقش‌های شرکت',        8, TRUE),
+  ('ADMIN',        'مدیریت سیستم',      'مدیریت کلان سیستم',                   9, TRUE)
+ON CONFLICT (code) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  sort_order = EXCLUDED.sort_order,
+  is_active = EXCLUDED.is_active;
+
 -- ── Customer (مشتری) ────────────────────────────────────────────────
 -- لینک به floating_subs برای حسابداری دریافتنی
 
@@ -198,10 +216,6 @@ CREATE TABLE IF NOT EXISTS sales_settings (
 );
 
 -- ── Permissions ─────────────────────────────────────────────────────
-
-INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
-  ('SALES', 'فروش', 'فاکتور، مشتریان، وصول', 3, TRUE)
-ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO permissions (code, module_code, resource, action, description) VALUES
   ('sales:customer:read',   'SALES', 'customer', 'read',   'مشاهده مشتریان'),

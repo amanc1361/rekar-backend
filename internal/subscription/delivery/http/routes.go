@@ -1,0 +1,46 @@
+package http
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
+)
+
+func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
+	// Plans — لیست عمومی برای صفحه قیمت‌گذاری (فقط نیاز به auth)
+	r.Group(func(r chi.Router) {
+		r.Use(authMW)
+		r.Get("/plans", h.ListPlans)
+		r.Get("/plans/{id}", h.GetPlan)
+	})
+
+	// Subscription per-tenant (نیازی به permission خاص نیست، چون tenantMW چک می‌کنه که کاربر عضو این تنانت است)
+	r.Group(func(r chi.Router) {
+		r.Use(authMW, tenantMW)
+
+		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription", h.GetMySubscription)
+		r.With(middleware.RequirePermission("subscription:cancel")).Post("/subscription/cancel", h.CancelSubscription)
+
+		// Payments
+		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/payments", h.InitiatePayment)
+		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments", h.ListMyPayments)
+		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments/{id}", h.GetPayment)
+		// Verify — auth کافیه (callback بعد از redirect از زرین‌پال)
+		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/payments/{id}/verify", h.VerifyPayment)
+	})
+
+	// Admin endpoints (global, نه per-tenant)
+	r.Group(func(r chi.Router) {
+		r.Use(authMW)
+
+		r.With(middleware.RequirePermission("admin:plans:manage")).Post("/admin/plans", h.CreatePlan)
+		r.With(middleware.RequirePermission("admin:plans:manage")).Put("/admin/plans/{id}", h.UpdatePlan)
+		r.With(middleware.RequirePermission("admin:plans:manage")).Delete("/admin/plans/{id}", h.DeletePlan)
+
+		r.With(middleware.RequirePermission("admin:payments:read")).Get("/admin/payments", h.ListAllPayments)
+
+		r.With(middleware.RequirePermission("admin:zarinpal:config")).Get("/admin/zarinpal", h.GetZarinpalConfig)
+		r.With(middleware.RequirePermission("admin:zarinpal:config")).Put("/admin/zarinpal", h.SaveZarinpalConfig)
+	})
+}

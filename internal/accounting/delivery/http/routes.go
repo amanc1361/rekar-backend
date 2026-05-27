@@ -17,6 +17,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/tree", h.GetAccountTree)
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/{id}", h.GetAccount)
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/search", h.SearchAccounts)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/next-code", h.NextCode)
 		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/accounts", h.CreateAccount)
 		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/accounts/seed-default", h.SeedDefaultAccounts)
 		r.With(middleware.RequirePermission("acc:account:update")).Put("/accounting/accounts/{id}", h.UpdateAccount)
@@ -24,6 +25,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 
 		// ── Floating Subs ──────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/floating-subs", h.ListFloatingSubs)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/floating-subs/next-code", h.NextFloatingSubCode)
 		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/floating-subs", h.CreateFloatingSub)
 		r.With(middleware.RequirePermission("acc:account:update")).Put("/accounting/floating-subs/{id}", h.UpdateFloatingSub)
 		r.With(middleware.RequirePermission("acc:account:delete")).Delete("/accounting/floating-subs/{id}", h.DeleteFloatingSub)

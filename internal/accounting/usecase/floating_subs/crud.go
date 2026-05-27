@@ -32,14 +32,23 @@ func (uc *CRUDUseCase) Create(
 ) (*domain.FloatingSub, error) {
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "نام تفصیلی الزامی است", 400)
 	}
 
 	// چک وجود dimension type
 	if _, err := uc.dimensionTypes.GetByID(ctx, in.TenantID, in.DimensionTypeID); err != nil {
 		return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND",
-			"dimension type does not exist", 400)
+			"نوع تفصیلی یافت نشد", 400)
+	}
+
+	// اگر code خالی، خودکار محاسبه (ترتیبی در گروه یا کل dimension)
+	if in.Code == "" {
+		nextCode, err := uc.subs.NextSubCode(ctx, in.TenantID, in.DimensionTypeID)
+		if err != nil {
+			return nil, err
+		}
+		in.Code = nextCode
 	}
 
 	if in.Metadata == nil {
@@ -110,7 +119,7 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID, userI
 	}
 	if used {
 		return apperror.New("FLOATING_SUB_IN_USE",
-			"this entity has been used in journal entries — deactivate instead", 400)
+			"این تفصیلی در اسناد حسابداری استفاده شده است و قابل حذف نیست — به جای حذف، آن را غیرفعال کنید", 400)
 	}
 
 	if err := uc.subs.Delete(ctx, tenantID, id); err != nil {

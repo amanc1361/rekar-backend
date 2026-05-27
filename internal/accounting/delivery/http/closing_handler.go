@@ -26,7 +26,7 @@ func (h *Handler) CloseRevenueExpense(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToJournalEntryResponse(entry))
+	response.Created(w, dto.ToJournalResponse(entry))
 }
 
 // TransferProfitLoss POST /accounting/fiscal-years/{id}/transfer-profit-loss
@@ -45,7 +45,7 @@ func (h *Handler) TransferProfitLoss(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToJournalEntryResponse(entry))
+	response.Created(w, dto.ToJournalResponse(entry))
 }
 
 // CloseBalanceSheet POST /accounting/fiscal-years/{id}/close-balance-sheet
@@ -64,7 +64,7 @@ func (h *Handler) CloseBalanceSheet(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToJournalEntryResponse(entry))
+	response.Created(w, dto.ToJournalResponse(entry))
 }
 
 // CreateOpeningEntry POST /accounting/fiscal-years/{id}/opening-entry
@@ -100,5 +100,5 @@ func (h *Handler) CreateOpeningEntry(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToJournalEntryResponse(entry))
+	response.Created(w, dto.ToJournalResponse(entry))
 }

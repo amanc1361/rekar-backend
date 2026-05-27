@@ -3,21 +3,8 @@ BEGIN;
 -- ── سال‌های مالی (fiscal years) ─────────────────────────────────
 -- اگر در migration های قبلی نبوده، اینجا می‌سازیم
 -- ساختار ساده: هر شرکت چندین سال مالی دارد، یکی فعال است
-CREATE TABLE IF NOT EXISTS fiscal_years (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    name            VARCHAR(50) NOT NULL,        -- '۱۴۰۲'، 'سال مالی ۱۴۰۲'
-    start_date      DATE NOT NULL,
-    end_date        DATE NOT NULL,
-    status          VARCHAR(20) NOT NULL DEFAULT 'open',  -- open | closing | closed | archived
-    closed_at       TIMESTAMPTZ,
-    closed_by       UUID REFERENCES users(id),
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(tenant_id, name),
-    CHECK (start_date < end_date),
-    CHECK (status IN ('open', 'closing', 'closed', 'archived'))
-);
+-- جدول fiscal_years در 000001 ساخته شده — اینجا فقط اطمینان از وجود ستون updated_at
+ALTER TABLE fiscal_years ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_fiscal_years_tenant ON fiscal_years(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_fiscal_years_active ON fiscal_years(tenant_id) WHERE status = 'open';
 

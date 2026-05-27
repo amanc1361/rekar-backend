@@ -84,15 +84,19 @@ type DocumentLineRequest struct {
 }
 
 type CreateDocumentRequest struct {
-	FiscalYearID           string                 `json:"fiscal_year_id"           validate:"required,uuid"`
-	DocumentType           string                 `json:"document_type"            validate:"required,oneof=receipt issue transfer adjustment_in adjustment_out return_in return_out opening"`
-	DocumentDate           string                 `json:"document_date"            validate:"required"`
-	SourceWarehouseID      *string                `json:"source_warehouse_id"`
-	DestinationWarehouseID *string                `json:"destination_warehouse_id"`
-	Reference              string                 `json:"reference"`
-	CounterpartyID         *string                `json:"counterparty_id"`
-	Description            string                 `json:"description"`
-	Lines                  []DocumentLineRequest  `json:"lines"                    validate:"required,min=1,dive"`
+	FiscalYearID           string                `json:"fiscal_year_id"           validate:"required,uuid"`
+	DocumentType           string                `json:"document_type"            validate:"required,oneof=receipt issue transfer adjustment_in adjustment_out return_in return_out opening"`
+	DocumentDate           string                `json:"document_date"            validate:"required"`
+	SourceWarehouseID      *string               `json:"source_warehouse_id"`
+	DestinationWarehouseID *string               `json:"destination_warehouse_id"`
+	Reference              string                `json:"reference"`
+	CounterpartyID         *string               `json:"counterparty_id"`
+	Description            string                `json:"description"`
+	Lines                  []DocumentLineRequest `json:"lines"                    validate:"required,min=1,dive"`
+}
+
+type VoidDocumentRequest struct {
+	Reason string `json:"reason" validate:"omitempty,max=500"`
 }
 
 // ── Settings ────────────────────────────────────────────────────

@@ -29,7 +29,7 @@ type UpdateAccountRequest struct {
 
 type CreateFloatingSubRequest struct {
 	DimensionTypeID string         `json:"dimension_type_id" validate:"required,uuid"`
-	Code            string         `json:"code"              validate:"required,min=1,max=50"`
+	Code            string         `json:"code"              validate:"omitempty,max=50"`
 	Name            string         `json:"name"              validate:"required,min=1,max=255"`
 	Description     string         `json:"description"       validate:"omitempty,max=2000"`
 	Metadata        map[string]any `json:"metadata"`

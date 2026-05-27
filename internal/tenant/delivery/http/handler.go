@@ -71,9 +71,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tr := dto.ToTenantResponse(out.Tenant)
-	tr.Settings = dto.ToSettingsResponse(out.Settings)
-	response.Created(w, map[string]any{"tenant": tr})
+	// پاسخ nested مشابه Get
+	res := &dto.TenantDetailResponse{
+		Tenant:        dto.ToTenantResponse(out.Tenant),
+		Settings:      dto.ToSettingsResponse(out.Settings),
+		ActiveModules: []string{},
+		IsOwner:       true, // سازنده، مالک است
+	}
+	response.Created(w, res)
 }
 
 // List GET /api/v1/tenants
@@ -226,9 +231,9 @@ func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 
 	member, err := h.inviteUser.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()),
 		usecase.InviteUserInput{
-			Phone: validator.NormalizePhone(req.Phone),
-			Email: req.Email,
-		})
+		Phone: validator.NormalizePhone(req.Phone),
+		Email: req.Email,
+	})
 	if err != nil {
 		response.Error(w, err)
 		return

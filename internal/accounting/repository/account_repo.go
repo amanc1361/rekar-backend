@@ -286,3 +286,96 @@ func (r *accountRepo) HasJournalLines(ctx context.Context, tenantID, id uuid.UUI
 	return n > 0, nil
 }
 
+
+// NextChildCode — تولید کد یکتا برای فرزند بعدی
+//
+// منطق:
+//   - اگر parent nil باشد: ریشه‌ها (یک‌رقمی 1..9)
+//   - وگرنه: prefix = parent.code ، طول کد جدید = طول prefix + 1 (تا 4 رقم)
+//     بزرگ‌ترین کد فرزند فعلی را پیدا می‌کند و +1 می‌کند
+//
+// مثال: parent="10" → فرزندان 101, 102, ...
+//        parent="101" → فرزندان 1011, 1012, ...
+//        parent="1011" → فرزندان 10111, 10112, ... (سطح ۴ به بعد دو رقم اضافه)
+func (r *accountRepo) NextChildCode(
+	ctx context.Context, tenantID uuid.UUID, parentID *uuid.UUID,
+) (string, error) {
+	// تابع کمکی: استخراج عدد از انتهای code (پسوند)
+	// مثلاً '1011' با prefix='101' → suffix='1' → 1
+	// در سطح ۴ به بالا از suffix دورقمی استفاده می‌شود
+
+	var prefix string
+	var suffixLen int
+
+	if parentID == nil {
+		// ریشه‌ها — یک‌رقمی
+		prefix = ""
+		suffixLen = 1
+	} else {
+		parent, err := r.GetByID(ctx, tenantID, *parentID)
+		if err != nil {
+			return "", err
+		}
+		prefix = parent.Code
+		// سطح هر کد: 0=یک‌رقمی, 1=دورقمی, 2=سه‌رقمی, 3=چهاررقمی, 4+=۲ رقم اضافه
+		if parent.Level >= 3 {
+			suffixLen = 2
+		} else {
+			suffixLen = 1
+		}
+	}
+
+	// بزرگ‌ترین کد فرزند موجود را پیدا کن
+	var maxChild string
+	likePattern := prefix + "%"
+	exactLen := len(prefix) + suffixLen
+
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(MAX(code), '')
+		FROM ledger_accounts
+		WHERE tenant_id = $1
+		  AND code LIKE $2
+		  AND LENGTH(code) = $3`,
+		tenantID, likePattern, exactLen,
+	).Scan(&maxChild)
+	if err != nil {
+		return "", apperror.Wrap(err, "DB_ERROR", "خطا در محاسبه کد جدید")
+	}
+
+	var nextNum int
+	if maxChild == "" {
+		nextNum = 1
+	} else {
+		suffix := maxChild[len(prefix):]
+		// پارس به عدد
+		n := 0
+		for _, c := range suffix {
+			if c < '0' || c > '9' {
+				n = 0
+				break
+			}
+			n = n*10 + int(c-'0')
+		}
+		nextNum = n + 1
+	}
+
+	// اگر شماره از حد عبور کرد، طول suffix را بیشتر کن
+	maxForLen := 1
+	for i := 0; i < suffixLen; i++ {
+		maxForLen *= 10
+	}
+	if nextNum >= maxForLen {
+		// همه کدهای این طول پر شده‌اند — بزرگ‌تر می‌کنیم
+		suffixLen++
+		nextNum = maxForLen
+	}
+
+	// padding برای ریشه‌ها (suffixLen=1) نیاز نیست
+	if prefix == "" {
+		return fmt.Sprintf("%d", nextNum), nil
+	}
+
+	// با padding صفر چپ
+	format := fmt.Sprintf("%%s%%0%dd", suffixLen)
+	return fmt.Sprintf(format, prefix, nextNum), nil
+}

@@ -11,9 +11,9 @@ import (
 type UserResponse struct {
 	ID         uuid.UUID `json:"id"`
 	Phone      string    `json:"phone"`
-	Email      *string   `json:"email,omitempty"`
+	Email      *string   `json:"email"`
 	FullName   string    `json:"full_name"`
-	AvatarURL  *string   `json:"avatar_url,omitempty"`
+	AvatarURL  *string   `json:"avatar_url"`
 	IsVerified bool      `json:"is_verified"`
 	CreatedAt  time.Time `json:"created_at"`
 }

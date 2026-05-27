@@ -2,25 +2,26 @@
 //
 // منطق:
 //
-//	فاکتور خرید (Invoice):
-//	  Dr  موجودی کالا (انبار)            subtotal - discount  [if inventory]
-//	  Dr  حساب خرید/هزینه                 subtotal - discount  [if no inventory]
-//	  Dr  مالیات بر خرید                  tax_amount  [if any]
-//	  Cr  حساب‌های پرداختنی (تامین‌کننده)   total_amount
+//   فاکتور خرید (Invoice):
+//     Dr  موجودی کالا (انبار)            subtotal - discount  [if inventory]
+//     Dr  حساب خرید/هزینه                 subtotal - discount  [if no inventory]
+//     Dr  مالیات بر خرید                  tax_amount  [if any]
+//     Cr  حساب‌های پرداختنی (تامین‌کننده)   total_amount
 //
-//	برگشت از خرید (Return):
-//	  عکس Invoice
+//   برگشت از خرید (Return):
+//     عکس Invoice
 //
-//	سفارش خرید (Order):
-//	  هیچ سند مالی ندارد
+//   سفارش خرید (Order):
+//     هیچ سند مالی ندارد
 //
-//	پرداخت (Payment):
-//	  Dr  حساب‌های پرداختنی              amount
-//	  Cr  صندوق/بانک                    amount
+//   پرداخت (Payment):
+//     Dr  حساب‌های پرداختنی              amount
+//     Cr  صندوق/بانک                    amount
 package posting
 
 import (
 	"context"
+	"time"
 	"fmt"
 	"strconv"
 	"strings"
@@ -147,10 +148,9 @@ func (e *PostingEngine) PostDocument(
 // ── Build Lines ────────────────────────────────────────────────
 
 // buildInvoiceLines:
-//
-//	Dr  Purchase Acc (or Inventory)   subtotal - discount
-//	Dr  Tax (if any)                  tax_amount
-//	Cr  A/P                          total_amount
+//   Dr  Purchase Acc (or Inventory)   subtotal - discount
+//   Dr  Tax (if any)                  tax_amount
+//   Cr  A/P                          total_amount
 func (e *PostingEngine) buildInvoiceLines(
 	doc *purchasesdomain.PurchaseDocument,
 	settings *purchasesdomain.PurchasesSettings,
@@ -268,11 +268,12 @@ func (e *PostingEngine) ReverseDocument(
 	if doc.JournalEntryID == nil {
 		return nil, nil
 	}
-	reversal, err := e.reverseEntry.Execute(ctx, doc.TenantID, &accjournal.ReverseEntryInput{
-		SourceEntryID: *doc.JournalEntryID,
-		ReversalDate:  doc.DocumentDate,
-		Reason:        reason,
-	}, userID)
+	reversal, err := e.reverseEntry.Execute(ctx, doc.TenantID,
+		&accjournal.ReverseEntryInput{
+			SourceEntryID: *doc.JournalEntryID,
+			ReversalDate:  time.Now(),
+			Reason:        reason,
+		}, userID)
 	if err != nil {
 		return nil, apperror.New("REVERSE_FAILED",
 			"خطا در ایجاد سند برگشت: "+err.Error(), 500)
@@ -367,11 +368,12 @@ func (e *PostingEngine) ReversePayment(
 	if p.JournalEntryID == nil {
 		return nil, nil
 	}
-	reversal, err := e.reverseEntry.Execute(ctx, p.TenantID, &accjournal.ReverseEntryInput{
-		SourceEntryID: *p.JournalEntryID,
-		ReversalDate:  p.PaymentDate,
-		Reason:        reason,
-	}, userID)
+	reversal, err := e.reverseEntry.Execute(ctx, p.TenantID,
+		&accjournal.ReverseEntryInput{
+			SourceEntryID: *p.JournalEntryID,
+			ReversalDate:  time.Now(),
+			Reason:        reason,
+		}, userID)
 	if err != nil {
 		return nil, apperror.New("REVERSE_FAILED",
 			"خطا در ایجاد سند برگشت پرداخت: "+err.Error(), 500)

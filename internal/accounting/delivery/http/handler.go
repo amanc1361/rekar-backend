@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/closing"
@@ -29,8 +30,10 @@ type Handler struct {
 	treeAcc   *chart_of_accounts.GetTreeUseCase
 	searchAcc *chart_of_accounts.SearchUseCase
 	seedAcc   *chart_of_accounts.SeedDefaultUseCase
+	nextCodeAcc *chart_of_accounts.NextCodeUseCase
 
 	subsCRUD *floating_subs.CRUDUseCase
+	subRepo  domain.FloatingSubRepository
 
 	createDraft    *journal.CreateDraftUseCase
 	updateDraft    *journal.UpdateDraftUseCase
@@ -76,7 +79,9 @@ func NewHandler(
 	treeAcc *chart_of_accounts.GetTreeUseCase,
 	searchAcc *chart_of_accounts.SearchUseCase,
 	seedAcc *chart_of_accounts.SeedDefaultUseCase,
+	nextCodeAcc *chart_of_accounts.NextCodeUseCase,
 	subsCRUD *floating_subs.CRUDUseCase,
+	subRepo domain.FloatingSubRepository,
 	createDraft *journal.CreateDraftUseCase,
 	updateDraft *journal.UpdateDraftUseCase,
 	deleteDraft *journal.DeleteDraftUseCase,
@@ -106,8 +111,9 @@ func NewHandler(
 ) *Handler {
 	return &Handler{
 		createAcc: createAcc, updateAcc: updateAcc, deleteAcc: deleteAcc,
-		listAcc: listAcc, getAcc: getAcc, treeAcc: treeAcc, searchAcc: searchAcc, seedAcc: seedAcc,
+		listAcc: listAcc, getAcc: getAcc, treeAcc: treeAcc, searchAcc: searchAcc, seedAcc: seedAcc, nextCodeAcc: nextCodeAcc,
 		subsCRUD:    subsCRUD,
+		subRepo:     subRepo,
 		createDraft: createDraft, updateDraft: updateDraft, deleteDraft: deleteDraft,
 		promoteTemp: promoteTemp, postFinal: postFinal, downgradeDraft: downgradeDraft,
 		voidEntry: voidEntry, listJournal: listJournal, getJournal: getJournal,

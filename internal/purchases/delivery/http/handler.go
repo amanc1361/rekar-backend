@@ -97,10 +97,10 @@ func (h *Handler) CreateSupplier(w http.ResponseWriter, r *http.Request) {
 
 	in := &domain.CreateSupplierInput{
 		TenantID: tenantID, Code: req.Code, Name: req.Name,
-		SupplierType: domain.SupplierType(req.SupplierType),
-		Phone:        req.Phone, Email: req.Email, Address: req.Address,
-		PostalCode: req.PostalCode, City: req.City,
-		NationalID: req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
+		SupplierType:     domain.SupplierType(req.SupplierType),
+		Phone:            req.Phone, Email: req.Email, Address: req.Address,
+		PostalCode:       req.PostalCode, City: req.City,
+		NationalID:       req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
 		PaymentTermsDays: req.PaymentTermsDays,
 		Notes:            req.Notes,
 	}
@@ -208,8 +208,8 @@ func (h *Handler) UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 		Name:         req.Name,
 		SupplierType: domain.SupplierType(req.SupplierType),
 		Phone:        req.Phone, Email: req.Email, Address: req.Address,
-		PostalCode: req.PostalCode, City: req.City,
-		NationalID: req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
+		PostalCode:   req.PostalCode, City: req.City,
+		NationalID:   req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
 		PaymentTermsDays: req.PaymentTermsDays,
 		IsActive:         req.IsActive,
 		Notes:            req.Notes,
@@ -651,9 +651,9 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 	tenantID := contextkey.TenantID(r.Context())
 	s := &domain.PurchasesSettings{
-		TenantID:            tenantID,
-		DefaultTaxRate:      parseDecimal(req.DefaultTaxRate),
-		RequireSupplierCode: req.RequireSupplierCode,
+		TenantID:                     tenantID,
+		DefaultTaxRate:               parseDecimal(req.DefaultTaxRate),
+		RequireSupplierCode:          req.RequireSupplierCode,
 	}
 	if req.DefaultPayableAccountID != nil {
 		s.DefaultPayableAccountID = optionalUUID(*req.DefaultPayableAccountID)

@@ -164,11 +164,12 @@ func (e *Engine) Reverse(
 	tenantID, journalID, userID uuid.UUID,
 	reason string,
 ) (*uuid.UUID, error) {
-	reversal, err := e.reverseEntry.Execute(ctx, tenantID, &accjournal.ReverseEntryInput{
-		SourceEntryID: journalID,
-		ReversalDate:  time.Now(),
-		Reason:        reason,
-	}, userID)
+	reversal, err := e.reverseEntry.Execute(ctx, tenantID,
+		&accjournal.ReverseEntryInput{
+			SourceEntryID: journalID,
+			ReversalDate:  time.Now(),
+			Reason:        reason,
+		}, userID)
 	if err != nil {
 		return nil, apperror.New("REVERSE_FAILED", "خطا در ابطال: "+err.Error(), 500)
 	}

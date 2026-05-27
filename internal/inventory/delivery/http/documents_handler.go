@@ -193,9 +193,7 @@ func (h *Handler) VoidDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Reason string `json:"reason"`
-	}
+	var req dto.VoidDocumentRequest
 	_ = decode(r, &req)
 
 	if err := h.documents.Void(r.Context(), tenantID, id, req.Reason, userID); err != nil {
@@ -205,12 +203,45 @@ func (h *Handler) VoidDocument(w http.ResponseWriter, r *http.Request) {
 	response.NoContent(w)
 }
 
+func parseUUIDValue(s string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(s)
+	return id, err == nil
+}
+
+func parseOptionalUUIDValue(s *string) (*uuid.UUID, bool) {
+	if s == nil || *s == "" {
+		return nil, true
+	}
+	id, err := uuid.Parse(*s)
+	if err != nil {
+		return nil, false
+	}
+	return &id, true
+}
+
 // helper
 func buildCreateDocInput(tenantID, userID uuid.UUID, req *dto.CreateDocumentRequest, docDate time.Time) *domain.CreateDocumentInput {
+	fiscalYearID, ok := parseUUIDValue(req.FiscalYearID)
+	if !ok {
+		return nil
+	}
+	sourceWarehouseID, ok := parseOptionalUUIDValue(req.SourceWarehouseID)
+	if !ok {
+		return nil
+	}
+	destinationWarehouseID, ok := parseOptionalUUIDValue(req.DestinationWarehouseID)
+	if !ok {
+		return nil
+	}
+	counterpartyID, ok := parseOptionalUUIDValue(req.CounterpartyID)
+	if !ok {
+		return nil
+	}
+
 	lines := make([]domain.DocumentLineInput, 0, len(req.Lines))
 	for _, l := range req.Lines {
-		productID, err := uuid.Parse(l.ProductID)
-		if err != nil {
+		productID, ok := parseUUIDValue(l.ProductID)
+		if !ok {
 			return nil
 		}
 		qty, err := decimal.NewFromString(l.Quantity)
@@ -231,15 +262,8 @@ func buildCreateDocInput(tenantID, userID uuid.UUID, req *dto.CreateDocumentRequ
 			Description: l.Description,
 		})
 	}
-	fyID, err := uuid.Parse(req.FiscalYearID)
-	if err != nil {
-		return nil
-	}
-	sourceWarehouseID := optionalUUID(req.SourceWarehouseID)
-	destinationWarehouseID := optionalUUID(req.DestinationWarehouseID)
-	counterpartyID := optionalUUID(req.CounterpartyID)
 	return &domain.CreateDocumentInput{
-		TenantID: tenantID, FiscalYearID: fyID,
+		TenantID: tenantID, FiscalYearID: fiscalYearID,
 		DocumentType:           domain.InvDocType(req.DocumentType),
 		DocumentDate:           docDate,
 		SourceWarehouseID:      sourceWarehouseID,
@@ -250,15 +274,4 @@ func buildCreateDocInput(tenantID, userID uuid.UUID, req *dto.CreateDocumentRequ
 		Lines:                  lines,
 		CreatedBy:              userID,
 	}
-}
-
-func optionalUUID(value *string) *uuid.UUID {
-	if value == nil || *value == "" {
-		return nil
-	}
-	id, err := uuid.Parse(*value)
-	if err != nil {
-		return nil
-	}
-	return &id
 }

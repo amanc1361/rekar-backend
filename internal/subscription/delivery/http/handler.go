@@ -1,0 +1,317 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/internal/subscription/delivery/dto"
+	"github.com/saas-accounting/backend/internal/subscription/domain"
+	"github.com/saas-accounting/backend/internal/subscription/usecase"
+)
+
+type Handler struct {
+	plans         *usecase.PlanUseCase
+	subscriptions *usecase.SubscriptionUseCase
+	payments      *usecase.PaymentUseCase
+	config        *usecase.ConfigUseCase
+}
+
+func NewHandler(
+	p *usecase.PlanUseCase, s *usecase.SubscriptionUseCase,
+	pay *usecase.PaymentUseCase, c *usecase.ConfigUseCase,
+) *Handler {
+	return &Handler{plans: p, subscriptions: s, payments: pay, config: c}
+}
+
+func decode(r *http.Request, target any) error {
+	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
+		return apperror.ErrInvalidJSON
+	}
+	return nil
+}
+
+func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
+	if err != nil {
+		return uuid.Nil, apperror.New("INVALID_UUID", "شناسه نامعتبر", 400)
+	}
+	return id, nil
+}
+
+// ── Plans (Public/Authenticated) ──────────────────────
+
+func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
+	onlyActive := r.URL.Query().Get("all") != "true"
+	plans, err := h.plans.List(r.Context(), onlyActive)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.PlanResponse, 0, len(plans))
+	for _, p := range plans {
+		out = append(out, dto.PlanToResponse(p))
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) GetPlan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	p, err := h.plans.Get(r.Context(), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.PlanToResponse(p))
+}
+
+// ── Plans (Admin) ─────────────────────────────────────
+
+func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreatePlanRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	limitsJSON, _ := json.Marshal(req.Limits)
+	p := &domain.Plan{
+		Code: req.Code, Name: req.Name, Description: req.Description,
+		DurationDays: req.DurationDays, PriceIRR: req.PriceIRR,
+		IsActive: req.IsActive, Limits: limitsJSON,
+		DisplayOrder: req.DisplayOrder,
+	}
+	if err := h.plans.Create(r.Context(), p); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.PlanToResponse(p))
+}
+
+func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var req dto.UpdatePlanRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	limitsJSON, _ := json.Marshal(req.Limits)
+	p := &domain.Plan{
+		ID: id, Code: req.Code, Name: req.Name, Description: req.Description,
+		DurationDays: req.DurationDays, PriceIRR: req.PriceIRR,
+		IsActive: req.IsActive, Limits: limitsJSON,
+		DisplayOrder: req.DisplayOrder,
+	}
+	if err := h.plans.Update(r.Context(), p); err != nil {
+		response.Error(w, err)
+		return
+	}
+	updated, _ := h.plans.Get(r.Context(), id)
+	response.OK(w, dto.PlanToResponse(updated))
+}
+
+func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.plans.Delete(r.Context(), id); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// ── Subscription (Tenant) ────────────────────────────
+
+func (h *Handler) GetMySubscription(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	sub, err := h.subscriptions.GetByTenant(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var plan *domain.Plan
+	if sub.PlanID != nil {
+		plan, _ = h.plans.Get(r.Context(), *sub.PlanID)
+	}
+	response.OK(w, dto.SubscriptionToResponse(sub, plan))
+}
+
+func (h *Handler) CancelSubscription(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	var req dto.CancelRequest
+	_ = decode(r, &req)
+	if err := h.subscriptions.Cancel(r.Context(), tenantID, req.Reason); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// ── Payment ──────────────────────────────────────────
+
+func (h *Handler) InitiatePayment(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	var req dto.InitiatePaymentRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	result, err := h.payments.Initiate(r.Context(), tenantID, req.PlanID, userID, req.Mobile, req.Email)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.InitiatePaymentResponse{
+		PaymentID:   result.Payment.ID.String(),
+		RedirectURL: result.RedirectURL,
+		Authority:   result.Payment.GatewayAuthority,
+	})
+}
+
+func (h *Handler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
+	paymentID, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	q := r.URL.Query()
+	authority := q.Get("Authority")
+	if authority == "" {
+		authority = q.Get("authority")
+	}
+	status := q.Get("Status")
+	if status == "" {
+		status = q.Get("status")
+	}
+
+	payment, err := h.payments.Verify(r.Context(), paymentID, authority, status)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	resp := dto.VerifyResponse{
+		Payment: dto.PaymentToResponse(payment),
+	}
+	// همراهی با subscription
+	if payment.ActivatedSubscriptionID != nil {
+		sub, err := h.subscriptions.GetByTenant(r.Context(), payment.TenantID)
+		if err == nil {
+			var plan *domain.Plan
+			if sub.PlanID != nil {
+				plan, _ = h.plans.Get(r.Context(), *sub.PlanID)
+			}
+			resp.Subscription = dto.SubscriptionToResponse(sub, plan)
+		}
+	}
+	response.OK(w, resp)
+}
+
+func (h *Handler) GetPayment(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	p, err := h.payments.Get(r.Context(), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.PaymentToResponse(p))
+}
+
+func (h *Handler) ListMyPayments(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 { page = 1 }
+	perPage, _ := strconv.Atoi(q.Get("per_page"))
+	if perPage < 1 { perPage = 50 }
+
+	list, total, err := h.payments.ListByTenant(r.Context(), tenantID, page, perPage)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.PaymentResponse, 0, len(list))
+	for _, p := range list {
+		out = append(out, dto.PaymentToResponse(p))
+	}
+	response.OK(w, map[string]any{
+		"data": out, "total": total, "page": page, "per_page": perPage,
+	})
+}
+
+// ── Admin endpoints ───────────────────────────────────
+
+func (h *Handler) ListAllPayments(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var status *domain.PaymentStatus
+	if v := q.Get("status"); v != "" {
+		s := domain.PaymentStatus(v)
+		status = &s
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 { page = 1 }
+	perPage, _ := strconv.Atoi(q.Get("per_page"))
+	if perPage < 1 { perPage = 50 }
+
+	list, total, err := h.payments.ListAll(r.Context(), status, page, perPage)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.PaymentResponse, 0, len(list))
+	for _, p := range list {
+		out = append(out, dto.PaymentToResponse(p))
+	}
+	response.OK(w, map[string]any{
+		"data": out, "total": total, "page": page, "per_page": perPage,
+	})
+}
+
+func (h *Handler) GetZarinpalConfig(w http.ResponseWriter, r *http.Request) {
+	c, err := h.config.Get(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ZarinpalConfigToResponse(c))
+}
+
+func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
+	var req dto.SaveZarinpalConfigRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	c := &domain.ZarinpalConfig{
+		MerchantID:  req.MerchantID,
+		IsSandbox:   req.IsSandbox,
+		CallbackURL: req.CallbackURL,
+	}
+	if err := h.config.Save(r.Context(), c); err != nil {
+		response.Error(w, err)
+		return
+	}
+	updated, _ := h.config.Get(r.Context())
+	response.OK(w, dto.ZarinpalConfigToResponse(updated))
+}

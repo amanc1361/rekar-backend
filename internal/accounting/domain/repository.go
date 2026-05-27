@@ -20,6 +20,9 @@ type AccountRepository interface {
 	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*LedgerAccount, error)
 	HasChildren(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 	HasJournalLines(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
+	// NextChildCode — یک کد یکتا و sequential برای فرزند بعدی parent برمی‌گرداند
+	// اگر parentID nil باشد، برای ریشه‌ها کار می‌کند (یک‌رقمی)
+	NextChildCode(ctx context.Context, tenantID uuid.UUID, parentID *uuid.UUID) (string, error)
 }
 
 // AccountFilter فیلترهای جستجو
@@ -51,6 +54,8 @@ type FloatingSubRepository interface {
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	List(ctx context.Context, tenantID, dimensionTypeID uuid.UUID, page, perPage int, search string) ([]*FloatingSub, int64, error)
 	HasJournalUsage(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
+	// NextSubCode — کد ترتیبی بعدی برای dimension_type
+	NextSubCode(ctx context.Context, tenantID, dimensionTypeID uuid.UUID) (string, error)
 }
 
 // JournalRepository — مدیریت اسناد

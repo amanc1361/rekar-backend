@@ -33,23 +33,38 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			c.TenantHandler.RegisterRoutes(r, c.VerifiedMW)
 		})
 
-		// RBAC — auth + tenant required
-		c.RBACHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// Subscription — قبل از همه (تا حتی expired هم بتونه به این endpoint ها برسه)
+		c.SubscriptionHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
 
-		// Accounting — auth + tenant required
-		c.AccountingHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// TenantMW با اعمال EnforceSubscription
+		// همه ماژول‌های زیر اگر اشتراک منقضی باشه 402 برمی‌گردونن
+		enforcedTenantMW := func(next http.Handler) http.Handler {
+			return c.TenantMW(c.SubscriptionMW(next))
+		}
 
-		// Inventory — auth + tenant required
-		c.InventoryHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// Backup
+		c.BackupHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
-		// Sales — auth + tenant required
-		c.SalesHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// RBAC — auth + tenant + active subscription
+		c.RBACHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
-		// Purchases — auth + tenant required
-		c.PurchasesHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// Accounting
+		c.AccountingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
-		// Treasury — auth + tenant required
-		c.TreasuryHandler.RegisterRoutes(r, c.AuthMW, c.TenantMW)
+		// Inventory
+		c.InventoryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Sales
+		c.SalesHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Purchases
+		c.PurchasesHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Treasury
+		c.TreasuryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Moadian
+		c.MoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 	})
 
 	return r

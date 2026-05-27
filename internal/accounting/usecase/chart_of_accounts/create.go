@@ -25,16 +25,24 @@ func (uc *CreateUseCase) Execute(
 	in *domain.CreateAccountInput,
 	userID uuid.UUID,
 ) (*domain.LedgerAccount, error) {
-	// validation: code خالی نباشد
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "نام سرفصل الزامی است", 400)
+	}
+
+	// اگر code توسط کاربر داده نشده، خودکار محاسبه کن
+	if in.Code == "" {
+		nextCode, err := uc.accounts.NextChildCode(ctx, in.TenantID, in.ParentID)
+		if err != nil {
+			return nil, err
+		}
+		in.Code = nextCode
 	}
 
 	// چک یکتایی code
 	if existing, err := uc.accounts.GetByCode(ctx, in.TenantID, in.Code); err == nil && existing != nil {
-		return nil, apperror.New("ACCOUNT_CODE_DUPLICATE", "an account with this code already exists", 409)
+		return nil, apperror.New("ACCOUNT_CODE_DUPLICATE", "سرفصلی با این کد قبلاً ثبت شده است", 409)
 	}
 
 	// validation: parent باید وجود داشته باشد و سازگار باشد

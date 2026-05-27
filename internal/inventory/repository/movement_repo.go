@@ -7,9 +7,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	"github.com/shopspring/decimal"
 )
 
 type movementRepo struct{ db *pgxpool.Pool }
@@ -96,6 +96,7 @@ type rowsScanner interface {
 	Next() bool
 	Scan(dest ...any) error
 }
+
 
 // UpdateBalance — به‌روزرسانی snapshot روی یک movement
 func (r *movementRepo) UpdateBalance(

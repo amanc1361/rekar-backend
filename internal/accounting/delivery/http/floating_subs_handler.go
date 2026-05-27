@@ -111,3 +111,25 @@ func (h *Handler) ListDimensionTypes(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, out)
 }
+
+// NextFloatingSubCode GET /accounting/floating-subs/next-code?dimension_type_id=...
+// کد پیشنهادی بعدی برای تفصیلی جدید در یک نوع
+func (h *Handler) NextFloatingSubCode(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	dimIDStr := r.URL.Query().Get("dimension_type_id")
+	if dimIDStr == "" {
+		response.Error(w, apperror.New("MISSING_DIMENSION_TYPE_ID", "dimension_type_id الزامی است", 400))
+		return
+	}
+	dimID, err := uuid.Parse(dimIDStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DIMENSION_TYPE_ID", "dimension_type_id نامعتبر", 400))
+		return
+	}
+	code, err := h.subRepo.NextSubCode(r.Context(), tenantID, dimID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"code": code})
+}

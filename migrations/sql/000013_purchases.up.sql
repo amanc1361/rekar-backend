@@ -167,10 +167,6 @@ CREATE TABLE IF NOT EXISTS purchases_settings (
 );
 
 -- ── Permissions ─────────────────────────────────────────────────────
-INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
-  ('PURCHASES', 'خرید', 'تامین‌کنندگان، اسناد خرید و پرداخت‌ها', 7, TRUE)
-ON CONFLICT (code) DO NOTHING;
-
 INSERT INTO permissions (code, module_code, resource, action, description) VALUES
   ('purchases:supplier:read',   'PURCHASES', 'supplier', 'read',   'مشاهده تامین‌کنندگان'),
   ('purchases:supplier:create', 'PURCHASES', 'supplier', 'create', 'افزودن تامین‌کننده'),
