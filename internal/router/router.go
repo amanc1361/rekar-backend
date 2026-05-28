@@ -45,6 +45,9 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Backup
 		c.BackupHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
+		// Platform Admin + Public contact (روت‌های خودش را با AdminMW داخلی مدیریت می‌کند)
+		c.PlatformAdminHandler.RegisterRoutes(r)
+
 		// RBAC — auth + tenant + active subscription
 		c.RBACHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 

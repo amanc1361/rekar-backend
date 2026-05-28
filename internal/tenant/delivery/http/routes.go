@@ -18,6 +18,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) htt
 
 	r.Route("/tenants/{tenantID}", func(r chi.Router) {
 		r.Get("/", h.Get)
+		r.Patch("/info", h.UpdateTenant)
+		r.Post("/logo", h.UploadLogo)
 		r.Put("/settings", h.UpdateSettings)
 
 		// سال مالی

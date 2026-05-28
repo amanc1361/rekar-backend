@@ -21,7 +21,7 @@ func NewPlanRepo(db *pgxpool.Pool) *PlanRepo {
 }
 
 func (r *PlanRepo) List(ctx context.Context, onlyActive bool) ([]*domain.Plan, error) {
-	q := `SELECT id, code, name, description, duration_days, price_irr, is_active,
+	q := `SELECT id, code, name, description, duration_days, price_irr, discount_percent, is_active,
 	             limits, display_order, created_at, updated_at
 	      FROM subscription_plans`
 	if onlyActive {
@@ -38,7 +38,7 @@ func (r *PlanRepo) List(ctx context.Context, onlyActive bool) ([]*domain.Plan, e
 		p := &domain.Plan{}
 		var desc *string
 		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &desc, &p.DurationDays, &p.PriceIRR,
-			&p.IsActive, &p.Limits, &p.DisplayOrder, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			&p.DiscountPercent, &p.IsActive, &p.Limits, &p.DisplayOrder, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, apperror.Wrap(err, "DB_ERROR", "خطا در scan")
 		}
 		if desc != nil {
@@ -61,11 +61,11 @@ func (r *PlanRepo) queryOne(ctx context.Context, where string, args ...any) (*do
 	p := &domain.Plan{}
 	var desc *string
 	err := r.db.QueryRow(ctx, `
-		SELECT id, code, name, description, duration_days, price_irr, is_active,
+		SELECT id, code, name, description, duration_days, price_irr, discount_percent, is_active,
 		       limits, display_order, created_at, updated_at
 		FROM subscription_plans `+where, args...).Scan(
 		&p.ID, &p.Code, &p.Name, &desc, &p.DurationDays, &p.PriceIRR,
-		&p.IsActive, &p.Limits, &p.DisplayOrder, &p.CreatedAt, &p.UpdatedAt,
+		&p.DiscountPercent, &p.IsActive, &p.Limits, &p.DisplayOrder, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -88,10 +88,10 @@ func (r *PlanRepo) Create(ctx context.Context, p *domain.Plan) error {
 	}
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO subscription_plans (id, code, name, description, duration_days,
-		                                 price_irr, is_active, limits, display_order)
-		VALUES ($1, $2, $3, NULLIF($4,''), $5, $6, $7, $8, $9)`,
+		                                 price_irr, discount_percent, is_active, limits, display_order)
+		VALUES ($1, $2, $3, NULLIF($4,''), $5, $6, $7, $8, $9, $10)`,
 		p.ID, p.Code, p.Name, p.Description, p.DurationDays,
-		p.PriceIRR, p.IsActive, p.Limits, p.DisplayOrder,
+		p.PriceIRR, p.DiscountPercent, p.IsActive, p.Limits, p.DisplayOrder,
 	)
 	if err != nil {
 		return apperror.Wrap(err, "DB_ERROR", "خطا در ایجاد پلن")
@@ -106,11 +106,11 @@ func (r *PlanRepo) Update(ctx context.Context, p *domain.Plan) error {
 	_, err := r.db.Exec(ctx, `
 		UPDATE subscription_plans SET
 			name = $2, description = NULLIF($3,''), duration_days = $4,
-			price_irr = $5, is_active = $6, limits = $7,
-			display_order = $8, updated_at = NOW()
+			price_irr = $5, discount_percent = $6, is_active = $7, limits = $8,
+			display_order = $9, updated_at = NOW()
 		WHERE id = $1`,
 		p.ID, p.Name, p.Description, p.DurationDays,
-		p.PriceIRR, p.IsActive, p.Limits, p.DisplayOrder,
+		p.PriceIRR, p.DiscountPercent, p.IsActive, p.Limits, p.DisplayOrder,
 	)
 	if err != nil {
 		return apperror.Wrap(err, "DB_ERROR", "خطا در ویرایش پلن")

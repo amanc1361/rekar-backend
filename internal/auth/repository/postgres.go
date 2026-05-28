@@ -87,6 +87,40 @@ func (r *postgresUserRepo) UpdatePassword(ctx context.Context, id uuid.UUID, new
 	return nil
 }
 
+// UpdateProfile — به‌روزرسانی نام، ایمیل و آواتار (هر کدام nil باشد تغییر نمی‌کند)
+func (r *postgresUserRepo) UpdateProfile(
+	ctx context.Context, id uuid.UUID, fullName, email, avatarURL *string,
+) (*domain.User, error) {
+	u := &domain.User{}
+	err := r.db.QueryRow(ctx, `
+		UPDATE users SET
+			full_name  = COALESCE($2, full_name),
+			email      = COALESCE($3, email),
+			avatar_url = COALESCE($4, avatar_url),
+			updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, phone, email, password_hash, full_name, avatar_url,
+		          is_active, is_verified, phone_verified_at, last_login_at,
+		          created_at, updated_at`,
+		id, fullName, email, avatarURL,
+	).Scan(
+		&u.ID, &u.Phone, &u.Email, &u.PasswordHash, &u.FullName, &u.AvatarURL,
+		&u.IsActive, &u.IsVerified, &u.PhoneVerifiedAt, &u.LastLoginAt,
+		&u.CreatedAt, &u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.ErrUserNotFound
+	}
+	if err != nil {
+		// تشخیص تکراری بودن ایمیل
+		if strings.Contains(err.Error(), "duplicate key") && strings.Contains(err.Error(), "email") {
+			return nil, apperror.New("EMAIL_TAKEN", "این ایمیل قبلاً توسط کاربر دیگری ثبت شده است", 409)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return u, nil
+}
+
 func (r *postgresUserRepo) MarkPhoneVerified(ctx context.Context, id uuid.UUID) error {
 	res, err := r.db.Exec(ctx, `
 		UPDATE users

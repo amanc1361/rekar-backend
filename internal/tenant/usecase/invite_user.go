@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -61,7 +60,14 @@ func (uc *InviteUserUseCase) Execute(ctx context.Context, tenantID, inviterID uu
 		targetUserID, err = uc.userLookup.GetByEmail(ctx, in.Email)
 	}
 	if err != nil {
-		return nil, apperror.ErrUserNotFound.Wrap(fmt.Errorf("invite lookup: %w", err))
+		// پیام واضح به‌جای wrapped error
+		identifier := in.Phone
+		if identifier == "" {
+			identifier = in.Email
+		}
+		return nil, apperror.New("USER_NOT_FOUND",
+			"کاربری با این "+identityKind(in)+" یافت نشد. ابتدا کاربر باید در سامانه ثبت‌نام کرده باشد.",
+			404)
 	}
 
 	// بررسی عضو نبودن قبلی
@@ -85,4 +91,11 @@ func (uc *InviteUserUseCase) Execute(ctx context.Context, tenantID, inviterID uu
 	}
 
 	return member, nil
+}
+
+func identityKind(in InviteUserInput) string {
+	if in.Phone != "" {
+		return "شماره موبایل"
+	}
+	return "ایمیل"
 }

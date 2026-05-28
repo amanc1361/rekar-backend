@@ -74,6 +74,9 @@ import (
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
+	platformadminhttp "github.com/saas-accounting/backend/internal/platformadmin/delivery/http"
+	platformadminrepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
+	platformadminuc "github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
 	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
 	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
@@ -113,6 +116,7 @@ type Container struct {
 	MoadianHandler      *moadiandelivery.Handler
 	SubscriptionHandler *subdelivery.Handler
 	BackupHandler       *backupdelivery.Handler
+	PlatformAdminHandler *platformadminhttp.Handler
 	TenantHandler       *tenanthttp.Handler
 	RBACHandler         *rbachttp.Handler
 
@@ -165,6 +169,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		authusecase.NewRefreshUseCase(userRepo, tokenStore, jwtSvc),
 		authusecase.NewLogoutUseCase(tokenStore, jwtSvc),
 		authusecase.NewChangePasswordUseCase(userRepo),
+		authusecase.NewUpdateProfileUseCase(userRepo),
 		authusecase.NewGetMeUseCase(userRepo),
 		authusecase.NewForgotPasswordRequestUseCase(userRepo, otpStore, smsSender, otpCfg),
 		authusecase.NewForgotPasswordVerifyUseCase(userRepo, otpStore, resetStore),
@@ -238,6 +243,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
 		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
 		tenantusecase.NewListTenantsUseCase(tenantRepo),
+		tenantusecase.NewUpdateTenantUseCase(tenantRepo, memberRepo),
 		tenantusecase.NewUpdateSettingsUseCase(tenantRepo, memberRepo),
 		tenantusecase.NewCreateFiscalYearUseCase(fiscalYearRepo, memberRepo),
 		tenantusecase.NewListFiscalYearsUseCase(fiscalYearRepo, memberRepo),
@@ -465,6 +471,15 @@ func Build(cfg *config.Config) (*Container, error) {
 	bkBackupUC := backupuc.NewBackupUseCase(bkBackupRepo, bkScheduleRepo, bkExporter, bkRestorer, bkSMTP)
 	bkScheduleUC := backupuc.NewScheduleUseCase(bkScheduleRepo, bkBackupUC)
 	c.BackupHandler = backupdelivery.NewHandler(bkBackupUC, bkScheduleUC)
+
+	// ── Platform Admin ───────────────────────────────────────────
+	paAdminRepo := platformadminrepo.NewAdminRepo(db)
+	paContactRepo := platformadminrepo.NewContactRepo(db)
+	paStatsRepo := platformadminrepo.NewStatsRepo(db)
+	paCatalogRepo := platformadminrepo.NewCatalogRepo(db)
+	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
+	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
+	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
 
 	// ── Middleware ────────────────────────────────────────────────

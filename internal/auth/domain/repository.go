@@ -15,6 +15,7 @@ type UserRepository interface {
 	GetByEmail(ctx context.Context, email string) (*User, error)
 	UpdateLastLogin(ctx context.Context, id uuid.UUID) error
 	UpdatePassword(ctx context.Context, id uuid.UUID, newHash string) error
+	UpdateProfile(ctx context.Context, id uuid.UUID, fullName, email, avatarURL *string) (*User, error)
 	MarkPhoneVerified(ctx context.Context, id uuid.UUID) error
 }
 

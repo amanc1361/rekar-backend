@@ -105,6 +105,7 @@ type UpdateTenantInput struct {
 	LegalName  *string
 	NationalID *string
 	TaxID      *string
+	LogoURL    *string
 }
 
 type UpdateSettingsInput struct {

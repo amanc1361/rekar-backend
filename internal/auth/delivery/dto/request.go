@@ -56,3 +56,9 @@ type ResetPasswordRequest struct {
 type LogoutRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
+
+type UpdateProfileRequest struct {
+	FullName  *string `json:"full_name"  validate:"omitempty,min=2,max=150"`
+	Email     *string `json:"email"      validate:"omitempty,email"`
+	AvatarURL *string `json:"avatar_url" validate:"omitempty"`
+}

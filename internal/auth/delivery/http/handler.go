@@ -1,8 +1,11 @@
 package http
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/saas-accounting/backend/internal/auth/delivery/dto"
@@ -21,6 +24,7 @@ type Handler struct {
 	refresh         *usecase.RefreshUseCase
 	logout          *usecase.LogoutUseCase
 	changePassword  *usecase.ChangePasswordUseCase
+	updateProfile   *usecase.UpdateProfileUseCase
 	getMe           *usecase.GetMeUseCase
 	forgotPasswordRequest *usecase.ForgotPasswordRequestUseCase
 	forgotPasswordVerify *usecase.ForgotPasswordVerifyUseCase
@@ -35,6 +39,7 @@ func NewHandler(
 	refresh *usecase.RefreshUseCase,
 	logout *usecase.LogoutUseCase,
 	changePassword *usecase.ChangePasswordUseCase,
+	updateProfile *usecase.UpdateProfileUseCase,
 	getMe *usecase.GetMeUseCase,
 	forgotPasswordRequest *usecase.ForgotPasswordRequestUseCase,
 	forgotPasswordVerify *usecase.ForgotPasswordVerifyUseCase,
@@ -43,7 +48,7 @@ func NewHandler(
 	return &Handler{
 		register: register, verifyOTP: verifyOTP, resendOTP: resendOTP,
 		login: login, refresh: refresh, logout: logout,
-		changePassword: changePassword, getMe: getMe,
+		changePassword: changePassword, updateProfile: updateProfile, getMe: getMe,
 		forgotPasswordRequest: forgotPasswordRequest, forgotPasswordVerify: forgotPasswordVerify,
 		resetPassword: resetPassword,
 	}
@@ -235,4 +240,66 @@ func bearerToken(r *http.Request) string {
 	const prefix = "Bearer "
 	if !strings.HasPrefix(h, prefix) { return "" }
 	return h[len(prefix):]
+}
+
+// UpdateProfile PUT /auth/profile
+func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	userID := contextkey.UserID(r.Context())
+
+	var req dto.UpdateProfileRequest
+	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+
+	user, err := h.updateProfile.Execute(r.Context(), userID, usecase.UpdateProfileInput{
+		FullName:  req.FullName,
+		Email:     req.Email,
+		AvatarURL: req.AvatarURL,
+	})
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToUserResponse(user))
+}
+
+// UploadAvatar POST /auth/avatar
+// Multipart/form-data — field: avatar — ذخیره به‌صورت data URL base64
+func (h *Handler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
+	userID := contextkey.UserID(r.Context())
+
+	const maxAvatarBytes = 2 << 20 // 2MB
+	if err := r.ParseMultipartForm(maxAvatarBytes); err != nil {
+		response.Error(w, apperror.New("INVALID_FORM", "خطا در پردازش فرم", 400)); return
+	}
+
+	file, header, err := r.FormFile("avatar")
+	if err != nil {
+		response.Error(w, apperror.New("AVATAR_REQUIRED", "فایل آواتار الزامی است", 400)); return
+	}
+	defer file.Close()
+
+	if header.Size > maxAvatarBytes {
+		response.Error(w, apperror.New("AVATAR_TOO_LARGE", "حجم آواتار نباید بیشتر از ۲ مگابایت باشد", 400)); return
+	}
+
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	var mime string
+	switch ext {
+	case ".png":  mime = "image/png"
+	case ".jpg", ".jpeg": mime = "image/jpeg"
+	case ".gif":  mime = "image/gif"
+	case ".webp": mime = "image/webp"
+	default:
+		response.Error(w, apperror.New("UNSUPPORTED_FORMAT", "فرمت تصویر پشتیبانی نمی‌شود (png, jpg, gif, webp)", 400)); return
+	}
+
+	buf := make([]byte, header.Size)
+	if _, err := io.ReadFull(file, buf); err != nil {
+		response.Error(w, apperror.New("READ_FAILED", "خطا در خواندن فایل", 500)); return
+	}
+
+	dataURL := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buf)
+
+	user, err := h.updateProfile.Execute(r.Context(), userID, usecase.UpdateProfileInput{
+		AvatarURL: &dataURL,
+	})
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToUserResponse(user))
 }

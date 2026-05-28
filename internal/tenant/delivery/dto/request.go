@@ -12,6 +12,14 @@ type CreateTenantRequest struct {
 	Timezone         string `json:"timezone"           validate:"required"`
 }
 
+type UpdateTenantRequest struct {
+	Name       *string `json:"name"        validate:"omitempty,min=2,max=200"`
+	LegalName  *string `json:"legal_name"  validate:"omitempty,max=200"`
+	NationalID *string `json:"national_id" validate:"omitempty,max=20"`
+	TaxID      *string `json:"tax_id"      validate:"omitempty,max=20"`
+	LogoURL    *string `json:"logo_url"    validate:"omitempty"`
+}
+
 type UpdateSettingsRequest struct {
 	BaseCurrencyCode *string `json:"base_currency_code" validate:"omitempty,len=3"`
 	FiscalYearStart  *int16  `json:"fiscal_year_start"  validate:"omitempty,min=1,max=12"`

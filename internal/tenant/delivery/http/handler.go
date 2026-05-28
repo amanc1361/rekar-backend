@@ -1,9 +1,13 @@
 package http
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -19,6 +23,7 @@ type Handler struct {
 	createTenant     *usecase.CreateTenantUseCase
 	getTenant        *usecase.GetTenantUseCase
 	listTenants      *usecase.ListTenantsUseCase
+	updateTenant     *usecase.UpdateTenantUseCase
 	updateSettings   *usecase.UpdateSettingsUseCase
 	createFiscalYear *usecase.CreateFiscalYearUseCase
 	listFiscalYears  *usecase.ListFiscalYearsUseCase
@@ -32,6 +37,7 @@ func NewHandler(
 	create *usecase.CreateTenantUseCase,
 	get *usecase.GetTenantUseCase,
 	list *usecase.ListTenantsUseCase,
+	updateTenant *usecase.UpdateTenantUseCase,
 	updateSettings *usecase.UpdateSettingsUseCase,
 	createFY *usecase.CreateFiscalYearUseCase,
 	listFY *usecase.ListFiscalYearsUseCase,
@@ -42,6 +48,7 @@ func NewHandler(
 ) *Handler {
 	return &Handler{
 		createTenant: create, getTenant: get, listTenants: list,
+		updateTenant:   updateTenant,
 		updateSettings: updateSettings, createFiscalYear: createFY,
 		listFiscalYears: listFY, closeFiscalYear: closeFY,
 		inviteUser: invite, listMembers: listMem, removeMember: removeMem,
@@ -312,4 +319,80 @@ func queryInt(r *http.Request, key string, def int) int {
 		return def
 	}
 	return n
+}
+
+// UpdateTenant PATCH /api/v1/tenants/{tenantID}
+func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON); return
+	}
+	actorID := contextkey.UserID(r.Context())
+
+	var req dto.UpdateTenantRequest
+	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+
+	t, err := h.updateTenant.Execute(r.Context(), actorID, tenantID, usecase.UpdateTenantInput{
+		Name:       req.Name,
+		LegalName:  req.LegalName,
+		NationalID: req.NationalID,
+		TaxID:      req.TaxID,
+		LogoURL:    req.LogoURL,
+	})
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToTenantResponse(t))
+}
+
+// UploadLogo POST /api/v1/tenants/{tenantID}/logo
+// Multipart/form-data — field: logo
+// Stores as base64 data URL in tenants.logo_url (suitable for small logos)
+func (h *Handler) UploadLogo(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON); return
+	}
+	actorID := contextkey.UserID(r.Context())
+
+	// Limit upload to 2MB
+	const maxLogoBytes = 2 << 20
+	if err := r.ParseMultipartForm(maxLogoBytes); err != nil {
+		response.Error(w, apperror.New("INVALID_FORM", "خطا در پردازش فرم", 400)); return
+	}
+
+	file, header, err := r.FormFile("logo")
+	if err != nil {
+		response.Error(w, apperror.New("LOGO_REQUIRED", "فایل لوگو الزامی است", 400)); return
+	}
+	defer file.Close()
+
+	if header.Size > maxLogoBytes {
+		response.Error(w, apperror.New("LOGO_TOO_LARGE", "حجم لوگو نباید بیشتر از ۲ مگابایت باشد", 400)); return
+	}
+
+	// Detect mime type by extension
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	var mime string
+	switch ext {
+	case ".png":  mime = "image/png"
+	case ".jpg", ".jpeg": mime = "image/jpeg"
+	case ".gif":  mime = "image/gif"
+	case ".webp": mime = "image/webp"
+	case ".svg":  mime = "image/svg+xml"
+	default:
+		response.Error(w, apperror.New("UNSUPPORTED_FORMAT", "فرمت تصویر پشتیبانی نمی‌شود (png, jpg, gif, webp, svg)", 400)); return
+	}
+
+	buf := make([]byte, header.Size)
+	if _, err := io.ReadFull(file, buf); err != nil {
+		response.Error(w, apperror.New("READ_FAILED", "خطا در خواندن فایل", 500)); return
+	}
+
+	dataURL := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buf)
+
+	t, err := h.updateTenant.Execute(r.Context(), actorID, tenantID, usecase.UpdateTenantInput{
+		LogoURL: &dataURL,
+	})
+	if err != nil { response.Error(w, err); return }
+	response.OK(w, dto.ToTenantResponse(t))
 }

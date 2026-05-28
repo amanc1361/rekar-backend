@@ -36,5 +36,7 @@ func (h *Handler) RegisterProtectedRoutes(r chi.Router, authMW func(http.Handler
 		r.Get("/auth/me", h.GetMe)
 		r.Post("/auth/logout", h.Logout)
 		r.Put("/auth/change-password", h.ChangePassword)
+		r.Put("/auth/profile", h.UpdateProfile)
+		r.Post("/auth/avatar", h.UploadAvatar)
 	})
 }

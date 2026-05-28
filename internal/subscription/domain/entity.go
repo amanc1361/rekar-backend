@@ -8,17 +8,18 @@ import (
 
 // Plan — پلن قابل خرید
 type Plan struct {
-	ID           uuid.UUID
-	Code         string
-	Name         string
-	Description  string
-	DurationDays int
-	PriceIRR     int64
-	IsActive     bool
-	Limits       []byte // JSON
-	DisplayOrder int
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID              uuid.UUID
+	Code            string
+	Name            string
+	Description     string
+	DurationDays    int
+	PriceIRR        int64
+	DiscountPercent float64
+	IsActive        bool
+	Limits          []byte // JSON
+	DisplayOrder    int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Status — وضعیت اشتراک

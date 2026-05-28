@@ -94,11 +94,12 @@ func (r *postgresTenantRepo) Update(ctx context.Context, id uuid.UUID, in *domai
 			legal_name  = COALESCE($3, legal_name),
 			national_id = COALESCE($4, national_id),
 			tax_id      = COALESCE($5, tax_id),
+			logo_url    = COALESCE($6, logo_url),
 			updated_at  = NOW()
 		WHERE id=$1 AND is_active=true
 		RETURNING id, owner_id, name, legal_name, national_id, tax_id,
 		          logo_url, is_active, created_at, updated_at`,
-		id, in.Name, in.LegalName, in.NationalID, in.TaxID,
+		id, in.Name, in.LegalName, in.NationalID, in.TaxID, in.LogoURL,
 	).Scan(&t.ID, &t.OwnerID, &t.Name, &t.LegalName, &t.NationalID,
 		&t.TaxID, &t.LogoURL, &t.IsActive, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
