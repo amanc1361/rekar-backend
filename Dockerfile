@@ -3,7 +3,7 @@ FROM golang:1.25.5-alpine AS builder
 
 WORKDIR /build
 
-ENV GOPROXY=https://package-mirror.liara.ir/repository/go/,direct
+ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
 
 # نصب dependencies سیستمی
 RUN apk add --no-cache ca-certificates git
