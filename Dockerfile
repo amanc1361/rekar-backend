@@ -3,7 +3,7 @@ FROM golang:1.25.5-alpine AS builder
 
 WORKDIR /build
 
-# ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
+ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
 ENV GOSUMDB=off
 
 # نصب dependencies سیستمی
@@ -18,7 +18,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
     -o /build/server \
-    ./cmd/server/main.go
+    .
 
 # ─── Runtime stage ──────────────────────────────────────────────────
 FROM alpine:3.20
