@@ -3,7 +3,7 @@ FROM golang:1.25.5-alpine AS builder
 
 WORKDIR /build
 
-ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
+# ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
 ENV GOSUMDB=off
 
 # نصب dependencies سیستمی
