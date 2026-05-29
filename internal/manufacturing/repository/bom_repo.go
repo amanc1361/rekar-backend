@@ -1,0 +1,313 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+type BOMRepo struct{ db *pgxpool.Pool }
+
+func NewBOMRepo(db *pgxpool.Pool) *BOMRepo { return &BOMRepo{db: db} }
+
+const bomSelectColumns = `b.id, b.tenant_id, b.product_id, b.code, b.name, COALESCE(b.description,''),
+	b.version, b.output_quantity, b.output_unit, b.is_default, b.is_active, COALESCE(b.notes,''),
+	b.created_at, b.updated_at, p.code, p.name`
+
+func scanBOM(row pgx.Row) (*domain.BillOfMaterials, error) {
+	b := &domain.BillOfMaterials{}
+	err := row.Scan(
+		&b.ID, &b.TenantID, &b.ProductID, &b.Code, &b.Name, &b.Description,
+		&b.Version, &b.OutputQuantity, &b.OutputUnit, &b.IsDefault, &b.IsActive, &b.Notes,
+		&b.CreatedAt, &b.UpdatedAt, &b.ProductCode, &b.ProductName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items []*domain.BOMItem) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if b.ID == uuid.Nil {
+		b.ID = uuid.New()
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO bills_of_materials
+		(id, tenant_id, product_id, code, name, description, version,
+		 output_quantity, output_unit, is_default, is_active, notes)
+		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,NULLIF($12,''))`,
+		b.ID, b.TenantID, b.ProductID, b.Code, b.Name, b.Description, b.Version,
+		b.OutputQuantity, b.OutputUnit, b.IsDefault, b.IsActive, b.Notes,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			return apperror.New("BOM_CODE_TAKEN", "این کد BOM قبلاً ثبت شده است", 409)
+		}
+		return apperror.ErrInternal.Wrap(err)
+	}
+
+	for _, it := range items {
+		if it.ID == uuid.Nil {
+			it.ID = uuid.New()
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO bom_items
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
+			it.WastagePercent, it.SortOrder, it.Notes,
+		)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items []*domain.BOMItem) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	ct, err := tx.Exec(ctx, `
+		UPDATE bills_of_materials SET
+			name = $3, description = NULLIF($4,''), version = $5,
+			output_quantity = $6, output_unit = $7, is_default = $8,
+			is_active = $9, notes = NULLIF($10,''), updated_at = NOW()
+		WHERE tenant_id = $1 AND id = $2`,
+		b.TenantID, b.ID, b.Name, b.Description, b.Version,
+		b.OutputQuantity, b.OutputUnit, b.IsDefault,
+		b.IsActive, b.Notes,
+	)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if ct.RowsAffected() == 0 {
+		return apperror.New("BOM_NOT_FOUND", "فرمول ساخت یافت نشد", 404)
+	}
+
+	// حذف اقلام قبلی + درج جدید (ساده‌ترین روش)
+	_, err = tx.Exec(ctx, `DELETE FROM bom_items WHERE tenant_id = $1 AND bom_id = $2`, b.TenantID, b.ID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
+	for _, it := range items {
+		if it.ID == uuid.Nil {
+			it.ID = uuid.New()
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO bom_items
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
+			it.WastagePercent, it.SortOrder, it.Notes,
+		)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (r *BOMRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
+	// چک کن آیا production order از این BOM استفاده می‌کند
+	var count int64
+	err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM production_orders WHERE tenant_id = $1 AND bom_id = $2`,
+		tenantID, id).Scan(&count)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if count > 0 {
+		return apperror.New("BOM_IN_USE",
+			"این فرمول در سفارش تولید استفاده شده و قابل حذف نیست. می‌توانید آن را غیرفعال کنید.", 409)
+	}
+
+	ct, err := r.db.Exec(ctx, `DELETE FROM bills_of_materials WHERE tenant_id = $1 AND id = $2`, tenantID, id)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if ct.RowsAffected() == 0 {
+		return apperror.New("BOM_NOT_FOUND", "فرمول ساخت یافت نشد", 404)
+	}
+	return nil
+}
+
+func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.BillOfMaterials, error) {
+	b, err := scanBOM(r.db.QueryRow(ctx, `
+		SELECT `+bomSelectColumns+`
+		FROM bills_of_materials b
+		JOIN products p ON p.id = b.product_id
+		WHERE b.tenant_id = $1 AND b.id = $2`, tenantID, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("BOM_NOT_FOUND", "فرمول ساخت یافت نشد", 404)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// خواندن اقلام
+	rows, err := r.db.Query(ctx, `
+		SELECT bi.id, bi.tenant_id, bi.bom_id, bi.component_product_id, bi.quantity, bi.unit,
+		       bi.wastage_percent, bi.sort_order, COALESCE(bi.notes,''), bi.created_at,
+		       p.code, p.name
+		FROM bom_items bi
+		JOIN products p ON p.id = bi.component_product_id
+		WHERE bi.bom_id = $1
+		ORDER BY bi.sort_order, bi.created_at`, id)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	b.Items = make([]*domain.BOMItem, 0)
+	for rows.Next() {
+		it := &domain.BOMItem{}
+		if err := rows.Scan(
+			&it.ID, &it.TenantID, &it.BOMID, &it.ComponentProductID, &it.Quantity, &it.Unit,
+			&it.WastagePercent, &it.SortOrder, &it.Notes, &it.CreatedAt,
+			&it.ComponentCode, &it.ComponentName,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		b.Items = append(b.Items, it)
+	}
+	return b, nil
+}
+
+func (r *BOMRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*domain.BillOfMaterials, error) {
+	b, err := scanBOM(r.db.QueryRow(ctx, `
+		SELECT `+bomSelectColumns+`
+		FROM bills_of_materials b
+		JOIN products p ON p.id = b.product_id
+		WHERE b.tenant_id = $1 AND b.code = $2`, tenantID, code))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil // not found — برای GetByCode، nil بهتر از خطا
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return b, nil
+}
+
+func (r *BOMRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.BOMListFilter) ([]*domain.BillOfMaterials, int64, error) {
+	args := []any{tenantID}
+	conds := []string{"b.tenant_id = $1"}
+	if filter.ProductID != nil {
+		args = append(args, *filter.ProductID)
+		conds = append(conds, "b.product_id = $"+itoa(len(args)))
+	}
+	if filter.IsActive != nil {
+		args = append(args, *filter.IsActive)
+		conds = append(conds, "b.is_active = $"+itoa(len(args)))
+	}
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		args = append(args, "%"+s+"%")
+		i := itoa(len(args))
+		conds = append(conds, "(b.code ILIKE $"+i+" OR b.name ILIKE $"+i+" OR p.name ILIKE $"+i+")")
+	}
+	where := strings.Join(conds, " AND ")
+
+	var total int64
+	if err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM bills_of_materials b JOIN products p ON p.id = b.product_id WHERE `+where, args...,
+	).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	per := filter.PerPage
+	if per < 1 || per > 200 {
+		per = 50
+	}
+	args = append(args, per, (page-1)*per)
+	q := `SELECT ` + bomSelectColumns + `
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		WHERE ` + where + `
+		ORDER BY b.created_at DESC
+		LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
+
+	rows, err := r.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := make([]*domain.BillOfMaterials, 0)
+	for rows.Next() {
+		b, err := scanBOM(rows)
+		if err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, b)
+	}
+	return out, total, nil
+}
+
+func (r *BOMRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*domain.BillOfMaterials, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT `+bomSelectColumns+`
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		WHERE b.tenant_id = $1 AND b.product_id = $2 AND b.is_active = TRUE
+		ORDER BY b.is_default DESC, b.version DESC`, tenantID, productID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := make([]*domain.BillOfMaterials, 0)
+	for rows.Next() {
+		b, err := scanBOM(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func (r *BOMRepo) GetDefaultForProduct(ctx context.Context, tenantID, productID uuid.UUID) (*domain.BillOfMaterials, error) {
+	b, err := scanBOM(r.db.QueryRow(ctx, `
+		SELECT `+bomSelectColumns+`
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		WHERE b.tenant_id = $1 AND b.product_id = $2 AND b.is_default = TRUE AND b.is_active = TRUE
+		LIMIT 1`, tenantID, productID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return b, nil
+}
+
+// helper
+func itoa(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	digits := []byte{}
+	for n := i; n > 0; n /= 10 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+	}
+	return string(digits)
+}

@@ -1,0 +1,13 @@
+DROP TRIGGER IF EXISTS bom_single_default ON bills_of_materials;
+DROP FUNCTION IF EXISTS enforce_single_default_bom();
+DROP TABLE IF EXISTS production_receipts;
+DROP TYPE IF EXISTS production_receipt_status;
+DROP TABLE IF EXISTS material_issue_items;
+DROP TABLE IF EXISTS material_issues;
+DROP TYPE IF EXISTS material_issue_status;
+DROP TABLE IF EXISTS production_orders;
+DROP TYPE IF EXISTS production_order_status;
+DROP TABLE IF EXISTS bom_items;
+DROP TABLE IF EXISTS bills_of_materials;
+DELETE FROM permissions WHERE module_code = 'PRD';
+DELETE FROM modules WHERE code = 'PRD';

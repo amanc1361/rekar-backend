@@ -7,8 +7,6 @@ WORKDIR /build
 RUN apk add --no-cache ca-certificates git
 
 # دانلود dependencies
-ENV GOPROXY=https://proxy.golang.org,direct
-
 COPY go.mod go.sum ./
 RUN go mod download
 

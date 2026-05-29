@@ -1,0 +1,353 @@
+package dto
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
+)
+
+// ── Requests ─────────────────────────────────────────────────────
+
+type BOMItemRequest struct {
+	ComponentProductID uuid.UUID       `json:"component_product_id" validate:"required"`
+	Quantity           decimal.Decimal `json:"quantity"             validate:"required"`
+	Unit               string          `json:"unit"                 validate:"required,max=20"`
+	WastagePercent     decimal.Decimal `json:"wastage_percent"`
+	SortOrder          int             `json:"sort_order"`
+	Notes              string          `json:"notes"`
+}
+
+type CreateBOMRequest struct {
+	ProductID      uuid.UUID        `json:"product_id"      validate:"required"`
+	Code           string           `json:"code"            validate:"required,min=1,max=50"`
+	Name           string           `json:"name"            validate:"required,min=1,max=200"`
+	Description    string           `json:"description"`
+	Version        string           `json:"version"`
+	OutputQuantity decimal.Decimal  `json:"output_quantity" validate:"required"`
+	OutputUnit     string           `json:"output_unit"     validate:"required,max=20"`
+	IsDefault      bool             `json:"is_default"`
+	IsActive       bool             `json:"is_active"`
+	Notes          string           `json:"notes"`
+	Items          []BOMItemRequest `json:"items"           validate:"required,min=1"`
+}
+
+type UpdateBOMRequest struct {
+	Name           string           `json:"name"            validate:"required,min=1,max=200"`
+	Description    string           `json:"description"`
+	Version        string           `json:"version"`
+	OutputQuantity decimal.Decimal  `json:"output_quantity" validate:"required"`
+	OutputUnit     string           `json:"output_unit"     validate:"required,max=20"`
+	IsDefault      bool             `json:"is_default"`
+	IsActive       bool             `json:"is_active"`
+	Notes          string           `json:"notes"`
+	Items          []BOMItemRequest `json:"items"           validate:"required,min=1"`
+}
+
+type CreateOrderRequest struct {
+	OrderNo                string          `json:"order_no"`
+	ProductID              uuid.UUID       `json:"product_id"        validate:"required"`
+	BOMID                  uuid.UUID       `json:"bom_id"            validate:"required"`
+	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
+	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
+	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
+	PlannedStartDate       *time.Time      `json:"planned_start_date"`
+	PlannedEndDate         *time.Time      `json:"planned_end_date"`
+	FiscalYearID           *uuid.UUID      `json:"fiscal_year_id"`
+	Notes                  string          `json:"notes"`
+}
+
+type UpdateOrderRequest struct {
+	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
+	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
+	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
+	PlannedStartDate       *time.Time      `json:"planned_start_date"`
+	PlannedEndDate         *time.Time      `json:"planned_end_date"`
+	Notes                  string          `json:"notes"`
+}
+
+// ── Responses ────────────────────────────────────────────────────
+
+type BOMItemResponse struct {
+	ID                 string          `json:"id"`
+	ComponentProductID string          `json:"component_product_id"`
+	ComponentCode      string          `json:"component_code"`
+	ComponentName      string          `json:"component_name"`
+	Quantity           decimal.Decimal `json:"quantity"`
+	Unit               string          `json:"unit"`
+	WastagePercent     decimal.Decimal `json:"wastage_percent"`
+	SortOrder          int             `json:"sort_order"`
+	Notes              string          `json:"notes"`
+}
+
+type BOMResponse struct {
+	ID             string             `json:"id"`
+	ProductID      string             `json:"product_id"`
+	ProductCode    string             `json:"product_code"`
+	ProductName    string             `json:"product_name"`
+	Code           string             `json:"code"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	Version        string             `json:"version"`
+	OutputQuantity decimal.Decimal    `json:"output_quantity"`
+	OutputUnit     string             `json:"output_unit"`
+	IsDefault      bool               `json:"is_default"`
+	IsActive       bool               `json:"is_active"`
+	Notes          string             `json:"notes"`
+	Items          []BOMItemResponse  `json:"items"`
+	CreatedAt      string             `json:"created_at"`
+}
+
+func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
+	items := make([]BOMItemResponse, 0, len(b.Items))
+	for _, it := range b.Items {
+		items = append(items, BOMItemResponse{
+			ID:                 it.ID.String(),
+			ComponentProductID: it.ComponentProductID.String(),
+			ComponentCode:      it.ComponentCode,
+			ComponentName:      it.ComponentName,
+			Quantity:           it.Quantity,
+			Unit:               it.Unit,
+			WastagePercent:     it.WastagePercent,
+			SortOrder:          it.SortOrder,
+			Notes:              it.Notes,
+		})
+	}
+	return BOMResponse{
+		ID:             b.ID.String(),
+		ProductID:      b.ProductID.String(),
+		ProductCode:    b.ProductCode,
+		ProductName:    b.ProductName,
+		Code:           b.Code,
+		Name:           b.Name,
+		Description:    b.Description,
+		Version:        b.Version,
+		OutputQuantity: b.OutputQuantity,
+		OutputUnit:     b.OutputUnit,
+		IsDefault:      b.IsDefault,
+		IsActive:       b.IsActive,
+		Notes:          b.Notes,
+		Items:          items,
+		CreatedAt:      b.CreatedAt.Format(time.RFC3339),
+	}
+}
+
+type OrderResponse struct {
+	ID                     string          `json:"id"`
+	OrderNo                string          `json:"order_no"`
+	ProductID              string          `json:"product_id"`
+	ProductCode            string          `json:"product_code"`
+	ProductName            string          `json:"product_name"`
+	BOMID                  string          `json:"bom_id"`
+	BOMCode                string          `json:"bom_code"`
+	PlannedQuantity        decimal.Decimal `json:"planned_quantity"`
+	ProducedQuantity       decimal.Decimal `json:"produced_quantity"`
+	WastedQuantity         decimal.Decimal `json:"wasted_quantity"`
+	SourceWarehouseID      *string         `json:"source_warehouse_id"`
+	DestinationWarehouseID *string         `json:"destination_warehouse_id"`
+	SourceWarehouseName    string          `json:"source_warehouse_name"`
+	DestWarehouseName      string          `json:"dest_warehouse_name"`
+	Status                 string          `json:"status"`
+	PlannedStartDate       *string         `json:"planned_start_date"`
+	PlannedEndDate         *string         `json:"planned_end_date"`
+	ActualStartDate        *string         `json:"actual_start_date"`
+	ActualEndDate          *string         `json:"actual_end_date"`
+	TotalMaterialCost      decimal.Decimal `json:"total_material_cost"`
+	UnitCost               decimal.Decimal `json:"unit_cost"`
+	Notes                  string          `json:"notes"`
+	CreatedAt              string          `json:"created_at"`
+}
+
+func uuidPtrStr(p *uuid.UUID) *string {
+	if p == nil {
+		return nil
+	}
+	s := p.String()
+	return &s
+}
+
+func datePtrStr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format("2006-01-02")
+	return &s
+}
+
+func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
+	return OrderResponse{
+		ID:                     o.ID.String(),
+		OrderNo:                o.OrderNo,
+		ProductID:              o.ProductID.String(),
+		ProductCode:            o.ProductCode,
+		ProductName:            o.ProductName,
+		BOMID:                  o.BOMID.String(),
+		BOMCode:                o.BOMCode,
+		PlannedQuantity:        o.PlannedQuantity,
+		ProducedQuantity:       o.ProducedQuantity,
+		WastedQuantity:         o.WastedQuantity,
+		SourceWarehouseID:      uuidPtrStr(o.SourceWarehouseID),
+		DestinationWarehouseID: uuidPtrStr(o.DestinationWarehouseID),
+		SourceWarehouseName:    o.SourceWarehouseName,
+		DestWarehouseName:      o.DestWarehouseName,
+		Status:                 string(o.Status),
+		PlannedStartDate:       datePtrStr(o.PlannedStartDate),
+		PlannedEndDate:         datePtrStr(o.PlannedEndDate),
+		ActualStartDate:        datePtrStr(o.ActualStartDate),
+		ActualEndDate:          datePtrStr(o.ActualEndDate),
+		TotalMaterialCost:      o.TotalMaterialCost,
+		UnitCost:               o.UnitCost,
+		Notes:                  o.Notes,
+		CreatedAt:              o.CreatedAt.Format(time.RFC3339),
+	}
+}
+
+// ── Material Issue DTOs ──────────────────────────────────────────
+
+type IssueItemRequest struct {
+	ProductID uuid.UUID       `json:"product_id" validate:"required"`
+	Quantity  decimal.Decimal `json:"quantity"   validate:"required"`
+	Unit      string          `json:"unit"       validate:"required,max=20"`
+	UnitCost  decimal.Decimal `json:"unit_cost"`
+	SortOrder int             `json:"sort_order"`
+	Notes     string          `json:"notes"`
+}
+
+type CreateIssueRequest struct {
+	ProductionOrderID uuid.UUID          `json:"production_order_id" validate:"required"`
+	IssueNo           string             `json:"issue_no"`
+	IssueDate         *time.Time         `json:"issue_date"`
+	WarehouseID       *uuid.UUID         `json:"warehouse_id"`
+	Notes             string             `json:"notes"`
+	Items             []IssueItemRequest `json:"items" validate:"required,min=1"`
+}
+
+type IssueItemResponse struct {
+	ID          string          `json:"id"`
+	ProductID   string          `json:"product_id"`
+	ProductCode string          `json:"product_code"`
+	ProductName string          `json:"product_name"`
+	Quantity    decimal.Decimal `json:"quantity"`
+	Unit        string          `json:"unit"`
+	UnitCost    decimal.Decimal `json:"unit_cost"`
+	TotalCost   decimal.Decimal `json:"total_cost"`
+	SortOrder   int             `json:"sort_order"`
+	Notes       string          `json:"notes"`
+}
+
+type IssueResponse struct {
+	ID                string              `json:"id"`
+	ProductionOrderID string              `json:"production_order_id"`
+	OrderNo           string              `json:"order_no"`
+	IssueNo           string              `json:"issue_no"`
+	IssueDate         string              `json:"issue_date"`
+	WarehouseID       *string             `json:"warehouse_id"`
+	WarehouseName     string              `json:"warehouse_name"`
+	Status            string              `json:"status"`
+	TotalCost         decimal.Decimal     `json:"total_cost"`
+	JournalEntryID    *string             `json:"journal_entry_id"`
+	Notes             string              `json:"notes"`
+	PostedAt          *string             `json:"posted_at"`
+	CreatedAt         string              `json:"created_at"`
+	Items             []IssueItemResponse `json:"items"`
+}
+
+func timePtrISO(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(time.RFC3339)
+	return &s
+}
+
+func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
+	items := make([]IssueItemResponse, 0, len(m.Items))
+	for _, it := range m.Items {
+		items = append(items, IssueItemResponse{
+			ID:          it.ID.String(),
+			ProductID:   it.ProductID.String(),
+			ProductCode: it.ProductCode,
+			ProductName: it.ProductName,
+			Quantity:    it.Quantity,
+			Unit:        it.Unit,
+			UnitCost:    it.UnitCost,
+			TotalCost:   it.TotalCost,
+			SortOrder:   it.SortOrder,
+			Notes:       it.Notes,
+		})
+	}
+	return IssueResponse{
+		ID:                m.ID.String(),
+		ProductionOrderID: m.ProductionOrderID.String(),
+		OrderNo:           m.OrderNo,
+		IssueNo:           m.IssueNo,
+		IssueDate:         m.IssueDate.Format("2006-01-02"),
+		WarehouseID:       uuidPtrStr(m.WarehouseID),
+		WarehouseName:     m.WarehouseName,
+		Status:            string(m.Status),
+		TotalCost:         m.TotalCost,
+		JournalEntryID:    uuidPtrStr(m.JournalEntryID),
+		Notes:             m.Notes,
+		PostedAt:          timePtrISO(m.PostedAt),
+		CreatedAt:         m.CreatedAt.Format(time.RFC3339),
+		Items:             items,
+	}
+}
+
+// ── Production Receipt DTOs ───────────────────────────────────────
+
+type CreateReceiptRequest struct {
+	ProductionOrderID uuid.UUID       `json:"production_order_id" validate:"required"`
+	ReceiptNo         string          `json:"receipt_no"`
+	ReceiptDate       *time.Time      `json:"receipt_date"`
+	WarehouseID       *uuid.UUID      `json:"warehouse_id"`
+	Quantity          decimal.Decimal `json:"quantity"        validate:"required"`
+	WastedQuantity    decimal.Decimal `json:"wasted_quantity"`
+	Notes             string          `json:"notes"`
+}
+
+type ReceiptResponse struct {
+	ID                string          `json:"id"`
+	ProductionOrderID string          `json:"production_order_id"`
+	OrderNo           string          `json:"order_no"`
+	ProductCode       string          `json:"product_code"`
+	ProductName       string          `json:"product_name"`
+	ReceiptNo         string          `json:"receipt_no"`
+	ReceiptDate       string          `json:"receipt_date"`
+	WarehouseID       *string         `json:"warehouse_id"`
+	WarehouseName     string          `json:"warehouse_name"`
+	Quantity          decimal.Decimal `json:"quantity"`
+	WastedQuantity    decimal.Decimal `json:"wasted_quantity"`
+	UnitCost          decimal.Decimal `json:"unit_cost"`
+	TotalCost         decimal.Decimal `json:"total_cost"`
+	Status            string          `json:"status"`
+	JournalEntryID    *string         `json:"journal_entry_id"`
+	Notes             string          `json:"notes"`
+	PostedAt          *string         `json:"posted_at"`
+	CreatedAt         string          `json:"created_at"`
+}
+
+func ToReceiptResponse(r *domain.ProductionReceipt) ReceiptResponse {
+	return ReceiptResponse{
+		ID:                r.ID.String(),
+		ProductionOrderID: r.ProductionOrderID.String(),
+		OrderNo:           r.OrderNo,
+		ProductCode:       r.ProductCode,
+		ProductName:       r.ProductName,
+		ReceiptNo:         r.ReceiptNo,
+		ReceiptDate:       r.ReceiptDate.Format("2006-01-02"),
+		WarehouseID:       uuidPtrStr(r.WarehouseID),
+		WarehouseName:     r.WarehouseName,
+		Quantity:          r.Quantity,
+		WastedQuantity:    r.WastedQuantity,
+		UnitCost:          r.UnitCost,
+		TotalCost:         r.TotalCost,
+		Status:            string(r.Status),
+		JournalEntryID:    uuidPtrStr(r.JournalEntryID),
+		Notes:             r.Notes,
+		PostedAt:          timePtrISO(r.PostedAt),
+		CreatedAt:         r.CreatedAt.Format(time.RFC3339),
+	}
+}

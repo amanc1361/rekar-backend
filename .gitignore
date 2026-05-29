@@ -6,7 +6,6 @@
 *.local
 
 # Go build outputs
-Dockerfile
 /bin/
 /build/
 /dist/

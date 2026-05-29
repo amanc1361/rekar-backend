@@ -1,0 +1,57 @@
+package http
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/saas-accounting/backend/internal/shared/middleware"
+)
+
+func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
+	r.Group(func(r chi.Router) {
+		r.Use(authMW, tenantMW)
+
+		// BOM
+		r.With(middleware.RequirePermission("prd:bom:read")).Get("/manufacturing/boms", h.ListBOMs)
+		r.With(middleware.RequirePermission("prd:bom:read")).Get("/manufacturing/boms/{id}", h.GetBOM)
+		r.With(middleware.RequirePermission("prd:bom:create")).Post("/manufacturing/boms", h.CreateBOM)
+		r.With(middleware.RequirePermission("prd:bom:update")).Put("/manufacturing/boms/{id}", h.UpdateBOM)
+		r.With(middleware.RequirePermission("prd:bom:delete")).Delete("/manufacturing/boms/{id}", h.DeleteBOM)
+
+		// Production Orders
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders", h.ListOrders)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{id}", h.GetOrder)
+		r.With(middleware.RequirePermission("prd:order:create")).Post("/manufacturing/orders", h.CreateOrder)
+		r.With(middleware.RequirePermission("prd:order:update")).Put("/manufacturing/orders/{id}", h.UpdateOrder)
+		r.With(middleware.RequirePermission("prd:order:update")).Post("/manufacturing/orders/{id}/start", h.StartOrder)
+		r.With(middleware.RequirePermission("prd:order:update")).Post("/manufacturing/orders/{id}/complete", h.CompleteOrder)
+		r.With(middleware.RequirePermission("prd:order:update")).Post("/manufacturing/orders/{id}/cancel", h.CancelOrder)
+		r.With(middleware.RequirePermission("prd:order:delete")).Delete("/manufacturing/orders/{id}", h.DeleteOrder)
+
+		// Material Issues — nested under order
+		r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/issues", h.ListIssuesByOrder)
+		// Material Issues — independent
+		r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/issues", h.ListIssues)
+		r.With(middleware.RequirePermission("prd:issue:create")).Post("/manufacturing/issues", h.CreateIssue)
+		r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/issues/{id}", h.GetIssue)
+		r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/issues/{id}/post", h.PostIssue)
+		r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/issues/{id}/cancel", h.CancelIssue)
+		r.With(middleware.RequirePermission("prd:issue:create")).Delete("/manufacturing/issues/{id}", h.DeleteIssue)
+
+		// Production Receipts
+		r.With(middleware.RequirePermission("prd:receipt:read")).Get("/manufacturing/orders/{orderID}/receipts", h.ListReceiptsByOrder)
+		r.With(middleware.RequirePermission("prd:receipt:read")).Get("/manufacturing/receipts", h.ListReceipts)
+		r.With(middleware.RequirePermission("prd:receipt:create")).Post("/manufacturing/receipts", h.CreateReceipt)
+		r.With(middleware.RequirePermission("prd:receipt:read")).Get("/manufacturing/receipts/{id}", h.GetReceipt)
+		r.With(middleware.RequirePermission("prd:receipt:post")).Post("/manufacturing/receipts/{id}/post", h.PostReceipt)
+		r.With(middleware.RequirePermission("prd:receipt:post")).Post("/manufacturing/receipts/{id}/cancel", h.CancelReceipt)
+		r.With(middleware.RequirePermission("prd:receipt:create")).Delete("/manufacturing/receipts/{id}", h.DeleteReceipt)
+
+		// Reports
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/production-cost", h.ReportProductionCost)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/wastage", h.ReportWastage)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/material-consumption", h.ReportMaterialConsumption)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/in-progress", h.ReportInProgress)
+	})
+}

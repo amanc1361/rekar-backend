@@ -77,6 +77,15 @@ import (
 	platformadminhttp "github.com/saas-accounting/backend/internal/platformadmin/delivery/http"
 	platformadminrepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
 	platformadminuc "github.com/saas-accounting/backend/internal/platformadmin/usecase"
+	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
+	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
+	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
+	mfgposting "github.com/saas-accounting/backend/internal/manufacturing/usecase/posting"
+	payhttp "github.com/saas-accounting/backend/internal/payroll/delivery/http"
+	payrepo "github.com/saas-accounting/backend/internal/payroll/repository"
+	payuc "github.com/saas-accounting/backend/internal/payroll/usecase"
+	payposting "github.com/saas-accounting/backend/internal/payroll/usecase/posting"
+	payreports "github.com/saas-accounting/backend/internal/payroll/usecase/reports"
 	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
 	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
 	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
@@ -117,6 +126,8 @@ type Container struct {
 	SubscriptionHandler *subdelivery.Handler
 	BackupHandler       *backupdelivery.Handler
 	PlatformAdminHandler *platformadminhttp.Handler
+	ManufacturingHandler *mfghttp.Handler
+	PayrollHandler       *payhttp.Handler
 	TenantHandler       *tenanthttp.Handler
 	RBACHandler         *rbachttp.Handler
 
@@ -480,6 +491,54 @@ func Build(cfg *config.Config) (*Container, error) {
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
+
+	// ── Manufacturing ────────────────────────────────────────────
+	mfgBOMRepo := mfgrepo.NewBOMRepo(db)
+	mfgOrderRepo := mfgrepo.NewProductionOrderRepo(db)
+	mfgIssueRepo := mfgrepo.NewMaterialIssueRepo(db)
+	mfgReceiptRepo := mfgrepo.NewProductionReceiptRepo(db)
+	mfgBOMUC := mfguc.NewBOMUseCase(mfgBOMRepo)
+	mfgOrderUC := mfguc.NewProductionOrderUseCase(mfgOrderRepo, mfgBOMRepo)
+
+	// موتور حسابداری برای manufacturing
+	mfgFYFinder := mfgposting.NewFYFinder(fiscalYearAccRepo)
+	mfgPostingEngine := mfgposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPostFinal, mfgFYFinder)
+
+	mfgIssueUC := mfguc.NewMaterialIssueUseCase(mfgIssueRepo, mfgOrderRepo, mfgBOMRepo).
+		WithPosting(mfgPostingEngine)
+	mfgReceiptUC := mfguc.NewProductionReceiptUseCase(mfgReceiptRepo, mfgOrderRepo, mfgIssueRepo).
+		WithPosting(mfgPostingEngine)
+
+	mfgReportsRepo := mfgrepo.NewReportsRepo(db)
+	mfgReportsUC := mfguc.NewReportsUseCase(mfgReportsRepo)
+
+	c.ManufacturingHandler = mfghttp.NewHandler(mfgBOMUC, mfgOrderUC, mfgIssueUC, mfgReceiptUC, mfgReportsUC)
+
+	// ── Payroll ──────────────────────────────────────────────────
+	payDeptRepo := payrepo.NewDepartmentRepo(db)
+	payPositionRepo := payrepo.NewPositionRepo(db)
+	payEmployeeRepo := payrepo.NewEmployeeRepo(db)
+	payContractRepo := payrepo.NewContractRepo(db)
+	paySettingsRepo := payrepo.NewSettingsRepo(db)
+	payPeriodRepo := payrepo.NewPeriodRepo(db)
+	paySlipRepo := payrepo.NewSlipRepo(db)
+	payLoanRepo := payrepo.NewLoanRepo(db)
+	payDeptUC := payuc.NewDepartmentUseCase(payDeptRepo)
+	payPositionUC := payuc.NewPositionUseCase(payPositionRepo)
+	payEmployeeUC := payuc.NewEmployeeUseCase(payEmployeeRepo)
+	payContractUC := payuc.NewContractUseCase(payContractRepo, payEmployeeRepo)
+	paySettingsUC := payuc.NewSettingsUseCase(paySettingsRepo)
+	payCalculatorUC := payuc.NewCalculatorUseCase(payContractRepo, payEmployeeRepo, paySettingsRepo)
+	payLoanUC := payuc.NewLoanUseCase(payLoanRepo, payEmployeeRepo)
+	paySlipUC := payuc.NewSlipUseCase(paySlipRepo, payPeriodRepo, payContractRepo, payEmployeeRepo, paySettingsRepo, payLoanRepo)
+	// PostingEngine — صدور سند Aggregated برای دوره
+	payFYFinder := payposting.NewFYFinder(fiscalYearAccRepo)
+	payPostingEngine := payposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPostFinal, journalReverseEntry, payFYFinder)
+	payPeriodUC := payuc.NewPeriodUseCase(payPeriodRepo, paySlipRepo, payPostingEngine)
+	// Reports
+	payReportsRepo := payreports.New(db)
+	payReportsUC := payreports.NewUseCase(payReportsRepo)
+	c.PayrollHandler = payhttp.NewHandler(payDeptUC, payPositionUC, payEmployeeUC, payContractUC, paySettingsUC, payCalculatorUC, payPeriodUC, paySlipUC, payLoanUC, payReportsUC)
 	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
 
 	// ── Middleware ────────────────────────────────────────────────

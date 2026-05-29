@@ -68,6 +68,12 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Moadian
 		c.MoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Manufacturing
+		c.ManufacturingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Payroll
+		c.PayrollHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 	})
 
 	return r

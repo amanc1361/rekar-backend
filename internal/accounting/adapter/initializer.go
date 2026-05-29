@@ -17,6 +17,8 @@ func NewAccountingInitializer(seed *chart_of_accounts.SeedDefaultUseCase) *Accou
 	return &AccountingInitializer{seed: seed}
 }
 
+// InitForTenant فقط dimension types پایه را می‌سازد.
+// سرفصل‌ها به‌صورت خودکار seed نمی‌شوند — کاربر باید با دکمه دستی این کار را انجام دهد.
 func (a *AccountingInitializer) InitForTenant(ctx context.Context, tenantID uuid.UUID) error {
-	return a.seed.Execute(ctx, tenantID)
+	return a.seed.InitDimensionTypesOnly(ctx, tenantID)
 }

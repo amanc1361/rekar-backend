@@ -39,9 +39,20 @@ func NewSeedDefaultUseCase(
 	return &SeedDefaultUseCase{accounts: accounts, dimensionTypes: dimensionTypes}
 }
 
+// InitDimensionTypesOnly فقط dimension types پیش‌فرض را می‌سازد.
+// این هنگام ساخت tenant به‌صورت خودکار صدا زده می‌شود.
+// سرفصل‌ها در این مرحله seed نمی‌شوند — کاربر باید با دکمه «بارگذاری سرفصل‌های پیش‌فرض» این کار را انجام دهد.
+func (uc *SeedDefaultUseCase) InitDimensionTypesOnly(ctx context.Context, tenantID uuid.UUID) error {
+	if err := uc.dimensionTypes.BulkCreateSystem(ctx, tenantID); err != nil {
+		return apperror.ErrInternal.Wrap(fmt.Errorf("seed dimension types: %w", err))
+	}
+	return nil
+}
+
 // Execute در یک transaction:
-//  1. ایجاد dimension types پیش‌فرض
+//  1. ایجاد dimension types پیش‌فرض (idempotent)
 //  2. ایجاد ۲۱۲ سرفصل به ترتیب (parent قبل از child)
+// این از طریق دکمه «بارگذاری سرفصل‌های پیش‌فرض» دستی صدا زده می‌شود.
 func (uc *SeedDefaultUseCase) Execute(ctx context.Context, tenantID uuid.UUID) error {
 	// مرحله ۱
 	if err := uc.dimensionTypes.BulkCreateSystem(ctx, tenantID); err != nil {

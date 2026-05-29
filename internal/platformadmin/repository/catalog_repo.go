@@ -24,7 +24,7 @@ func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error)
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
-	var out []*domain.Module
+	out := make([]*domain.Module, 0)
 	for rows.Next() {
 		m := &domain.Module{}
 		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive); err != nil {
