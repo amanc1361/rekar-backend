@@ -28,7 +28,8 @@ const entrySelectCols = `
 	je.total_debit, je.total_credit,
 	je.created_at, je.created_by, je.updated_at, je.updated_by,
 	je.posted_at, je.posted_by, je.voided_at, je.voided_by,
-	COALESCE(je.void_reason,''), je.locked
+	COALESCE(je.void_reason,''), je.locked,
+	je.deleted_at, je.deleted_by, COALESCE(je.delete_reason,'')
 `
 
 func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
@@ -42,6 +43,7 @@ func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
 		&e.CreatedAt, &e.CreatedBy, &e.UpdatedAt, &e.UpdatedBy,
 		&e.PostedAt, &e.PostedBy, &e.VoidedAt, &e.VoidedBy,
 		&e.VoidReason, &e.Locked,
+		&e.DeletedAt, &e.DeletedBy, &e.DeleteReason,
 	)
 	if err != nil {
 		return nil, err
@@ -290,7 +292,7 @@ func (r *journalRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 func (r *journalRepo) GetByDocumentNumber(ctx context.Context, tenantID, fyID uuid.UUID, docNum int) (*domain.JournalEntry, error) {
 	row := r.db.QueryRow(ctx,
 		`SELECT `+entrySelectCols+` FROM journal_entries je
-		 WHERE je.tenant_id=$1 AND je.fiscal_year_id=$2 AND je.document_number=$3`,
+		 WHERE je.tenant_id=$1 AND je.fiscal_year_id=$2 AND je.document_number=$3 AND je.deleted_at IS NULL`,
 		tenantID, fyID, docNum)
 	e, err := scanEntry(row)
 	if err != nil {
@@ -318,7 +320,7 @@ func (r *journalRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 	// چک: status باید editable باشد
 	var status string
 	err = tx.QueryRow(ctx,
-		`SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+		`SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`,
 		id, tenantID).Scan(&status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -365,7 +367,7 @@ func (r *journalRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 
 func (r *journalRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 	cmd, err := r.db.Exec(ctx,
-		`DELETE FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND status='draft'`,
+		`DELETE FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND status='draft' AND deleted_at IS NULL`,
 		id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -380,7 +382,7 @@ func (r *journalRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error 
 func (r *journalRepo) PromoteToTemp(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID) error {
 	cmd, err := r.db.Exec(ctx, `
 		UPDATE journal_entries SET status='temp', updated_by=$1, updated_at=NOW()
-		WHERE id=$2 AND tenant_id=$3 AND status='draft'`,
+		WHERE id=$2 AND tenant_id=$3 AND status='draft' AND deleted_at IS NULL`,
 		by, id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -403,7 +405,7 @@ func (r *journalRepo) PostFinal(ctx context.Context, tenantID, id uuid.UUID, by 
 	var status string
 	err = tx.QueryRow(ctx,
 		`SELECT fiscal_year_id, status FROM journal_entries
-		 WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, id, tenantID).Scan(&fyID, &status)
+		 WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, tenantID).Scan(&fyID, &status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperror.New("ENTRY_NOT_FOUND", "entry not found", 404)
@@ -437,14 +439,15 @@ func (r *journalRepo) PostFinal(ctx context.Context, tenantID, id uuid.UUID, by 
 
 func (r *journalRepo) DowngradeToDraft(ctx context.Context, tenantID, id uuid.UUID, by uuid.UUID) error {
 	cmd, err := r.db.Exec(ctx, `
-		UPDATE journal_entries SET status='draft', updated_by=$1, updated_at=NOW()
-		WHERE id=$2 AND tenant_id=$3 AND status='temp'`,
+		UPDATE journal_entries SET status='draft', journal_number=NULL, locked=false,
+		       updated_by=$1, updated_at=NOW()
+		WHERE id=$2 AND tenant_id=$3 AND status IN ('temp','final') AND deleted_at IS NULL`,
 		by, id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("INVALID_TRANSITION", "entry not in temp status", 400)
+		return apperror.New("INVALID_TRANSITION", "entry not in temp/final status", 400)
 	}
 	return nil
 }
@@ -453,7 +456,7 @@ func (r *journalRepo) Void(ctx context.Context, tenantID, id uuid.UUID, by uuid.
 	cmd, err := r.db.Exec(ctx, `
 		UPDATE journal_entries SET status='voided', voided_by=$1, voided_at=NOW(),
 		       void_reason=$2, updated_at=NOW()
-		WHERE id=$3 AND tenant_id=$4 AND status IN ('draft','temp')`,
+		WHERE id=$3 AND tenant_id=$4 AND status IN ('draft','temp') AND deleted_at IS NULL`,
 		by, reason, id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -467,7 +470,7 @@ func (r *journalRepo) Void(ctx context.Context, tenantID, id uuid.UUID, by uuid.
 
 func (r *journalRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.JournalFilter, page, perPage int) ([]*domain.JournalEntry, int64, error) {
 	args := []any{tenantID}
-	where := []string{"je.tenant_id = $1"}
+	where := []string{"je.tenant_id = $1", "je.deleted_at IS NULL"}
 	i := 2
 	if filter.FiscalYearID != nil {
 		where = append(where, fmt.Sprintf("je.fiscal_year_id = $%d", i))
@@ -537,3 +540,155 @@ func (r *journalRepo) List(ctx context.Context, tenantID uuid.UUID, filter domai
 
 // silence unused import
 var _ = time.Now
+
+// ════════════════════════════════════════════════════════════════════
+// Soft Delete Methods
+// ════════════════════════════════════════════════════════════════════
+
+// SoftDelete یک سند را نرم‌حذف می‌کند (روی draft/temp/final/voided)
+func (r *journalRepo) SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID, reason string) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries
+		SET deleted_at = NOW(), deleted_by = $3, delete_reason = $4, updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		id, tenantID, by, reason)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("ENTRY_NOT_FOUND_OR_ALREADY_DELETED",
+			"سند یافت نشد یا قبلاً حذف شده است", 404)
+	}
+	return nil
+}
+
+// Restore سند نرم‌حذف‌شده را بازیابی می‌کند
+func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries
+		SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL,
+		    updated_at = NOW(), updated_by = $3
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL`,
+		id, tenantID, by)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("ENTRY_NOT_DELETED",
+			"سند یافت نشد یا حذف شده نیست", 404)
+	}
+	return nil
+}
+
+// ListDeleted لیست سندهای نرم‌حذف‌شده را برمی‌گرداند
+func (r *journalRepo) ListDeleted(
+	ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID, page, perPage int,
+) ([]*domain.JournalEntry, int64, error) {
+	args := []any{tenantID}
+	where := []string{"je.tenant_id = $1", "je.deleted_at IS NOT NULL"}
+	i := 2
+	if fyID != nil {
+		where = append(where, fmt.Sprintf("je.fiscal_year_id = $%d", i))
+		args = append(args, *fyID)
+		i++
+	}
+	whereClause := strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRow(ctx,
+		"SELECT COUNT(*) FROM journal_entries je WHERE "+whereClause, args...).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	args = append(args, perPage, (page-1)*perPage)
+	q := "SELECT " + entrySelectCols + " FROM journal_entries je WHERE " + whereClause +
+		fmt.Sprintf(" ORDER BY je.deleted_at DESC LIMIT $%d OFFSET $%d", i, i+1)
+
+	rows, err := r.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	entries := []*domain.JournalEntry{}
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		entries = append(entries, e)
+	}
+	return entries, total, nil
+}
+
+// ListDocumentNumbers — شماره سندهای فعال (غیر حذف‌شده) در یک FY
+// خروجی sorted است برای محاسبه گپ‌ها در سطح frontend
+func (r *journalRepo) ListDocumentNumbers(
+	ctx context.Context, tenantID, fyID uuid.UUID,
+) ([]int, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT document_number
+		FROM journal_entries
+		WHERE tenant_id = $1 AND fiscal_year_id = $2 AND deleted_at IS NULL
+		ORDER BY document_number`,
+		tenantID, fyID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	numbers := []int{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		numbers = append(numbers, n)
+	}
+	return numbers, nil
+}
+
+// RenumberDocument — تغییر شماره document یک سند (فقط draft)
+// در یک transaction باید فراخوانی شود
+func (r *journalRepo) RenumberDocument(
+	ctx context.Context, txWrap domain.Tx, tenantID, id uuid.UUID, newNumber int,
+) error {
+	t, ok := txWrap.(*pgTx)
+	if !ok {
+		return fmt.Errorf("invalid tx type")
+	}
+	cmd, err := t.tx.Exec(ctx, `
+		UPDATE journal_entries
+		SET document_number = $3, updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND status = 'draft' AND deleted_at IS NULL`,
+		id, tenantID, newNumber)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("RENUMBER_NOT_ALLOWED",
+			"تنها سندهای draft قابل شماره‌گذاری مجدد هستند", 400)
+	}
+	return nil
+}
+
+// ResetSequence — تنظیم مقدار next_number به یک عدد خاص
+func (r *journalRepo) ResetSequence(
+	ctx context.Context, txWrap domain.Tx,
+	tenantID, fyID uuid.UUID, seqType domain.SequenceType, newNext int,
+) error {
+	t, ok := txWrap.(*pgTx)
+	if !ok {
+		return fmt.Errorf("invalid tx type")
+	}
+	_, err := t.tx.Exec(ctx, `
+		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO UPDATE
+		SET next_number = EXCLUDED.next_number, updated_at = NOW()`,
+		tenantID, fyID, seqType, newNext)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}

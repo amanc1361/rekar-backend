@@ -56,6 +56,72 @@ type FloatingSubRepository interface {
 	HasJournalUsage(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 	// NextSubCode — کد ترتیبی بعدی برای dimension_type
 	NextSubCode(ctx context.Context, tenantID, dimensionTypeID uuid.UUID) (string, error)
+	// ListChildren — فرزندان مستقیم یک تفصیلی
+	ListChildren(ctx context.Context, tenantID, parentID uuid.UUID) ([]*FloatingSub, error)
+	// ListDescendants — همه فرزندان (شامل غیرمستقیم) برای aggregation
+	ListDescendants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*FloatingSub, error)
+}
+
+// ProjectRepository — مدیریت پروژه‌ها (extension روی FloatingSub)
+type ProjectRepository interface {
+	CreateDetails(ctx context.Context, details *ProjectDetails) error
+	GetDetails(ctx context.Context, tenantID, subID uuid.UUID) (*ProjectDetails, error)
+	UpdateDetails(ctx context.Context, tenantID, subID uuid.UUID, in *UpdateProjectInput) error
+	DeleteDetails(ctx context.Context, tenantID, subID uuid.UUID) error
+	// ListProjects همراه با FloatingSub data
+	ListProjects(ctx context.Context, tenantID uuid.UUID, status *ProjectStatus, page, perPage int) ([]*Project, int64, error)
+	GetProject(ctx context.Context, tenantID, subID uuid.UUID) (*Project, error)
+}
+
+// CostCenterRepository
+type CostCenterRepository interface {
+	CreateDetails(ctx context.Context, details *CostCenterDetails) error
+	GetDetails(ctx context.Context, tenantID, subID uuid.UUID) (*CostCenterDetails, error)
+	UpdateDetails(ctx context.Context, tenantID, subID uuid.UUID, in *UpdateCostCenterInput) error
+	DeleteDetails(ctx context.Context, tenantID, subID uuid.UUID) error
+	ListCostCenters(ctx context.Context, tenantID uuid.UUID, centerType *CostCenterType) ([]*CostCenter, error)
+	GetCostCenter(ctx context.Context, tenantID, subID uuid.UUID) (*CostCenter, error)
+}
+
+// DimensionBudgetRepository
+type DimensionBudgetRepository interface {
+	Upsert(ctx context.Context, in *CreateDimensionBudgetInput) (*DimensionBudget, error)
+	Get(ctx context.Context, tenantID, fyID, accountID, subID uuid.UUID) (*DimensionBudget, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) error
+	ListByFy(ctx context.Context, tenantID, fyID uuid.UUID) ([]*DimensionBudget, error)
+	ListBySub(ctx context.Context, tenantID, fyID, subID uuid.UUID) ([]*DimensionBudget, error)
+}
+
+// AdjustingEntryRepository — مدیریت تعدیلات پایان دوره
+
+type AdjustingEntryRepository interface {
+	Create(ctx context.Context, in *CreateAdjustingEntryInput) (*AdjustingEntry, error)
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*AdjustingEntry, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateAdjustingEntryInput) (*AdjustingEntry, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) error
+	ListByFy(ctx context.Context, tenantID, fyID uuid.UUID, status *AdjustmentStatus) ([]*AdjustingEntry, error)
+	// SetStatus + journal entry IDs پس از execute
+	SetExecuted(ctx context.Context, tenantID, id, journalID uuid.UUID) error
+	SetReversed(ctx context.Context, tenantID, id, reversalID uuid.UUID) error
+	SetCancelled(ctx context.Context, tenantID, id uuid.UUID) error
+	// Schedules
+	CreateSchedules(ctx context.Context, schedules []*AdjustmentSchedule) error
+	ListSchedules(ctx context.Context, tenantID, adjID uuid.UUID) ([]*AdjustmentSchedule, error)
+	SetScheduleExecuted(ctx context.Context, tenantID, schedID, journalID uuid.UUID) error
+}
+
+// BudgetRepository — مدیریت بودجه per (account, fy)
+type BudgetRepository interface {
+	Upsert(ctx context.Context, in *CreateAccountBudgetInput) (*AccountBudget, error)
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*AccountBudget, error)
+	Get(ctx context.Context, tenantID, fyID, accountID uuid.UUID) (*AccountBudget, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) error
+	// ListByFy تمام بودجه‌های یک سال مالی
+	ListByFy(ctx context.Context, tenantID, fyID uuid.UUID) ([]*AccountBudget, error)
+	// GetVarianceReport — گزارش انحراف بودجه
+	// per_account = true: lines = per account
+	// per_account = false: تجمیع
+	GetVarianceReport(ctx context.Context, tenantID, fyID uuid.UUID, asOf time.Time, accountType *AccountType) (*VarianceReport, error)
 }
 
 // JournalRepository — مدیریت اسناد
@@ -80,6 +146,22 @@ type JournalRepository interface {
 	List(ctx context.Context, tenantID uuid.UUID, filter JournalFilter, page, perPage int) ([]*JournalEntry, int64, error)
 	// AllocateNextNumber به‌صورت atomic شماره بعدی را می‌گیرد
 	AllocateNextNumber(ctx context.Context, tx Tx, tenantID, fiscalYearID uuid.UUID, seqType SequenceType) (int, error)
+
+	// ── Soft Delete ──────────────────────────────────────────────
+	// SoftDelete سند را به‌صورت نرم حذف می‌کند (deleted_at = NOW())
+	// روی سند draft, temp, final, voided قابل اعمال است
+	SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID, reason string) error
+	// Restore سند نرم‌حذف‌شده را بازیابی می‌کند
+	Restore(ctx context.Context, tenantID, id, by uuid.UUID) error
+	// ListDeleted سندهای نرم‌حذف‌شده را برمی‌گرداند
+	ListDeleted(ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID, page, perPage int) ([]*JournalEntry, int64, error)
+	// ListDocumentNumbers بازگرداندن شماره سندهای موجود در FY (برای detect gaps)
+	ListDocumentNumbers(ctx context.Context, tenantID, fyID uuid.UUID) ([]int, error)
+	// RenumberDocuments جابه‌جایی شماره document_number یک سند به مقدار جدید
+	// فقط برای drafts و در یک transaction
+	RenumberDocument(ctx context.Context, tx Tx, tenantID, id uuid.UUID, newNumber int) error
+	// ResetSequence به‌روزرسانی sequence به مقدار خاص (پس از فشرده‌سازی)
+	ResetSequence(ctx context.Context, tx Tx, tenantID, fyID uuid.UUID, seqType SequenceType, newNext int) error
 }
 
 // JournalFilter
@@ -118,6 +200,30 @@ type CurrencyRepository interface {
 	GetByCode(ctx context.Context, code string) (*Currency, error)
 	GetExchangeRate(ctx context.Context, tenantID uuid.UUID, from, to string, asOf time.Time) (decimal.Decimal, error)
 	UpsertRate(ctx context.Context, tenantID uuid.UUID, from, to string, rate decimal.Decimal, date time.Time) error
+	// ListRates لیست همه نرخ‌های ثبت‌شده (با فیلتر اختیاری)
+	ListRates(ctx context.Context, tenantID uuid.UUID, fromCur, toCur *string, fromDate, toDate *time.Time) ([]*ExchangeRate, error)
+	// DeleteRate حذف یک نرخ
+	DeleteRate(ctx context.Context, tenantID, id uuid.UUID) error
+	// ListTenantCurrencies — ارزهای فعال این tenant
+	ListTenantCurrencies(ctx context.Context, tenantID uuid.UUID) ([]*Currency, error)
+}
+
+// FxRepository — تجدید ارزیابی ارز
+type FxRepository interface {
+	// GetSettings دریافت تنظیمات FX
+	GetSettings(ctx context.Context, tenantID uuid.UUID) (*FxSettings, error)
+	UpdateSettings(ctx context.Context, tenantID uuid.UUID, settings *FxSettings) error
+	// مانده‌های ارزی — برای محاسبه FC balance هر حساب
+	GetForeignCurrencyBalances(ctx context.Context, tenantID, fyID uuid.UUID, asOf time.Time) ([]*CurrencyBalance, error)
+	// CRUD revaluation
+	CreateRevaluation(ctx context.Context, rev *FxRevaluation) error
+	GetRevaluation(ctx context.Context, tenantID, id uuid.UUID) (*FxRevaluation, error)
+	ListRevaluations(ctx context.Context, tenantID, fyID uuid.UUID) ([]*FxRevaluation, error)
+	SetRevaluationExecuted(ctx context.Context, tenantID, id, journalID, userID uuid.UUID) error
+	SetRevaluationCancelled(ctx context.Context, tenantID, id uuid.UUID) error
+	// Lines
+	CreateRevaluationLines(ctx context.Context, lines []*FxRevaluationLine) error
+	ListRevaluationLines(ctx context.Context, tenantID, revID uuid.UUID) ([]*FxRevaluationLine, error)
 }
 
 // AuditLogRepository

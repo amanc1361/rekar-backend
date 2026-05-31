@@ -34,6 +34,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/dimension-types", h.ListDimensionTypes)
 
 		// ── Journal Entries ────────────────────────────────────────
+		// IMPORTANT: /deleted باید قبل از /{id} باشد تا chi درست route کند
+		r.With(middleware.RequirePermission("acc:journal:list_deleted")).Get("/accounting/journal/deleted", h.ListDeletedJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal", h.ListJournals)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal", h.CreateJournal)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}", h.GetJournal)
@@ -43,6 +45,14 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/{id}/post-final", h.PostJournalFinal)
 		r.With(middleware.RequirePermission("acc:journal:update")).Post("/accounting/journal/{id}/downgrade-draft", h.DowngradeJournalToDraft)
 		r.With(middleware.RequirePermission("acc:journal:void")).Post("/accounting/journal/{id}/void", h.VoidJournal)
+
+		// ── Soft Delete & Restore ────────────────────────────────────
+		r.With(middleware.RequirePermission("acc:journal:soft_delete")).Post("/accounting/journal/{id}/soft-delete", h.SoftDeleteJournal)
+		r.With(middleware.RequirePermission("acc:journal:restore")).Post("/accounting/journal/{id}/restore", h.RestoreJournal)
+
+		// ── Numbering: Gaps & Compact ────────────────────────────────
+		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/fiscal-years/{id}/numbering-gaps", h.GetNumberingGaps)
+		r.With(middleware.RequirePermission("acc:journal:renumber")).Post("/accounting/fiscal-years/{id}/compact-numbering", h.CompactNumbering)
 
 		// ── Fiscal Years ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years", h.ListFiscalYears)
@@ -64,6 +74,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years/{id}/preview-close-re", h.PreviewCloseRevenueExpense)
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years/{id}/preview-transfer-pl", h.PreviewTransferProfitLoss)
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years/{id}/preview-close-bs", h.PreviewCloseBalanceSheet)
+
+		// ── Closing Checklist & Full Reopen ──────────────────────
+		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years/{id}/closing-checklist", h.GetClosingChecklist)
+		r.With(middleware.RequirePermission("acc:fiscal_year:close")).Post("/accounting/fiscal-years/{id}/reopen-full", h.ReopenFiscalYearFull)
 
 		// ── Copy & Reverse ─────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal/{id}/copy", h.CopyJournal)
@@ -93,6 +107,58 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger", h.JournalLedgerReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/balance-sheet", h.BalanceSheetReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/profit-loss", h.ProfitLossReport)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/cash-flow", h.CashFlowReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/account-browse", h.AccountBrowseReport)
+		r.With(middleware.RequirePermission("acc:report:by_dimension")).Get("/accounting/reports/dimensional-pnl", h.DimensionalPnLReport)
+
+		// ── Cost Centers ──────────────────────────────────────────
+		r.With(middleware.RequirePermission("acc:cost_center:manage")).Get("/accounting/cost-centers", h.ListCostCenters)
+		r.With(middleware.RequirePermission("acc:cost_center:manage")).Post("/accounting/cost-centers", h.CreateCostCenter)
+		r.With(middleware.RequirePermission("acc:cost_center:manage")).Get("/accounting/cost-centers/{id}", h.GetCostCenter)
+		r.With(middleware.RequirePermission("acc:cost_center:manage")).Put("/accounting/cost-centers/{id}", h.UpdateCostCenter)
+		r.With(middleware.RequirePermission("acc:cost_center:manage")).Delete("/accounting/cost-centers/{id}", h.DeleteCostCenter)
+
+		// ── Projects ──────────────────────────────────────────────
+		r.With(middleware.RequirePermission("acc:project:manage")).Get("/accounting/projects", h.ListProjects)
+		r.With(middleware.RequirePermission("acc:project:manage")).Post("/accounting/projects", h.CreateProject)
+		r.With(middleware.RequirePermission("acc:project:manage")).Get("/accounting/projects/{id}", h.GetProject)
+		r.With(middleware.RequirePermission("acc:project:manage")).Put("/accounting/projects/{id}", h.UpdateProject)
+		r.With(middleware.RequirePermission("acc:project:manage")).Delete("/accounting/projects/{id}", h.DeleteProject)
+
+		// ── Adjusting Entries (تعدیلات پایان دوره) ────────────────
+		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries", h.ListAdjustingEntries)
+		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries/{id}", h.GetAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries/{id}/schedules", h.ListAdjustingSchedules)
+		r.With(middleware.RequirePermission("acc:adjusting:manage")).Post("/accounting/adjusting-entries", h.CreateAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:manage")).Put("/accounting/adjusting-entries/{id}", h.UpdateAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:manage")).Delete("/accounting/adjusting-entries/{id}", h.DeleteAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:manage")).Post("/accounting/adjusting-entries/{id}/cancel", h.CancelAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:execute")).Post("/accounting/adjusting-entries/{id}/execute", h.ExecuteAdjustingEntry)
+		r.With(middleware.RequirePermission("acc:adjusting:execute")).Post("/accounting/adjusting-entries/{id}/reverse", h.ReverseAdjustingEntry)
+
+		// ── Currencies + Exchange Rates ───────────────────────────
+		r.With(middleware.RequirePermission("acc:currency:read")).Get("/accounting/currencies", h.ListCurrencies)
+		r.With(middleware.RequirePermission("acc:currency:read")).Get("/accounting/exchange-rates", h.ListExchangeRates)
+		r.With(middleware.RequirePermission("acc:currency:manage")).Post("/accounting/exchange-rates", h.UpsertExchangeRate)
+		r.With(middleware.RequirePermission("acc:currency:manage")).Delete("/accounting/exchange-rates/{id}", h.DeleteExchangeRate)
+
+		// ── FX Settings ──────────────────────────────────────────
+		r.With(middleware.RequirePermission("acc:fx:settings")).Get("/accounting/fx/settings", h.GetFxSettings)
+		r.With(middleware.RequirePermission("acc:fx:settings")).Put("/accounting/fx/settings", h.UpdateFxSettings)
+
+		// ── FX Balances + Revaluation ────────────────────────────
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/balances", h.GetForeignBalances)
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/revaluations", h.ListFxRevaluations)
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/revaluations/{id}", h.GetFxRevaluation)
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations/preview", h.PreviewFxRevaluation)
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations", h.CreateFxRevaluation)
+		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations/{id}/cancel", h.CancelFxRevaluation)
+
+		// ── Budgeting ────────────────────────────────────────────
+		r.With(middleware.RequirePermission("acc:budget:read")).Get("/accounting/budgets", h.ListBudgets)
+		r.With(middleware.RequirePermission("acc:budget:read")).Get("/accounting/budgets/{id}", h.GetBudget)
+		r.With(middleware.RequirePermission("acc:budget:manage")).Post("/accounting/budgets", h.UpsertBudget)
+		r.With(middleware.RequirePermission("acc:budget:manage")).Delete("/accounting/budgets/{id}", h.DeleteBudget)
+		r.With(middleware.RequirePermission("acc:budget:variance")).Get("/accounting/reports/variance", h.VarianceReport)
 	})
 }

@@ -27,9 +27,13 @@ type FloatingSub struct {
 	Name            string
 	Description     string
 	IsActive        bool
-	Metadata        map[string]any
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// سلسله‌مراتب
+	ParentID  *uuid.UUID
+	Level     int
+	Path      string
+	Metadata  map[string]any
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // CreateDimensionTypeInput
@@ -48,6 +52,7 @@ type CreateFloatingSubInput struct {
 	Code            string // اگر خالی، خودکار محاسبه
 	Name            string
 	Description     string
+	ParentID        *uuid.UUID
 	Metadata        map[string]any
 }
 
@@ -56,6 +61,7 @@ type UpdateFloatingSubInput struct {
 	Name        string
 	Description string
 	IsActive    bool
+	ParentID    *uuid.UUID
 	Metadata    map[string]any
 }
 

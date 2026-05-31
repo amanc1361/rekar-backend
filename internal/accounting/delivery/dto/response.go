@@ -628,3 +628,74 @@ type AccountBrowseNodeDTO struct {
 	NetBalance    string                  `json:"net_balance"`
 	Children      []*AccountBrowseNodeDTO `json:"children"`
 }
+
+// ── Cash Flow Statement ──────────────────────────────────────────
+
+type CashFlowLineDTO struct {
+	Label       string `json:"label"`
+	Amount      string `json:"amount"`
+	IsSubtotal  bool   `json:"is_subtotal"`
+	IsNegative  bool   `json:"is_negative"`
+	AccountCode string `json:"account_code,omitempty"`
+}
+
+type CashFlowSectionDTO struct {
+	Category string             `json:"category"`
+	Title    string             `json:"title"`
+	Lines    []*CashFlowLineDTO `json:"lines"`
+	Subtotal string             `json:"subtotal"`
+}
+
+type CashFlowResponse struct {
+	Method              string              `json:"method"`
+	FromDate            string              `json:"from_date"`
+	ToDate              string              `json:"to_date"`
+	Operating           *CashFlowSectionDTO `json:"operating"`
+	Investing           *CashFlowSectionDTO `json:"investing"`
+	Financing           *CashFlowSectionDTO `json:"financing"`
+	NetCashChange       string              `json:"net_cash_change"`
+	CashAtBeginning     string              `json:"cash_at_beginning"`
+	CashAtEnd           string              `json:"cash_at_end"`
+	CalculatedNetChange string              `json:"calculated_net_change"`
+	IsBalanced          bool                `json:"is_balanced"`
+	Difference          string              `json:"difference"`
+}
+
+func ToCashFlowResponse(r *domain.CashFlowReport) *CashFlowResponse {
+	return &CashFlowResponse{
+		Method:              string(r.Method),
+		FromDate:            r.FromDate.Format("2006-01-02"),
+		ToDate:              r.ToDate.Format("2006-01-02"),
+		Operating:           convertCFSection(r.Operating),
+		Investing:           convertCFSection(r.Investing),
+		Financing:           convertCFSection(r.Financing),
+		NetCashChange:       r.NetCashChange.String(),
+		CashAtBeginning:     r.CashAtBeginning.String(),
+		CashAtEnd:           r.CashAtEnd.String(),
+		CalculatedNetChange: r.CalculatedNetChange.String(),
+		IsBalanced:          r.IsBalanced,
+		Difference:          r.Difference.String(),
+	}
+}
+
+func convertCFSection(s *domain.CashFlowSection) *CashFlowSectionDTO {
+	if s == nil {
+		return nil
+	}
+	out := &CashFlowSectionDTO{
+		Category: string(s.Category),
+		Title:    s.Title,
+		Subtotal: s.Subtotal.String(),
+		Lines:    make([]*CashFlowLineDTO, 0, len(s.Lines)),
+	}
+	for _, l := range s.Lines {
+		out.Lines = append(out.Lines, &CashFlowLineDTO{
+			Label:       l.Label,
+			Amount:      l.Amount.String(),
+			IsSubtotal:  l.IsSubtotal,
+			IsNegative:  l.IsNegative,
+			AccountCode: l.AccountCode,
+		})
+	}
+	return out
+}

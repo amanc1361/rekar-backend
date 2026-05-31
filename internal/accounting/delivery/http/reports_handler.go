@@ -291,3 +291,50 @@ func writeExcel(w http.ResponseWriter, filename string, body []byte) {
 	w.WriteHeader(http.StatusOK)
 	w.Write(body)
 }
+
+// ── Cash Flow Report ────────────────────────────────────────────
+
+func (h *Handler) CashFlowReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	q := r.URL.Query()
+
+	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		return
+	}
+	fromStr, toStr := q.Get("from_date"), q.Get("to_date")
+	if fromStr == "" || toStr == "" {
+		response.Error(w, apperror.New("MISSING_DATE", "from_date and to_date are required", 400))
+		return
+	}
+	from, err := time.Parse("2006-01-02", fromStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		return
+	}
+	to, err := time.Parse("2006-01-02", toStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		return
+	}
+
+	method := domain.CashFlowMethodIndirect
+	if q.Get("method") == "direct" {
+		method = domain.CashFlowMethodDirect
+	}
+
+	report, err := h.cashFlow.Execute(r.Context(), reports.CashFlowInput{
+		TenantID:     tenantID,
+		FiscalYearID: fyID,
+		FromDate:     from,
+		ToDate:       to,
+		Method:       method,
+	})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	response.OK(w, dto.ToCashFlowResponse(report))
+}

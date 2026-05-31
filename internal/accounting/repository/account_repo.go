@@ -22,6 +22,7 @@ func NewAccountRepo(db *pgxpool.Pool) domain.AccountRepository {
 const accountSelectCols = `
 	id, tenant_id, parent_id, code, name, COALESCE(description,''),
 	account_type, nature, level, path, is_postable, is_system, is_active,
+	COALESCE(is_cash, FALSE), COALESCE(cash_flow_category, 'none'),
 	required_dimensions, allowed_dimensions, currency_code, metadata,
 	created_at, updated_at
 `
@@ -32,6 +33,7 @@ func (r *accountRepo) scanAccount(row pgx.Row) (*domain.LedgerAccount, error) {
 	err := row.Scan(
 		&a.ID, &a.TenantID, &a.ParentID, &a.Code, &a.Name, &a.Description,
 		&a.AccountType, &a.Nature, &a.Level, &a.Path, &a.IsPostable, &a.IsSystem, &a.IsActive,
+		&a.IsCash, &a.CashFlowCategory,
 		&reqDims, &allDims, &a.CurrencyCode, &meta,
 		&a.CreatedAt, &a.UpdatedAt,
 	)

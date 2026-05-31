@@ -68,6 +68,10 @@ type JournalEntry struct {
 	VoidedBy    *uuid.UUID
 	VoidReason  string
 	Locked      bool
+	// ── Soft Delete ──
+	DeletedAt    *time.Time
+	DeletedBy    *uuid.UUID
+	DeleteReason string
 	Metadata    map[string]any
 }
 

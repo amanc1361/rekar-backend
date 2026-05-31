@@ -1,3 +1,0 @@
-[variables]
-GOPROXY = "https://package-mirror.liara.ir/repository/go/|direct"
-GOSUMDB = "off"

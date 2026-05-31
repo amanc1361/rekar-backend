@@ -27,9 +27,9 @@ func NewReportRepo(db *pgxpool.Pool) domain.ReportRepository {
 // همه → بدون فیلتر (شامل draft هم)
 func statusFilter(includeNonFinal bool) string {
 	if includeNonFinal {
-		return "je.status IN ('temp', 'final')"
+		return "je.status IN ('temp', 'final') AND je.deleted_at IS NULL"
 	}
-	return "je.status = 'final'"
+	return "je.status = 'final' AND je.deleted_at IS NULL"
 }
 
 // ── AccountBalances — برای Trial Balance ─────────────────────────
@@ -390,6 +390,7 @@ func (r *reportRepo) OpeningBalance(
 		  AND je.tenant_id = $2
 		  AND je.fiscal_year_id = $3
 		  AND je.status = 'final'
+		  AND je.deleted_at IS NULL
 		  AND je.entry_date < $4`,
 		accountID, tenantID, fyID, beforeDate,
 	).Scan(&debit, &credit)

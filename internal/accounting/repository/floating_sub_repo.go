@@ -20,7 +20,7 @@ func NewFloatingSubRepo(db *pgxpool.Pool) domain.FloatingSubRepository {
 }
 
 const subSelectCols = `id, tenant_id, dimension_type_id, code, name, COALESCE(description,''),
-	is_active, metadata, created_at, updated_at`
+	is_active, parent_id, COALESCE(level, 0), COALESCE(path, code), metadata, created_at, updated_at`
 
 func scanFloatingSub(row pgx.Row) (*domain.FloatingSub, error) {
 	s := &domain.FloatingSub{}
@@ -28,7 +28,8 @@ func scanFloatingSub(row pgx.Row) (*domain.FloatingSub, error) {
 	err := row.Scan(
 		&s.ID, &s.TenantID, &s.DimensionTypeID,
 		&s.Code, &s.Name, &s.Description,
-		&s.IsActive, &meta, &s.CreatedAt, &s.UpdatedAt,
+		&s.IsActive, &s.ParentID, &s.Level, &s.Path,
+		&meta, &s.CreatedAt, &s.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -38,11 +39,27 @@ func scanFloatingSub(row pgx.Row) (*domain.FloatingSub, error) {
 }
 
 func (r *floatingSubRepo) Create(ctx context.Context, in *domain.CreateFloatingSubInput) (*domain.FloatingSub, error) {
+	// محاسبه level و path بر اساس parent
+	level := 0
+	path := in.Code
+	if in.ParentID != nil {
+		var pLevel int
+		var pPath string
+		if err := r.db.QueryRow(ctx,
+			`SELECT COALESCE(level,0), COALESCE(path,code) FROM floating_subs WHERE id=$1 AND tenant_id=$2`,
+			*in.ParentID, in.TenantID).Scan(&pLevel, &pPath); err != nil {
+			return nil, apperror.New("PARENT_NOT_FOUND", "تفصیلی والد یافت نشد", 404)
+		}
+		level = pLevel + 1
+		path = pPath + "/" + in.Code
+	}
+
 	row := r.db.QueryRow(ctx, `
-		INSERT INTO floating_subs (tenant_id, dimension_type_id, code, name, description, metadata)
-		VALUES ($1,$2,$3,$4,$5,$6)
+		INSERT INTO floating_subs (tenant_id, dimension_type_id, code, name, description, parent_id, level, path, metadata)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		RETURNING `+subSelectCols,
-		in.TenantID, in.DimensionTypeID, in.Code, in.Name, in.Description, jsonbMap(in.Metadata))
+		in.TenantID, in.DimensionTypeID, in.Code, in.Name, in.Description,
+		in.ParentID, level, path, jsonbMap(in.Metadata))
 	s, err := scanFloatingSub(row)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -186,4 +203,58 @@ func (r *floatingSubRepo) NextSubCode(
 		next = n + 1
 	}
 	return fmt.Sprintf("%04d", next), nil
+}
+
+// ListChildren — فرزندان مستقیم یک تفصیلی
+func (r *floatingSubRepo) ListChildren(
+	ctx context.Context, tenantID, parentID uuid.UUID,
+) ([]*domain.FloatingSub, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT `+subSelectCols+` FROM floating_subs
+		 WHERE tenant_id=$1 AND parent_id=$2 ORDER BY code`,
+		tenantID, parentID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	result := []*domain.FloatingSub{}
+	for rows.Next() {
+		s, err := scanFloatingSub(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		result = append(result, s)
+	}
+	return result, nil
+}
+
+// ListDescendants — همه فرزندان مستقیم و غیرمستقیم (با path)
+func (r *floatingSubRepo) ListDescendants(
+	ctx context.Context, tenantID, parentID uuid.UUID,
+) ([]*domain.FloatingSub, error) {
+	// ابتدا path والد را بگیر
+	var parentPath string
+	if err := r.db.QueryRow(ctx,
+		`SELECT COALESCE(path, code) FROM floating_subs WHERE id=$1 AND tenant_id=$2`,
+		parentID, tenantID).Scan(&parentPath); err != nil {
+		return nil, apperror.New("PARENT_NOT_FOUND", "تفصیلی والد یافت نشد", 404)
+	}
+	// همه با path شروع‌شده با parentPath/
+	rows, err := r.db.Query(ctx,
+		`SELECT `+subSelectCols+` FROM floating_subs
+		 WHERE tenant_id=$1 AND path LIKE $2 ORDER BY path`,
+		tenantID, parentPath+"/%")
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	result := []*domain.FloatingSub{}
+	for rows.Next() {
+		s, err := scanFloatingSub(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		result = append(result, s)
+	}
+	return result, nil
 }

@@ -56,6 +56,8 @@ type LedgerAccount struct {
 	IsPostable          bool
 	IsSystem            bool
 	IsActive            bool
+	IsCash              bool   // نقد یا معادل نقد (برای صورت جریان وجوه نقد)
+	CashFlowCategory    string // operating | investing | financing | none
 	RequiredDimensions  []string
 	AllowedDimensions   []string
 	CurrencyCode        string

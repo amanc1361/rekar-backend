@@ -204,3 +204,70 @@ type PnLReport struct {
 	TotalExpense      decimal.Decimal
 	NetIncome         decimal.Decimal  // revenue - expense
 }
+
+// ════════════════════════════════════════════════════════════════════
+// Cash Flow Statement — صورت جریان وجوه نقد
+// ════════════════════════════════════════════════════════════════════
+
+// CashFlowCategory دسته‌بندی فعالیت‌ها
+type CashFlowCategory string
+
+const (
+	CFOperating CashFlowCategory = "operating" // عملیاتی
+	CFInvesting CashFlowCategory = "investing" // سرمایه‌گذاری
+	CFFinancing CashFlowCategory = "financing" // تأمین مالی
+	CFNone      CashFlowCategory = "none"      // محاسبه نمی‌شود
+)
+
+// CashFlowMethod روش تهیه
+type CashFlowMethod string
+
+const (
+	CashFlowMethodDirect   CashFlowMethod = "direct"   // مستقیم
+	CashFlowMethodIndirect CashFlowMethod = "indirect" // غیرمستقیم
+)
+
+// CashFlowLine یک سطر در صورت جریان وجوه نقد
+type CashFlowLine struct {
+	Label       string          `json:"label"`
+	Amount      decimal.Decimal `json:"amount"`
+	IsSubtotal  bool            `json:"is_subtotal"`
+	IsNegative  bool            `json:"is_negative"` // برای نمایش با پرانتز
+	AccountCode string          `json:"account_code,omitempty"` // اگر مرتبط با حساب خاص
+}
+
+// CashFlowSection یک بخش (عملیاتی/سرمایه‌گذاری/تأمین مالی)
+type CashFlowSection struct {
+	Category    CashFlowCategory `json:"category"`
+	Title       string           `json:"title"`
+	Lines       []*CashFlowLine  `json:"lines"`
+	Subtotal    decimal.Decimal  `json:"subtotal"`
+}
+
+// CashFlowReport گزارش کامل
+type CashFlowReport struct {
+	Method                 CashFlowMethod    `json:"method"`
+	FromDate               time.Time         `json:"from_date"`
+	ToDate                 time.Time         `json:"to_date"`
+	// ۳ بخش اصلی
+	Operating              *CashFlowSection  `json:"operating"`
+	Investing              *CashFlowSection  `json:"investing"`
+	Financing              *CashFlowSection  `json:"financing"`
+	// محاسبات اصلی
+	NetCashChange          decimal.Decimal   `json:"net_cash_change"`         // تغییر خالص وجه نقد
+	CashAtBeginning        decimal.Decimal   `json:"cash_at_beginning"`       // موجودی ابتدای دوره
+	CashAtEnd              decimal.Decimal   `json:"cash_at_end"`             // موجودی پایان دوره
+	// اعتبارسنجی: NetCashChange باید برابر CashAtEnd - CashAtBeginning باشد
+	CalculatedNetChange    decimal.Decimal   `json:"calculated_net_change"`   // (CashAtEnd - CashAtBeginning)
+	IsBalanced             bool              `json:"is_balanced"`             // آیا cross-check درست است
+	Difference             decimal.Decimal   `json:"difference"`              // اختلاف برای debug
+}
+
+// CashAccountBalance — مانده یک حساب نقد در یک تاریخ
+type CashAccountBalance struct {
+	AccountID   uuid.UUID
+	AccountCode string
+	AccountName string
+	Balance     decimal.Decimal
+}
+

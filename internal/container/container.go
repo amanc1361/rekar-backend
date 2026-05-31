@@ -32,7 +32,6 @@ import (
 	"github.com/saas-accounting/backend/pkg/sms"
 
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
-	accountingdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
@@ -43,6 +42,12 @@ import (
 	accountingjournal "github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	accountingrecurring "github.com/saas-accounting/backend/internal/accounting/usecase/recurring"
 	accountingreports "github.com/saas-accounting/backend/internal/accounting/usecase/reports"
+	accountingproject "github.com/saas-accounting/backend/internal/accounting/usecase/project"
+	accountingcostcenter "github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
+	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
+	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
+	accountingcurrency "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
+	accountingfx "github.com/saas-accounting/backend/internal/accounting/usecase/fx"
 
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 
@@ -86,6 +91,11 @@ import (
 	payuc "github.com/saas-accounting/backend/internal/payroll/usecase"
 	payposting "github.com/saas-accounting/backend/internal/payroll/usecase/posting"
 	payreports "github.com/saas-accounting/backend/internal/payroll/usecase/reports"
+	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
+	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
+	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
+	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
+	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
 	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
 	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
 	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
@@ -128,6 +138,7 @@ type Container struct {
 	PlatformAdminHandler *platformadminhttp.Handler
 	ManufacturingHandler *mfghttp.Handler
 	PayrollHandler       *payhttp.Handler
+	FixedAssetsHandler   *fahttp.Handler
 	TenantHandler       *tenanthttp.Handler
 	RBACHandler         *rbachttp.Handler
 
@@ -219,12 +230,17 @@ func Build(cfg *config.Config) (*Container, error) {
 	accountRepo := accountingrepo.NewAccountRepo(db)
 	dimTypeRepo := accountingrepo.NewDimensionTypeRepo(db)
 	floatingSubRepo := accountingrepo.NewFloatingSubRepo(db)
+	projectRepo := accountingrepo.NewProjectRepo(db)
+	costCenterRepo := accountingrepo.NewCostCenterRepo(db)
+	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
+	adjustingRepo := accountingrepo.NewAdjustingEntryRepo(db)
+	budgetRepo := accountingrepo.NewBudgetRepo(db)
 	journalRepo := accountingrepo.NewJournalRepo(db)
 	fiscalYearAccRepo := accountingrepo.NewFiscalYearRepo(db)
 	auditRepo := accountingrepo.NewAuditLogRepo(db)
-	_ = accountingrepo.NewCurrencyRepo(db)
-
-	var _ accountingdomain.CurrencyRepository = accountingrepo.NewCurrencyRepo(db)
+	txMgr := accountingrepo.NewTxManager(db)
+	currencyRepo := accountingrepo.NewCurrencyRepo(db)
+	fxRepo := accountingrepo.NewFxRepo(db)
 
 	// Phase 2 repositories
 	templateRepo := accountingrepo.NewTemplateRepo(db)
@@ -288,6 +304,12 @@ func Build(cfg *config.Config) (*Container, error) {
 		// Phase 2
 		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
 		journalReverseEntry,
+		// Soft Delete + Renumber
+		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewRestoreUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewListDeletedUseCase(journalRepo),
+		accountingjournal.NewDetectGapsUseCase(journalRepo),
+		accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo),
 		accountingtemplates.NewCRUDUseCase(templateRepo, auditRepo),
 		expandTemplate,
 		accountingrecurring.NewCRUDUseCase(recurringRepo, templateRepo, auditRepo),
@@ -305,8 +327,23 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewJournalLedgerUseCase(reportRepo),
 		accountingreports.NewBalanceSheetUseCase(reportRepo, accountRepo, fiscalYearAccRepo),
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),
+		accountingreports.NewCashFlowUseCase(reportRepo, accountRepo),
 		accountingreports.NewAccountBrowseUseCase(reportRepo, accountRepo),
 		accountingreports.NewExcelExporter(),
+		// Cost Centers + Projects
+		accountingproject.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, projectRepo),
+		accountingcostcenter.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, costCenterRepo),
+		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, floatingSubRepo, dimTypeRepo),
+		// Adjusting Entries
+		accountingadjusting.NewCRUDUseCase(adjustingRepo, accountRepo, fiscalYearAccRepo),
+		accountingadjusting.NewExecuteUseCase(adjustingRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		accountingadjusting.NewReverseUseCase(adjustingRepo, fiscalYearAccRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		// Currencies + FX
+		accountingcurrency.NewCRUDUseCase(currencyRepo, fxRepo),
+		accountingfx.NewRevaluationUseCase(fxRepo, currencyRepo, accountRepo, fiscalYearAccRepo,
+			journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		// Budgeting
+		accountingbudget.NewCRUDUseCase(budgetRepo, accountRepo, fiscalYearAccRepo),
 	)
 
 	// ── Inventory module ─────────────────────────────────────────
@@ -539,6 +576,25 @@ func Build(cfg *config.Config) (*Container, error) {
 	payReportsRepo := payreports.New(db)
 	payReportsUC := payreports.NewUseCase(payReportsRepo)
 	c.PayrollHandler = payhttp.NewHandler(payDeptUC, payPositionUC, payEmployeeUC, payContractUC, paySettingsUC, payCalculatorUC, payPeriodUC, paySlipUC, payLoanUC, payReportsUC)
+
+	// ── Fixed Assets ─────────────────────────────────────────────
+	faCategoryRepo := farepo.NewCategoryRepo(db)
+	faAssetRepo := farepo.NewAssetRepo(db)
+	faDepPeriodRepo := farepo.NewDepPeriodRepo(db)
+	faDepLineRepo := farepo.NewDepLineRepo(db)
+	faDisposalRepo := farepo.NewDisposalRepo(db)
+	faMaintenanceRepo := farepo.NewMaintenanceRepo(db)
+	faCategoryUC := fauc.NewCategoryUseCase(faCategoryRepo)
+	faAssetUC := fauc.NewAssetUseCase(faAssetRepo, faCategoryRepo)
+	// FA PostingEngine — reuse fyFinder pattern
+	faFYFinder := faposting.NewFYFinder(fiscalYearAccRepo)
+	faPostingEngine := faposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPostFinal, journalReverseEntry, faFYFinder)
+	faDepPeriodUC := fauc.NewDepPeriodUseCase(faDepPeriodRepo, faDepLineRepo, faAssetRepo, faPostingEngine)
+	faDisposalUC := fauc.NewDisposalUseCase(faDisposalRepo, faAssetRepo, faPostingEngine)
+	faMaintenanceUC := fauc.NewMaintenanceUseCase(faMaintenanceRepo, faAssetRepo, faPostingEngine)
+	faReportsRepo := fareports.New(db)
+	faReportsUC := fareports.NewUseCase(faReportsRepo)
+	c.FixedAssetsHandler = fahttp.NewHandler(faCategoryUC, faAssetUC, faDepPeriodUC, faDisposalUC, faMaintenanceUC, faReportsUC)
 	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
 
 	// ── Middleware ────────────────────────────────────────────────

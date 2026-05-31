@@ -74,6 +74,9 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Payroll
 		c.PayrollHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Fixed Assets
+		c.FixedAssetsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 	})
 
 	return r

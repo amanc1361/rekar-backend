@@ -41,9 +41,18 @@ func (uc *CreateDraftUseCase) Execute(
 	if err != nil {
 		return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 400)
 	}
+	// سیستم‌سندها (closing/opening) می‌توانند در حالت closing هم ثبت شوند
+	isSystemSource := in.Source == domain.SourceClosing || in.Source == domain.SourceOpening
 	if !fy.IsOpen() {
-		return nil, apperror.New("FISCAL_YEAR_CLOSED",
-			"fiscal year is closed — cannot create new entries", 400)
+		if !isSystemSource {
+			return nil, apperror.New("FISCAL_YEAR_CLOSED",
+				"fiscal year is closed — cannot create new entries", 400)
+		}
+		// اگر حتی برای سیستم‌سند هم سال closed باشد، مجاز نیست
+		if fy.Status == domain.FYClosed || fy.Status == domain.FYArchived {
+			return nil, apperror.New("FISCAL_YEAR_CLOSED",
+				"fiscal year is closed — cannot create new entries even system ones", 400)
+		}
 	}
 
 	// چک تاریخ در محدوده‌ی سال مالی
