@@ -2,7 +2,7 @@ package dto
 
 import "time"
 
-// ── Supplier ─────────────────────────────────────────────────────
+
 
 type CreateSupplierRequest struct {
 	Code             string  `json:"code"`
