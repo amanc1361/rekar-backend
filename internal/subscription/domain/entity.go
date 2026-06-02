@@ -34,19 +34,19 @@ const (
 
 // Subscription — اشتراک یک شرکت
 type Subscription struct {
-	ID                   uuid.UUID
-	TenantID             uuid.UUID
-	PlanID               *uuid.UUID
-	Status               Status
-	TrialStartsAt        time.Time
-	TrialEndsAt          time.Time
-	CurrentPeriodStart   *time.Time
-	CurrentPeriodEnd     *time.Time
-	HasUsedTrial         bool
-	CancelledAt          *time.Time
-	CancelReason         string
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	PlanID             *uuid.UUID
+	Status             Status
+	TrialStartsAt      time.Time
+	TrialEndsAt        time.Time
+	CurrentPeriodStart *time.Time
+	CurrentPeriodEnd   *time.Time
+	HasUsedTrial       bool
+	CancelledAt        *time.Time
+	CancelReason       string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // IsActive — آیا کاربر می‌تواند از سیستم استفاده کند
@@ -99,25 +99,25 @@ const (
 
 // Payment — یک تلاش پرداخت برای خرید اشتراک
 type Payment struct {
-	ID                       uuid.UUID
-	TenantID                 uuid.UUID
-	PlanID                   uuid.UUID
-	AmountIRR                int64
-	Status                   PaymentStatus
-	Gateway                  string
-	GatewayAuthority         string
-	GatewayRefID             string
-	GatewayCardPAN           string
-	GatewayResponse          []byte
-	ActivatedSubscriptionID  *uuid.UUID
-	InitiatedAt              time.Time
-	PaidAt                   *time.Time
-	VerifiedAt               *time.Time
-	FailedAt                 *time.Time
-	FailureReason            string
-	InitiatedBy              *uuid.UUID
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
+	ID                      uuid.UUID
+	TenantID                uuid.UUID
+	PlanID                  uuid.UUID
+	AmountIRR               int64
+	Status                  PaymentStatus
+	Gateway                 string
+	GatewayAuthority        string
+	GatewayRefID            string
+	GatewayCardPAN          string
+	GatewayResponse         []byte
+	ActivatedSubscriptionID *uuid.UUID
+	InitiatedAt             time.Time
+	PaidAt                  *time.Time
+	VerifiedAt              *time.Time
+	FailedAt                *time.Time
+	FailureReason           string
+	InitiatedBy             *uuid.UUID
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
 }
 
 // ZarinpalConfig — تنظیمات سیستم

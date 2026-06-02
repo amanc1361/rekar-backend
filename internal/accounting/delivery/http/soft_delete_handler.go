@@ -89,9 +89,9 @@ func (h *Handler) ListDeletedJournals(w http.ResponseWriter, r *http.Request) {
 		out[i] = dto.ToJournalResponse(e)
 	}
 	response.OK(w, map[string]any{
-		"items": out,
-		"total": total,
-		"page":  page,
+		"items":    out,
+		"total":    total,
+		"page":     page,
 		"per_page": perPage,
 	})
 }

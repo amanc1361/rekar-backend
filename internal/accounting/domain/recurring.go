@@ -23,8 +23,8 @@ type RecurringEntry struct {
 	TemplateID     uuid.UUID
 	Name           string
 	Frequency      RecurringFrequency
-	DayOfMonth     *int  // برای monthly
-	DayOfWeek      *int  // برای weekly (0=شنبه ... 6=جمعه)
+	DayOfMonth     *int // برای monthly
+	DayOfWeek      *int // برای weekly (0=شنبه ... 6=جمعه)
 	StartDate      time.Time
 	EndDate        *time.Time
 	LastRunDate    *time.Time

@@ -176,79 +176,9 @@ func (e *Engine) Reverse(
 	return &reversal.ID, nil
 }
 
-// PostChequeDeposit — چک دریافتی به بانک
-func (e *Engine) PostChequeDeposit(
-	ctx context.Context,
-	c *treasurydomain.Cheque,
-	bankAccountID uuid.UUID,
-	fyID uuid.UUID,
-	userID uuid.UUID,
-) (*uuid.UUID, error) {
-	bankAcc, err := e.bankAccounts.GetByID(ctx, bankAccountID, c.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	if bankAcc.LedgerAccountID == nil {
-		return nil, apperror.New("MISSING_LEDGER", "حساب دفترکل بانک تنظیم نشده", 400)
-	}
-	settings, _ := e.settings.Get(ctx, c.TenantID)
-	if settings == nil || settings.DefaultChequeReceivableAccountID == nil {
-		return nil, apperror.New("MISSING_CHEQUE_ACC",
-			"حساب اسناد دریافتنی پیش‌فرض را تنظیم کنید", 400)
-	}
-
-	desc := "سپرده‌گذاری چک #" + c.ChequeNumber
-
-	lines := []accdomain.CreateLineInput{
-		{AccountID: *bankAcc.LedgerAccountID, Description: desc,
-			Debit: c.Amount, Credit: decimal.Zero,
-			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
-		{AccountID: *settings.DefaultChequeReceivableAccountID, Description: desc,
-			Debit: decimal.Zero, Credit: c.Amount,
-			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
-	}
-	return e.postEntry(ctx, c.TenantID, fyID, c.IssueDate, userID, lines, desc, "CHQ-DEP-"+c.ChequeNumber, &c.ID)
-}
-
-// PostChequeBounce
-func (e *Engine) PostChequeBounce(
-	ctx context.Context,
-	c *treasurydomain.Cheque,
-	customerAccountID uuid.UUID,
-	fyID uuid.UUID,
-	userID uuid.UUID,
-) (*uuid.UUID, error) {
-	settings, _ := e.settings.Get(ctx, c.TenantID)
-	if settings == nil {
-		return nil, apperror.New("NO_SETTINGS", "تنظیمات خزانه موجود نیست", 400)
-	}
-
-	var sourceAccID *uuid.UUID
-	if c.Status == treasurydomain.ChequeDeposited && c.DepositedToAccountID != nil {
-		ba, _ := e.bankAccounts.GetByID(ctx, *c.DepositedToAccountID, c.TenantID)
-		if ba != nil {
-			sourceAccID = ba.LedgerAccountID
-		}
-	}
-	if sourceAccID == nil {
-		sourceAccID = settings.DefaultChequeReceivableAccountID
-	}
-	if sourceAccID == nil {
-		return nil, apperror.New("MISSING_ACC", "حساب منشأ چک یافت نشد", 400)
-	}
-
-	desc := "برگشت چک #" + c.ChequeNumber + " از " + c.PayerName
-
-	lines := []accdomain.CreateLineInput{
-		{AccountID: customerAccountID, Description: desc,
-			Debit: c.Amount, Credit: decimal.Zero,
-			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
-		{AccountID: *sourceAccID, Description: desc,
-			Debit: decimal.Zero, Credit: c.Amount,
-			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
-	}
-	return e.postEntry(ctx, c.TenantID, fyID, c.IssueDate, userID, lines, desc, "CHQ-BOUNCE-"+c.ChequeNumber, &c.ID)
-}
+// نکته: PostChequeDeposit و PostChequeBounce حذف شدند چون
+// در migration ۴۴، چک از treasury به accounting/cheque منتقل شده
+// و دیگر نیازی به این توابع در treasury نیست.
 
 // Helpers
 

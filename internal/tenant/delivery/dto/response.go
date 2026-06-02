@@ -154,3 +154,66 @@ func ToMemberWithUserResponse(m *domain.TenantMemberWithUser) *MemberWithUserRes
 		AvatarURL: m.AvatarURL,
 	}
 }
+
+// ─── Invitation responses ───────────────────────────────────────────
+
+// InvitationResponse
+type InvitationResponse struct {
+	ID         uuid.UUID  `json:"id"`
+	TenantID   uuid.UUID  `json:"tenant_id"`
+	Phone      string     `json:"phone,omitempty"`
+	Email      string     `json:"email,omitempty"`
+	FullName   string     `json:"full_name,omitempty"`
+	Channel    string     `json:"channel"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+func ToInvitationResponse(i *domain.TenantInvitation) *InvitationResponse {
+	if i == nil {
+		return nil
+	}
+	return &InvitationResponse{
+		ID:         i.ID,
+		TenantID:   i.TenantID,
+		Phone:      i.Phone,
+		Email:      i.Email,
+		FullName:   i.FullName,
+		Channel:    string(i.Channel),
+		ExpiresAt:  i.ExpiresAt,
+		AcceptedAt: i.AcceptedAt,
+		RevokedAt:  i.RevokedAt,
+		CreatedAt:  i.CreatedAt,
+	}
+}
+
+// SmartInviteResponse نتیجه دعوت هوشمند
+// kind: "added" (کاربر موجود) یا "invited" (دعوت‌نامه ارسال شد)
+type SmartInviteResponse struct {
+	Kind       string              `json:"kind"`
+	Member     *MemberResponse     `json:"member,omitempty"`
+	Invitation *InvitationResponse `json:"invitation,omitempty"`
+	Message    string              `json:"message"`
+}
+
+func SmartInviteResponseFrom(r *usecase.InviteResult) *SmartInviteResponse {
+	if r == nil {
+		return nil
+	}
+	out := &SmartInviteResponse{Kind: r.Kind}
+	switch r.Kind {
+	case "added":
+		out.Member = ToMemberResponse(r.Member)
+		out.Message = "کاربر با موفقیت به شرکت اضافه شد"
+	case "invited":
+		out.Invitation = ToInvitationResponse(r.Invitation)
+		channel := "پیامک"
+		if r.Invitation != nil && r.Invitation.Channel == domain.InvitationChannelEmail {
+			channel = "ایمیل"
+		}
+		out.Message = "دعوت‌نامه از طریق " + channel + " ارسال شد"
+	}
+	return out
+}

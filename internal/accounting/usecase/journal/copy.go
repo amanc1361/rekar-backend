@@ -11,23 +11,23 @@ import (
 
 // CopyEntryInput
 type CopyEntryInput struct {
-	SourceEntryID  uuid.UUID
-	TargetFiscalYearID uuid.UUID  // معمولاً همان سال جاری
-	NewEntryDate   time.Time
-	NewDescription string  // اگر خالی، از اصلی کپی می‌شود
-	CopyReference  bool    // آیا شماره عطف هم کپی شود
+	SourceEntryID      uuid.UUID
+	TargetFiscalYearID uuid.UUID // معمولاً همان سال جاری
+	NewEntryDate       time.Time
+	NewDescription     string // اگر خالی، از اصلی کپی می‌شود
+	CopyReference      bool   // آیا شماره عطف هم کپی شود
 }
 
 // CopyEntryUseCase کپی یک سند موجود به سند جدید (draft)
 //
 // قواعد:
-//   1. سند مبدأ می‌تواند هر وضعیتی داشته باشد (draft/temp/final)
-//   2. سند مقصد همیشه draft ساخته می‌شود
-//   3. ردیف‌ها (با dimensions) عیناً کپی می‌شوند
-//   4. shomareh sanad جدید allocate می‌شود
-//   5. source = 'copy'، source_ref = id سند مبدأ
-//   6. تاریخ سند مقصد می‌تواند متفاوت باشد
-//   7. می‌توان از سال‌های مالی قبلی هم کپی کرد (target_fiscal_year می‌تواند متفاوت باشد)
+//  1. سند مبدأ می‌تواند هر وضعیتی داشته باشد (draft/temp/final)
+//  2. سند مقصد همیشه draft ساخته می‌شود
+//  3. ردیف‌ها (با dimensions) عیناً کپی می‌شوند
+//  4. shomareh sanad جدید allocate می‌شود
+//  5. source = 'copy'، source_ref = id سند مبدأ
+//  6. تاریخ سند مقصد می‌تواند متفاوت باشد
+//  7. می‌توان از سال‌های مالی قبلی هم کپی کرد (target_fiscal_year می‌تواند متفاوت باشد)
 type CopyEntryUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository

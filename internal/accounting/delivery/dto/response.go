@@ -118,40 +118,40 @@ func ToDimensionTypeResponse(d *domain.DimensionType) *DimensionTypeResponse {
 // ── Journal Entry ───────────────────────────────────────────────
 
 type JournalEntryResponse struct {
-	ID              uuid.UUID                `json:"id"`
-	FiscalYearID    uuid.UUID                `json:"fiscal_year_id"`
-	DocumentNumber  int                      `json:"document_number"`
-	JournalNumber   *int                     `json:"journal_number"`
-	ReferenceNumber string                   `json:"reference_number"`
-	EntryDate       string                   `json:"entry_date"`        // ISO date
-	Description     string                   `json:"description"`
-	Status          string                   `json:"status"`
-	Source          string                   `json:"source"`
-	SourceRef       *uuid.UUID               `json:"source_ref"`
-	TotalDebit      string                   `json:"total_debit"`
-	TotalCredit     string                   `json:"total_credit"`
-	IsBalanced      bool                     `json:"is_balanced"`
-	Locked          bool                     `json:"locked"`
-	Lines           []*JournalLineResponse   `json:"lines"`
-	CreatedAt       time.Time                `json:"created_at"`
-	CreatedBy       uuid.UUID                `json:"created_by"`
-	PostedAt        *time.Time               `json:"posted_at"`
-	PostedBy        *uuid.UUID               `json:"posted_by"`
-	VoidedAt        *time.Time               `json:"voided_at"`
-	VoidReason      string                   `json:"void_reason"`
+	ID              uuid.UUID              `json:"id"`
+	FiscalYearID    uuid.UUID              `json:"fiscal_year_id"`
+	DocumentNumber  int                    `json:"document_number"`
+	JournalNumber   *int                   `json:"journal_number"`
+	ReferenceNumber string                 `json:"reference_number"`
+	EntryDate       string                 `json:"entry_date"` // ISO date
+	Description     string                 `json:"description"`
+	Status          string                 `json:"status"`
+	Source          string                 `json:"source"`
+	SourceRef       *uuid.UUID             `json:"source_ref"`
+	TotalDebit      string                 `json:"total_debit"`
+	TotalCredit     string                 `json:"total_credit"`
+	IsBalanced      bool                   `json:"is_balanced"`
+	Locked          bool                   `json:"locked"`
+	Lines           []*JournalLineResponse `json:"lines"`
+	CreatedAt       time.Time              `json:"created_at"`
+	CreatedBy       uuid.UUID              `json:"created_by"`
+	PostedAt        *time.Time             `json:"posted_at"`
+	PostedBy        *uuid.UUID             `json:"posted_by"`
+	VoidedAt        *time.Time             `json:"voided_at"`
+	VoidReason      string                 `json:"void_reason"`
 }
 
 type JournalLineResponse struct {
-	ID            uuid.UUID                  `json:"id"`
-	LineNo        int                        `json:"line_no"`
-	AccountID     uuid.UUID                  `json:"account_id"`
-	Description   string                     `json:"description"`
-	Debit         string                     `json:"debit"`
-	Credit        string                     `json:"credit"`
-	CurrencyCode  string                     `json:"currency_code"`
-	FCAmount      string                     `json:"fc_amount"`
-	ExchangeRate  string                     `json:"exchange_rate"`
-	Dimensions    []*LineDimensionResponse   `json:"dimensions"`
+	ID           uuid.UUID                `json:"id"`
+	LineNo       int                      `json:"line_no"`
+	AccountID    uuid.UUID                `json:"account_id"`
+	Description  string                   `json:"description"`
+	Debit        string                   `json:"debit"`
+	Credit       string                   `json:"credit"`
+	CurrencyCode string                   `json:"currency_code"`
+	FCAmount     string                   `json:"fc_amount"`
+	ExchangeRate string                   `json:"exchange_rate"`
+	Dimensions   []*LineDimensionResponse `json:"dimensions"`
 }
 
 type LineDimensionResponse struct {
@@ -170,7 +170,7 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 		EntryDate:       e.EntryDate.Format("2006-01-02"),
 		Description:     e.Description,
 		Status:          string(e.Status), Source: string(e.Source),
-		SourceRef: e.SourceRef,
+		SourceRef:   e.SourceRef,
 		TotalDebit:  e.TotalDebit.String(),
 		TotalCredit: e.TotalCredit.String(),
 		IsBalanced:  e.IsBalanced(),
@@ -183,9 +183,9 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 	for _, l := range e.Lines {
 		ll := &JournalLineResponse{
 			ID: l.ID, LineNo: l.LineNo, AccountID: l.AccountID,
-			Description: l.Description,
-			Debit:       l.Debit.String(),
-			Credit:      l.Credit.String(),
+			Description:  l.Description,
+			Debit:        l.Debit.String(),
+			Credit:       l.Credit.String(),
 			CurrencyCode: l.CurrencyCode,
 			FCAmount:     l.FCAmount.String(),
 			ExchangeRate: l.ExchangeRate.String(),
@@ -291,10 +291,10 @@ type AggregateResponse struct {
 }
 
 type RunDueResponse struct {
-	Results []RunDueResultDTO `json:"results"`
-	TotalRun int              `json:"total_run"`
-	Successful int            `json:"successful"`
-	Failed   int              `json:"failed"`
+	Results    []RunDueResultDTO `json:"results"`
+	TotalRun   int               `json:"total_run"`
+	Successful int               `json:"successful"`
+	Failed     int               `json:"failed"`
 }
 
 type RunDueResultDTO struct {
@@ -304,7 +304,6 @@ type RunDueResultDTO struct {
 	Success     bool    `json:"success"`
 	Error       string  `json:"error,omitempty"`
 }
-
 
 // ════════════════════════════════════════════════════════════
 // Phase 3 — Report Responses
@@ -326,14 +325,14 @@ type TrialBalanceRowDTO struct {
 }
 
 type TrialBalanceResponse struct {
-	Rows                []*TrialBalanceRowDTO `json:"rows"`
-	TotalOpeningDebit   string                `json:"total_opening_debit"`
-	TotalOpeningCredit  string                `json:"total_opening_credit"`
-	TotalPeriodDebit    string                `json:"total_period_debit"`
-	TotalPeriodCredit   string                `json:"total_period_credit"`
-	TotalClosingDebit   string                `json:"total_closing_debit"`
-	TotalClosingCredit  string                `json:"total_closing_credit"`
-	IsBalanced          bool                  `json:"is_balanced"`
+	Rows               []*TrialBalanceRowDTO `json:"rows"`
+	TotalOpeningDebit  string                `json:"total_opening_debit"`
+	TotalOpeningCredit string                `json:"total_opening_credit"`
+	TotalPeriodDebit   string                `json:"total_period_debit"`
+	TotalPeriodCredit  string                `json:"total_period_credit"`
+	TotalClosingDebit  string                `json:"total_closing_debit"`
+	TotalClosingCredit string                `json:"total_closing_credit"`
+	IsBalanced         bool                  `json:"is_balanced"`
 }
 
 func ToTrialBalanceResponse(r *domain.TrialBalanceReport) *TrialBalanceResponse {
@@ -348,14 +347,14 @@ func ToTrialBalanceResponse(r *domain.TrialBalanceReport) *TrialBalanceResponse 
 		})
 	}
 	return &TrialBalanceResponse{
-		Rows:                rows,
-		TotalOpeningDebit:   r.TotalOpeningDebit.String(),
-		TotalOpeningCredit:  r.TotalOpeningCredit.String(),
-		TotalPeriodDebit:    r.TotalPeriodDebit.String(),
-		TotalPeriodCredit:   r.TotalPeriodCredit.String(),
-		TotalClosingDebit:   r.TotalClosingDebit.String(),
-		TotalClosingCredit:  r.TotalClosingCredit.String(),
-		IsBalanced:          r.IsBalanced,
+		Rows:               rows,
+		TotalOpeningDebit:  r.TotalOpeningDebit.String(),
+		TotalOpeningCredit: r.TotalOpeningCredit.String(),
+		TotalPeriodDebit:   r.TotalPeriodDebit.String(),
+		TotalPeriodCredit:  r.TotalPeriodCredit.String(),
+		TotalClosingDebit:  r.TotalClosingDebit.String(),
+		TotalClosingCredit: r.TotalClosingCredit.String(),
+		IsBalanced:         r.IsBalanced,
 	}
 }
 
@@ -389,11 +388,11 @@ func ToGLResponse(r *domain.GeneralLedgerReport) *GLResponse {
 	for _, row := range r.Rows {
 		rows = append(rows, &GLRowDTO{
 			EntryID: row.EntryID, DocumentNumber: row.DocumentNumber,
-			JournalNumber: row.JournalNumber,
-			EntryDate: row.EntryDate.Format("2006-01-02"),
+			JournalNumber:    row.JournalNumber,
+			EntryDate:        row.EntryDate.Format("2006-01-02"),
 			EntryDescription: row.EntryDescription,
 			LineDescription:  row.LineDescription,
-			Debit: row.Debit.String(), Credit: row.Credit.String(),
+			Debit:            row.Debit.String(), Credit: row.Credit.String(),
 			RunningBalance: row.RunningBalance.String(),
 		})
 	}
@@ -494,11 +493,11 @@ func ToSLResponse(r *domain.SubsidiaryLedgerReport) *SLResponse {
 		for _, row := range g.Rows {
 			rows = append(rows, &SLRowDTO{
 				EntryID: row.EntryID, DocumentNumber: row.DocumentNumber,
-				JournalNumber: row.JournalNumber,
-				EntryDate: row.EntryDate.Format("2006-01-02"),
+				JournalNumber:    row.JournalNumber,
+				EntryDate:        row.EntryDate.Format("2006-01-02"),
 				EntryDescription: row.EntryDescription,
 				LineDescription:  row.LineDescription,
-				Debit: row.Debit.String(), Credit: row.Credit.String(),
+				Debit:            row.Debit.String(), Credit: row.Credit.String(),
 				RunningBalance: row.RunningBalance.String(),
 			})
 		}

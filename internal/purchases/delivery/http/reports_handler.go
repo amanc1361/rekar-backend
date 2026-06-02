@@ -127,11 +127,11 @@ func (h *Handler) TopProducts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type item struct {
-		ProductID    string `json:"product_id"`
-		ProductCode  string `json:"product_code"`
-		ProductName  string `json:"product_name"`
-		Quantity     string `json:"quantity"`
-		TotalAmount  string `json:"total_amount"`
+		ProductID   string `json:"product_id"`
+		ProductCode string `json:"product_code"`
+		ProductName string `json:"product_name"`
+		Quantity    string `json:"quantity"`
+		TotalAmount string `json:"total_amount"`
 	}
 	out := make([]item, 0, len(rows))
 	for _, r := range rows {

@@ -10,9 +10,10 @@ import (
 
 // UpdateDraftUseCase ویرایش سند draft یا temp
 // قواعد:
-//   draft: همه چیز قابل ویرایش
-//   temp: قابل ویرایش (ولی شماره document تغییر نمی‌کند)
-//   final/voided: غیرقابل ویرایش (باید reversal بزنی)
+//
+//	draft: همه چیز قابل ویرایش
+//	temp: قابل ویرایش (ولی شماره document تغییر نمی‌کند)
+//	final/voided: غیرقابل ویرایش (باید reversal بزنی)
 type UpdateDraftUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository

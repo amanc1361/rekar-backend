@@ -325,10 +325,10 @@ func (uc *SlipUseCase) MarkPaid(ctx context.Context, tenantID, id uuid.UUID, in 
 // قبل از اجرا، اگر دوره قبلاً محاسبه شده، فیش‌های draft را پاک می‌کند.
 
 type BatchCalculateResult struct {
-	Created   int
-	Skipped   int
-	Errors    []string
-	PeriodID  uuid.UUID
+	Created  int
+	Skipped  int
+	Errors   []string
+	PeriodID uuid.UUID
 }
 
 func (uc *SlipUseCase) BatchCalculate(ctx context.Context, tenantID, periodID uuid.UUID) (*BatchCalculateResult, error) {

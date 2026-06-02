@@ -80,21 +80,21 @@ func (uc *DepPeriodUseCase) List(ctx context.Context, tenantID uuid.UUID, filter
 // ── Batch Calculate ──────────────────────────────────────────────
 
 type BatchCalcResult struct {
-	PeriodID         uuid.UUID `json:"period_id"`
-	Calculated       int       `json:"calculated"`        // تعداد دارایی استهلاک‌شده
-	Skipped          int       `json:"skipped"`           // تعداد رد شده (مثلاً قبل از بهره‌برداری)
-	TotalDep         decimal.Decimal `json:"total_dep"`   // مجموع استهلاک ماه
-	Errors           []string  `json:"errors"`
+	PeriodID   uuid.UUID       `json:"period_id"`
+	Calculated int             `json:"calculated"` // تعداد دارایی استهلاک‌شده
+	Skipped    int             `json:"skipped"`    // تعداد رد شده (مثلاً قبل از بهره‌برداری)
+	TotalDep   decimal.Decimal `json:"total_dep"`  // مجموع استهلاک ماه
+	Errors     []string        `json:"errors"`
 }
 
 // BatchCalculate — محاسبه ماهانه برای همه دارایی‌های واجد شرایط
 //
 // رفتار:
-//   • تمام lines قبلی این دوره پاک می‌شوند (اگر calculated بود)
-//   • همه assetها از ListActiveForDepreciation گرفته می‌شوند
-//   • برای هر یک، depreciation محاسبه و در fa_depreciation_lines ذخیره می‌شود
-//   • accumulated_depreciation و last_depreciated_date روی هر asset به‌روز می‌شود
-//   • وضعیت دوره به calculated می‌رود
+//   - تمام lines قبلی این دوره پاک می‌شوند (اگر calculated بود)
+//   - همه assetها از ListActiveForDepreciation گرفته می‌شوند
+//   - برای هر یک، depreciation محاسبه و در fa_depreciation_lines ذخیره می‌شود
+//   - accumulated_depreciation و last_depreciated_date روی هر asset به‌روز می‌شود
+//   - وضعیت دوره به calculated می‌رود
 func (uc *DepPeriodUseCase) BatchCalculate(ctx context.Context, tenantID, periodID uuid.UUID) (*BatchCalcResult, error) {
 	period, err := uc.periods.GetByID(ctx, tenantID, periodID)
 	if err != nil {
@@ -261,9 +261,9 @@ func (uc *DepPeriodUseCase) GetAssetHistory(ctx context.Context, tenantID, asset
 // ── Schedule (forecast) ──────────────────────────────────────────
 
 type AssetSchedule struct {
-	AssetID  uuid.UUID                          `json:"asset_id"`
-	AssetNo  string                             `json:"asset_no"`
-	Forecast []depreciation.MonthlyForecast     `json:"forecast"`
+	AssetID  uuid.UUID                      `json:"asset_id"`
+	AssetNo  string                         `json:"asset_no"`
+	Forecast []depreciation.MonthlyForecast `json:"forecast"`
 }
 
 // AnnualSchedule — تخمین استهلاک ۱۲ ماه آینده برای همه دارایی‌های فعال

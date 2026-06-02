@@ -220,3 +220,21 @@ func nullableStr(s string) interface{} {
 	}
 	return s
 }
+
+// UpdateImageURL — به‌روزرسانی فقط فیلد image_url (Phase 4.2)
+func (r *productRepo) UpdateImageURL(
+	ctx context.Context, tenantID, id uuid.UUID, imageURL string,
+) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE products SET image_url = NULLIF($1, ''), updated_at = NOW()
+		WHERE tenant_id = $2 AND id = $3`,
+		imageURL, tenantID, id,
+	)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
+	}
+	return nil
+}

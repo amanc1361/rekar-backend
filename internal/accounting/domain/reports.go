@@ -22,12 +22,12 @@ type ReportFilter struct {
 
 // AccountBrowseRow یک سرفصل با مانده
 type AccountBrowseRow struct {
-	AccountID     uuid.UUID
-	AccountCode   string
-	AccountName   string
-	AccountType   AccountType
-	Level         int
-	ParentID      *uuid.UUID
+	AccountID   uuid.UUID
+	AccountCode string
+	AccountName string
+	AccountType AccountType
+	Level       int
+	ParentID    *uuid.UUID
 	// مانده‌ها
 	OpeningDebit  decimal.Decimal
 	OpeningCredit decimal.Decimal
@@ -36,7 +36,7 @@ type AccountBrowseRow struct {
 	ClosingDebit  decimal.Decimal
 	ClosingCredit decimal.Decimal
 	// مانده نهایی (بدهکار - بستانکار)
-	NetBalance    decimal.Decimal
+	NetBalance decimal.Decimal
 }
 
 // ── General Ledger — دفتر کل ──────────────────────────────────────
@@ -52,7 +52,7 @@ type GeneralLedgerRow struct {
 	Debit            decimal.Decimal
 	Credit           decimal.Decimal
 	// مانده تجمعی (running balance) — تا این ردیف
-	RunningBalance   decimal.Decimal
+	RunningBalance decimal.Decimal
 }
 
 // GeneralLedgerReport گزارش دفتر کل برای یک سرفصل
@@ -81,13 +81,13 @@ type SubsidiaryLedgerRow struct {
 	Credit           decimal.Decimal
 	RunningBalance   decimal.Decimal
 	// dimensions این ردیف برای drill
-	Dimensions       []*LineDimension
+	Dimensions []*LineDimension
 }
 
 // SubsidiaryLedgerGroup گروه‌بندی بر اساس مقدار dimension
 type SubsidiaryLedgerGroup struct {
-	GroupKey       string   // dimension_signature
-	GroupLabel     string   // 'customer: علی محمدی'
+	GroupKey       string // dimension_signature
+	GroupLabel     string // 'customer: علی محمدی'
 	OpeningBalance decimal.Decimal
 	Rows           []*SubsidiaryLedgerRow
 	TotalDebit     decimal.Decimal
@@ -101,8 +101,8 @@ type SubsidiaryLedgerReport struct {
 	AccountCode string
 	AccountName string
 	// گروه‌بندی شده بر اساس مقدار dimension انتخاب شده
-	GroupBy     string  // 'customer'، 'cost_center'
-	Groups      []*SubsidiaryLedgerGroup
+	GroupBy string // 'customer'، 'cost_center'
+	Groups  []*SubsidiaryLedgerGroup
 }
 
 // ── Journal Ledger — دفتر روزنامه ─────────────────────────────────
@@ -128,7 +128,7 @@ type JournalLedgerLine struct {
 	Description     string
 	Debit           decimal.Decimal
 	Credit          decimal.Decimal
-	DimensionsLabel string  // 'مشتری: علی، مرکز هزینه: تهران' (denormalized for display)
+	DimensionsLabel string // 'مشتری: علی، مرکز هزینه: تهران' (denormalized for display)
 }
 
 // ── Trial Balance — تراز آزمایشی ──────────────────────────────────
@@ -149,14 +149,14 @@ type TrialBalanceRow struct {
 
 // TrialBalanceReport
 type TrialBalanceReport struct {
-	Rows                []*TrialBalanceRow
-	TotalOpeningDebit   decimal.Decimal
-	TotalOpeningCredit  decimal.Decimal
-	TotalPeriodDebit    decimal.Decimal
-	TotalPeriodCredit   decimal.Decimal
-	TotalClosingDebit   decimal.Decimal
-	TotalClosingCredit  decimal.Decimal
-	IsBalanced          bool
+	Rows               []*TrialBalanceRow
+	TotalOpeningDebit  decimal.Decimal
+	TotalOpeningCredit decimal.Decimal
+	TotalPeriodDebit   decimal.Decimal
+	TotalPeriodCredit  decimal.Decimal
+	TotalClosingDebit  decimal.Decimal
+	TotalClosingCredit decimal.Decimal
+	IsBalanced         bool
 }
 
 // ── Balance Sheet — ترازنامه ──────────────────────────────────────
@@ -172,15 +172,15 @@ type BalanceSheetItem struct {
 
 // BalanceSheetReport
 type BalanceSheetReport struct {
-	AsOfDate              time.Time
-	Assets                []*BalanceSheetItem
-	Liabilities           []*BalanceSheetItem
-	Equity                []*BalanceSheetItem
-	TotalAssets           decimal.Decimal
-	TotalLiabilities      decimal.Decimal
-	TotalEquity           decimal.Decimal
-	NetIncomeOfPeriod     decimal.Decimal  // برای equity (سود/زیان دوره جاری)
-	IsBalanced            bool             // assets == liabilities + equity + net_income
+	AsOfDate          time.Time
+	Assets            []*BalanceSheetItem
+	Liabilities       []*BalanceSheetItem
+	Equity            []*BalanceSheetItem
+	TotalAssets       decimal.Decimal
+	TotalLiabilities  decimal.Decimal
+	TotalEquity       decimal.Decimal
+	NetIncomeOfPeriod decimal.Decimal // برای equity (سود/زیان دوره جاری)
+	IsBalanced        bool            // assets == liabilities + equity + net_income
 }
 
 // ── Profit & Loss — سود و زیان ────────────────────────────────────
@@ -196,13 +196,13 @@ type PnLItem struct {
 
 // PnLReport
 type PnLReport struct {
-	FromDate          time.Time
-	ToDate            time.Time
-	Revenues          []*PnLItem
-	Expenses          []*PnLItem
-	TotalRevenue      decimal.Decimal
-	TotalExpense      decimal.Decimal
-	NetIncome         decimal.Decimal  // revenue - expense
+	FromDate     time.Time
+	ToDate       time.Time
+	Revenues     []*PnLItem
+	Expenses     []*PnLItem
+	TotalRevenue decimal.Decimal
+	TotalExpense decimal.Decimal
+	NetIncome    decimal.Decimal // revenue - expense
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -232,35 +232,35 @@ type CashFlowLine struct {
 	Label       string          `json:"label"`
 	Amount      decimal.Decimal `json:"amount"`
 	IsSubtotal  bool            `json:"is_subtotal"`
-	IsNegative  bool            `json:"is_negative"` // برای نمایش با پرانتز
+	IsNegative  bool            `json:"is_negative"`            // برای نمایش با پرانتز
 	AccountCode string          `json:"account_code,omitempty"` // اگر مرتبط با حساب خاص
 }
 
 // CashFlowSection یک بخش (عملیاتی/سرمایه‌گذاری/تأمین مالی)
 type CashFlowSection struct {
-	Category    CashFlowCategory `json:"category"`
-	Title       string           `json:"title"`
-	Lines       []*CashFlowLine  `json:"lines"`
-	Subtotal    decimal.Decimal  `json:"subtotal"`
+	Category CashFlowCategory `json:"category"`
+	Title    string           `json:"title"`
+	Lines    []*CashFlowLine  `json:"lines"`
+	Subtotal decimal.Decimal  `json:"subtotal"`
 }
 
 // CashFlowReport گزارش کامل
 type CashFlowReport struct {
-	Method                 CashFlowMethod    `json:"method"`
-	FromDate               time.Time         `json:"from_date"`
-	ToDate                 time.Time         `json:"to_date"`
+	Method   CashFlowMethod `json:"method"`
+	FromDate time.Time      `json:"from_date"`
+	ToDate   time.Time      `json:"to_date"`
 	// ۳ بخش اصلی
-	Operating              *CashFlowSection  `json:"operating"`
-	Investing              *CashFlowSection  `json:"investing"`
-	Financing              *CashFlowSection  `json:"financing"`
+	Operating *CashFlowSection `json:"operating"`
+	Investing *CashFlowSection `json:"investing"`
+	Financing *CashFlowSection `json:"financing"`
 	// محاسبات اصلی
-	NetCashChange          decimal.Decimal   `json:"net_cash_change"`         // تغییر خالص وجه نقد
-	CashAtBeginning        decimal.Decimal   `json:"cash_at_beginning"`       // موجودی ابتدای دوره
-	CashAtEnd              decimal.Decimal   `json:"cash_at_end"`             // موجودی پایان دوره
+	NetCashChange   decimal.Decimal `json:"net_cash_change"`   // تغییر خالص وجه نقد
+	CashAtBeginning decimal.Decimal `json:"cash_at_beginning"` // موجودی ابتدای دوره
+	CashAtEnd       decimal.Decimal `json:"cash_at_end"`       // موجودی پایان دوره
 	// اعتبارسنجی: NetCashChange باید برابر CashAtEnd - CashAtBeginning باشد
-	CalculatedNetChange    decimal.Decimal   `json:"calculated_net_change"`   // (CashAtEnd - CashAtBeginning)
-	IsBalanced             bool              `json:"is_balanced"`             // آیا cross-check درست است
-	Difference             decimal.Decimal   `json:"difference"`              // اختلاف برای debug
+	CalculatedNetChange decimal.Decimal `json:"calculated_net_change"` // (CashAtEnd - CashAtBeginning)
+	IsBalanced          bool            `json:"is_balanced"`           // آیا cross-check درست است
+	Difference          decimal.Decimal `json:"difference"`            // اختلاف برای debug
 }
 
 // CashAccountBalance — مانده یک حساب نقد در یک تاریخ
@@ -270,4 +270,3 @@ type CashAccountBalance struct {
 	AccountName string
 	Balance     decimal.Decimal
 }
-

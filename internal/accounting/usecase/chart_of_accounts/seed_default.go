@@ -52,6 +52,7 @@ func (uc *SeedDefaultUseCase) InitDimensionTypesOnly(ctx context.Context, tenant
 // Execute در یک transaction:
 //  1. ایجاد dimension types پیش‌فرض (idempotent)
 //  2. ایجاد ۲۱۲ سرفصل به ترتیب (parent قبل از child)
+//
 // این از طریق دکمه «بارگذاری سرفصل‌های پیش‌فرض» دستی صدا زده می‌شود.
 func (uc *SeedDefaultUseCase) Execute(ctx context.Context, tenantID uuid.UUID) error {
 	// مرحله ۱

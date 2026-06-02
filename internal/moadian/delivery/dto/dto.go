@@ -19,15 +19,15 @@ type SaveConfigRequest struct {
 }
 
 type ConfigResponse struct {
-	EconomicCode      string `json:"economic_code"`
-	TaxpayerID        string `json:"taxpayer_id"`
-	MemoryID          string `json:"memory_id"`
-	ClientID          string `json:"client_id"`
-	HasPrivateKey     bool   `json:"has_private_key"`
-	Environment       string `json:"environment"`
-	BaseURL           string `json:"base_url"`
-	IsActive          bool   `json:"is_active"`
-	CachedTokenValid  bool   `json:"cached_token_valid"`
+	EconomicCode     string `json:"economic_code"`
+	TaxpayerID       string `json:"taxpayer_id"`
+	MemoryID         string `json:"memory_id"`
+	ClientID         string `json:"client_id"`
+	HasPrivateKey    bool   `json:"has_private_key"`
+	Environment      string `json:"environment"`
+	BaseURL          string `json:"base_url"`
+	IsActive         bool   `json:"is_active"`
+	CachedTokenValid bool   `json:"cached_token_valid"`
 }
 
 func ConfigToResponse(c *domain.Config) *ConfigResponse {

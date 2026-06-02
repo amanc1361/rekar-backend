@@ -6,8 +6,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
+	agentshttp "github.com/saas-accounting/backend/internal/agents/delivery/http"
 	"github.com/saas-accounting/backend/internal/container"
+	notifhttp "github.com/saas-accounting/backend/internal/notification/delivery/http"
+	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
+	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
+	visitorauthhttp "github.com/saas-accounting/backend/internal/visitor_auth/delivery/http"
+	visitorportalhttp "github.com/saas-accounting/backend/internal/visitor_portal/delivery/http"
 	"github.com/saas-accounting/backend/pkg/config"
 )
 
@@ -26,7 +32,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Auth — public + protected
 		c.AuthHandler.RegisterPublicRoutes(r)
 		c.AuthHandler.RegisterProtectedRoutes(r, c.AuthMW)
-
 		// Tenant — auth required, VerifiedMW برای ساخت
 		r.Group(func(r chi.Router) {
 			r.Use(c.AuthMW)
@@ -77,7 +82,38 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Fixed Assets
 		c.FixedAssetsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+
+		// Notifications — همه ماژول‌ها از آن استفاده می‌کنند
+		r.Group(func(r chi.Router) {
+			r.Use(c.AuthMW)
+			r.Use(enforcedTenantMW)
+			notifhttp.RegisterRoutes(r, c.NotificationHandler)
+			poshttp.RegisterRoutes(r, c.POSHandler)
+			pricinghttp.RegisterRoutes(r, c.PricingHandler)
+			agentshttp.RegisterRoutes(r, c.AgentsHandler)
+			// Phase 4: مدیریت credentials visitor توسط مالک (auth کاربر اصلی)
+			visitorauthhttp.RegisterAdminRoutes(r, c.VisitorAuthHandler)
+		})
+
+		// ── Phase 4: Visitor Portal routes ─────────────────────────────
+		// Login: public (بدون احراز هویت)
+		visitorauthhttp.RegisterPublicRoutes(r, c.VisitorAuthHandler)
+		// Visitor authed: نیاز به VisitorMW (jwt visitor)
+		r.Group(func(r chi.Router) {
+			r.Use(c.VisitorMW)
+			visitorauthhttp.RegisterVisitorRoutes(r, c.VisitorAuthHandler)
+			visitorportalhttp.RegisterRoutes(r, c.VisitorPortalHandler)
+		})
 	})
+
+	// Phase 4.2: Static file server برای local storage
+	// (فقط وقتی provider=local فعال است؛ S3 از CDN خودش serve می‌شود)
+	if rootDir := c.FileStorageRootDir(); rootDir != "" {
+		fileServer := http.FileServer(http.Dir(rootDir))
+		r.Get("/static/uploads/*", func(w http.ResponseWriter, req *http.Request) {
+			http.StripPrefix("/static/uploads/", fileServer).ServeHTTP(w, req)
+		})
+	}
 
 	return r
 }

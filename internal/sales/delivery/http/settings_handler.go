@@ -15,15 +15,24 @@ import (
 func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	s, err := h.settings.Get(r.Context(), tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToSalesSettingsResponse(s))
 }
 
 func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	var req dto.UpdateSalesSettingsRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in := &domain.UpdateSalesSettingsInput{
 		AutoPostJournal:        req.AutoPostJournal,
@@ -40,9 +49,15 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	in.DefaultTaxPayableAccountID = parseUUID(req.DefaultTaxPayableAccountID)
 	in.DefaultDiscountAccountID = parseUUID(req.DefaultDiscountAccountID)
 	in.DefaultCashAccountID = parseUUID(req.DefaultCashAccountID)
+	// Phase 3.1
+	in.CommissionExpenseAccountID = parseUUID(req.CommissionExpenseAccountID)
+	in.CommissionPayableAccountID = parseUUID(req.CommissionPayableAccountID)
 
 	s, err := h.settings.Update(r.Context(), tenantID, in)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToSalesSettingsResponse(s))
 }
 

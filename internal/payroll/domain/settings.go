@@ -97,7 +97,7 @@ func DefaultSettings1404() *PayrollSettings {
 			{UpToAmount: d("57500000"), Rate: d("10.00")},  // پله ۱: تا ۵۷،۵۰۰،۰۰۰ ریال مازاد بر معافیت → ۱۰٪
 			{UpToAmount: d("172500000"), Rate: d("15.00")}, // پله ۲: تا ۱۷۲،۵۰۰،۰۰۰ → ۱۵٪
 			{UpToAmount: d("402500000"), Rate: d("20.00")}, // پله ۳: تا ۴۰۲،۵۰۰،۰۰۰ → ۲۰٪
-			{UpToAmount: d("0"), Rate: d("25.00")},          // پله ۴: مازاد → ۲۵٪ (UpToAmount=0 یعنی نامحدود)
+			{UpToAmount: d("0"), Rate: d("25.00")},         // پله ۴: مازاد → ۲۵٪ (UpToAmount=0 یعنی نامحدود)
 		},
 	}
 }

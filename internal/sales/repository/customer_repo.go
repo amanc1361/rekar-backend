@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
 )
 
 type customerRepo struct{ db *pgxpool.Pool }
@@ -27,7 +28,8 @@ const customerCols = `
 	credit_limit, payment_terms_days,
 	receivable_account_id, floating_sub_id,
 	is_active, COALESCE(notes, ''),
-	created_at, updated_at`
+	created_at, updated_at,
+	latitude, longitude`
 
 func (r *customerRepo) scan(row pgx.Row) (*domain.Customer, error) {
 	c := &domain.Customer{}
@@ -39,6 +41,7 @@ func (r *customerRepo) scan(row pgx.Row) (*domain.Customer, error) {
 		&c.ReceivableAccountID, &c.FloatingSubID,
 		&c.IsActive, &c.Notes,
 		&c.CreatedAt, &c.UpdatedAt,
+		&c.Latitude, &c.Longitude,
 	)
 	if err != nil {
 		return nil, err
@@ -215,6 +218,24 @@ func (r *customerRepo) SetFloatingSubID(ctx context.Context, tenantID, id, float
 		floatingSubID, id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// UpdateLocation — Phase 4.3: به‌روزرسانی موقعیت GPS مشتری
+func (r *customerRepo) UpdateLocation(
+	ctx context.Context, tenantID, id uuid.UUID, lat, lng *decimal.Decimal,
+) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE floating_subs SET latitude = $1, longitude = $2, updated_at = NOW()
+		WHERE tenant_id = $3 AND id = $4`,
+		lat, lng, tenantID, id,
+	)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 	}
 	return nil
 }

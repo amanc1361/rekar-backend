@@ -303,11 +303,11 @@ func (uc *PaymentUseCase) Verify(
 
 	now := time.Now()
 	if err := uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentVerified, map[string]any{
-		"paid_at":                    now,
-		"verified_at":                now,
-		"gateway_ref_id":             vResp.RefID,
-		"gateway_card_pan":           vResp.CardPAN,
-		"gateway_response":           rawResp,
+		"paid_at":                   now,
+		"verified_at":               now,
+		"gateway_ref_id":            vResp.RefID,
+		"gateway_card_pan":          vResp.CardPAN,
+		"gateway_response":          rawResp,
 		"activated_subscription_id": sub.ID,
 	}); err != nil {
 		return nil, err

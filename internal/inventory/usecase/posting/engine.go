@@ -6,39 +6,39 @@
 //
 // نگاشت سند انبار → ردیف‌های حسابداری (Posting Rules):
 //
-//   1. رسید خرید (receipt):
-//      Dr  موجودی کالا       (qty × unit_cost)
-//      Cr  حساب‌های پرداختنی / صندوق
+//  1. رسید خرید (receipt):
+//     Dr  موجودی کالا       (qty × unit_cost)
+//     Cr  حساب‌های پرداختنی / صندوق
 //
-//   2. حواله فروش (issue):
-//      Dr  بهای تمام‌شده کالای فروش‌رفته  (qty × avg_cost)
-//      Dr  حساب‌های دریافتنی / صندوق     (qty × sale_price) — در آینده
-//      Cr  موجودی کالا
-//      Cr  درآمد فروش                  — در آینده
-//      (نکته: در فاز فعلی فقط COGS سمت موجودی را ثبت می‌کنیم.
-//       درآمد فروش در ماژول فروش که فاکتور دارد ثبت خواهد شد.)
+//  2. حواله فروش (issue):
+//     Dr  بهای تمام‌شده کالای فروش‌رفته  (qty × avg_cost)
+//     Dr  حساب‌های دریافتنی / صندوق     (qty × sale_price) — در آینده
+//     Cr  موجودی کالا
+//     Cr  درآمد فروش                  — در آینده
+//     (نکته: در فاز فعلی فقط COGS سمت موجودی را ثبت می‌کنیم.
+//     درآمد فروش در ماژول فروش که فاکتور دارد ثبت خواهد شد.)
 //
-//   3. انتقال بین انبار (transfer):
-//      هیچ سند حسابداری ندارد (همان کالا، همان مبلغ، حساب موجودی نمی‌تغییرد)
-//      اگر بخواهیم دقیق‌تر باشیم: Dr/Cr موجودی (به دو بُعد انبار)
+//  3. انتقال بین انبار (transfer):
+//     هیچ سند حسابداری ندارد (همان کالا، همان مبلغ، حساب موجودی نمی‌تغییرد)
+//     اگر بخواهیم دقیق‌تر باشیم: Dr/Cr موجودی (به دو بُعد انبار)
 //
-//   4. تعدیل افزایشی (adjustment_in):
-//      Dr  موجودی کالا
-//      Cr  مازاد انبارگردانی (درآمد)
+//  4. تعدیل افزایشی (adjustment_in):
+//     Dr  موجودی کالا
+//     Cr  مازاد انبارگردانی (درآمد)
 //
-//   5. تعدیل کاهشی (adjustment_out):
-//      Dr  کسری انبارگردانی (هزینه)
-//      Cr  موجودی کالا
+//  5. تعدیل کاهشی (adjustment_out):
+//     Dr  کسری انبارگردانی (هزینه)
+//     Cr  موجودی کالا
 //
-//   6. برگشت از فروش (return_in):
-//      عکس issue
+//  6. برگشت از فروش (return_in):
+//     عکس issue
 //
-//   7. برگشت به تأمین‌کننده (return_out):
-//      عکس receipt
+//  7. برگشت به تأمین‌کننده (return_out):
+//     عکس receipt
 //
-//   8. موجودی آغازین (opening):
-//      Dr  موجودی کالا
-//      Cr  حقوق صاحبان سرمایه (سرمایه آغازین) — یا حساب پیش‌فرض
+//  8. موجودی آغازین (opening):
+//     Dr  موجودی کالا
+//     Cr  حقوق صاحبان سرمایه (سرمایه آغازین) — یا حساب پیش‌فرض
 package posting
 
 import (
@@ -350,14 +350,14 @@ func (e *PostingEngine) buildAdjustmentInLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: amount, Credit: decimal.Zero,
-			Description: "مازاد انبارگردانی — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "مازاد انبارگردانی — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *settings.DefaultInventoryGainAccountID, Debit: decimal.Zero, Credit: totalAmount,
-		Description: "درآمد مازاد — سند #" + intToStr(doc.DocumentNumber),
+		Description:  "درآمد مازاد — سند #" + intToStr(doc.DocumentNumber),
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil
@@ -387,14 +387,14 @@ func (e *PostingEngine) buildAdjustmentOutLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: decimal.Zero, Credit: amount,
-			Description: "کسری انبارگردانی — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "کسری انبارگردانی — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *settings.DefaultInventoryLossAccountID, Debit: totalAmount, Credit: decimal.Zero,
-		Description: "هزینه کسری — سند #" + intToStr(doc.DocumentNumber),
+		Description:  "هزینه کسری — سند #" + intToStr(doc.DocumentNumber),
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil
@@ -427,14 +427,14 @@ func (e *PostingEngine) buildReturnInLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: amount, Credit: decimal.Zero,
-			Description: "برگشت از فروش — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "برگشت از فروش — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *counterpartyAcc, Debit: decimal.Zero, Credit: totalAmount,
-		Description: "کاهش دریافتنی — برگشت #" + intToStr(doc.DocumentNumber),
+		Description:  "کاهش دریافتنی — برگشت #" + intToStr(doc.DocumentNumber),
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil
@@ -466,14 +466,14 @@ func (e *PostingEngine) buildReturnOutLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: decimal.Zero, Credit: amount,
-			Description: "برگشت به تأمین‌کننده — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "برگشت به تأمین‌کننده — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *counterpartyAcc, Debit: totalAmount, Credit: decimal.Zero,
-		Description: "کاهش بدهی — برگشت #" + intToStr(doc.DocumentNumber),
+		Description:  "کاهش بدهی — برگشت #" + intToStr(doc.DocumentNumber),
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil
@@ -504,14 +504,14 @@ func (e *PostingEngine) buildOpeningLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: amount, Credit: decimal.Zero,
-			Description: "موجودی آغازین — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "موجودی آغازین — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *doc.CounterpartyAccountID, Debit: decimal.Zero, Credit: totalAmount,
-		Description: "موجودی آغازین — سرمایه",
+		Description:  "موجودی آغازین — سرمایه",
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil

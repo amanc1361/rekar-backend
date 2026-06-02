@@ -12,10 +12,10 @@ import (
 type DisposalType string
 
 const (
-	DisposalSale     DisposalType = "sale"       // فروش (با مبلغ)
-	DisposalScrap    DisposalType = "scrap"      // اوراق (با مبلغ ناچیز)
-	DisposalWriteOff DisposalType = "write_off"  // معدوم‌سازی (بدون مبلغ)
-	DisposalTransfer DisposalType = "transfer"   // انتقال (انبار/شعبه دیگر)
+	DisposalSale     DisposalType = "sale"      // فروش (با مبلغ)
+	DisposalScrap    DisposalType = "scrap"     // اوراق (با مبلغ ناچیز)
+	DisposalWriteOff DisposalType = "write_off" // معدوم‌سازی (بدون مبلغ)
+	DisposalTransfer DisposalType = "transfer"  // انتقال (انبار/شعبه دیگر)
 )
 
 type Disposal struct {
@@ -36,11 +36,11 @@ type Disposal struct {
 	CreatedAt               time.Time
 
 	// joined
-	AssetNo                  string
-	AssetName                string
-	CategoryName             string
-	CategoryCostAccountCode  string
-	CategoryAccDepAccCode    string
+	AssetNo                 string
+	AssetName               string
+	CategoryName            string
+	CategoryCostAccountCode string
+	CategoryAccDepAccCode   string
 }
 
 type CreateDisposalInput struct {
@@ -73,27 +73,27 @@ const (
 )
 
 type Maintenance struct {
-	ID               uuid.UUID
-	TenantID         uuid.UUID
-	AssetID          uuid.UUID
-	MaintenanceNo    string
-	MaintenanceType  MaintenanceType
-	MaintenanceDate  time.Time
-	Description      string
-	Cost             decimal.Decimal
-	Vendor           string
-	Capitalize       bool // true: به cost اضافه می‌شود؛ false: هزینه می‌شود
-	PerformedBy      *uuid.UUID
-	JournalEntryID   *uuid.UUID
-	Notes            string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	AssetID         uuid.UUID
+	MaintenanceNo   string
+	MaintenanceType MaintenanceType
+	MaintenanceDate time.Time
+	Description     string
+	Cost            decimal.Decimal
+	Vendor          string
+	Capitalize      bool // true: به cost اضافه می‌شود؛ false: هزینه می‌شود
+	PerformedBy     *uuid.UUID
+	JournalEntryID  *uuid.UUID
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 
 	// joined
-	AssetNo                string
-	AssetName              string
-	PerformedByName        string
-	CategoryName           string
+	AssetNo                 string
+	AssetName               string
+	PerformedByName         string
+	CategoryName            string
 	CategoryCostAccountCode string
 }
 

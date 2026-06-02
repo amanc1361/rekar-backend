@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/saas-accounting/backend/internal/purchases/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
 )
 
 // ── Supplier Use Cases ───────────────────────────────────────────

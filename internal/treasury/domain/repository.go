@@ -29,16 +29,6 @@ type BankAccountRepository interface {
 	UnsetDefault(ctx context.Context, tenantID uuid.UUID) error
 }
 
-type ChequeRepository interface {
-	Create(ctx context.Context, in *CreateChequeInput, status ChequeStatus) (*Cheque, error)
-	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*Cheque, error)
-	List(ctx context.Context, f *ListChequesFilter) ([]*Cheque, int64, error)
-	UpdateStatus(ctx context.Context, id uuid.UUID, status ChequeStatus, fields map[string]any) error
-	Delete(ctx context.Context, id, tenantID uuid.UUID) error
-	SetJournalEntry(ctx context.Context, id, journalID uuid.UUID) error
-	SetBounceJournalEntry(ctx context.Context, id, journalID uuid.UUID) error
-}
-
 type ChequeBookRepository interface {
 	Create(ctx context.Context, in *CreateChequeBookInput) (*ChequeBook, error)
 	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*ChequeBook, error)

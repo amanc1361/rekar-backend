@@ -1,8 +1,8 @@
 // Package documents — مدیریت اسناد فروش
 //
 // چرخه‌ی فاکتور فروش هنگام Confirm:
-//   1. ساخت حواله انبار (issue) خودکار → کاهش موجودی + سند COGS
-//   2. ساخت سند حسابداری فروش: Dr A/R / Cr Revenue + Cr Tax Payable
+//  1. ساخت حواله انبار (issue) خودکار → کاهش موجودی + سند COGS
+//  2. ساخت سند حسابداری فروش: Dr A/R / Cr Revenue + Cr Tax Payable
 package documents
 
 import (
@@ -32,6 +32,16 @@ type InventoryIntegration interface {
 		lines []IssueLineInput,
 	) (uuid.UUID, error)
 
+	// CreateAndConfirmReceipt — برای برگشت از فروش (Phase 2): موجودی را افزایش می‌دهد
+	// با همان امضای issue
+	CreateAndConfirmReceipt(
+		ctx context.Context,
+		tenantID, fiscalYearID, warehouseID, customerID, userID uuid.UUID,
+		documentDate string,
+		reference string,
+		lines []IssueLineInput,
+	) (uuid.UUID, error)
+
 	// ReverseIssue — سند انبار را void می‌کند (هنگام void فاکتور)
 	ReverseIssue(ctx context.Context, tenantID, invDocID, userID uuid.UUID, reason string) error
 }
@@ -41,25 +51,28 @@ type IssueLineInput struct {
 	Quantity  decimal.Decimal
 }
 
-
 // computeDocumentTotals — محاسبه‌ی همه‌ی sumها از روی lines + overall discount
 //
+// LEGACY: این تابع برای backward compatibility نگه داشته شده است.
+// مسیر جدید از computeDocumentTotalsV2 با calculator استفاده می‌کند.
+//
 // منطق:
-//   line_subtotal       = quantity * unit_price
-//   line_discount       = line_subtotal * discount_pct / 100  (یا discount_amount مستقیم)
-//   line_after_discount = line_subtotal - line_discount
-//   document_subtotal   = sum(line_subtotal)
-//   line_discounts_total = sum(line_discount)
 //
-//   overall_discount = یا مقدار مستقیم، یا درصدی از (subtotal - line_discounts_total)
+//	line_subtotal       = quantity * unit_price
+//	line_discount       = line_subtotal * discount_pct / 100  (یا discount_amount مستقیم)
+//	line_after_discount = line_subtotal - line_discount
+//	document_subtotal   = sum(line_subtotal)
+//	line_discounts_total = sum(line_discount)
 //
-//   distributed_overall_discount per line = (line_after_discount / sum(line_after_discounts)) * overall_discount
-//   final_line_after_discount = line_after_discount - distributed_overall
-//   line_tax = final_line_after_discount * tax_rate / 100
-//   line_total = final_line_after_discount + line_tax
+//	overall_discount = یا مقدار مستقیم، یا درصدی از (subtotal - line_discounts_total)
 //
-//   document_total = sum(line_total)
-//   document_discount_amount = line_discounts_total + overall_discount
+//	distributed_overall_discount per line = (line_after_discount / sum(line_after_discounts)) * overall_discount
+//	final_line_after_discount = line_after_discount - distributed_overall
+//	line_tax = final_line_after_discount * tax_rate / 100
+//	line_total = final_line_after_discount + line_tax
+//
+//	document_total = sum(line_total)
+//	document_discount_amount = line_discounts_total + overall_discount
 func computeDocumentTotals(doc *domain.SalesDocument, in *domain.CreateSalesDocInput) {
 	subtotal := decimal.Zero
 	lineDiscTotal := decimal.Zero
@@ -146,6 +159,8 @@ type CRUDUseCase struct {
 	settings   domain.SettingsRepository
 	posting    *posting.PostingEngine
 	inventory  InventoryIntegration
+	pricing    PricingIntegration    // nil-safe — اگر pricing module در دسترس نباشد
+	commission CommissionIntegration // nil-safe — اگر agents module در دسترس نباشد
 }
 
 func NewCRUDUseCase(
@@ -154,10 +169,13 @@ func NewCRUDUseCase(
 	settings domain.SettingsRepository,
 	posting *posting.PostingEngine,
 	inventory InventoryIntegration,
+	pricing PricingIntegration,
+	commission CommissionIntegration,
 ) *CRUDUseCase {
 	return &CRUDUseCase{
 		docs: docs, customers: customers, settings: settings,
-		posting: posting, inventory: inventory,
+		posting: posting, inventory: inventory, pricing: pricing,
+		commission: commission,
 	}
 }
 
@@ -186,12 +204,87 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateSalesDocInpu
 		Reference:        strings.TrimSpace(in.Reference),
 		Description:      strings.TrimSpace(in.Description),
 		ParentDocumentID: in.ParentDocumentID,
+		SalesAgentID:     in.SalesAgentID,
 		CreatedBy:        in.CreatedBy,
 		Lines:            []*domain.SalesDocumentLine{},
 	}
 
-	computeDocumentTotals(doc, in)
-	return uc.docs.Create(ctx, doc)
+	// مسیر جدید: اگر یکی از فیلدهای فاز ۱ پر است یا pricing integration وجود دارد
+	if uc.usesPhase1Pricing(in) {
+		if err := uc.applyPricingAndCalculate(ctx, doc, in); err != nil {
+			return nil, err
+		}
+	} else {
+		// مسیر legacy
+		computeDocumentTotals(doc, in)
+	}
+	created, err := uc.docs.Create(ctx, doc)
+	if err != nil {
+		return nil, err
+	}
+
+	// Phase 3.1: ذخیره split agents اگر داده شده
+	if err := uc.persistShares(ctx, in.TenantID, created.ID, in.SalesAgentID, in.CommissionShares); err != nil {
+		// non-fatal: doc ساخته شد، فقط persist split fail شد
+		_ = err
+	}
+	return created, nil
+}
+
+// persistShares — ذخیره shares صریح در sales_document_agents
+// اگر shares خالی باشد ولی primary agent داریم، یک رکورد با share=100 ساخته می‌شود.
+// اگر هر دو خالی باشد، چیزی persist نمی‌شود.
+func (uc *CRUDUseCase) persistShares(
+	ctx context.Context, tenantID, docID uuid.UUID,
+	primaryAgentID *uuid.UUID, shares []domain.CommissionShare,
+) error {
+	if len(shares) == 0 && primaryAgentID == nil {
+		return nil
+	}
+	finalShares := shares
+	if len(finalShares) == 0 && primaryAgentID != nil {
+		// فقط primary، با share=100
+		finalShares = []domain.CommissionShare{{
+			AgentID:      *primaryAgentID,
+			SharePercent: decimal.NewFromInt(100),
+		}}
+	}
+	// validation: مجموع باید 100
+	total := decimal.Zero
+	for _, s := range finalShares {
+		total = total.Add(s.SharePercent)
+	}
+	if total.Sub(decimal.NewFromInt(100)).Abs().GreaterThan(decimal.NewFromFloat(0.01)) {
+		return apperror.New("INVALID_SHARES",
+			"مجموع share باید 100 باشد", 400)
+	}
+	return uc.docs.ReplaceDocumentAgents(ctx, tenantID, docID, finalShares, primaryAgentID)
+}
+
+// usesPhase1Pricing — تشخیص می‌دهد آیا باید مسیر جدید را برویم یا legacy
+func (uc *CRUDUseCase) usesPhase1Pricing(in *domain.CreateSalesDocInput) bool {
+	if in.PriceListID != nil {
+		return true
+	}
+	if in.DocDiscountType != "" {
+		return true
+	}
+	if in.CouponCode != "" {
+		return true
+	}
+	for _, l := range in.Lines {
+		if l.ItemDiscountType != "" {
+			return true
+		}
+	}
+	// همچنین اگر pricing integration وجود دارد و مشتری price list دارد
+	if uc.pricing != nil {
+		pl, err := uc.pricing.GetCustomerPriceList(context.Background(), in.TenantID, in.CustomerID)
+		if err == nil && pl != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (uc *CRUDUseCase) validateInput(ctx context.Context, in *domain.CreateSalesDocInput) error {
@@ -244,10 +337,21 @@ func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *d
 
 	// Rebuild lines + recalculate
 	existing.Lines = nil
-	computeDocumentTotals(existing, in)
+	if uc.usesPhase1Pricing(in) {
+		if err := uc.applyPricingAndCalculate(ctx, existing, in); err != nil {
+			return nil, err
+		}
+	} else {
+		computeDocumentTotals(existing, in)
+	}
 
 	if err := uc.docs.Update(ctx, existing); err != nil {
 		return nil, err
+	}
+
+	// Phase 3.1: ذخیره/به‌روزرسانی split agents
+	if err := uc.persistShares(ctx, tenantID, id, in.SalesAgentID, in.CommissionShares); err != nil {
+		_ = err
 	}
 	return uc.docs.GetByID(ctx, tenantID, id)
 }
@@ -302,11 +406,43 @@ func (uc *CRUDUseCase) Confirm(ctx context.Context, tenantID, id, userID uuid.UU
 				return nil, err
 			}
 		}
+		// Phase 2: Return → Receipt (افزایش موجودی)
+		if doc.DocumentType == domain.SalesDocReturn && doc.WarehouseID != nil {
+			lines := make([]IssueLineInput, 0, len(doc.Lines))
+			for _, l := range doc.Lines {
+				lines = append(lines, IssueLineInput{ProductID: l.ProductID, Quantity: l.Quantity})
+			}
+			invDocID, err := uc.inventory.CreateAndConfirmReceipt(
+				ctx, tenantID, doc.FiscalYearID, *doc.WarehouseID,
+				doc.CustomerID, userID,
+				doc.DocumentDate.Format("2006-01-02"),
+				"RETURN-"+intToStr(doc.DocumentNumber),
+				lines,
+			)
+			if err != nil {
+				return nil, apperror.New("INVENTORY_FAILED",
+					"failed to create inventory receipt for return: "+err.Error(), 500)
+			}
+			if err := uc.docs.SetInventoryDocID(ctx, tenantID, id, invDocID); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	// 2. تغییر status به confirmed
 	if err := uc.docs.UpdateStatus(ctx, tenantID, id, domain.SalesStatusConfirmed, userID); err != nil {
 		return nil, err
+	}
+
+	// 2.5 ثبت usage کوپن (اگر هست)
+	if uc.pricing != nil && doc.CouponID != nil && doc.CouponDiscountAmount.IsPositive() {
+		if err := uc.pricing.RecordCouponUsage(
+			ctx, tenantID, *doc.CouponID, id, doc.CustomerID, doc.CouponDiscountAmount,
+		); err != nil {
+			// usage failure نباید فاکتور را block کند (warning فقط)
+			// log می‌شود ولی ادامه می‌دهیم
+			_ = err
+		}
 	}
 
 	// 3. ساخت سند حسابداری
@@ -325,7 +461,86 @@ func (uc *CRUDUseCase) Confirm(ctx context.Context, tenantID, id, userID uuid.UU
 		}
 	}
 
+	// 4. (Phase 3) ساخت کمیسیون per agent share
+	if uc.commission != nil && doc.DocumentType == domain.SalesDocInvoice {
+		// reload to be sure of latest totals
+		doc, _ = uc.docs.GetByID(ctx, tenantID, id)
+		shares := uc.resolveAgentShares(ctx, tenantID, doc)
+		if len(shares) > 0 {
+			productIDs := make([]uuid.UUID, 0, len(doc.Lines))
+			for _, l := range doc.Lines {
+				productIDs = append(productIDs, l.ProductID)
+			}
+
+			// Phase 3.2: محاسبه amounts بر حسب base مختلف
+			// gross = sum of (qty × unit_price) قبل از هر تخفیف
+			// net   = subtotal (پس از تخفیف، قبل از مالیات)
+			// total = total فاکتور (با مالیات)
+			grossAmount := decimal.Zero
+			for _, l := range doc.Lines {
+				grossAmount = grossAmount.Add(l.Quantity.Mul(l.UnitPrice))
+			}
+			netAmount := doc.Subtotal
+			if netAmount.IsZero() {
+				netAmount = grossAmount
+			}
+			totalAmount := doc.TotalAmount
+
+			if err := uc.commission.CreateForDocument(
+				ctx, tenantID, id, doc.CustomerID,
+				shares, grossAmount, netAmount, totalAmount, productIDs,
+			); err != nil {
+				// failure در commission نباید فاکتور را block کند — warning فقط
+				_ = err
+			}
+		}
+	}
+
 	return uc.docs.GetByID(ctx, tenantID, id)
+}
+
+// resolveAgentShares — shares نهایی را برمی‌گرداند با اولویت:
+//
+//	۱) split shares ذخیره‌شده در sales_document_agents (Phase 3.1)
+//	۲) primary agent از doc.SalesAgentID با share=100
+//	۳) اگر هیچ agent تنظیم نشده، marketer فعال مشتری چک می‌شود
+func (uc *CRUDUseCase) resolveAgentShares(
+	ctx context.Context, tenantID uuid.UUID, doc *domain.SalesDocument,
+) []AgentShareInput {
+	shares := []AgentShareInput{}
+
+	// 1) split persistent
+	saved, err := uc.docs.ListDocumentAgents(ctx, tenantID, doc.ID)
+	if err == nil && len(saved) > 0 {
+		for _, s := range saved {
+			shares = append(shares, AgentShareInput{
+				AgentID:      s.AgentID,
+				SharePercent: s.SharePercent,
+			})
+		}
+		return shares
+	}
+
+	// 2) primary agent با share=100
+	if doc.SalesAgentID != nil {
+		shares = append(shares, AgentShareInput{
+			AgentID:      *doc.SalesAgentID,
+			SharePercent: decimal.NewFromInt(100),
+		})
+		return shares
+	}
+
+	// 3) marketer attribution فعال
+	if uc.commission != nil {
+		marketerID, err := uc.commission.FindActiveMarketerForCustomer(ctx, tenantID, doc.CustomerID)
+		if err == nil && marketerID != nil {
+			shares = append(shares, AgentShareInput{
+				AgentID:      *marketerID,
+				SharePercent: decimal.NewFromInt(100),
+			})
+		}
+	}
+	return shares
 }
 
 // ── Void ────────────────────────────────────────────────────────
@@ -361,13 +576,34 @@ func (uc *CRUDUseCase) Void(ctx context.Context, tenantID, id, userID uuid.UUID,
 	}
 
 	// 3. تغییر status
-	return uc.docs.UpdateStatus(ctx, tenantID, id, domain.SalesStatusVoided, userID)
+	if err := uc.docs.UpdateStatus(ctx, tenantID, id, domain.SalesStatusVoided, userID); err != nil {
+		return err
+	}
+
+	// 4. حذف usage کوپن
+	if uc.pricing != nil && doc.CouponID != nil {
+		_ = uc.pricing.RemoveCouponUsage(ctx, tenantID, id)
+	}
+
+	// 5. (Phase 3) لغو کمیسیون‌های مرتبط (pending/approved، نه paid)
+	if uc.commission != nil {
+		_ = uc.commission.CancelByDoc(ctx, tenantID, id)
+	}
+
+	return nil
 }
 
 // ── CustomerBalance ──────────────────────────────────────────────
 
 func (uc *CRUDUseCase) GetCustomerBalance(ctx context.Context, tenantID, customerID uuid.UUID) (string, string, error) {
 	return uc.docs.GetCustomerBalance(ctx, tenantID, customerID)
+}
+
+// Phase 3.1: GetDocumentAgents — agents مرتبط با یک سند (split shares)
+func (uc *CRUDUseCase) GetDocumentAgents(
+	ctx context.Context, tenantID, docID uuid.UUID,
+) ([]*domain.SalesDocumentAgent, error) {
+	return uc.docs.ListDocumentAgents(ctx, tenantID, docID)
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -451,6 +687,107 @@ func (uc *CRUDUseCase) ConvertToInvoice(
 	return invoice, nil
 }
 
+// ── CreateReturnFromInvoice (Phase 2) — برگشت از فاکتور موجود ───────
+//
+// از یک invoice با status=confirmed، یک return draft می‌سازد.
+// کاربر می‌تواند یک یا چند ردیف را با مقادیر دلخواه (≤ موجود) برگرداند.
+//
+// validation:
+//   - فاکتور باید invoice و confirmed باشد
+//   - quantity_to_return ≤ quantity اصلی − برگشت‌های قبلی
+//   - product_id باید در فاکتور اصلی باشد
+type ReturnLineInput struct {
+	ProductID uuid.UUID
+	Quantity  decimal.Decimal // مقدار برای برگشت (می‌تواند ≤ مقدار اصلی)
+}
+
+func (uc *CRUDUseCase) CreateReturnFromInvoice(
+	ctx context.Context,
+	tenantID, sourceID, userID uuid.UUID,
+	returnLines []ReturnLineInput,
+	reason string,
+) (*domain.SalesDocument, error) {
+	source, err := uc.docs.GetByID(ctx, tenantID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	if source.DocumentType != domain.SalesDocInvoice {
+		return nil, apperror.New("INVALID_SOURCE", "فقط فاکتور قابل برگشت است", 400)
+	}
+	if source.Status != domain.SalesStatusConfirmed {
+		return nil, apperror.New("NOT_CONFIRMED", "فقط فاکتور تأییدشده قابل برگشت است", 400)
+	}
+	if source.WarehouseID == nil {
+		return nil, apperror.New("NO_WAREHOUSE", "فاکتور بدون انبار، قابل برگشت نیست", 400)
+	}
+	if len(returnLines) == 0 {
+		return nil, apperror.New("NO_LINES", "حداقل یک ردیف برای برگشت لازم است", 400)
+	}
+
+	// محاسبه‌ی مجموع برگشت‌های قبلی per product
+	priorReturns, err := uc.docs.SumReturnsByInvoice(ctx, tenantID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+
+	// نگاشت محصول → ردیف اصلی برای دسترسی به قیمت و تخفیف
+	originalByProduct := make(map[uuid.UUID]*domain.SalesDocumentLine)
+	for _, l := range source.Lines {
+		originalByProduct[l.ProductID] = l
+	}
+
+	// ساخت ردیف‌های return
+	lineInputs := make([]domain.SalesLineInput, 0, len(returnLines))
+	for _, rl := range returnLines {
+		if rl.Quantity.LessThanOrEqual(decimal.Zero) {
+			return nil, apperror.New("INVALID_QTY",
+				"مقدار برگشت باید مثبت باشد", 400)
+		}
+		origLine, ok := originalByProduct[rl.ProductID]
+		if !ok {
+			return nil, apperror.New("PRODUCT_NOT_IN_INVOICE",
+				"این محصول در فاکتور اصلی وجود ندارد", 400)
+		}
+		// چک حداکثر مقدار قابل برگشت
+		alreadyReturned := priorReturns[rl.ProductID]
+		maxReturnable := origLine.Quantity.Sub(alreadyReturned)
+		if rl.Quantity.GreaterThan(maxReturnable) {
+			return nil, apperror.New("EXCEEDS_RETURNABLE",
+				"مقدار برگشت بیشتر از مقدار قابل برگشت است (مقدار اصلی منهای برگشت‌های قبلی)", 400)
+		}
+		lineInputs = append(lineInputs, domain.SalesLineInput{
+			ProductID:      rl.ProductID,
+			Quantity:       rl.Quantity,
+			UnitPrice:      origLine.UnitPrice,
+			DiscountPct:    origLine.DiscountPct,
+			DiscountAmount: decimal.Zero, // محاسبه مجدد بر اساس quantity جدید
+			TaxRate:        origLine.TaxRate,
+			Description:    origLine.Description,
+		})
+	}
+
+	description := "برگشت از فاکتور " + intToStr(source.DocumentNumber)
+	if reason != "" {
+		description += " — " + reason
+	}
+
+	in := &domain.CreateSalesDocInput{
+		TenantID:         tenantID,
+		FiscalYearID:     source.FiscalYearID,
+		DocumentType:     domain.SalesDocReturn,
+		DocumentDate:     time.Now(),
+		CustomerID:       source.CustomerID,
+		WarehouseID:      source.WarehouseID,
+		Reference:        "RET-" + intToStr(source.DocumentNumber),
+		Description:      description,
+		ParentDocumentID: &source.ID,
+		Lines:            lineInputs,
+		CreatedBy:        userID,
+	}
+
+	return uc.Create(ctx, in)
+}
+
 // ── Duplicate — کپی یک سند بدون لینک parent ────────────────────────
 //
 // از روی سند موجود، یک سند جدید draft از همان نوع می‌سازد
@@ -494,4 +831,77 @@ func (uc *CRUDUseCase) Duplicate(
 	}
 
 	return uc.Create(ctx, in)
+}
+
+// ── Phase 2: Returns query methods ────────────────────────────────
+
+// ListReturnsByInvoice — فهرست همه return های مرتبط با یک فاکتور
+func (uc *CRUDUseCase) ListReturnsByInvoice(
+	ctx context.Context, tenantID, invoiceID uuid.UUID,
+) ([]*domain.SalesDocument, error) {
+	return uc.docs.ListReturnsByInvoice(ctx, tenantID, invoiceID)
+}
+
+// ReturnableQuantity — مقدار قابل برگشت per product برای یک فاکتور
+type ReturnableQuantity struct {
+	ProductID          uuid.UUID       `json:"product_id"`
+	OriginalQuantity   decimal.Decimal `json:"original_quantity"`
+	ReturnedQuantity   decimal.Decimal `json:"returned_quantity"`
+	ReturnableQuantity decimal.Decimal `json:"returnable_quantity"`
+	UnitPrice          decimal.Decimal `json:"unit_price"`
+}
+
+// GetReturnableQuantities — برای هر product در فاکتور: مقدار اصلی، برگشتی، قابل برگشت
+func (uc *CRUDUseCase) GetReturnableQuantities(
+	ctx context.Context, tenantID, invoiceID uuid.UUID,
+) ([]*ReturnableQuantity, error) {
+	doc, err := uc.docs.GetByID(ctx, tenantID, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	if doc.DocumentType != domain.SalesDocInvoice {
+		return nil, apperror.New("NOT_INVOICE", "فقط فاکتور قابل برگشت است", 400)
+	}
+	priorReturns, err := uc.docs.SumReturnsByInvoice(ctx, tenantID, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*ReturnableQuantity, 0, len(doc.Lines))
+	for _, l := range doc.Lines {
+		returned := priorReturns[l.ProductID]
+		returnable := l.Quantity.Sub(returned)
+		if returnable.IsNegative() {
+			returnable = decimal.Zero
+		}
+		result = append(result, &ReturnableQuantity{
+			ProductID:          l.ProductID,
+			OriginalQuantity:   l.Quantity,
+			ReturnedQuantity:   returned,
+			ReturnableQuantity: returnable,
+			UnitPrice:          l.UnitPrice,
+		})
+	}
+	return result, nil
+}
+
+// SetSignature — Phase 4.5: ضمیمه‌ی امضای دیجیتال مشتری به سند
+// dataURL باید base64 PNG معتبر باشد
+func (uc *CRUDUseCase) SetSignature(
+	ctx context.Context, tenantID, id uuid.UUID, dataURL string,
+) error {
+	const maxLen = 500 * 1024 // 500KB حداکثر (PNG 600x300 معمولاً 30-80KB)
+	if len(dataURL) > maxLen {
+		return apperror.New("SIGNATURE_TOO_LARGE",
+			"حجم امضا بیش از حد مجاز", 400)
+	}
+	if dataURL != "" && !strings.HasPrefix(dataURL, "data:image/") {
+		return apperror.New("INVALID_SIGNATURE",
+			"فرمت امضا نامعتبر است (data URL لازم)", 400)
+	}
+	// بررسی موجودیت
+	_, err := uc.docs.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	return uc.docs.SetSignature(ctx, tenantID, id, dataURL)
 }

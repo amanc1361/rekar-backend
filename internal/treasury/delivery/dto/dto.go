@@ -141,103 +141,6 @@ func BankAccountToResponse(b *domain.BankAccount) *BankAccountResponse {
 	return r
 }
 
-// ── Cheque DTOs ───────────────────────────────────────────────
-
-type CreateChequeRequest struct {
-	Direction     domain.ChequeDirection `json:"direction"`
-	ChequeNumber  string                 `json:"cheque_number"`
-	SerialNumber  string                 `json:"serial_number"`
-	BankAccountID *uuid.UUID             `json:"bank_account_id"`
-	ChequeBookID  *uuid.UUID             `json:"cheque_book_id"`
-	BankName      string                 `json:"bank_name"`
-	BranchName    string                 `json:"branch_name"`
-	IssueDate     string                 `json:"issue_date"`
-	DueDate       string                 `json:"due_date"`
-	Amount        string                 `json:"amount"`
-	CurrencyCode  string                 `json:"currency_code"`
-	PayerName     string                 `json:"payer_name"`
-	PayerIDNo     string                 `json:"payer_id_no"`
-	PayeeName     string                 `json:"payee_name"`
-	CustomerID    *uuid.UUID             `json:"customer_id"`
-	SupplierID    *uuid.UUID             `json:"supplier_id"`
-	Description   string                 `json:"description"`
-	Notes         string                 `json:"notes"`
-}
-
-type ChequeResponse struct {
-	ID                   string   `json:"id"`
-	Direction            string   `json:"direction"`
-	Status               string   `json:"status"`
-	ChequeNumber         string   `json:"cheque_number"`
-	SerialNumber         string   `json:"serial_number"`
-	BankAccountID        *string  `json:"bank_account_id,omitempty"`
-	ChequeBookID         *string  `json:"cheque_book_id,omitempty"`
-	BankName             string   `json:"bank_name"`
-	BranchName           string   `json:"branch_name"`
-	IssueDate            string   `json:"issue_date"`
-	DueDate              string   `json:"due_date"`
-	ClearedDate          *string  `json:"cleared_date,omitempty"`
-	Amount               string   `json:"amount"`
-	CurrencyCode         string   `json:"currency_code"`
-	PayerName            string   `json:"payer_name"`
-	PayerIDNo            string   `json:"payer_id_no"`
-	PayeeName            string   `json:"payee_name"`
-	CustomerID           *string  `json:"customer_id,omitempty"`
-	SupplierID           *string  `json:"supplier_id,omitempty"`
-	JournalEntryID       *string  `json:"journal_entry_id,omitempty"`
-	BounceJournalEntryID *string  `json:"bounce_journal_entry_id,omitempty"`
-	DepositedToAccountID *string  `json:"deposited_to_account_id,omitempty"`
-	BounceReason         string   `json:"bounce_reason"`
-	Description          string   `json:"description"`
-	Notes                string   `json:"notes"`
-	CreatedAt            string   `json:"created_at"`
-}
-
-func ChequeToResponse(c *domain.Cheque) *ChequeResponse {
-	r := &ChequeResponse{
-		ID: c.ID.String(), Direction: string(c.Direction), Status: string(c.Status),
-		ChequeNumber: c.ChequeNumber, SerialNumber: c.SerialNumber,
-		BankName: c.BankName, BranchName: c.BranchName,
-		IssueDate: c.IssueDate.Format("2006-01-02"), DueDate: c.DueDate.Format("2006-01-02"),
-		Amount: c.Amount.String(), CurrencyCode: c.CurrencyCode,
-		PayerName: c.PayerName, PayerIDNo: c.PayerIDNo, PayeeName: c.PayeeName,
-		BounceReason: c.BounceReason, Description: c.Description, Notes: c.Notes,
-		CreatedAt: c.CreatedAt.Format(time.RFC3339),
-	}
-	if c.BankAccountID != nil { s := c.BankAccountID.String(); r.BankAccountID = &s }
-	if c.ChequeBookID != nil { s := c.ChequeBookID.String(); r.ChequeBookID = &s }
-	if c.ClearedDate != nil { s := c.ClearedDate.Format("2006-01-02"); r.ClearedDate = &s }
-	if c.CustomerID != nil { s := c.CustomerID.String(); r.CustomerID = &s }
-	if c.SupplierID != nil { s := c.SupplierID.String(); r.SupplierID = &s }
-	if c.JournalEntryID != nil { s := c.JournalEntryID.String(); r.JournalEntryID = &s }
-	if c.BounceJournalEntryID != nil { s := c.BounceJournalEntryID.String(); r.BounceJournalEntryID = &s }
-	if c.DepositedToAccountID != nil { s := c.DepositedToAccountID.String(); r.DepositedToAccountID = &s }
-	return r
-}
-
-// ── Cheque Action DTOs ──────────────────────────────────────────
-
-type ChequeDepositRequest struct {
-	BankAccountID uuid.UUID `json:"bank_account_id"`
-	FiscalYearID  uuid.UUID `json:"fiscal_year_id"`
-	DepositDate   string    `json:"deposit_date"`
-}
-
-type ChequeClearRequest struct {
-	ClearedDate string `json:"cleared_date"`
-}
-
-type ChequeBounceRequest struct {
-	CustomerAccountID uuid.UUID `json:"customer_account_id"`
-	FiscalYearID      uuid.UUID `json:"fiscal_year_id"`
-	BouncedDate       string    `json:"bounced_date"`
-	Reason            string    `json:"reason"`
-}
-
-type ChequeReasonRequest struct {
-	Reason string `json:"reason"`
-}
-
 // ── Cheque Book ────────────────────────────────────────────────
 
 type CreateChequeBookRequest struct {
@@ -273,19 +176,19 @@ func ChequeBookToResponse(b *domain.ChequeBook) *ChequeBookResponse {
 // ── Treasury Transaction ────────────────────────────────────────
 
 type CreateTreasuryTxRequest struct {
-	FiscalYearID          uuid.UUID                   `json:"fiscal_year_id"`
-	TransactionDate       string                      `json:"transaction_date"`
-	Direction             domain.TreasuryDirection    `json:"direction"`
-	Method                domain.TreasuryMethod       `json:"method"`
-	AccountType           domain.TreasuryAccountType  `json:"account_type"`
-	CashBoxID             *uuid.UUID                  `json:"cash_box_id"`
-	BankAccountID         *uuid.UUID                  `json:"bank_account_id"`
-	Amount                string                      `json:"amount"`
-	CurrencyCode          string                      `json:"currency_code"`
-	CounterpartyAccountID *uuid.UUID                  `json:"counterparty_account_id"`
-	Reference             string                      `json:"reference"`
-	Description           string                      `json:"description"`
-	ChequeID              *uuid.UUID                  `json:"cheque_id"`
+	FiscalYearID          uuid.UUID                  `json:"fiscal_year_id"`
+	TransactionDate       string                     `json:"transaction_date"`
+	Direction             domain.TreasuryDirection   `json:"direction"`
+	Method                domain.TreasuryMethod      `json:"method"`
+	AccountType           domain.TreasuryAccountType `json:"account_type"`
+	CashBoxID             *uuid.UUID                 `json:"cash_box_id"`
+	BankAccountID         *uuid.UUID                 `json:"bank_account_id"`
+	Amount                string                     `json:"amount"`
+	CurrencyCode          string                     `json:"currency_code"`
+	CounterpartyAccountID *uuid.UUID                 `json:"counterparty_account_id"`
+	Reference             string                     `json:"reference"`
+	Description           string                     `json:"description"`
+	ChequeID              *uuid.UUID                 `json:"cheque_id"`
 }
 
 type TreasuryTxResponse struct {
@@ -321,11 +224,26 @@ func TreasuryTxToResponse(t *domain.TreasuryTransaction) *TreasuryTxResponse {
 		IsReconciled: t.IsReconciled, IsVoided: t.IsVoided, VoidReason: t.VoidReason,
 		CreatedAt: t.CreatedAt.Format(time.RFC3339),
 	}
-	if t.CashBoxID != nil { s := t.CashBoxID.String(); r.CashBoxID = &s }
-	if t.BankAccountID != nil { s := t.BankAccountID.String(); r.BankAccountID = &s }
-	if t.CounterpartyAccountID != nil { s := t.CounterpartyAccountID.String(); r.CounterpartyAccountID = &s }
-	if t.ChequeID != nil { s := t.ChequeID.String(); r.ChequeID = &s }
-	if t.JournalEntryID != nil { s := t.JournalEntryID.String(); r.JournalEntryID = &s }
+	if t.CashBoxID != nil {
+		s := t.CashBoxID.String()
+		r.CashBoxID = &s
+	}
+	if t.BankAccountID != nil {
+		s := t.BankAccountID.String()
+		r.BankAccountID = &s
+	}
+	if t.CounterpartyAccountID != nil {
+		s := t.CounterpartyAccountID.String()
+		r.CounterpartyAccountID = &s
+	}
+	if t.ChequeID != nil {
+		s := t.ChequeID.String()
+		r.ChequeID = &s
+	}
+	if t.JournalEntryID != nil {
+		s := t.JournalEntryID.String()
+		r.JournalEntryID = &s
+	}
 	return r
 }
 
@@ -383,14 +301,38 @@ func TransferToResponse(t *domain.InternalTransfer) *InternalTransferResponse {
 		IsVoided: t.IsVoided, VoidReason: t.VoidReason,
 		CreatedAt: t.CreatedAt.Format(time.RFC3339),
 	}
-	if t.FromCashBoxID != nil { s := t.FromCashBoxID.String(); r.FromCashBoxID = &s }
-	if t.FromBankID != nil { s := t.FromBankID.String(); r.FromBankID = &s }
-	if t.ToCashBoxID != nil { s := t.ToCashBoxID.String(); r.ToCashBoxID = &s }
-	if t.ToBankID != nil { s := t.ToBankID.String(); r.ToBankID = &s }
-	if t.FeeAccountID != nil { s := t.FeeAccountID.String(); r.FeeAccountID = &s }
-	if t.OutTransactionID != nil { s := t.OutTransactionID.String(); r.OutTransactionID = &s }
-	if t.InTransactionID != nil { s := t.InTransactionID.String(); r.InTransactionID = &s }
-	if t.JournalEntryID != nil { s := t.JournalEntryID.String(); r.JournalEntryID = &s }
+	if t.FromCashBoxID != nil {
+		s := t.FromCashBoxID.String()
+		r.FromCashBoxID = &s
+	}
+	if t.FromBankID != nil {
+		s := t.FromBankID.String()
+		r.FromBankID = &s
+	}
+	if t.ToCashBoxID != nil {
+		s := t.ToCashBoxID.String()
+		r.ToCashBoxID = &s
+	}
+	if t.ToBankID != nil {
+		s := t.ToBankID.String()
+		r.ToBankID = &s
+	}
+	if t.FeeAccountID != nil {
+		s := t.FeeAccountID.String()
+		r.FeeAccountID = &s
+	}
+	if t.OutTransactionID != nil {
+		s := t.OutTransactionID.String()
+		r.OutTransactionID = &s
+	}
+	if t.InTransactionID != nil {
+		s := t.InTransactionID.String()
+		r.InTransactionID = &s
+	}
+	if t.JournalEntryID != nil {
+		s := t.JournalEntryID.String()
+		r.JournalEntryID = &s
+	}
 	return r
 }
 
@@ -405,14 +347,14 @@ type ReconcileRequest struct {
 // ── Bank Statement ────────────────────────────────────────────
 
 type CreateBankStatementRequest struct {
-	BankAccountID  uuid.UUID                    `json:"bank_account_id"`
-	StatementDate  string                       `json:"statement_date"`
-	PeriodStart    string                       `json:"period_start"`
-	PeriodEnd      string                       `json:"period_end"`
-	OpeningBalance string                       `json:"opening_balance"`
-	ClosingBalance string                       `json:"closing_balance"`
-	Notes          string                       `json:"notes"`
-	Lines          []BankStatementLineRequest   `json:"lines"`
+	BankAccountID  uuid.UUID                  `json:"bank_account_id"`
+	StatementDate  string                     `json:"statement_date"`
+	PeriodStart    string                     `json:"period_start"`
+	PeriodEnd      string                     `json:"period_end"`
+	OpeningBalance string                     `json:"opening_balance"`
+	ClosingBalance string                     `json:"closing_balance"`
+	Notes          string                     `json:"notes"`
+	Lines          []BankStatementLineRequest `json:"lines"`
 }
 
 type BankStatementLineRequest struct {
@@ -424,16 +366,16 @@ type BankStatementLineRequest struct {
 }
 
 type BankStatementResponse struct {
-	ID              string                          `json:"id"`
-	BankAccountID   string                          `json:"bank_account_id"`
-	StatementDate   string                          `json:"statement_date"`
-	PeriodStart     string                          `json:"period_start"`
-	PeriodEnd       string                          `json:"period_end"`
-	OpeningBalance  string                          `json:"opening_balance"`
-	ClosingBalance  string                          `json:"closing_balance"`
-	Notes           string                          `json:"notes"`
-	Lines           []*BankStatementLineResponse    `json:"lines"`
-	CreatedAt       string                          `json:"created_at"`
+	ID             string                       `json:"id"`
+	BankAccountID  string                       `json:"bank_account_id"`
+	StatementDate  string                       `json:"statement_date"`
+	PeriodStart    string                       `json:"period_start"`
+	PeriodEnd      string                       `json:"period_end"`
+	OpeningBalance string                       `json:"opening_balance"`
+	ClosingBalance string                       `json:"closing_balance"`
+	Notes          string                       `json:"notes"`
+	Lines          []*BankStatementLineResponse `json:"lines"`
+	CreatedAt      string                       `json:"created_at"`
 }
 
 type BankStatementLineResponse struct {
@@ -450,9 +392,9 @@ type BankStatementLineResponse struct {
 func StatementToResponse(s *domain.BankStatement) *BankStatementResponse {
 	r := &BankStatementResponse{
 		ID: s.ID.String(), BankAccountID: s.BankAccountID.String(),
-		StatementDate: s.StatementDate.Format("2006-01-02"),
-		PeriodStart:   s.PeriodStart.Format("2006-01-02"),
-		PeriodEnd:     s.PeriodEnd.Format("2006-01-02"),
+		StatementDate:  s.StatementDate.Format("2006-01-02"),
+		PeriodStart:    s.PeriodStart.Format("2006-01-02"),
+		PeriodEnd:      s.PeriodEnd.Format("2006-01-02"),
 		OpeningBalance: s.OpeningBalance.String(),
 		ClosingBalance: s.ClosingBalance.String(),
 		Notes:          s.Notes,
@@ -499,19 +441,34 @@ type SettingsResponse struct {
 
 func SettingsToResponse(s *domain.TreasurySettings) *SettingsResponse {
 	r := &SettingsResponse{}
-	if s.DefaultCashBoxID != nil { v := s.DefaultCashBoxID.String(); r.DefaultCashBoxID = &v }
-	if s.DefaultBankAccountID != nil { v := s.DefaultBankAccountID.String(); r.DefaultBankAccountID = &v }
-	if s.DefaultChequeReceivableAccountID != nil { v := s.DefaultChequeReceivableAccountID.String(); r.DefaultChequeReceivableAccountID = &v }
-	if s.DefaultChequePayableAccountID != nil { v := s.DefaultChequePayableAccountID.String(); r.DefaultChequePayableAccountID = &v }
-	if s.DefaultBankFeeAccountID != nil { v := s.DefaultBankFeeAccountID.String(); r.DefaultBankFeeAccountID = &v }
+	if s.DefaultCashBoxID != nil {
+		v := s.DefaultCashBoxID.String()
+		r.DefaultCashBoxID = &v
+	}
+	if s.DefaultBankAccountID != nil {
+		v := s.DefaultBankAccountID.String()
+		r.DefaultBankAccountID = &v
+	}
+	if s.DefaultChequeReceivableAccountID != nil {
+		v := s.DefaultChequeReceivableAccountID.String()
+		r.DefaultChequeReceivableAccountID = &v
+	}
+	if s.DefaultChequePayableAccountID != nil {
+		v := s.DefaultChequePayableAccountID.String()
+		r.DefaultChequePayableAccountID = &v
+	}
+	if s.DefaultBankFeeAccountID != nil {
+		v := s.DefaultBankFeeAccountID.String()
+		r.DefaultBankFeeAccountID = &v
+	}
 	return r
 }
 
 // ── Suggestion DTO ──────────────────────────────────────────────
 
 type MatchSuggestion struct {
-	LineID       string                  `json:"line_id"`
-	Transactions []*TreasuryTxResponse   `json:"transactions"`
+	LineID       string                `json:"line_id"`
+	Transactions []*TreasuryTxResponse `json:"transactions"`
 }
 
 // Parse helpers

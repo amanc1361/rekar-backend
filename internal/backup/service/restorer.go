@@ -245,8 +245,6 @@ func restoreOrder() []string {
 	}
 }
 
-
-
 func DeleteFile(path string) error {
 	if path == "" {
 		return nil

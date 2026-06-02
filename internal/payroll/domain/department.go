@@ -35,15 +35,15 @@ type UpdateDepartmentInput struct {
 // ── Position (سمت) ────────────────────────────────────────────────
 
 type Position struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	Code           string
-	Title          string
-	DepartmentID   *uuid.UUID
-	Description    string
-	IsActive       bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	Code         string
+	Title        string
+	DepartmentID *uuid.UUID
+	Description  string
+	IsActive     bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 
 	// نمایش
 	DepartmentName string

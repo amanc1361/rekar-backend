@@ -137,8 +137,12 @@ func (r *projectRepo) ListProjects(
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 
-	if page < 1 { page = 1 }
-	if perPage < 1 { perPage = 20 }
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
 	args = append(args, perPage, (page-1)*perPage)
 
 	q := `

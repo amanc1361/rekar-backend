@@ -12,9 +12,9 @@ import (
 // BalanceSheetUseCase ترازنامه به تاریخ مشخص
 //
 // منطق:
-//   1. مانده همه‌ی حساب‌های Asset/Liability/Equity/ContraAsset از ابتدای سال تا as_of_date
-//   2. ساخت درخت بر اساس parent_id
-//   3. محاسبه سود/زیان دوره برای صحت موازنه
+//  1. مانده همه‌ی حساب‌های Asset/Liability/Equity/ContraAsset از ابتدای سال تا as_of_date
+//  2. ساخت درخت بر اساس parent_id
+//  3. محاسبه سود/زیان دوره برای صحت موازنه
 type BalanceSheetUseCase struct {
 	reports  domain.ReportRepository
 	accounts domain.AccountRepository

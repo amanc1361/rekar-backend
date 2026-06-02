@@ -22,28 +22,28 @@ func NewUseCase(db *pgxpool.Pool) *UseCase {
 
 // StatementEntry — یک سطر در صورتحساب
 type StatementEntry struct {
-	Date         time.Time
-	EntryType    string // "invoice" | "payment" | "return"
-	DocumentID   uuid.UUID
-	DocumentNum  int
-	Description  string
-	Debit        decimal.Decimal // افزایش بدهی تامین‌کننده
-	Credit       decimal.Decimal // کاهش بدهی تامین‌کننده
-	Balance      decimal.Decimal // مانده‌ی جاری
+	Date        time.Time
+	EntryType   string // "invoice" | "payment" | "return"
+	DocumentID  uuid.UUID
+	DocumentNum int
+	Description string
+	Debit       decimal.Decimal // افزایش بدهی تامین‌کننده
+	Credit      decimal.Decimal // کاهش بدهی تامین‌کننده
+	Balance     decimal.Decimal // مانده‌ی جاری
 }
 
 // SupplierStatement — صورتحساب کامل
 type SupplierStatement struct {
-	SupplierID    uuid.UUID
-	SupplierName  string
-	SupplierCode  string
-	FromDate      time.Time
-	ToDate        time.Time
+	SupplierID     uuid.UUID
+	SupplierName   string
+	SupplierCode   string
+	FromDate       time.Time
+	ToDate         time.Time
 	OpeningBalance decimal.Decimal // مانده ابتدای دوره
-	TotalDebit    decimal.Decimal // مجموع بدهکاری
-	TotalCredit   decimal.Decimal // مجموع بستانکاری
+	TotalDebit     decimal.Decimal // مجموع بدهکاری
+	TotalCredit    decimal.Decimal // مجموع بستانکاری
 	ClosingBalance decimal.Decimal // مانده پایان دوره
-	Entries       []*StatementEntry
+	Entries        []*StatementEntry
 }
 
 // Generate — تولید صورتحساب تامین‌کننده برای یک بازه زمانی
@@ -99,7 +99,9 @@ func (uc *UseCase) Generate(
 		  AND document_type IN ('invoice', 'return')
 		ORDER BY document_date, document_number`,
 		tenantID, customerID, from, to)
-	if err != nil { return nil, apperror.ErrInternal.Wrap(err) }
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	defer rows.Close()
 
 	for rows.Next() {
@@ -134,7 +136,9 @@ func (uc *UseCase) Generate(
 		  AND payment_date BETWEEN $3 AND $4
 		ORDER BY payment_date, payment_number`,
 		tenantID, customerID, from, to)
-	if err != nil { return nil, apperror.ErrInternal.Wrap(err) }
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	defer payRows.Close()
 
 	for payRows.Next() {

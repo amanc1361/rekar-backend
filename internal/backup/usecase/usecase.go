@@ -234,9 +234,19 @@ func buildMIMEEmail(to, from, subject, boundary, filename string, attachment []b
 			v := int(chunk[0])<<16 | int(chunk[1])<<8 | int(chunk[2])
 			sb.WriteByte(base64chars[v>>18&0x3F])
 			sb.WriteByte(base64chars[v>>12&0x3F])
-			if n > 1 { sb.WriteByte(base64chars[v>>6&0x3F]) } else { sb.WriteByte('=') }
-			if n > 2 { sb.WriteByte(base64chars[v&0x3F]) } else { sb.WriteByte('=') }
-			if (i/3+1)%19 == 0 { sb.WriteString("\r\n") }
+			if n > 1 {
+				sb.WriteByte(base64chars[v>>6&0x3F])
+			} else {
+				sb.WriteByte('=')
+			}
+			if n > 2 {
+				sb.WriteByte(base64chars[v&0x3F])
+			} else {
+				sb.WriteByte('=')
+			}
+			if (i/3+1)%19 == 0 {
+				sb.WriteString("\r\n")
+			}
 		}
 		return sb.String()
 	}

@@ -10,10 +10,11 @@ import (
 
 // PostFinalUseCase تغییر temp → final
 // این مهم‌ترین عمل است — بعد از این:
-//   ۱. شماره روزنامه (journal_number) به صورت atomic allocate می‌شود
-//   ۲. سند locked می‌شود
-//   ۳. account_balances به‌روز می‌شود (در trigger DB یا اینجا)
-//   ۴. سند برای تغییر مستقیم بسته می‌شود (فقط با reversal قابل برگشت است)
+//
+//	۱. شماره روزنامه (journal_number) به صورت atomic allocate می‌شود
+//	۲. سند locked می‌شود
+//	۳. account_balances به‌روز می‌شود (در trigger DB یا اینجا)
+//	۴. سند برای تغییر مستقیم بسته می‌شود (فقط با reversal قابل برگشت است)
 type PostFinalUseCase struct {
 	journals domain.JournalRepository
 	audit    domain.AuditLogRepository

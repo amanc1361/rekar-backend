@@ -8,16 +8,16 @@ import (
 	"github.com/saas-accounting/backend/internal/sales/usecase/documents"
 	"github.com/saas-accounting/backend/internal/sales/usecase/payments"
 	"github.com/saas-accounting/backend/internal/sales/usecase/reports"
-	"github.com/saas-accounting/backend/internal/sales/usecase/statements"
 	"github.com/saas-accounting/backend/internal/sales/usecase/settings"
+	"github.com/saas-accounting/backend/internal/sales/usecase/statements"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
 type Handler struct {
-	customers *customers.CRUDUseCase
-	documents *documents.CRUDUseCase
-	payments  *payments.UseCase
-	settings  *settings.UseCase
+	customers  *customers.CRUDUseCase
+	documents  *documents.CRUDUseCase
+	payments   *payments.UseCase
+	settings   *settings.UseCase
 	reports    *reports.UseCase
 	statements *statements.UseCase
 }

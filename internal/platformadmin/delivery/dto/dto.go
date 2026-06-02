@@ -69,7 +69,7 @@ type UpdateContactStatusRequest struct {
 // ── Plan management ──────────────────────────────────────────────
 
 type PlanRequest struct {
-	Code            string   `json:"code"`             // فقط هنگام ساخت
+	Code            string   `json:"code"` // فقط هنگام ساخت
 	Name            string   `json:"name"             validate:"required,min=1,max=100"`
 	Description     string   `json:"description"`
 	DurationDays    int      `json:"duration_days"    validate:"required,min=1"`

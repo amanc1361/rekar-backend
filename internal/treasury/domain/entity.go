@@ -120,91 +120,6 @@ type UpdateBankAccountInput struct {
 	Notes           string
 }
 
-// ── Cheque ───────────────────────────────────────────────────────
-
-type ChequeDirection string
-
-const (
-	ChequeReceived ChequeDirection = "received"
-	ChequeIssued   ChequeDirection = "issued"
-)
-
-type ChequeStatus string
-
-const (
-	// Received cheques
-	ChequeInHand          ChequeStatus = "in_hand"
-	ChequeDeposited       ChequeStatus = "deposited"
-	ChequeCleared         ChequeStatus = "cleared"
-	ChequeBounced         ChequeStatus = "bounced"
-	ChequeReturnedToPayer ChequeStatus = "returned_to_payer"
-	// Issued cheques
-	ChequeDrafted   ChequeStatus = "drafted"
-	ChequeIssuedSt  ChequeStatus = "issued"
-	ChequePaid      ChequeStatus = "paid"
-	ChequeCancelled ChequeStatus = "cancelled"
-)
-
-type Cheque struct {
-	ID                     uuid.UUID
-	TenantID               uuid.UUID
-	Direction              ChequeDirection
-	Status                 ChequeStatus
-	ChequeNumber           string
-	SerialNumber           string
-	BankAccountID          *uuid.UUID
-	ChequeBookID           *uuid.UUID
-	BankName               string
-	BranchName             string
-	IssueDate              time.Time
-	DueDate                time.Time
-	ClearedDate            *time.Time
-	Amount                 decimal.Decimal
-	CurrencyCode           string
-	PayerName              string
-	PayerIDNo              string
-	PayeeName              string
-	CustomerID             *uuid.UUID
-	SupplierID             *uuid.UUID
-	SalesPaymentID         *uuid.UUID
-	PurchasePaymentID      *uuid.UUID
-	JournalEntryID         *uuid.UUID
-	BounceJournalEntryID   *uuid.UUID
-	DepositedToAccountID   *uuid.UUID
-	DepositedAt            *time.Time
-	ClearedAt              *time.Time
-	BouncedAt              *time.Time
-	BounceReason           string
-	Description            string
-	Notes                  string
-	CreatedAt              time.Time
-	CreatedBy              uuid.UUID
-	UpdatedAt              time.Time
-}
-
-type CreateChequeInput struct {
-	TenantID       uuid.UUID
-	Direction      ChequeDirection
-	ChequeNumber   string
-	SerialNumber   string
-	BankAccountID  *uuid.UUID
-	ChequeBookID   *uuid.UUID
-	BankName       string
-	BranchName     string
-	IssueDate      time.Time
-	DueDate        time.Time
-	Amount         decimal.Decimal
-	CurrencyCode   string
-	PayerName      string
-	PayerIDNo      string
-	PayeeName      string
-	CustomerID     *uuid.UUID
-	SupplierID     *uuid.UUID
-	Description    string
-	Notes          string
-	CreatedBy      uuid.UUID
-}
-
 // ── Cheque Book ─────────────────────────────────────────────────
 
 type ChequeBook struct {
@@ -259,36 +174,36 @@ const (
 )
 
 type TreasuryTransaction struct {
-	ID                       uuid.UUID
-	TenantID                 uuid.UUID
-	FiscalYearID             uuid.UUID
-	TransactionNumber        int
-	TransactionDate          time.Time
-	Direction                TreasuryDirection
-	Method                   TreasuryMethod
-	AccountType              TreasuryAccountType
-	CashBoxID                *uuid.UUID
-	BankAccountID            *uuid.UUID
-	Amount                   decimal.Decimal
-	CurrencyCode             string
-	CounterpartyAccountID    *uuid.UUID
-	Reference                string
-	Description              string
-	ChequeID                 *uuid.UUID
-	SalesPaymentID           *uuid.UUID
-	PurchasePaymentID        *uuid.UUID
-	TransferID               *uuid.UUID
-	JournalEntryID           *uuid.UUID
-	ReversalJournalEntryID   *uuid.UUID
-	IsReconciled             bool
-	ReconciledAt             *time.Time
-	BankStatementRef         string
-	IsVoided                 bool
-	VoidedAt                 *time.Time
-	VoidedBy                 *uuid.UUID
-	VoidReason               string
-	CreatedAt                time.Time
-	CreatedBy                uuid.UUID
+	ID                     uuid.UUID
+	TenantID               uuid.UUID
+	FiscalYearID           uuid.UUID
+	TransactionNumber      int
+	TransactionDate        time.Time
+	Direction              TreasuryDirection
+	Method                 TreasuryMethod
+	AccountType            TreasuryAccountType
+	CashBoxID              *uuid.UUID
+	BankAccountID          *uuid.UUID
+	Amount                 decimal.Decimal
+	CurrencyCode           string
+	CounterpartyAccountID  *uuid.UUID
+	Reference              string
+	Description            string
+	ChequeID               *uuid.UUID
+	SalesPaymentID         *uuid.UUID
+	PurchasePaymentID      *uuid.UUID
+	TransferID             *uuid.UUID
+	JournalEntryID         *uuid.UUID
+	ReversalJournalEntryID *uuid.UUID
+	IsReconciled           bool
+	ReconciledAt           *time.Time
+	BankStatementRef       string
+	IsVoided               bool
+	VoidedAt               *time.Time
+	VoidedBy               *uuid.UUID
+	VoidReason             string
+	CreatedAt              time.Time
+	CreatedBy              uuid.UUID
 }
 
 type CreateTreasuryTxInput struct {
@@ -312,67 +227,67 @@ type CreateTreasuryTxInput struct {
 // ── Internal Transfer ────────────────────────────────────────────
 
 type InternalTransfer struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	FiscalYearID      uuid.UUID
-	TransferNumber    int
-	TransferDate      time.Time
-	FromType          TreasuryAccountType
-	FromCashBoxID     *uuid.UUID
-	FromBankID        *uuid.UUID
-	ToType            TreasuryAccountType
-	ToCashBoxID       *uuid.UUID
-	ToBankID          *uuid.UUID
-	Amount            decimal.Decimal
-	Fee               decimal.Decimal
-	FeeAccountID      *uuid.UUID
-	Method            TreasuryMethod
-	Reference         string
-	Description       string
-	OutTransactionID  *uuid.UUID
-	InTransactionID   *uuid.UUID
-	JournalEntryID    *uuid.UUID
-	IsVoided          bool
-	VoidedAt          *time.Time
-	VoidReason        string
-	CreatedAt         time.Time
-	CreatedBy         uuid.UUID
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	FiscalYearID     uuid.UUID
+	TransferNumber   int
+	TransferDate     time.Time
+	FromType         TreasuryAccountType
+	FromCashBoxID    *uuid.UUID
+	FromBankID       *uuid.UUID
+	ToType           TreasuryAccountType
+	ToCashBoxID      *uuid.UUID
+	ToBankID         *uuid.UUID
+	Amount           decimal.Decimal
+	Fee              decimal.Decimal
+	FeeAccountID     *uuid.UUID
+	Method           TreasuryMethod
+	Reference        string
+	Description      string
+	OutTransactionID *uuid.UUID
+	InTransactionID  *uuid.UUID
+	JournalEntryID   *uuid.UUID
+	IsVoided         bool
+	VoidedAt         *time.Time
+	VoidReason       string
+	CreatedAt        time.Time
+	CreatedBy        uuid.UUID
 }
 
 type CreateInternalTransferInput struct {
-	TenantID       uuid.UUID
-	FiscalYearID   uuid.UUID
-	TransferDate   time.Time
-	FromType       TreasuryAccountType
-	FromCashBoxID  *uuid.UUID
-	FromBankID     *uuid.UUID
-	ToType         TreasuryAccountType
-	ToCashBoxID    *uuid.UUID
-	ToBankID       *uuid.UUID
-	Amount         decimal.Decimal
-	Fee            decimal.Decimal
-	FeeAccountID   *uuid.UUID
-	Method         TreasuryMethod
-	Reference      string
-	Description    string
-	CreatedBy      uuid.UUID
+	TenantID      uuid.UUID
+	FiscalYearID  uuid.UUID
+	TransferDate  time.Time
+	FromType      TreasuryAccountType
+	FromCashBoxID *uuid.UUID
+	FromBankID    *uuid.UUID
+	ToType        TreasuryAccountType
+	ToCashBoxID   *uuid.UUID
+	ToBankID      *uuid.UUID
+	Amount        decimal.Decimal
+	Fee           decimal.Decimal
+	FeeAccountID  *uuid.UUID
+	Method        TreasuryMethod
+	Reference     string
+	Description   string
+	CreatedBy     uuid.UUID
 }
 
 // ── Bank Statement ──────────────────────────────────────────────
 
 type BankStatement struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	BankAccountID   uuid.UUID
-	StatementDate   time.Time
-	PeriodStart     time.Time
-	PeriodEnd       time.Time
-	OpeningBalance  decimal.Decimal
-	ClosingBalance  decimal.Decimal
-	Notes           string
-	CreatedAt       time.Time
-	CreatedBy       uuid.UUID
-	Lines           []*BankStatementLine
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	BankAccountID  uuid.UUID
+	StatementDate  time.Time
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	OpeningBalance decimal.Decimal
+	ClosingBalance decimal.Decimal
+	Notes          string
+	CreatedAt      time.Time
+	CreatedBy      uuid.UUID
+	Lines          []*BankStatementLine
 }
 
 type BankStatementLine struct {
@@ -388,16 +303,16 @@ type BankStatementLine struct {
 }
 
 type CreateBankStatementInput struct {
-	TenantID        uuid.UUID
-	BankAccountID   uuid.UUID
-	StatementDate   time.Time
-	PeriodStart     time.Time
-	PeriodEnd       time.Time
-	OpeningBalance  decimal.Decimal
-	ClosingBalance  decimal.Decimal
-	Notes           string
-	CreatedBy       uuid.UUID
-	Lines           []CreateBankStatementLineInput
+	TenantID       uuid.UUID
+	BankAccountID  uuid.UUID
+	StatementDate  time.Time
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	OpeningBalance decimal.Decimal
+	ClosingBalance decimal.Decimal
+	Notes          string
+	CreatedBy      uuid.UUID
+	Lines          []CreateBankStatementLineInput
 }
 
 type CreateBankStatementLineInput struct {
@@ -411,13 +326,13 @@ type CreateBankStatementLineInput struct {
 // ── Treasury Settings ────────────────────────────────────────────
 
 type TreasurySettings struct {
-	TenantID                            uuid.UUID
-	DefaultCashBoxID                    *uuid.UUID
-	DefaultBankAccountID                *uuid.UUID
-	DefaultChequeReceivableAccountID    *uuid.UUID
-	DefaultChequePayableAccountID       *uuid.UUID
-	DefaultBankFeeAccountID             *uuid.UUID
-	UpdatedAt                           time.Time
+	TenantID                         uuid.UUID
+	DefaultCashBoxID                 *uuid.UUID
+	DefaultBankAccountID             *uuid.UUID
+	DefaultChequeReceivableAccountID *uuid.UUID
+	DefaultChequePayableAccountID    *uuid.UUID
+	DefaultBankFeeAccountID          *uuid.UUID
+	UpdatedAt                        time.Time
 }
 
 // ── Filters ─────────────────────────────────────────────────────
@@ -430,21 +345,6 @@ type ListCashBoxesFilter struct {
 type ListBankAccountsFilter struct {
 	TenantID uuid.UUID
 	IsActive *bool
-}
-
-type ListChequesFilter struct {
-	TenantID   uuid.UUID
-	Direction  *ChequeDirection
-	Status     *ChequeStatus
-	CustomerID *uuid.UUID
-	SupplierID *uuid.UUID
-	FromDate   *time.Time
-	ToDate     *time.Time
-	DueFrom    *time.Time // برای جستجو بر اساس تاریخ سررسید
-	DueTo      *time.Time
-	Search     string
-	Page       int
-	PerPage    int
 }
 
 type ListTreasuryTxFilter struct {

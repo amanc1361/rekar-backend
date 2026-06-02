@@ -65,8 +65,8 @@ type PositionResponse struct {
 	DepartmentID   *string `json:"department_id"`
 	DepartmentName string  `json:"department_name"`
 	Description    string  `json:"description"`
-	IsActive       bool   `json:"is_active"`
-	CreatedAt      string `json:"created_at"`
+	IsActive       bool    `json:"is_active"`
+	CreatedAt      string  `json:"created_at"`
 }
 
 func uuidPtrStr(u *uuid.UUID) *string {
@@ -232,15 +232,15 @@ type TaxBracketDTO struct {
 }
 
 type UpdateSettingsRequest struct {
-	MinimumWageMonthly    decimal.Decimal `json:"minimum_wage_monthly"`
-	MinimumHousing        decimal.Decimal `json:"minimum_housing"`
-	MinimumFood           decimal.Decimal `json:"minimum_food"`
-	ChildAllowanceDefault decimal.Decimal `json:"child_allowance_default"`
-	InsuranceEmployeeRate decimal.Decimal `json:"insurance_employee_rate"`
-	InsuranceEmployerRate decimal.Decimal `json:"insurance_employer_rate"`
-	UnemploymentRate      decimal.Decimal `json:"unemployment_rate"`
-	TaxExemptionMonthly   decimal.Decimal `json:"tax_exemption_monthly"`
-	TaxBrackets           []TaxBracketDTO `json:"tax_brackets"`
+	MinimumWageMonthly     decimal.Decimal `json:"minimum_wage_monthly"`
+	MinimumHousing         decimal.Decimal `json:"minimum_housing"`
+	MinimumFood            decimal.Decimal `json:"minimum_food"`
+	ChildAllowanceDefault  decimal.Decimal `json:"child_allowance_default"`
+	InsuranceEmployeeRate  decimal.Decimal `json:"insurance_employee_rate"`
+	InsuranceEmployerRate  decimal.Decimal `json:"insurance_employer_rate"`
+	UnemploymentRate       decimal.Decimal `json:"unemployment_rate"`
+	TaxExemptionMonthly    decimal.Decimal `json:"tax_exemption_monthly"`
+	TaxBrackets            []TaxBracketDTO `json:"tax_brackets"`
 	OvertimeRateMultiplier decimal.Decimal `json:"overtime_rate_multiplier"`
 
 	SalaryExpenseAccountID     *uuid.UUID `json:"salary_expense_account_id"`
@@ -252,17 +252,17 @@ type UpdateSettingsRequest struct {
 }
 
 type SettingsResponse struct {
-	ID                    string          `json:"id"`
-	YearJalali            int             `json:"year_jalali"`
-	MinimumWageMonthly    decimal.Decimal `json:"minimum_wage_monthly"`
-	MinimumHousing        decimal.Decimal `json:"minimum_housing"`
-	MinimumFood           decimal.Decimal `json:"minimum_food"`
-	ChildAllowanceDefault decimal.Decimal `json:"child_allowance_default"`
-	InsuranceEmployeeRate decimal.Decimal `json:"insurance_employee_rate"`
-	InsuranceEmployerRate decimal.Decimal `json:"insurance_employer_rate"`
-	UnemploymentRate      decimal.Decimal `json:"unemployment_rate"`
-	TaxExemptionMonthly   decimal.Decimal `json:"tax_exemption_monthly"`
-	TaxBrackets           []TaxBracketDTO `json:"tax_brackets"`
+	ID                     string          `json:"id"`
+	YearJalali             int             `json:"year_jalali"`
+	MinimumWageMonthly     decimal.Decimal `json:"minimum_wage_monthly"`
+	MinimumHousing         decimal.Decimal `json:"minimum_housing"`
+	MinimumFood            decimal.Decimal `json:"minimum_food"`
+	ChildAllowanceDefault  decimal.Decimal `json:"child_allowance_default"`
+	InsuranceEmployeeRate  decimal.Decimal `json:"insurance_employee_rate"`
+	InsuranceEmployerRate  decimal.Decimal `json:"insurance_employer_rate"`
+	UnemploymentRate       decimal.Decimal `json:"unemployment_rate"`
+	TaxExemptionMonthly    decimal.Decimal `json:"tax_exemption_monthly"`
+	TaxBrackets            []TaxBracketDTO `json:"tax_brackets"`
 	OvertimeRateMultiplier decimal.Decimal `json:"overtime_rate_multiplier"`
 
 	SalaryExpenseAccountID     *string `json:"salary_expense_account_id"`
@@ -283,18 +283,18 @@ func ToSettingsResponse(s *domain.PayrollSettings) SettingsResponse {
 		idStr = s.ID.String()
 	}
 	return SettingsResponse{
-		ID:                    idStr,
-		YearJalali:            s.YearJalali,
-		MinimumWageMonthly:    s.MinimumWageMonthly,
-		MinimumHousing:        s.MinimumHousing,
-		MinimumFood:           s.MinimumFood,
-		ChildAllowanceDefault: s.ChildAllowanceDefault,
-		InsuranceEmployeeRate: s.InsuranceEmployeeRate,
-		InsuranceEmployerRate: s.InsuranceEmployerRate,
-		UnemploymentRate:      s.UnemploymentRate,
-		TaxExemptionMonthly:   s.TaxExemptionMonthly,
-		TaxBrackets:           brackets,
-		OvertimeRateMultiplier: s.OvertimeRateMultiplier,
+		ID:                         idStr,
+		YearJalali:                 s.YearJalali,
+		MinimumWageMonthly:         s.MinimumWageMonthly,
+		MinimumHousing:             s.MinimumHousing,
+		MinimumFood:                s.MinimumFood,
+		ChildAllowanceDefault:      s.ChildAllowanceDefault,
+		InsuranceEmployeeRate:      s.InsuranceEmployeeRate,
+		InsuranceEmployerRate:      s.InsuranceEmployerRate,
+		UnemploymentRate:           s.UnemploymentRate,
+		TaxExemptionMonthly:        s.TaxExemptionMonthly,
+		TaxBrackets:                brackets,
+		OvertimeRateMultiplier:     s.OvertimeRateMultiplier,
 		SalaryExpenseAccountID:     uuidPtrStr(s.SalaryExpenseAccountID),
 		EmployerInsuranceAccountID: uuidPtrStr(s.EmployerInsuranceAccountID),
 		SalaryPayableAccountID:     uuidPtrStr(s.SalaryPayableAccountID),
@@ -312,43 +312,43 @@ type OtherAllowanceDTO struct {
 }
 
 type CreateContractRequest struct {
-	EmployeeID              uuid.UUID            `json:"employee_id"              validate:"required"`
-	ContractNo              string               `json:"contract_no"`
-	ContractType            domain.ContractType  `json:"contract_type"`
-	PositionID              *uuid.UUID           `json:"position_id"`
-	StartDate               time.Time            `json:"start_date"               validate:"required"`
-	EndDate                 *time.Time           `json:"end_date"`
-	WorkingDaysPerMonth     int                  `json:"working_days_per_month"`
-	WorkingHoursPerDay      decimal.Decimal      `json:"working_hours_per_day"`
-	BaseSalary              decimal.Decimal      `json:"base_salary"`
-	HousingAllowance        decimal.Decimal      `json:"housing_allowance"`
-	FoodAllowance           decimal.Decimal      `json:"food_allowance"`
-	ChildAllowancePerChild  decimal.Decimal      `json:"child_allowance_per_child"`
-	TransportationAllowance decimal.Decimal      `json:"transportation_allowance"`
-	OtherAllowances         []OtherAllowanceDTO  `json:"other_allowances"`
-	InsuranceIncludes       bool                 `json:"insurance_includes"`
-	TaxIncludes             bool                 `json:"tax_includes"`
-	IsActive                bool                 `json:"is_active"`
-	Notes                   string               `json:"notes"`
+	EmployeeID              uuid.UUID           `json:"employee_id"              validate:"required"`
+	ContractNo              string              `json:"contract_no"`
+	ContractType            domain.ContractType `json:"contract_type"`
+	PositionID              *uuid.UUID          `json:"position_id"`
+	StartDate               time.Time           `json:"start_date"               validate:"required"`
+	EndDate                 *time.Time          `json:"end_date"`
+	WorkingDaysPerMonth     int                 `json:"working_days_per_month"`
+	WorkingHoursPerDay      decimal.Decimal     `json:"working_hours_per_day"`
+	BaseSalary              decimal.Decimal     `json:"base_salary"`
+	HousingAllowance        decimal.Decimal     `json:"housing_allowance"`
+	FoodAllowance           decimal.Decimal     `json:"food_allowance"`
+	ChildAllowancePerChild  decimal.Decimal     `json:"child_allowance_per_child"`
+	TransportationAllowance decimal.Decimal     `json:"transportation_allowance"`
+	OtherAllowances         []OtherAllowanceDTO `json:"other_allowances"`
+	InsuranceIncludes       bool                `json:"insurance_includes"`
+	TaxIncludes             bool                `json:"tax_includes"`
+	IsActive                bool                `json:"is_active"`
+	Notes                   string              `json:"notes"`
 }
 
 type UpdateContractRequest struct {
-	ContractType            domain.ContractType  `json:"contract_type"`
-	PositionID              *uuid.UUID           `json:"position_id"`
-	StartDate               time.Time            `json:"start_date"               validate:"required"`
-	EndDate                 *time.Time           `json:"end_date"`
-	WorkingDaysPerMonth     int                  `json:"working_days_per_month"`
-	WorkingHoursPerDay      decimal.Decimal      `json:"working_hours_per_day"`
-	BaseSalary              decimal.Decimal      `json:"base_salary"`
-	HousingAllowance        decimal.Decimal      `json:"housing_allowance"`
-	FoodAllowance           decimal.Decimal      `json:"food_allowance"`
-	ChildAllowancePerChild  decimal.Decimal      `json:"child_allowance_per_child"`
-	TransportationAllowance decimal.Decimal      `json:"transportation_allowance"`
-	OtherAllowances         []OtherAllowanceDTO  `json:"other_allowances"`
-	InsuranceIncludes       bool                 `json:"insurance_includes"`
-	TaxIncludes             bool                 `json:"tax_includes"`
-	IsActive                bool                 `json:"is_active"`
-	Notes                   string               `json:"notes"`
+	ContractType            domain.ContractType `json:"contract_type"`
+	PositionID              *uuid.UUID          `json:"position_id"`
+	StartDate               time.Time           `json:"start_date"               validate:"required"`
+	EndDate                 *time.Time          `json:"end_date"`
+	WorkingDaysPerMonth     int                 `json:"working_days_per_month"`
+	WorkingHoursPerDay      decimal.Decimal     `json:"working_hours_per_day"`
+	BaseSalary              decimal.Decimal     `json:"base_salary"`
+	HousingAllowance        decimal.Decimal     `json:"housing_allowance"`
+	FoodAllowance           decimal.Decimal     `json:"food_allowance"`
+	ChildAllowancePerChild  decimal.Decimal     `json:"child_allowance_per_child"`
+	TransportationAllowance decimal.Decimal     `json:"transportation_allowance"`
+	OtherAllowances         []OtherAllowanceDTO `json:"other_allowances"`
+	InsuranceIncludes       bool                `json:"insurance_includes"`
+	TaxIncludes             bool                `json:"tax_includes"`
+	IsActive                bool                `json:"is_active"`
+	Notes                   string              `json:"notes"`
 }
 
 type ContractResponse struct {
@@ -586,47 +586,47 @@ type PaySlipRequest struct {
 }
 
 type SlipResponse struct {
-	ID                      string                `json:"id"`
-	PeriodID                string                `json:"period_id"`
-	PeriodNo                string                `json:"period_no"`
-	PeriodYearJalali        int                   `json:"period_year_jalali"`
-	PeriodMonthJalali       int                   `json:"period_month_jalali"`
-	EmployeeID              string                `json:"employee_id"`
-	EmployeeName            string                `json:"employee_name"`
-	EmployeePersonnelCode   string                `json:"employee_personnel_code"`
-	EmployeeBankSheba       string                `json:"employee_bank_sheba"`
-	ContractID              string                `json:"contract_id"`
-	ContractNo              string                `json:"contract_no"`
-	SlipNo                  string                `json:"slip_no"`
-	WorkingDays             decimal.Decimal       `json:"working_days"`
-	VacationDays            decimal.Decimal       `json:"vacation_days"`
-	SickDays                decimal.Decimal       `json:"sick_days"`
-	UnpaidLeaveDays         decimal.Decimal       `json:"unpaid_leave_days"`
-	OvertimeHours           decimal.Decimal       `json:"overtime_hours"`
-	BaseSalaryActual        decimal.Decimal       `json:"base_salary_actual"`
-	HousingAllowance        decimal.Decimal       `json:"housing_allowance"`
-	FoodAllowance           decimal.Decimal       `json:"food_allowance"`
-	ChildAllowance          decimal.Decimal       `json:"child_allowance"`
-	TransportationAllowance decimal.Decimal       `json:"transportation_allowance"`
-	OvertimeAmount          decimal.Decimal       `json:"overtime_amount"`
-	Bonus                   decimal.Decimal       `json:"bonus"`
-	TotalEarnings           decimal.Decimal       `json:"total_earnings"`
-	InsuranceEmployeeShare  decimal.Decimal       `json:"insurance_employee_share"`
-	InsuranceEmployerShare  decimal.Decimal       `json:"insurance_employer_share"`
-	UnemploymentInsurance   decimal.Decimal       `json:"unemployment_insurance"`
-	Tax                     decimal.Decimal       `json:"tax"`
-	LoanDeduction           decimal.Decimal       `json:"loan_deduction"`
-	AdvanceDeduction        decimal.Decimal       `json:"advance_deduction"`
-	OtherDeductions         []OtherDeductionDTO   `json:"other_deductions"`
-	TotalDeductions         decimal.Decimal       `json:"total_deductions"`
-	NetPayable              decimal.Decimal       `json:"net_payable"`
-	Status                  string                `json:"status"`
-	PaymentMethod           *string               `json:"payment_method"`
-	PaymentDate             *string               `json:"payment_date"`
-	PaymentRef              string                `json:"payment_ref"`
-	PaidAt                  *string               `json:"paid_at"`
-	Notes                   string                `json:"notes"`
-	CreatedAt               string                `json:"created_at"`
+	ID                      string              `json:"id"`
+	PeriodID                string              `json:"period_id"`
+	PeriodNo                string              `json:"period_no"`
+	PeriodYearJalali        int                 `json:"period_year_jalali"`
+	PeriodMonthJalali       int                 `json:"period_month_jalali"`
+	EmployeeID              string              `json:"employee_id"`
+	EmployeeName            string              `json:"employee_name"`
+	EmployeePersonnelCode   string              `json:"employee_personnel_code"`
+	EmployeeBankSheba       string              `json:"employee_bank_sheba"`
+	ContractID              string              `json:"contract_id"`
+	ContractNo              string              `json:"contract_no"`
+	SlipNo                  string              `json:"slip_no"`
+	WorkingDays             decimal.Decimal     `json:"working_days"`
+	VacationDays            decimal.Decimal     `json:"vacation_days"`
+	SickDays                decimal.Decimal     `json:"sick_days"`
+	UnpaidLeaveDays         decimal.Decimal     `json:"unpaid_leave_days"`
+	OvertimeHours           decimal.Decimal     `json:"overtime_hours"`
+	BaseSalaryActual        decimal.Decimal     `json:"base_salary_actual"`
+	HousingAllowance        decimal.Decimal     `json:"housing_allowance"`
+	FoodAllowance           decimal.Decimal     `json:"food_allowance"`
+	ChildAllowance          decimal.Decimal     `json:"child_allowance"`
+	TransportationAllowance decimal.Decimal     `json:"transportation_allowance"`
+	OvertimeAmount          decimal.Decimal     `json:"overtime_amount"`
+	Bonus                   decimal.Decimal     `json:"bonus"`
+	TotalEarnings           decimal.Decimal     `json:"total_earnings"`
+	InsuranceEmployeeShare  decimal.Decimal     `json:"insurance_employee_share"`
+	InsuranceEmployerShare  decimal.Decimal     `json:"insurance_employer_share"`
+	UnemploymentInsurance   decimal.Decimal     `json:"unemployment_insurance"`
+	Tax                     decimal.Decimal     `json:"tax"`
+	LoanDeduction           decimal.Decimal     `json:"loan_deduction"`
+	AdvanceDeduction        decimal.Decimal     `json:"advance_deduction"`
+	OtherDeductions         []OtherDeductionDTO `json:"other_deductions"`
+	TotalDeductions         decimal.Decimal     `json:"total_deductions"`
+	NetPayable              decimal.Decimal     `json:"net_payable"`
+	Status                  string              `json:"status"`
+	PaymentMethod           *string             `json:"payment_method"`
+	PaymentDate             *string             `json:"payment_date"`
+	PaymentRef              string              `json:"payment_ref"`
+	PaidAt                  *string             `json:"paid_at"`
+	Notes                   string              `json:"notes"`
+	CreatedAt               string              `json:"created_at"`
 }
 
 func ToSlipResponse(s *domain.PayrollSlip) SlipResponse {
@@ -698,14 +698,14 @@ type BatchCalculateResponse struct {
 // ── Loans ────────────────────────────────────────────────────────
 
 type CreateLoanRequest struct {
-	EmployeeID        uuid.UUID         `json:"employee_id"        validate:"required"`
-	LoanNo            string            `json:"loan_no"`
-	LoanType          domain.LoanType   `json:"loan_type"`
-	PrincipalAmount   decimal.Decimal   `json:"principal_amount"   validate:"required"`
-	InstallmentAmount decimal.Decimal   `json:"installment_amount" validate:"required"`
-	InstallmentCount  int               `json:"installment_count"  validate:"required"`
-	StartDate         time.Time         `json:"start_date"         validate:"required"`
-	Notes             string            `json:"notes"`
+	EmployeeID        uuid.UUID       `json:"employee_id"        validate:"required"`
+	LoanNo            string          `json:"loan_no"`
+	LoanType          domain.LoanType `json:"loan_type"`
+	PrincipalAmount   decimal.Decimal `json:"principal_amount"   validate:"required"`
+	InstallmentAmount decimal.Decimal `json:"installment_amount" validate:"required"`
+	InstallmentCount  int             `json:"installment_count"  validate:"required"`
+	StartDate         time.Time       `json:"start_date"         validate:"required"`
+	Notes             string          `json:"notes"`
 }
 
 type UpdateLoanRequest struct {

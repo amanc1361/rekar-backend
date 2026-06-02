@@ -31,13 +31,14 @@ func NewDisposalUseCase(
 // Create — ثبت واگذاری دارایی + ثبت خودکار سند حسابداری
 //
 // مراحل:
-//   ۱) دارایی را load می‌کنیم
-//   ۲) چک می‌کنیم که قبلاً واگذار نشده باشد
-//   ۳) snapshot از cost/accDep/bookValue می‌گیریم
-//   ۴) gainLoss را محاسبه می‌کنیم: sale - book
-//   ۵) رکورد disposal را می‌سازیم
-//   ۶) status دارایی را تغییر می‌دهیم (disposed برای sale/transfer، written_off برای scrap/write_off)
-//   ۷) سند حسابداری صادر می‌کنیم
+//
+//	۱) دارایی را load می‌کنیم
+//	۲) چک می‌کنیم که قبلاً واگذار نشده باشد
+//	۳) snapshot از cost/accDep/bookValue می‌گیریم
+//	۴) gainLoss را محاسبه می‌کنیم: sale - book
+//	۵) رکورد disposal را می‌سازیم
+//	۶) status دارایی را تغییر می‌دهیم (disposed برای sale/transfer، written_off برای scrap/write_off)
+//	۷) سند حسابداری صادر می‌کنیم
 func (uc *DisposalUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.CreateDisposalInput, userID uuid.UUID) (*domain.Disposal, error) {
 	if in.AssetID == uuid.Nil {
 		return nil, apperror.New("INVALID_ASSET", "انتخاب دارایی الزامی است", 400)

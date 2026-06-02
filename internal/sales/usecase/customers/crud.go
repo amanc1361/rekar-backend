@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
 )
 
 type CRUDUseCase struct {
@@ -62,4 +63,11 @@ func (uc *CRUDUseCase) Search(ctx context.Context, tenantID uuid.UUID, query str
 		return []*domain.Customer{}, nil
 	}
 	return uc.customers.Search(ctx, tenantID, query, 20)
+}
+
+// UpdateLocation — Phase 4.3: GPS coordinates ثابت مشتری
+func (uc *CRUDUseCase) UpdateLocation(
+	ctx context.Context, tenantID, id uuid.UUID, lat, lng *decimal.Decimal,
+) error {
+	return uc.customers.UpdateLocation(ctx, tenantID, id, lat, lng)
 }

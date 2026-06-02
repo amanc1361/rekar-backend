@@ -193,20 +193,20 @@ func (uc *TransferUseCase) Create(ctx context.Context, in *domain.CreateInternal
 
 	// Create the two treasury_transactions (one OUT, one IN)
 	outTx := &domain.TreasuryTransaction{
-		TenantID:          in.TenantID,
-		FiscalYearID:      in.FiscalYearID,
-		TransactionDate:   in.TransferDate,
-		Direction:         domain.TreasuryOut,
-		Method:            in.Method,
-		AccountType:       in.FromType,
-		CashBoxID:         in.FromCashBoxID,
-		BankAccountID:     in.FromBankID,
-		Amount:            in.Amount.Add(in.Fee),
-		CurrencyCode:      "IRR",
-		Reference:         in.Reference,
-		Description:       "انتقال داخلی #" + intToStr(num) + " (خروج)",
-		TransferID:        &t.ID,
-		CreatedBy:         in.CreatedBy,
+		TenantID:        in.TenantID,
+		FiscalYearID:    in.FiscalYearID,
+		TransactionDate: in.TransferDate,
+		Direction:       domain.TreasuryOut,
+		Method:          in.Method,
+		AccountType:     in.FromType,
+		CashBoxID:       in.FromCashBoxID,
+		BankAccountID:   in.FromBankID,
+		Amount:          in.Amount.Add(in.Fee),
+		CurrencyCode:    "IRR",
+		Reference:       in.Reference,
+		Description:     "انتقال داخلی #" + intToStr(num) + " (خروج)",
+		TransferID:      &t.ID,
+		CreatedBy:       in.CreatedBy,
 	}
 	outNum, _ := uc.txRepo.NextNumber(ctx, in.TenantID, in.FiscalYearID)
 	outTx.TransactionNumber = outNum
@@ -215,20 +215,20 @@ func (uc *TransferUseCase) Create(ctx context.Context, in *domain.CreateInternal
 	}
 
 	inTx := &domain.TreasuryTransaction{
-		TenantID:          in.TenantID,
-		FiscalYearID:      in.FiscalYearID,
-		TransactionDate:   in.TransferDate,
-		Direction:         domain.TreasuryIn,
-		Method:            in.Method,
-		AccountType:       in.ToType,
-		CashBoxID:         in.ToCashBoxID,
-		BankAccountID:     in.ToBankID,
-		Amount:            in.Amount,
-		CurrencyCode:      "IRR",
-		Reference:         in.Reference,
-		Description:       "انتقال داخلی #" + intToStr(num) + " (ورود)",
-		TransferID:        &t.ID,
-		CreatedBy:         in.CreatedBy,
+		TenantID:        in.TenantID,
+		FiscalYearID:    in.FiscalYearID,
+		TransactionDate: in.TransferDate,
+		Direction:       domain.TreasuryIn,
+		Method:          in.Method,
+		AccountType:     in.ToType,
+		CashBoxID:       in.ToCashBoxID,
+		BankAccountID:   in.ToBankID,
+		Amount:          in.Amount,
+		CurrencyCode:    "IRR",
+		Reference:       in.Reference,
+		Description:     "انتقال داخلی #" + intToStr(num) + " (ورود)",
+		TransferID:      &t.ID,
+		CreatedBy:       in.CreatedBy,
 	}
 	inNum, _ := uc.txRepo.NextNumber(ctx, in.TenantID, in.FiscalYearID)
 	inTx.TransactionNumber = inNum

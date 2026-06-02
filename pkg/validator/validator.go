@@ -10,9 +10,9 @@ import (
 )
 
 var (
-	v       *validator.Validate
-	once    sync.Once
-	iranRe  = regexp.MustCompile(`^09\d{9}$`)
+	v      *validator.Validate
+	once   sync.Once
+	iranRe = regexp.MustCompile(`^09\d{9}$`)
 )
 
 // instance singleton validator

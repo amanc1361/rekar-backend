@@ -10,12 +10,12 @@ import (
 )
 
 // validateLines قواعد دامنه روی ردیف‌های یک سند را بررسی می‌کند
-//   1. account_id باید postable باشد
-//   2. هر ردیف یا debit یا credit (نه هر دو، نه هیچ‌کدام)
-//   3. اگر سرفصل required_dimensions دارد، همه‌ی آن‌ها در dimensions ردیف باشند
-//   4. dimensions نباید تکراری باشد (DimensionTypeID یکتا در هر ردیف)
-//   5. اگر allowed_dimensions ست شده، dimensions ردیف باید زیرمجموعه باشد
-//   6. اگر line ارز خارجی دارد، نرخ × مبلغ ≈ ارز پایه (با ۱٪ تلرانس)
+//  1. account_id باید postable باشد
+//  2. هر ردیف یا debit یا credit (نه هر دو، نه هیچ‌کدام)
+//  3. اگر سرفصل required_dimensions دارد، همه‌ی آن‌ها در dimensions ردیف باشند
+//  4. dimensions نباید تکراری باشد (DimensionTypeID یکتا در هر ردیف)
+//  5. اگر allowed_dimensions ست شده، dimensions ردیف باید زیرمجموعه باشد
+//  6. اگر line ارز خارجی دارد، نرخ × مبلغ ≈ ارز پایه (با ۱٪ تلرانس)
 func validateLines(
 	ctx context.Context,
 	accounts domain.AccountRepository,

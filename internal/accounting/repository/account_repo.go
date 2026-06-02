@@ -288,7 +288,6 @@ func (r *accountRepo) HasJournalLines(ctx context.Context, tenantID, id uuid.UUI
 	return n > 0, nil
 }
 
-
 // NextChildCode — تولید کد یکتا برای فرزند بعدی
 //
 // منطق:
@@ -297,8 +296,9 @@ func (r *accountRepo) HasJournalLines(ctx context.Context, tenantID, id uuid.UUI
 //     بزرگ‌ترین کد فرزند فعلی را پیدا می‌کند و +1 می‌کند
 //
 // مثال: parent="10" → فرزندان 101, 102, ...
-//        parent="101" → فرزندان 1011, 1012, ...
-//        parent="1011" → فرزندان 10111, 10112, ... (سطح ۴ به بعد دو رقم اضافه)
+//
+//	parent="101" → فرزندان 1011, 1012, ...
+//	parent="1011" → فرزندان 10111, 10112, ... (سطح ۴ به بعد دو رقم اضافه)
 func (r *accountRepo) NextChildCode(
 	ctx context.Context, tenantID uuid.UUID, parentID *uuid.UUID,
 ) (string, error) {

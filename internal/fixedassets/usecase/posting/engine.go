@@ -2,15 +2,15 @@
 //
 // سند ماهانه Aggregated بر اساس category:
 //
-//   Dr  ۵۱۴x هزینه استهلاک <نوع>        ← مجموع استهلاک دارایی‌های آن category
-//   Cr  ۱۱۲x استهلاک انباشته <نوع>      ← مجموع استهلاک دارایی‌های آن category
+//	Dr  ۵۱۴x هزینه استهلاک <نوع>        ← مجموع استهلاک دارایی‌های آن category
+//	Cr  ۱۱۲x استهلاک انباشته <نوع>      ← مجموع استهلاک دارایی‌های آن category
 //
 // مثال: اگر در یک ماه ۳ ماشین (cat=ماشین‌آلات) و ۲ خودرو (cat=وسایل نقلیه) استهلاک شوند:
 //
-//   Dr  ۵۱۴۲ هزینه استهلاک ماشین‌آلات    Σ ماشین‌ها
-//   Dr  ۵۱۴۴ هزینه استهلاک وسایل نقلیه   Σ خودروها
-//   Cr  ۱۱۲۴ استهلاک انباشته ماشین‌آلات  Σ ماشین‌ها
-//   Cr  ۱۱۲۶ استهلاک انباشته وسایل نقلیه Σ خودروها
+//	Dr  ۵۱۴۲ هزینه استهلاک ماشین‌آلات    Σ ماشین‌ها
+//	Dr  ۵۱۴۴ هزینه استهلاک وسایل نقلیه   Σ خودروها
+//	Cr  ۱۱۲۴ استهلاک انباشته ماشین‌آلات  Σ ماشین‌ها
+//	Cr  ۱۱۲۶ استهلاک انباشته وسایل نقلیه Σ خودروها
 //
 // تعادل تضمین‌شده: Σ هزینه = Σ انباشته
 package posting
@@ -66,11 +66,11 @@ func (e *PostingEngine) resolveAccount(ctx context.Context, tenantID uuid.UUID, 
 
 // categorySum — جمع استهلاک یک گروه با دو کد سرفصل لازم
 type categorySum struct {
-	categoryName    string
-	depExpenseCode  string
-	accDepCode      string
-	totalDep        decimal.Decimal
-	lineCount       int
+	categoryName   string
+	depExpenseCode string
+	accDepCode     string
+	totalDep       decimal.Decimal
+	lineCount      int
 }
 
 // PostPeriod — صدور سند استهلاک ماهانه Aggregated

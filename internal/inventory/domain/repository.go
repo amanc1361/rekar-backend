@@ -25,6 +25,7 @@ type CategoryRepository interface {
 type ProductRepository interface {
 	Create(ctx context.Context, in *CreateProductInput) (*Product, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateProductInput) (*Product, error)
+	UpdateImageURL(ctx context.Context, tenantID, id uuid.UUID, imageURL string) error // Phase 4.2
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Product, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Product, error)
@@ -131,7 +132,6 @@ type ValuationLayerRepository interface {
 	// DeleteByMovement — حذف لایه‌های ساخته شده از یک movement (برای undo)
 	DeleteByMovement(ctx context.Context, movementID uuid.UUID) error
 }
-
 
 // DocumentLineRepository — مدیریت سطرهای سند انبار
 type DocumentLineRepository interface {

@@ -21,12 +21,21 @@ func (h *Handler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.CreateTemplateRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in := buildTemplateInput(&req, tenantID)
 	created, err := h.templatesCRUD.Create(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.Created(w, dto.ToTemplateResponse(created))
 }
 
@@ -35,7 +44,10 @@ func (h *Handler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	activeOnly, _ := strconv.ParseBool(r.URL.Query().Get("active_only"))
 	results, err := h.templatesCRUD.List(r.Context(), tenantID, activeOnly)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]*dto.EntryTemplateResponse, 0, len(results))
 	for _, t := range results {
 		out = append(out, dto.ToTemplateResponse(t))
@@ -47,9 +59,15 @@ func (h *Handler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetTemplate(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	t, err := h.templatesCRUD.Get(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToTemplateResponse(t))
 }
 
@@ -58,15 +76,27 @@ func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.CreateTemplateRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in := buildTemplateInput(&req, tenantID)
 	updated, err := h.templatesCRUD.Update(r.Context(), tenantID, id, in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToTemplateResponse(updated))
 }
 
@@ -75,9 +105,13 @@ func (h *Handler) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.templatesCRUD.Delete(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -87,11 +121,20 @@ func (h *Handler) ExpandTemplate(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.ExpandTemplateRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	fyID, err := uuid.Parse(req.FiscalYearID)
 	if err != nil {
@@ -115,7 +158,10 @@ func (h *Handler) ExpandTemplate(w http.ResponseWriter, r *http.Request) {
 		Description:    req.Description,
 		VariableValues: req.VariableValues,
 	}, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.Created(w, dto.ToJournalResponse(created))
 }

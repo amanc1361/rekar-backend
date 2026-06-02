@@ -12,17 +12,20 @@ import (
 // Engine — موتور محاسبه قیمت تمام‌شده برای حرکت‌های موجودی
 //
 // منطق:
+//
 //   - ورود (Incoming): unit_cost از کاربر می‌آید، آنرا نگه می‌داریم،
 //     stock_items.avg_cost به‌روزرسانی می‌شود (weighted/moving avg)
 //     برای FIFO: یک valuation_layer جدید ساخته می‌شود
 //
 //   - خروج (Outgoing): unit_cost محاسبه می‌شود بر اساس valuation_method
-//     - FIFO: لایه‌های قدیمی‌تر consume می‌شوند
-//     - Weighted/Moving Avg: avg_cost فعلی استفاده می‌شود
+//
+//   - FIFO: لایه‌های قدیمی‌تر consume می‌شوند
+//
+//   - Weighted/Moving Avg: avg_cost فعلی استفاده می‌شود
 type Engine struct {
-	stock      domain.StockRepository
-	layers     domain.ValuationLayerRepository
-	products   domain.ProductRepository
+	stock    domain.StockRepository
+	layers   domain.ValuationLayerRepository
+	products domain.ProductRepository
 }
 
 func NewEngine(
@@ -35,9 +38,9 @@ func NewEngine(
 
 // IncomingResult نتیجه‌ی محاسبه برای حرکت ورودی
 type IncomingResult struct {
-	NewQuantity     decimal.Decimal
-	NewAvgCost      decimal.Decimal
-	NewTotalValue   decimal.Decimal
+	NewQuantity   decimal.Decimal
+	NewAvgCost    decimal.Decimal
+	NewTotalValue decimal.Decimal
 }
 
 // ApplyIncoming — اعمال یک حرکت ورودی روی stock_items و در صورت FIFO، layer جدید
@@ -99,10 +102,10 @@ func (e *Engine) ApplyIncoming(
 
 // OutgoingResult نتیجه‌ی محاسبه برای حرکت خروجی
 type OutgoingResult struct {
-	UnitCost        decimal.Decimal // قیمت تمام‌شده per unit
-	TotalCost       decimal.Decimal // قیمت تمام‌شده کل
-	NewQuantity     decimal.Decimal
-	NewAvgCost      decimal.Decimal
+	UnitCost    decimal.Decimal // قیمت تمام‌شده per unit
+	TotalCost   decimal.Decimal // قیمت تمام‌شده کل
+	NewQuantity decimal.Decimal
+	NewAvgCost  decimal.Decimal
 }
 
 // CalculateOutgoingCost — محاسبه‌ی cost برای خروج

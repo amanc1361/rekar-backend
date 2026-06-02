@@ -28,38 +28,38 @@ type OtherAllowance struct {
 // ── EmploymentContract (حکم استخدام) ──────────────────────────────
 
 type EmploymentContract struct {
-	ID                       uuid.UUID
-	TenantID                 uuid.UUID
-	EmployeeID               uuid.UUID
-	ContractNo               string
-	ContractType             ContractType
-	PositionID               *uuid.UUID
-	StartDate                time.Time
-	EndDate                  *time.Time
-	WorkingDaysPerMonth      int
-	WorkingHoursPerDay       decimal.Decimal
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	EmployeeID          uuid.UUID
+	ContractNo          string
+	ContractType        ContractType
+	PositionID          *uuid.UUID
+	StartDate           time.Time
+	EndDate             *time.Time
+	WorkingDaysPerMonth int
+	WorkingHoursPerDay  decimal.Decimal
 
 	// مزایا ماهانه (ریال)
-	BaseSalary               decimal.Decimal
-	HousingAllowance         decimal.Decimal
-	FoodAllowance            decimal.Decimal
-	ChildAllowancePerChild   decimal.Decimal
-	TransportationAllowance  decimal.Decimal
-	OtherAllowances          []OtherAllowance
+	BaseSalary              decimal.Decimal
+	HousingAllowance        decimal.Decimal
+	FoodAllowance           decimal.Decimal
+	ChildAllowancePerChild  decimal.Decimal
+	TransportationAllowance decimal.Decimal
+	OtherAllowances         []OtherAllowance
 
 	// پرچم‌ها
-	InsuranceIncludes        bool
-	TaxIncludes              bool
-	IsActive                 bool
-	Notes                    string
+	InsuranceIncludes bool
+	TaxIncludes       bool
+	IsActive          bool
+	Notes             string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
 
 	// نمایش (join)
-	EmployeeName       string
+	EmployeeName          string
 	EmployeePersonnelCode string
-	PositionTitle      string
+	PositionTitle         string
 }
 
 type CreateContractInput struct {
@@ -103,10 +103,10 @@ type UpdateContractInput struct {
 }
 
 type ContractListFilter struct {
-	EmployeeID  *uuid.UUID
-	Type        *ContractType
-	OnlyActive  bool
-	Search      string
-	Page        int
-	PerPage     int
+	EmployeeID *uuid.UUID
+	Type       *ContractType
+	OnlyActive bool
+	Search     string
+	Page       int
+	PerPage    int
 }

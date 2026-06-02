@@ -278,7 +278,8 @@ func (uc *CashFlowUseCase) buildIndirect(
 
 // aggregateChanges تجمیع تغییرات حساب‌های یک دسته
 // منطق: برای حساب با ماهیت debit (asset): افزایش = منفی برای cash
-//        برای حساب با ماهیت credit (liability/equity/revenue): افزایش = مثبت
+//
+//	برای حساب با ماهیت credit (liability/equity/revenue): افزایش = مثبت
 func (uc *CashFlowUseCase) aggregateChanges(
 	rows []*domain.TrialBalanceRow,
 	accMap map[uuid.UUID]*domain.LedgerAccount,

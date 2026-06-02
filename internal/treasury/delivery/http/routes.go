@@ -30,22 +30,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("treasury:bank:update")).Post("/treasury/cheque-books", h.CreateChequeBook)
 		r.With(middleware.RequirePermission("treasury:bank:update")).Delete("/treasury/cheque-books/{id}", h.DeleteChequeBook)
 
-		// ── Cheques ─────────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques", h.ListCheques)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/{id}", h.GetCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:create")).Post("/treasury/cheques", h.CreateCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:delete")).Delete("/treasury/cheques/{id}", h.DeleteCheque)
-
-		// State transitions
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/deposit", h.DepositCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/clear", h.ClearCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/bounce", h.BounceCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/return-to-payer", h.ReturnChequeToPayer)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/issue", h.IssueCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/pay", h.PayCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/bounce-issued", h.BounceIssuedCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:change_status")).Post("/treasury/cheques/{id}/cancel", h.CancelCheque)
-
 		// ── Transactions ────────────────────────────────────
 		r.With(middleware.RequirePermission("treasury:transaction:read")).Get("/treasury/transactions", h.ListTransactions)
 		r.With(middleware.RequirePermission("treasury:transaction:read")).Get("/treasury/transactions/{id}", h.GetTransaction)

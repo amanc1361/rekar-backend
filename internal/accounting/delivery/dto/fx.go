@@ -62,10 +62,10 @@ type FxSettingsResponse struct {
 
 func ToFxSettingsResponse(s *domain.FxSettings) *FxSettingsResponse {
 	return &FxSettingsResponse{
-		BaseCurrency: s.BaseCurrency,
+		BaseCurrency:    s.BaseCurrency,
 		FxGainAccountID: s.FxGainAccountID,
 		FxLossAccountID: s.FxLossAccountID,
-		RateSource: s.RateSource,
+		RateSource:      s.RateSource,
 	}
 }
 
@@ -91,9 +91,9 @@ func ToCurrencyBalanceResponse(b *domain.CurrencyBalance) *CurrencyBalanceRespon
 	return &CurrencyBalanceResponse{
 		AccountID: b.AccountID, AccountCode: b.AccountCode, AccountName: b.AccountName,
 		CurrencyCode: b.CurrencyCode,
-		FCBalance: b.FCBalance.String(),
-		IRRBalance: b.IRRBalance.String(),
-		AvgRate: b.AvgRate.String(),
+		FCBalance:    b.FCBalance.String(),
+		IRRBalance:   b.IRRBalance.String(),
+		AvgRate:      b.AvgRate.String(),
 	}
 }
 
@@ -116,29 +116,29 @@ func ToFxLineResponse(l *domain.FxRevaluationLine) *FxRevaluationLineResponse {
 	return &FxRevaluationLineResponse{
 		ID: l.ID, AccountID: l.AccountID,
 		AccountCode: l.AccountCode, AccountName: l.AccountName,
-		CurrencyCode: l.CurrencyCode,
-		FCBalance: l.FCBalance.String(),
+		CurrencyCode:  l.CurrencyCode,
+		FCBalance:     l.FCBalance.String(),
 		OldIRRBalance: l.OldIRRBalance.String(),
-		NewRate: l.NewRate.String(),
+		NewRate:       l.NewRate.String(),
 		NewIRRBalance: l.NewIRRBalance.String(),
-		Difference: l.Difference.String(),
+		Difference:    l.Difference.String(),
 	}
 }
 
 type FxRevaluationResponse struct {
-	ID               uuid.UUID                    `json:"id"`
-	FiscalYearID     uuid.UUID                    `json:"fiscal_year_id"`
-	RevaluationDate  string                       `json:"revaluation_date"`
-	RatesSnapshot    map[string]string            `json:"rates_snapshot"`
-	TotalGain        string                       `json:"total_gain"`
-	TotalLoss        string                       `json:"total_loss"`
-	NetAmount        string                       `json:"net_amount"`
-	JournalEntryID   *uuid.UUID                   `json:"journal_entry_id,omitempty"`
-	Status           string                       `json:"status"`
-	Notes            string                       `json:"notes"`
-	CreatedAt        time.Time                    `json:"created_at"`
-	ExecutedAt       *time.Time                   `json:"executed_at,omitempty"`
-	Lines            []*FxRevaluationLineResponse `json:"lines,omitempty"`
+	ID              uuid.UUID                    `json:"id"`
+	FiscalYearID    uuid.UUID                    `json:"fiscal_year_id"`
+	RevaluationDate string                       `json:"revaluation_date"`
+	RatesSnapshot   map[string]string            `json:"rates_snapshot"`
+	TotalGain       string                       `json:"total_gain"`
+	TotalLoss       string                       `json:"total_loss"`
+	NetAmount       string                       `json:"net_amount"`
+	JournalEntryID  *uuid.UUID                   `json:"journal_entry_id,omitempty"`
+	Status          string                       `json:"status"`
+	Notes           string                       `json:"notes"`
+	CreatedAt       time.Time                    `json:"created_at"`
+	ExecutedAt      *time.Time                   `json:"executed_at,omitempty"`
+	Lines           []*FxRevaluationLineResponse `json:"lines,omitempty"`
 }
 
 func ToFxRevaluationResponse(r *domain.FxRevaluation) *FxRevaluationResponse {
@@ -149,15 +149,15 @@ func ToFxRevaluationResponse(r *domain.FxRevaluation) *FxRevaluationResponse {
 	out := &FxRevaluationResponse{
 		ID: r.ID, FiscalYearID: r.FiscalYearID,
 		RevaluationDate: r.RevaluationDate.Format("2006-01-02"),
-		RatesSnapshot: snap,
-		TotalGain: r.TotalGain.String(),
-		TotalLoss: r.TotalLoss.String(),
-		NetAmount: r.NetAmount.String(),
-		JournalEntryID: r.JournalEntryID,
-		Status: string(r.Status),
-		Notes: r.Notes,
-		CreatedAt: r.CreatedAt,
-		ExecutedAt: r.ExecutedAt,
+		RatesSnapshot:   snap,
+		TotalGain:       r.TotalGain.String(),
+		TotalLoss:       r.TotalLoss.String(),
+		NetAmount:       r.NetAmount.String(),
+		JournalEntryID:  r.JournalEntryID,
+		Status:          string(r.Status),
+		Notes:           r.Notes,
+		CreatedAt:       r.CreatedAt,
+		ExecutedAt:      r.ExecutedAt,
 	}
 	for _, l := range r.Lines {
 		out.Lines = append(out.Lines, ToFxLineResponse(l))

@@ -42,10 +42,22 @@ func BackupToResponse(b *domain.Backup) *BackupResponse {
 		_ = json.Unmarshal(b.TableCounts, &tc)
 		r.TableCounts = tc
 	}
-	if b.EmailSentAt != nil { v := b.EmailSentAt.Format(time.RFC3339); r.EmailSentAt = &v }
-	if b.StartedAt   != nil { v := b.StartedAt.Format(time.RFC3339);   r.StartedAt   = &v }
-	if b.CompletedAt != nil { v := b.CompletedAt.Format(time.RFC3339);  r.CompletedAt = &v }
-	if b.ExpiresAt   != nil { v := b.ExpiresAt.Format(time.RFC3339);    r.ExpiresAt   = &v }
+	if b.EmailSentAt != nil {
+		v := b.EmailSentAt.Format(time.RFC3339)
+		r.EmailSentAt = &v
+	}
+	if b.StartedAt != nil {
+		v := b.StartedAt.Format(time.RFC3339)
+		r.StartedAt = &v
+	}
+	if b.CompletedAt != nil {
+		v := b.CompletedAt.Format(time.RFC3339)
+		r.CompletedAt = &v
+	}
+	if b.ExpiresAt != nil {
+		v := b.ExpiresAt.Format(time.RFC3339)
+		r.ExpiresAt = &v
+	}
 	return r
 }
 
@@ -83,8 +95,14 @@ func ScheduleToResponse(s *domain.Schedule) *ScheduleResponse {
 		RetentionCount: s.RetentionCount, EmailTo: s.EmailTo,
 		RunHour: s.RunHour,
 	}
-	if s.LastRunAt != nil { v := s.LastRunAt.Format(time.RFC3339); r.LastRunAt = &v }
-	if s.NextRunAt != nil { v := s.NextRunAt.Format(time.RFC3339); r.NextRunAt = &v }
+	if s.LastRunAt != nil {
+		v := s.LastRunAt.Format(time.RFC3339)
+		r.LastRunAt = &v
+	}
+	if s.NextRunAt != nil {
+		v := s.NextRunAt.Format(time.RFC3339)
+		r.NextRunAt = &v
+	}
 	return r
 }
 
@@ -100,8 +118,8 @@ type SaveScheduleRequest struct {
 // ── Restore Result ───────────────────────────────────
 
 type RestoreResponse struct {
-	NewTenantID   uuid.UUID      `json:"new_tenant_id"`
-	NewTenantName string         `json:"new_tenant_name"`
+	NewTenantID   uuid.UUID        `json:"new_tenant_id"`
+	NewTenantName string           `json:"new_tenant_name"`
 	TableCounts   map[string]int64 `json:"table_counts"`
-	DurationSec   float64        `json:"duration_sec"`
+	DurationSec   float64          `json:"duration_sec"`
 }

@@ -15,18 +15,18 @@ import (
 )
 
 type Handler struct {
-	listRoles            *usecase.ListRolesUseCase
-	createRole           *usecase.CreateRoleUseCase
-	deleteRole           *usecase.DeleteRoleUseCase
-	updateRole           *usecase.UpdateRoleUseCase
-	getRole              *usecase.GetRoleUseCase
-	assignPerms          *usecase.AssignPermissionsUseCase
-	assignRoles          *usecase.AssignRolesToMemberUseCase
-	getMemberRoles       *usecase.GetMemberRolesUseCase
-	listPermissions      *usecase.ListPermissionsUseCase
-	setMemberPerms       *usecase.SetMemberPermissionsUseCase
-	getEffectivePerms    *usecase.GetEffectivePermissionsUseCase
-	getPermMatrix        *usecase.GetPermissionMatrixUseCase
+	listRoles         *usecase.ListRolesUseCase
+	createRole        *usecase.CreateRoleUseCase
+	deleteRole        *usecase.DeleteRoleUseCase
+	updateRole        *usecase.UpdateRoleUseCase
+	getRole           *usecase.GetRoleUseCase
+	assignPerms       *usecase.AssignPermissionsUseCase
+	assignRoles       *usecase.AssignRolesToMemberUseCase
+	getMemberRoles    *usecase.GetMemberRolesUseCase
+	listPermissions   *usecase.ListPermissionsUseCase
+	setMemberPerms    *usecase.SetMemberPermissionsUseCase
+	getEffectivePerms *usecase.GetEffectivePermissionsUseCase
+	getPermMatrix     *usecase.GetPermissionMatrixUseCase
 }
 
 func NewHandler(
@@ -369,16 +369,16 @@ func (h *Handler) GetPermissionMatrix(w http.ResponseWriter, r *http.Request) {
 		IsSystem bool   `json:"is_system"`
 	}
 	type rowOut struct {
-		TenantMemberID  string    `json:"tenant_member_id"`
-		UserID          string    `json:"user_id"`
-		UserName        string    `json:"user_name"`
-		UserPhone       string    `json:"user_phone"`
-		Email           string    `json:"email"`
-		IsOwner         bool      `json:"is_owner"`
-		Roles           []roleOut `json:"roles"`
-		EffectivePerms  []string  `json:"effective_permissions"`
-		DirectGrants    []string  `json:"direct_grants"`
-		DirectDenies    []string  `json:"direct_denies"`
+		TenantMemberID string    `json:"tenant_member_id"`
+		UserID         string    `json:"user_id"`
+		UserName       string    `json:"user_name"`
+		UserPhone      string    `json:"user_phone"`
+		Email          string    `json:"email"`
+		IsOwner        bool      `json:"is_owner"`
+		Roles          []roleOut `json:"roles"`
+		EffectivePerms []string  `json:"effective_permissions"`
+		DirectGrants   []string  `json:"direct_grants"`
+		DirectDenies   []string  `json:"direct_denies"`
 	}
 	out := make([]rowOut, 0, len(matrix))
 	for _, row := range matrix {

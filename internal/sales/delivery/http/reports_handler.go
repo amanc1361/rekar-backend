@@ -15,18 +15,27 @@ func (h *Handler) SalesByPeriod(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var fyID *uuid.UUID
 	if v := q.Get("fiscal_year_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil { fyID = &id }
+		if id, err := uuid.Parse(v); err == nil {
+			fyID = &id
+		}
 	}
 	var from, to *time.Time
 	if v := q.Get("from"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil { from = &t }
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			from = &t
+		}
 	}
 	if v := q.Get("to"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil { to = &t }
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			to = &t
+		}
 	}
 
 	rows, err := h.reports.SalesByPeriod(r.Context(), tenantID, fyID, from, to)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	type item struct {
 		Period       string `json:"period"`
@@ -55,15 +64,22 @@ func (h *Handler) TopCustomers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var fyID *uuid.UUID
 	if v := q.Get("fiscal_year_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil { fyID = &id }
+		if id, err := uuid.Parse(v); err == nil {
+			fyID = &id
+		}
 	}
 	limit := 20
 	if v := q.Get("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil { limit = n }
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
 	}
 
 	rows, err := h.reports.TopCustomers(r.Context(), tenantID, fyID, limit)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	type item struct {
 		CustomerID   string `json:"customer_id"`
@@ -90,15 +106,22 @@ func (h *Handler) TopProducts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var fyID *uuid.UUID
 	if v := q.Get("fiscal_year_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil { fyID = &id }
+		if id, err := uuid.Parse(v); err == nil {
+			fyID = &id
+		}
 	}
 	limit := 20
 	if v := q.Get("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil { limit = n }
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
 	}
 
 	rows, err := h.reports.TopProducts(r.Context(), tenantID, fyID, limit)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	type item struct {
 		ProductID   string `json:"product_id"`
@@ -121,11 +144,16 @@ func (h *Handler) ReceivablesAging(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	asOf := time.Now()
 	if v := r.URL.Query().Get("as_of"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil { asOf = t }
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			asOf = t
+		}
 	}
 
 	rows, err := h.reports.ReceivablesAging(r.Context(), tenantID, asOf)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	type item struct {
 		CustomerID    string `json:"customer_id"`
@@ -142,7 +170,7 @@ func (h *Handler) ReceivablesAging(w http.ResponseWriter, r *http.Request) {
 	for _, r := range rows {
 		out = append(out, item{
 			CustomerID: r.CustomerID.String(), CustomerCode: r.CustomerCode, CustomerName: r.CustomerName,
-			Current: r.Current.String(),
+			Current:     r.Current.String(),
 			Overdue1_30: r.Overdue1_30.String(), Overdue31_60: r.Overdue31_60.String(),
 			Overdue61_90: r.Overdue61_90.String(), Overdue90Plus: r.Overdue90Plus.String(),
 			Total: r.Total.String(),
@@ -156,15 +184,22 @@ func (h *Handler) SalesSummary(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var fyID *uuid.UUID
 	if v := q.Get("fiscal_year_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil { fyID = &id }
+		if id, err := uuid.Parse(v); err == nil {
+			fyID = &id
+		}
 	}
 	asOf := time.Now()
 	if v := q.Get("as_of"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil { asOf = t }
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			asOf = t
+		}
 	}
 
 	s, err := h.reports.Summary(r.Context(), tenantID, fyID, asOf)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	type out struct {
 		TotalInvoiceCount   int    `json:"total_invoice_count"`
@@ -179,15 +214,15 @@ func (h *Handler) SalesSummary(w http.ResponseWriter, r *http.Request) {
 		ActiveCustomerCount int    `json:"active_customer_count"`
 	}
 	response.OK(w, &out{
-		TotalInvoiceCount: s.TotalInvoiceCount,
-		TotalSales: s.TotalSales.String(),
-		TotalReceivable: s.TotalReceivable.String(),
-		TotalReceived: s.TotalReceived.String(),
-		OverdueAmount: s.OverdueAmount.String(),
-		OverdueCount: s.OverdueCount,
-		TopCustomerName: s.TopCustomerName,
-		TopCustomerAmount: s.TopCustomerAmount.String(),
-		CustomerCount: s.CustomerCount,
+		TotalInvoiceCount:   s.TotalInvoiceCount,
+		TotalSales:          s.TotalSales.String(),
+		TotalReceivable:     s.TotalReceivable.String(),
+		TotalReceived:       s.TotalReceived.String(),
+		OverdueAmount:       s.OverdueAmount.String(),
+		OverdueCount:        s.OverdueCount,
+		TopCustomerName:     s.TopCustomerName,
+		TopCustomerAmount:   s.TopCustomerAmount.String(),
+		CustomerCount:       s.CustomerCount,
 		ActiveCustomerCount: s.ActiveCustomerCount,
 	})
 }

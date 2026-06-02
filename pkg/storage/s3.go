@@ -1,0 +1,193 @@
+// Package storage — S3-compatible implementation
+//
+// با AWS S3، آروان کلاد (Arvan Object Storage)، MinIO، و هر S3-compatible
+// provider دیگری کار می‌کند.
+//
+// تنظیمات نمونه:
+//
+//	AWS S3:
+//	  STORAGE_PROVIDER=s3
+//	  STORAGE_S3_REGION=us-east-1
+//	  STORAGE_S3_BUCKET=rekar-uploads
+//	  STORAGE_S3_ACCESS_KEY=AKIA...
+//	  STORAGE_S3_SECRET_KEY=...
+//	  STORAGE_PUBLIC_URL=https://rekar-uploads.s3.amazonaws.com
+//
+//	آروان کلاد:
+//	  STORAGE_PROVIDER=s3
+//	  STORAGE_S3_ENDPOINT=https://s3.ir-thr-at1.arvanstorage.ir
+//	  STORAGE_S3_REGION=ir-thr-at1
+//	  STORAGE_S3_BUCKET=rekar-uploads
+//	  STORAGE_S3_ACCESS_KEY=...
+//	  STORAGE_S3_SECRET_KEY=...
+//	  STORAGE_S3_FORCE_PATH_STYLE=true
+//	  STORAGE_PUBLIC_URL=https://rekar-uploads.s3.ir-thr-at1.arvanstorage.ir
+//
+//	MinIO (self-hosted):
+//	  STORAGE_PROVIDER=s3
+//	  STORAGE_S3_ENDPOINT=http://minio.local:9000
+//	  STORAGE_S3_REGION=us-east-1
+//	  STORAGE_S3_BUCKET=rekar
+//	  STORAGE_S3_ACCESS_KEY=minioadmin
+//	  STORAGE_S3_SECRET_KEY=minioadmin
+//	  STORAGE_S3_FORCE_PATH_STYLE=true
+//	  STORAGE_PUBLIC_URL=https://cdn.example.com/rekar
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+)
+
+// S3Config — تنظیمات لازم برای S3-compatible storage
+type S3Config struct {
+	// Endpoint — اختیاری. برای AWS S3 خالی بگذارید.
+	// برای MinIO: "http://minio.local:9000"
+	// برای آروان: "https://s3.ir-thr-at1.arvanstorage.ir"
+	Endpoint string
+
+	Region    string // مثل "us-east-1" یا "ir-thr-at1"
+	Bucket    string
+	AccessKey string
+	SecretKey string
+
+	// ForcePathStyle — برای MinIO و آروان: true
+	// برای AWS S3: false (default)
+	ForcePathStyle bool
+
+	// PublicURL — base URL برای دسترسی public.
+	// مثال: "https://cdn.example.com/rekar" یا "https://bucket.s3.region.amazonaws.com"
+	// عکس‌ها در URL = PublicURL + "/" + key قرار می‌گیرند
+	PublicURL string
+}
+
+type s3Storage struct {
+	client    *s3.Client
+	bucket    string
+	publicURL string
+}
+
+// NewS3 — S3-compatible storage می‌سازد
+func NewS3(ctx context.Context, cfg S3Config) (Storage, error) {
+	if cfg.Bucket == "" {
+		return nil, fmt.Errorf("storage: S3 bucket is required")
+	}
+	if cfg.AccessKey == "" || cfg.SecretKey == "" {
+		return nil, fmt.Errorf("storage: S3 credentials are required")
+	}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1" // default
+	}
+
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx,
+		awsconfig.WithRegion(cfg.Region),
+		awsconfig.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
+		),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("storage: load aws config: %w", err)
+	}
+
+	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+		if cfg.Endpoint != "" {
+			o.BaseEndpoint = aws.String(cfg.Endpoint)
+		}
+		// path-style: bucket در URL path (نه subdomain)
+		// لازم برای MinIO و آروان؛ غیرفعال برای AWS S3
+		o.UsePathStyle = cfg.ForcePathStyle
+	})
+
+	return &s3Storage{
+		client:    client,
+		bucket:    cfg.Bucket,
+		publicURL: strings.TrimRight(cfg.PublicURL, "/"),
+	}, nil
+}
+
+func (s *s3Storage) Save(
+	ctx context.Context, prefix string, originalName string, contentType string, reader io.Reader,
+) (string, error) {
+	// extension از filename یا content-type
+	ext := path.Ext(originalName)
+	if ext == "" {
+		switch contentType {
+		case "image/jpeg":
+			ext = ".jpg"
+		case "image/png":
+			ext = ".png"
+		case "image/webp":
+			ext = ".webp"
+		case "image/gif":
+			ext = ".gif"
+		default:
+			ext = ".bin"
+		}
+	}
+
+	// نام unique
+	randBuf := make([]byte, 8)
+	if _, err := rand.Read(randBuf); err != nil {
+		return "", fmt.Errorf("storage: rand: %w", err)
+	}
+	uniqueName := hex.EncodeToString(randBuf) + ext
+
+	// sanitize prefix
+	cleanPrefix := path.Clean(prefix)
+	if strings.HasPrefix(cleanPrefix, "..") || strings.HasPrefix(cleanPrefix, "/") {
+		return "", fmt.Errorf("storage: invalid prefix")
+	}
+
+	key := path.Join(cleanPrefix, uniqueName)
+
+	// upload
+	input := &s3.PutObjectInput{
+		Bucket:      aws.String(s.bucket),
+		Key:         aws.String(key),
+		Body:        reader,
+		ContentType: aws.String(contentType),
+		ACL:         types.ObjectCannedACLPublicRead, // public-read برای CDN
+		// CacheControl — یک سال cache (مناسب برای عکس‌های ثابت)
+		CacheControl: aws.String("public, max-age=31536000, immutable"),
+	}
+
+	if _, err := s.client.PutObject(ctx, input); err != nil {
+		return "", fmt.Errorf("storage: s3 put: %w", err)
+	}
+
+	return key, nil
+}
+
+func (s *s3Storage) Delete(ctx context.Context, key string) error {
+	cleanKey := path.Clean(key)
+	if strings.HasPrefix(cleanKey, "..") || strings.HasPrefix(cleanKey, "/") {
+		return fmt.Errorf("storage: invalid key")
+	}
+
+	input := &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(cleanKey),
+	}
+	if _, err := s.client.DeleteObject(ctx, input); err != nil {
+		return fmt.Errorf("storage: s3 delete: %w", err)
+	}
+	return nil
+}
+
+func (s *s3Storage) URL(key string) string {
+	if key == "" {
+		return ""
+	}
+	return s.publicURL + "/" + strings.TrimLeft(path.Clean(key), "/")
+}

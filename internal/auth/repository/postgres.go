@@ -151,3 +151,24 @@ func (r *postgresUserRepo) queryOne(ctx context.Context, query string, args ...i
 	}
 	return u, nil
 }
+
+// CreateVerified — برای accept invitation flow:
+// کاربر جدید با is_verified=true و phone_verified_at=NOW() می‌سازد.
+// چون token از طریق SMS رسیده، تأیید phone را implicit در نظر می‌گیریم.
+func (r *postgresUserRepo) CreateVerified(ctx context.Context, in *domain.CreateUserInput) (*domain.User, error) {
+	u := &domain.User{}
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO users (phone, email, password_hash, full_name, is_verified, phone_verified_at)
+		VALUES ($1, NULLIF($2,''), $3, $4, true, NOW())
+		RETURNING id, phone, email, password_hash, full_name, avatar_url,
+		          is_active, is_verified, phone_verified_at, last_login_at,
+		          created_at, updated_at`,
+		in.Phone, in.Email, in.PasswordHash, in.FullName,
+	).Scan(&u.ID, &u.Phone, &u.Email, &u.PasswordHash, &u.FullName, &u.AvatarURL,
+		&u.IsActive, &u.IsVerified, &u.PhoneVerifiedAt, &u.LastLoginAt,
+		&u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return u, nil
+}

@@ -108,8 +108,12 @@ func (r *PaymentRepo) UpdateStatus(
 func (r *PaymentRepo) ListByTenant(
 	ctx context.Context, tenantID uuid.UUID, page, perPage int,
 ) ([]*domain.Payment, int64, error) {
-	if page < 1 { page = 1 }
-	if perPage < 1 || perPage > 200 { perPage = 50 }
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 200 {
+		perPage = 50
+	}
 	offset := (page - 1) * perPage
 
 	var total int64
@@ -140,8 +144,12 @@ func (r *PaymentRepo) ListByTenant(
 func (r *PaymentRepo) ListAll(
 	ctx context.Context, status *domain.PaymentStatus, page, perPage int,
 ) ([]*domain.Payment, int64, error) {
-	if page < 1 { page = 1 }
-	if perPage < 1 || perPage > 200 { perPage = 50 }
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 200 {
+		perPage = 50
+	}
 	offset := (page - 1) * perPage
 
 	where := "1=1"
@@ -192,9 +200,15 @@ func scanPayments(rows pgx.Rows, total int64) ([]*domain.Payment, int64, error) 
 		); err != nil {
 			return nil, 0, apperror.Wrap(err, "DB_ERROR", "خطا در scan")
 		}
-		if refID != nil { p.GatewayRefID = *refID }
-		if cardPAN != nil { p.GatewayCardPAN = *cardPAN }
-		if failureReason != nil { p.FailureReason = *failureReason }
+		if refID != nil {
+			p.GatewayRefID = *refID
+		}
+		if cardPAN != nil {
+			p.GatewayCardPAN = *cardPAN
+		}
+		if failureReason != nil {
+			p.FailureReason = *failureReason
+		}
 		out = append(out, p)
 	}
 	return out, total, nil

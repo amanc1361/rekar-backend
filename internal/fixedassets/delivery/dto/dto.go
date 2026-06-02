@@ -20,61 +20,61 @@ func uuidPtrStr(u *uuid.UUID) *string {
 // ── Categories ───────────────────────────────────────────────────
 
 type CreateCategoryRequest struct {
-	Code                        string                    `json:"code"                            validate:"required"`
-	Name                        string                    `json:"name"                            validate:"required"`
-	CostAccountCode             string                    `json:"cost_account_code"`
-	AccumulatedDepAccountCode   string                    `json:"accumulated_dep_account_code"`
-	DepExpenseAccountCode       string                    `json:"dep_expense_account_code"`
-	DefaultUsefulLifeYears      int                       `json:"default_useful_life_years"        validate:"required"`
-	DefaultDepMethod            domain.DepreciationMethod `json:"default_dep_method"`
-	DefaultSalvagePercent       decimal.Decimal           `json:"default_salvage_percent"`
-	IsActive                    bool                      `json:"is_active"`
-	Notes                       string                    `json:"notes"`
+	Code                      string                    `json:"code"                            validate:"required"`
+	Name                      string                    `json:"name"                            validate:"required"`
+	CostAccountCode           string                    `json:"cost_account_code"`
+	AccumulatedDepAccountCode string                    `json:"accumulated_dep_account_code"`
+	DepExpenseAccountCode     string                    `json:"dep_expense_account_code"`
+	DefaultUsefulLifeYears    int                       `json:"default_useful_life_years"        validate:"required"`
+	DefaultDepMethod          domain.DepreciationMethod `json:"default_dep_method"`
+	DefaultSalvagePercent     decimal.Decimal           `json:"default_salvage_percent"`
+	IsActive                  bool                      `json:"is_active"`
+	Notes                     string                    `json:"notes"`
 }
 
 type UpdateCategoryRequest struct {
-	Name                        string                    `json:"name"                            validate:"required"`
-	CostAccountCode             string                    `json:"cost_account_code"`
-	AccumulatedDepAccountCode   string                    `json:"accumulated_dep_account_code"`
-	DepExpenseAccountCode       string                    `json:"dep_expense_account_code"`
-	DefaultUsefulLifeYears      int                       `json:"default_useful_life_years"        validate:"required"`
-	DefaultDepMethod            domain.DepreciationMethod `json:"default_dep_method"`
-	DefaultSalvagePercent       decimal.Decimal           `json:"default_salvage_percent"`
-	IsActive                    bool                      `json:"is_active"`
-	Notes                       string                    `json:"notes"`
+	Name                      string                    `json:"name"                            validate:"required"`
+	CostAccountCode           string                    `json:"cost_account_code"`
+	AccumulatedDepAccountCode string                    `json:"accumulated_dep_account_code"`
+	DepExpenseAccountCode     string                    `json:"dep_expense_account_code"`
+	DefaultUsefulLifeYears    int                       `json:"default_useful_life_years"        validate:"required"`
+	DefaultDepMethod          domain.DepreciationMethod `json:"default_dep_method"`
+	DefaultSalvagePercent     decimal.Decimal           `json:"default_salvage_percent"`
+	IsActive                  bool                      `json:"is_active"`
+	Notes                     string                    `json:"notes"`
 }
 
 type CategoryResponse struct {
-	ID                          string          `json:"id"`
-	Code                        string          `json:"code"`
-	Name                        string          `json:"name"`
-	CostAccountCode             string          `json:"cost_account_code"`
-	AccumulatedDepAccountCode   string          `json:"accumulated_dep_account_code"`
-	DepExpenseAccountCode       string          `json:"dep_expense_account_code"`
-	DefaultUsefulLifeYears      int             `json:"default_useful_life_years"`
-	DefaultDepMethod            string          `json:"default_dep_method"`
-	DefaultSalvagePercent       decimal.Decimal `json:"default_salvage_percent"`
-	IsActive                    bool            `json:"is_active"`
-	Notes                       string          `json:"notes"`
-	AssetCount                  int             `json:"asset_count"`
-	CreatedAt                   string          `json:"created_at"`
+	ID                        string          `json:"id"`
+	Code                      string          `json:"code"`
+	Name                      string          `json:"name"`
+	CostAccountCode           string          `json:"cost_account_code"`
+	AccumulatedDepAccountCode string          `json:"accumulated_dep_account_code"`
+	DepExpenseAccountCode     string          `json:"dep_expense_account_code"`
+	DefaultUsefulLifeYears    int             `json:"default_useful_life_years"`
+	DefaultDepMethod          string          `json:"default_dep_method"`
+	DefaultSalvagePercent     decimal.Decimal `json:"default_salvage_percent"`
+	IsActive                  bool            `json:"is_active"`
+	Notes                     string          `json:"notes"`
+	AssetCount                int             `json:"asset_count"`
+	CreatedAt                 string          `json:"created_at"`
 }
 
 func ToCategoryResponse(c *domain.AssetCategory) CategoryResponse {
 	return CategoryResponse{
-		ID:                          c.ID.String(),
-		Code:                        c.Code,
-		Name:                        c.Name,
-		CostAccountCode:             c.CostAccountCode,
-		AccumulatedDepAccountCode:   c.AccumulatedDepAccountCode,
-		DepExpenseAccountCode:       c.DepExpenseAccountCode,
-		DefaultUsefulLifeYears:      c.DefaultUsefulLifeYears,
-		DefaultDepMethod:            string(c.DefaultDepMethod),
-		DefaultSalvagePercent:       c.DefaultSalvagePercent,
-		IsActive:                    c.IsActive,
-		Notes:                       c.Notes,
-		AssetCount:                  c.AssetCount,
-		CreatedAt:                   c.CreatedAt.Format(time.RFC3339),
+		ID:                        c.ID.String(),
+		Code:                      c.Code,
+		Name:                      c.Name,
+		CostAccountCode:           c.CostAccountCode,
+		AccumulatedDepAccountCode: c.AccumulatedDepAccountCode,
+		DepExpenseAccountCode:     c.DepExpenseAccountCode,
+		DefaultUsefulLifeYears:    c.DefaultUsefulLifeYears,
+		DefaultDepMethod:          string(c.DefaultDepMethod),
+		DefaultSalvagePercent:     c.DefaultSalvagePercent,
+		IsActive:                  c.IsActive,
+		Notes:                     c.Notes,
+		AssetCount:                c.AssetCount,
+		CreatedAt:                 c.CreatedAt.Format(time.RFC3339),
 	}
 }
 
@@ -111,33 +111,33 @@ type ChangeStatusRequest struct {
 }
 
 type AssetResponse struct {
-	ID                       string          `json:"id"`
-	CategoryID               string          `json:"category_id"`
-	CategoryName             string          `json:"category_name"`
-	CategoryCode             string          `json:"category_code"`
-	AssetNo                  string          `json:"asset_no"`
-	Name                     string          `json:"name"`
-	Description              string          `json:"description"`
-	SerialNo                 string          `json:"serial_no"`
-	PurchaseDate             string          `json:"purchase_date"`
-	InServiceDate            string          `json:"in_service_date"`
-	AcquisitionCost          decimal.Decimal `json:"acquisition_cost"`
-	SalvageValue             decimal.Decimal `json:"salvage_value"`
-	DepreciationMethod       string          `json:"depreciation_method"`
-	UsefulLifeMonths         int             `json:"useful_life_months"`
-	DecliningRate            decimal.Decimal `json:"declining_rate"`
-	TotalUnits               decimal.Decimal `json:"total_units"`
-	UnitsProducedToDate      decimal.Decimal `json:"units_produced_to_date"`
-	Status                   string          `json:"status"`
-	Location                 string          `json:"location"`
-	CustodianEmployeeID      *string         `json:"custodian_employee_id"`
-	CustodianEmployeeName    string          `json:"custodian_employee_name"`
-	AccumulatedDepreciation  decimal.Decimal `json:"accumulated_depreciation"`
-	BookValue                decimal.Decimal `json:"book_value"`
-	LastDepreciatedDate      *string         `json:"last_depreciated_date"`
-	DisposalDate             *string         `json:"disposal_date"`
-	DisposalAmount           decimal.Decimal `json:"disposal_amount"`
-	CreatedAt                string          `json:"created_at"`
+	ID                      string          `json:"id"`
+	CategoryID              string          `json:"category_id"`
+	CategoryName            string          `json:"category_name"`
+	CategoryCode            string          `json:"category_code"`
+	AssetNo                 string          `json:"asset_no"`
+	Name                    string          `json:"name"`
+	Description             string          `json:"description"`
+	SerialNo                string          `json:"serial_no"`
+	PurchaseDate            string          `json:"purchase_date"`
+	InServiceDate           string          `json:"in_service_date"`
+	AcquisitionCost         decimal.Decimal `json:"acquisition_cost"`
+	SalvageValue            decimal.Decimal `json:"salvage_value"`
+	DepreciationMethod      string          `json:"depreciation_method"`
+	UsefulLifeMonths        int             `json:"useful_life_months"`
+	DecliningRate           decimal.Decimal `json:"declining_rate"`
+	TotalUnits              decimal.Decimal `json:"total_units"`
+	UnitsProducedToDate     decimal.Decimal `json:"units_produced_to_date"`
+	Status                  string          `json:"status"`
+	Location                string          `json:"location"`
+	CustodianEmployeeID     *string         `json:"custodian_employee_id"`
+	CustodianEmployeeName   string          `json:"custodian_employee_name"`
+	AccumulatedDepreciation decimal.Decimal `json:"accumulated_depreciation"`
+	BookValue               decimal.Decimal `json:"book_value"`
+	LastDepreciatedDate     *string         `json:"last_depreciated_date"`
+	DisposalDate            *string         `json:"disposal_date"`
+	DisposalAmount          decimal.Decimal `json:"disposal_amount"`
+	CreatedAt               string          `json:"created_at"`
 }
 
 func ToAssetResponse(a *domain.Asset) AssetResponse {
@@ -266,11 +266,11 @@ func ToDepLineResponse(l *domain.DepreciationLine) DepLineResponse {
 // ── Batch Calculate response ─────────────────────────────────────
 
 type BatchCalcResponse struct {
-	PeriodID    string          `json:"period_id"`
-	Calculated  int             `json:"calculated"`
-	Skipped     int             `json:"skipped"`
-	TotalDep    decimal.Decimal `json:"total_dep"`
-	Errors      []string        `json:"errors"`
+	PeriodID   string          `json:"period_id"`
+	Calculated int             `json:"calculated"`
+	Skipped    int             `json:"skipped"`
+	TotalDep   decimal.Decimal `json:"total_dep"`
+	Errors     []string        `json:"errors"`
 }
 
 // ── Schedule ──────────────────────────────────────────────────────
@@ -291,12 +291,12 @@ type AssetScheduleDTO struct {
 // ── Disposal ─────────────────────────────────────────────────────
 
 type CreateDisposalRequest struct {
-	AssetID      uuid.UUID            `json:"asset_id"      validate:"required"`
-	DisposalType domain.DisposalType  `json:"disposal_type" validate:"required"`
-	DisposalDate time.Time            `json:"disposal_date" validate:"required"`
-	SaleAmount   decimal.Decimal      `json:"sale_amount"`
-	BuyerName    string               `json:"buyer_name"`
-	Reason       string               `json:"reason"`
+	AssetID      uuid.UUID           `json:"asset_id"      validate:"required"`
+	DisposalType domain.DisposalType `json:"disposal_type" validate:"required"`
+	DisposalDate time.Time           `json:"disposal_date" validate:"required"`
+	SaleAmount   decimal.Decimal     `json:"sale_amount"`
+	BuyerName    string              `json:"buyer_name"`
+	Reason       string              `json:"reason"`
 }
 
 type DisposalResponse struct {
@@ -344,15 +344,15 @@ func ToDisposalResponse(d *domain.Disposal) DisposalResponse {
 // ── Maintenance ──────────────────────────────────────────────────
 
 type CreateMaintenanceRequest struct {
-	AssetID         uuid.UUID                `json:"asset_id"          validate:"required"`
-	MaintenanceType domain.MaintenanceType   `json:"maintenance_type"`
-	MaintenanceDate time.Time                `json:"maintenance_date"  validate:"required"`
-	Description     string                   `json:"description"       validate:"required"`
-	Cost            decimal.Decimal          `json:"cost"`
-	Vendor          string                   `json:"vendor"`
-	Capitalize      bool                     `json:"capitalize"`
-	PerformedBy     *uuid.UUID               `json:"performed_by"`
-	Notes           string                   `json:"notes"`
+	AssetID         uuid.UUID              `json:"asset_id"          validate:"required"`
+	MaintenanceType domain.MaintenanceType `json:"maintenance_type"`
+	MaintenanceDate time.Time              `json:"maintenance_date"  validate:"required"`
+	Description     string                 `json:"description"       validate:"required"`
+	Cost            decimal.Decimal        `json:"cost"`
+	Vendor          string                 `json:"vendor"`
+	Capitalize      bool                   `json:"capitalize"`
+	PerformedBy     *uuid.UUID             `json:"performed_by"`
+	Notes           string                 `json:"notes"`
 }
 
 type MaintenanceResponse struct {

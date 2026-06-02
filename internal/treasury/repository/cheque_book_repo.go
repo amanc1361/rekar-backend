@@ -41,7 +41,12 @@ func (r *chequeBookRepo) Create(ctx context.Context, in *domain.CreateChequeBook
 		VALUES ($1,$2,$3,$4,$5,$6,$7)
 		RETURNING `+chequeBookCols,
 		in.TenantID, in.BankAccountID, in.SeriesNumber, in.StartNumber, in.EndNumber, in.ReceivedDate,
-		func() interface{} { if in.Notes == "" { return nil }; return in.Notes }(),
+		func() interface{} {
+			if in.Notes == "" {
+				return nil
+			}
+			return in.Notes
+		}(),
 	)
 	b, err := r.scan(row)
 	if err != nil {

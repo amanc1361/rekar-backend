@@ -11,14 +11,14 @@ import (
 // ── Project DTOs ─────────────────────────────────────────────────
 
 type ProjectResponse struct {
-	ID              uuid.UUID  `json:"id"`
-	Code            string     `json:"code"`
-	Name            string     `json:"name"`
-	Description     string     `json:"description"`
-	IsActive        bool       `json:"is_active"`
-	ParentID        *uuid.UUID `json:"parent_id"`
-	Level           int        `json:"level"`
-	Path            string     `json:"path"`
+	ID          uuid.UUID  `json:"id"`
+	Code        string     `json:"code"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	IsActive    bool       `json:"is_active"`
+	ParentID    *uuid.UUID `json:"parent_id"`
+	Level       int        `json:"level"`
+	Path        string     `json:"path"`
 	// Project specifics
 	StartDate       *string    `json:"start_date,omitempty"`
 	EndDate         *string    `json:"end_date,omitempty"`
@@ -70,18 +70,18 @@ func ToProjectResponse(p *domain.Project) *ProjectResponse {
 }
 
 type CreateProjectRequest struct {
-	Code            string     `json:"code"`
-	Name            string     `json:"name"`
-	Description     string     `json:"description"`
-	ParentID        *uuid.UUID `json:"parent_id"`
-	StartDate       *string    `json:"start_date,omitempty"`
-	EndDate         *string    `json:"end_date,omitempty"`
-	Status          string     `json:"status"`
-	BudgetAmount    string     `json:"budget_amount"`
-	ContractAmount  string     `json:"contract_amount"`
-	ManagerUserID   *uuid.UUID `json:"manager_user_id"`
-	CustomerSubID   *uuid.UUID `json:"customer_sub_id"`
-	Notes           string     `json:"notes"`
+	Code           string     `json:"code"`
+	Name           string     `json:"name"`
+	Description    string     `json:"description"`
+	ParentID       *uuid.UUID `json:"parent_id"`
+	StartDate      *string    `json:"start_date,omitempty"`
+	EndDate        *string    `json:"end_date,omitempty"`
+	Status         string     `json:"status"`
+	BudgetAmount   string     `json:"budget_amount"`
+	ContractAmount string     `json:"contract_amount"`
+	ManagerUserID  *uuid.UUID `json:"manager_user_id"`
+	CustomerSubID  *uuid.UUID `json:"customer_sub_id"`
+	Notes          string     `json:"notes"`
 }
 
 func (r *CreateProjectRequest) ToDomain(tenantID uuid.UUID) (*domain.CreateProjectInput, error) {
@@ -124,26 +124,26 @@ func (r *CreateProjectRequest) ToDomain(tenantID uuid.UUID) (*domain.CreateProje
 }
 
 type UpdateProjectRequest struct {
-	Name             string     `json:"name"`
-	Description      string     `json:"description"`
-	ParentID         *uuid.UUID `json:"parent_id"`
-	StartDate        *string    `json:"start_date,omitempty"`
-	EndDate          *string    `json:"end_date,omitempty"`
-	ActualEndDate    *string    `json:"actual_end_date,omitempty"`
-	Status           string     `json:"status"`
-	BudgetAmount     string     `json:"budget_amount"`
-	ContractAmount   string     `json:"contract_amount"`
-	ManagerUserID    *uuid.UUID `json:"manager_user_id"`
-	CustomerSubID    *uuid.UUID `json:"customer_sub_id"`
-	ProgressPercent  int        `json:"progress_percent"`
-	Notes            string     `json:"notes"`
-	IsActive         bool       `json:"is_active"`
+	Name            string     `json:"name"`
+	Description     string     `json:"description"`
+	ParentID        *uuid.UUID `json:"parent_id"`
+	StartDate       *string    `json:"start_date,omitempty"`
+	EndDate         *string    `json:"end_date,omitempty"`
+	ActualEndDate   *string    `json:"actual_end_date,omitempty"`
+	Status          string     `json:"status"`
+	BudgetAmount    string     `json:"budget_amount"`
+	ContractAmount  string     `json:"contract_amount"`
+	ManagerUserID   *uuid.UUID `json:"manager_user_id"`
+	CustomerSubID   *uuid.UUID `json:"customer_sub_id"`
+	ProgressPercent int        `json:"progress_percent"`
+	Notes           string     `json:"notes"`
+	IsActive        bool       `json:"is_active"`
 }
 
 func (r *UpdateProjectRequest) ToDomain() *domain.UpdateProjectInput {
 	in := &domain.UpdateProjectInput{
 		Name: r.Name, Description: r.Description, ParentID: r.ParentID,
-		Status: domain.ProjectStatus(r.Status),
+		Status:        domain.ProjectStatus(r.Status),
 		ManagerUserID: r.ManagerUserID, CustomerSubID: r.CustomerSubID,
 		ProgressPercent: r.ProgressPercent, Notes: r.Notes, IsActive: r.IsActive,
 	}
@@ -161,15 +161,21 @@ func (r *UpdateProjectRequest) ToDomain() *domain.UpdateProjectInput {
 	}
 	if r.StartDate != nil && *r.StartDate != "" {
 		t, err := time.Parse("2006-01-02", *r.StartDate)
-		if err == nil { in.StartDate = &t }
+		if err == nil {
+			in.StartDate = &t
+		}
 	}
 	if r.EndDate != nil && *r.EndDate != "" {
 		t, err := time.Parse("2006-01-02", *r.EndDate)
-		if err == nil { in.EndDate = &t }
+		if err == nil {
+			in.EndDate = &t
+		}
 	}
 	if r.ActualEndDate != nil && *r.ActualEndDate != "" {
 		t, err := time.Parse("2006-01-02", *r.ActualEndDate)
-		if err == nil { in.ActualEndDate = &t }
+		if err == nil {
+			in.ActualEndDate = &t
+		}
 	}
 	return in
 }
@@ -229,13 +235,15 @@ type CreateCostCenterRequest struct {
 func (r *CreateCostCenterRequest) ToDomain(tenantID uuid.UUID) *domain.CreateCostCenterInput {
 	in := &domain.CreateCostCenterInput{
 		TenantID: tenantID, Code: r.Code, Name: r.Name, Description: r.Description,
-		ParentID: r.ParentID,
-		CenterType: domain.CostCenterType(r.CenterType),
+		ParentID:      r.ParentID,
+		CenterType:    domain.CostCenterType(r.CenterType),
 		ManagerUserID: r.ManagerUserID, Address: r.Address, Notes: r.Notes,
 	}
 	if r.AnnualBudget != "" {
 		b, err := decimal.NewFromString(r.AnnualBudget)
-		if err == nil { in.AnnualBudget = b }
+		if err == nil {
+			in.AnnualBudget = b
+		}
 	}
 	return in
 }
@@ -255,13 +263,15 @@ type UpdateCostCenterRequest struct {
 func (r *UpdateCostCenterRequest) ToDomain() *domain.UpdateCostCenterInput {
 	in := &domain.UpdateCostCenterInput{
 		Name: r.Name, Description: r.Description, ParentID: r.ParentID,
-		CenterType: domain.CostCenterType(r.CenterType),
+		CenterType:    domain.CostCenterType(r.CenterType),
 		ManagerUserID: r.ManagerUserID, Address: r.Address, Notes: r.Notes,
 		IsActive: r.IsActive,
 	}
 	if r.AnnualBudget != "" {
 		b, err := decimal.NewFromString(r.AnnualBudget)
-		if err == nil { in.AnnualBudget = b }
+		if err == nil {
+			in.AnnualBudget = b
+		}
 	}
 	return in
 }

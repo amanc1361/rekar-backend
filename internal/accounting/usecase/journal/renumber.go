@@ -137,13 +137,13 @@ func itoa(n int) string {
 // CompactNumbersUseCase فشرده‌سازی شماره‌گذاری — فقط برای drafts
 //
 // منطق:
-//   1. لیست همه شماره‌های موجود را می‌گیرد
-//   2. اگر گپ ندارد، نیازی به کار نیست
-//   3. ابتدا یک trial: شناسایی آن سندهایی که می‌توان renumber کرد (فقط drafts)
-//   4. سپس در transaction:
-//      - برای هر draft، شماره جدید (بدون گپ) را تخصیص می‌دهد
-//      - شماره‌های temp/final ثابت می‌مانند
-//      - sequence را به مقدار جدید تنظیم می‌کند
+//  1. لیست همه شماره‌های موجود را می‌گیرد
+//  2. اگر گپ ندارد، نیازی به کار نیست
+//  3. ابتدا یک trial: شناسایی آن سندهایی که می‌توان renumber کرد (فقط drafts)
+//  4. سپس در transaction:
+//     - برای هر draft، شماره جدید (بدون گپ) را تخصیص می‌دهد
+//     - شماره‌های temp/final ثابت می‌مانند
+//     - sequence را به مقدار جدید تنظیم می‌کند
 //
 // نتیجه: گپ‌ها فقط در محل drafts برداشته می‌شوند. اگر بین temp/finalها گپ
 // باشد، نمی‌توان آن را برداشت (چون شماره‌شان قفل است).
@@ -164,18 +164,18 @@ func NewCompactNumbersUseCase(
 }
 
 type CompactResult struct {
-	Renumbered     int          `json:"renumbered"`      // تعداد سندهای renumber‌شده
-	SkippedLocked  int          `json:"skipped_locked"`  // تعداد skip به دلیل final/temp
-	GapsRemoved    int          `json:"gaps_removed"`    // تعداد گپ‌های برطرف‌شده
-	NewSeqValue    int          `json:"new_seq_value"`   // مقدار جدید sequence
-	Changes        []RenumberOp `json:"changes"`         // لیست تغییرات
+	Renumbered    int          `json:"renumbered"`     // تعداد سندهای renumber‌شده
+	SkippedLocked int          `json:"skipped_locked"` // تعداد skip به دلیل final/temp
+	GapsRemoved   int          `json:"gaps_removed"`   // تعداد گپ‌های برطرف‌شده
+	NewSeqValue   int          `json:"new_seq_value"`  // مقدار جدید sequence
+	Changes       []RenumberOp `json:"changes"`        // لیست تغییرات
 }
 
 type RenumberOp struct {
-	EntryID    uuid.UUID `json:"entry_id"`
-	OldNumber  int       `json:"old_number"`
-	NewNumber  int       `json:"new_number"`
-	EntryDate  string    `json:"entry_date,omitempty"`
+	EntryID   uuid.UUID `json:"entry_id"`
+	OldNumber int       `json:"old_number"`
+	NewNumber int       `json:"new_number"`
+	EntryDate string    `json:"entry_date,omitempty"`
 }
 
 func (uc *CompactNumbersUseCase) Execute(

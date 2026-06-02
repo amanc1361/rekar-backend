@@ -7,13 +7,13 @@ import (
 func ToSupplierResponse(s *domain.Supplier) *SupplierResponse {
 	r := &SupplierResponse{
 		ID: s.ID.String(), Code: s.Code, Name: s.Name,
-		SupplierType:     string(s.SupplierType),
-		Phone:            s.Phone, Email: s.Email, Address: s.Address,
-		PostalCode:       s.PostalCode, City: s.City,
-		NationalID:       s.NationalID, TaxID: s.TaxID, EconomicCode: s.EconomicCode,
+		SupplierType: string(s.SupplierType),
+		Phone:        s.Phone, Email: s.Email, Address: s.Address,
+		PostalCode: s.PostalCode, City: s.City,
+		NationalID: s.NationalID, TaxID: s.TaxID, EconomicCode: s.EconomicCode,
 		PaymentTermsDays: s.PaymentTermsDays,
 		IsActive:         s.IsActive, Notes: s.Notes,
-		CreatedAt:        s.CreatedAt, UpdatedAt: s.UpdatedAt,
+		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
 	if s.PayableAccountID != nil {
 		v := s.PayableAccountID.String()
@@ -29,13 +29,13 @@ func ToSupplierResponse(s *domain.Supplier) *SupplierResponse {
 func ToPurchaseDocResponse(d *domain.PurchaseDocument) *PurchaseDocResponse {
 	r := &PurchaseDocResponse{
 		ID: d.ID.String(), TenantID: d.TenantID.String(),
-		FiscalYearID:       d.FiscalYearID.String(),
-		DocumentType:       string(d.DocumentType),
-		DocumentNumber:     d.DocumentNumber,
-		Status:             string(d.Status),
-		DocumentDate:       d.DocumentDate.Format("2006-01-02"),
-		SupplierID:         d.SupplierID.String(),
-		Reference:          d.Reference, Description: d.Description,
+		FiscalYearID:   d.FiscalYearID.String(),
+		DocumentType:   string(d.DocumentType),
+		DocumentNumber: d.DocumentNumber,
+		Status:         string(d.Status),
+		DocumentDate:   d.DocumentDate.Format("2006-01-02"),
+		SupplierID:     d.SupplierID.String(),
+		Reference:      d.Reference, Description: d.Description,
 		Subtotal:           d.Subtotal.String(),
 		DiscountAmount:     d.DiscountAmount.String(),
 		OverallDiscount:    d.OverallDiscount.String(),
@@ -100,13 +100,13 @@ func ToPurchaseDocResponse(d *domain.PurchaseDocument) *PurchaseDocResponse {
 func ToPurchasePaymentResponse(p *domain.PurchasePayment) *PurchasePaymentResponse {
 	r := &PurchasePaymentResponse{
 		ID: p.ID.String(), PaymentNumber: p.PaymentNumber,
-		PaymentDate:   p.PaymentDate.Format("2006-01-02"),
-		SupplierID:    p.SupplierID.String(),
-		Method:        string(p.Method),
-		Amount:        p.Amount.String(),
-		Reference:     p.Reference, Description: p.Description,
-		IsVoided:      p.IsVoided,
-		VoidedAt:      p.VoidedAt, VoidReason: p.VoidReason,
+		PaymentDate: p.PaymentDate.Format("2006-01-02"),
+		SupplierID:  p.SupplierID.String(),
+		Method:      string(p.Method),
+		Amount:      p.Amount.String(),
+		Reference:   p.Reference, Description: p.Description,
+		IsVoided: p.IsVoided,
+		VoidedAt: p.VoidedAt, VoidReason: p.VoidReason,
 		CreatedAt: p.CreatedAt,
 	}
 	if p.PurchaseDocumentID != nil {

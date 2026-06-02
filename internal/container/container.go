@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,9 +17,40 @@ import (
 	authrepo "github.com/saas-accounting/backend/internal/auth/repository"
 	authusecase "github.com/saas-accounting/backend/internal/auth/usecase"
 
+	agentshttp "github.com/saas-accounting/backend/internal/agents/delivery/http"
+	agentsrepo "github.com/saas-accounting/backend/internal/agents/repository"
+	agentuc "github.com/saas-accounting/backend/internal/agents/usecase/agent"
+	attributionuc "github.com/saas-accounting/backend/internal/agents/usecase/attribution"
+	commissionuc "github.com/saas-accounting/backend/internal/agents/usecase/commission"
+	visituc "github.com/saas-accounting/backend/internal/agents/usecase/visit"
+
+	// Phase 4: Visitor Portal
+	notifhttp "github.com/saas-accounting/backend/internal/notification/delivery/http"
+	notifrepo "github.com/saas-accounting/backend/internal/notification/repository"
+	notifscheduler "github.com/saas-accounting/backend/internal/notification/scheduler"
+	notifcrud "github.com/saas-accounting/backend/internal/notification/usecase/crud"
+	notifengine "github.com/saas-accounting/backend/internal/notification/usecase/engine"
+	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
+	posrepo "github.com/saas-accounting/backend/internal/pos/repository"
+	posdevice "github.com/saas-accounting/backend/internal/pos/usecase/device"
+	possettlement "github.com/saas-accounting/backend/internal/pos/usecase/settlement"
+	postransaction "github.com/saas-accounting/backend/internal/pos/usecase/transaction"
+	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
+	pricingrepo "github.com/saas-accounting/backend/internal/pricing/repository"
+	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
+	pricinglist "github.com/saas-accounting/backend/internal/pricing/usecase/pricelist"
 	rbachttp "github.com/saas-accounting/backend/internal/rbac/delivery/http"
 	rbacrepo "github.com/saas-accounting/backend/internal/rbac/repository"
 	rbacusecase "github.com/saas-accounting/backend/internal/rbac/usecase"
+	visitorauthhttp "github.com/saas-accounting/backend/internal/visitor_auth/delivery/http"
+	visitorauthrepo "github.com/saas-accounting/backend/internal/visitor_auth/repository"
+	credentialuc "github.com/saas-accounting/backend/internal/visitor_auth/usecase/credential"
+	sessionuc "github.com/saas-accounting/backend/internal/visitor_auth/usecase/session"
+	visitorportalhttp "github.com/saas-accounting/backend/internal/visitor_portal/delivery/http"
+	"github.com/saas-accounting/backend/pkg/storage"
+	"github.com/saas-accounting/backend/pkg/visitorjwt"
+
+	"github.com/saas-accounting/backend/internal/container/adapter"
 
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	tenanthttp "github.com/saas-accounting/backend/internal/tenant/delivery/http"
@@ -31,23 +63,26 @@ import (
 	jwtpkg "github.com/saas-accounting/backend/pkg/jwt"
 	"github.com/saas-accounting/backend/pkg/sms"
 
+	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
-	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
+	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
+	accountingbank "github.com/saas-accounting/backend/internal/accounting/usecase/bank"
+	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	accountingcoa "github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
+	accountingcheque "github.com/saas-accounting/backend/internal/accounting/usecase/cheque"
 	accountingclosing "github.com/saas-accounting/backend/internal/accounting/usecase/closing"
+	accountingcostcenter "github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
+	accountingcurrency "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
+	accountingdashboard "github.com/saas-accounting/backend/internal/accounting/usecase/dashboard"
 	accountingfy "github.com/saas-accounting/backend/internal/accounting/usecase/fiscal_year"
 	accountingsubs "github.com/saas-accounting/backend/internal/accounting/usecase/floating_subs"
+	accountingfx "github.com/saas-accounting/backend/internal/accounting/usecase/fx"
 	accountingjournal "github.com/saas-accounting/backend/internal/accounting/usecase/journal"
+	accountingproject "github.com/saas-accounting/backend/internal/accounting/usecase/project"
 	accountingrecurring "github.com/saas-accounting/backend/internal/accounting/usecase/recurring"
 	accountingreports "github.com/saas-accounting/backend/internal/accounting/usecase/reports"
-	accountingproject "github.com/saas-accounting/backend/internal/accounting/usecase/project"
-	accountingcostcenter "github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
-	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
-	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
-	accountingcurrency "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
-	accountingfx "github.com/saas-accounting/backend/internal/accounting/usecase/fx"
 
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 
@@ -74,14 +109,15 @@ import (
 	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
-	subdelivery "github.com/saas-accounting/backend/internal/subscription/delivery/http"
 	backupdelivery "github.com/saas-accounting/backend/internal/backup/delivery/http"
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
-	platformadminhttp "github.com/saas-accounting/backend/internal/platformadmin/delivery/http"
-	platformadminrepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
-	platformadminuc "github.com/saas-accounting/backend/internal/platformadmin/usecase"
+	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
+	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
+	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
+	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
+	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
 	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
@@ -91,11 +127,10 @@ import (
 	payuc "github.com/saas-accounting/backend/internal/payroll/usecase"
 	payposting "github.com/saas-accounting/backend/internal/payroll/usecase/posting"
 	payreports "github.com/saas-accounting/backend/internal/payroll/usecase/reports"
-	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
-	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
-	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
-	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
-	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
+	platformadminhttp "github.com/saas-accounting/backend/internal/platformadmin/delivery/http"
+	platformadminrepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
+	platformadminuc "github.com/saas-accounting/backend/internal/platformadmin/usecase"
+	subdelivery "github.com/saas-accounting/backend/internal/subscription/delivery/http"
 	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
 	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
 	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
@@ -126,21 +161,34 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler         *authhttp.Handler
-	AccountingHandler   *accountinghttp.Handler
-	InventoryHandler    *inventoryhttp.Handler
-	SalesHandler        *saleshttp.Handler
-	PurchasesHandler    *purchaseshttp.Handler
-	TreasuryHandler     *treasurydelivery.Handler
-	MoadianHandler      *moadiandelivery.Handler
-	SubscriptionHandler *subdelivery.Handler
-	BackupHandler       *backupdelivery.Handler
+	AuthHandler          *authhttp.Handler
+	AccountingHandler    *accountinghttp.Handler
+	InventoryHandler     *inventoryhttp.Handler
+	SalesHandler         *saleshttp.Handler
+	PurchasesHandler     *purchaseshttp.Handler
+	TreasuryHandler      *treasurydelivery.Handler
+	MoadianHandler       *moadiandelivery.Handler
+	SubscriptionHandler  *subdelivery.Handler
+	BackupHandler        *backupdelivery.Handler
 	PlatformAdminHandler *platformadminhttp.Handler
 	ManufacturingHandler *mfghttp.Handler
 	PayrollHandler       *payhttp.Handler
 	FixedAssetsHandler   *fahttp.Handler
-	TenantHandler       *tenanthttp.Handler
-	RBACHandler         *rbachttp.Handler
+	TenantHandler        *tenanthttp.Handler
+	RBACHandler          *rbachttp.Handler
+
+	NotificationHandler   *notifhttp.Handler
+	NotificationScheduler *notifscheduler.Scheduler
+
+	POSHandler *poshttp.Handler
+
+	PricingHandler *pricinghttp.Handler
+	AgentsHandler  *agentshttp.Handler
+
+	// Phase 4: Visitor Portal
+	VisitorAuthHandler   *visitorauthhttp.Handler
+	VisitorPortalHandler *visitorportalhttp.Handler
+	VisitorMW            func(http.Handler) http.Handler
 
 	AuthMW         func(http.Handler) http.Handler
 	TenantMW       func(http.Handler) http.Handler
@@ -148,6 +196,9 @@ type Container struct {
 	SubscriptionMW func(http.Handler) http.Handler
 
 	HealthHandler http.HandlerFunc
+
+	// Phase 4.2: file storage برای serve static files
+	fileStorage storage.Storage
 }
 
 func Build(cfg *config.Config) (*Container, error) {
@@ -177,26 +228,11 @@ func Build(cfg *config.Config) (*Container, error) {
 		HourlyLimit:    cfg.OTP.HourlyLimit,
 	}
 
-	// ── Auth ──────────────────────────────────────────────────────
+	// ── Auth (بدون AuthHandler — موقت — بعد از tenant repos ساخته می‌شود) ──
 	userRepo := authrepo.NewPostgresUserRepo(db)
 	tokenStore := authrepo.NewRedisTokenStore(rdb)
 	otpStore := authrepo.NewRedisOTPStore(rdb)
 	resetStore := authrepo.NewRedisPasswordResetStore(rdb)
-
-	c.AuthHandler = authhttp.NewHandler(
-		authusecase.NewRegisterUseCase(userRepo, otpStore, smsSender, otpCfg),
-		authusecase.NewVerifyOTPUseCase(userRepo, otpStore, tokenStore, jwtSvc),
-		authusecase.NewResendOTPUseCase(userRepo, otpStore, smsSender, otpCfg),
-		authusecase.NewLoginUseCase(userRepo, tokenStore, jwtSvc),
-		authusecase.NewRefreshUseCase(userRepo, tokenStore, jwtSvc),
-		authusecase.NewLogoutUseCase(tokenStore, jwtSvc),
-		authusecase.NewChangePasswordUseCase(userRepo),
-		authusecase.NewUpdateProfileUseCase(userRepo),
-		authusecase.NewGetMeUseCase(userRepo),
-		authusecase.NewForgotPasswordRequestUseCase(userRepo, otpStore, smsSender, otpCfg),
-		authusecase.NewForgotPasswordVerifyUseCase(userRepo, otpStore, resetStore),
-		authusecase.NewResetPasswordUseCase(userRepo, resetStore, tokenStore),
-	)
 
 	// ── RBAC ──────────────────────────────────────────────────────
 	roleRepo := rbacrepo.NewRoleRepo(db)
@@ -224,7 +260,31 @@ func Build(cfg *config.Config) (*Container, error) {
 	tenantRepo := tenantrepo.NewTenantRepo(db)
 	memberRepo := tenantrepo.NewMemberRepo(db)
 	fiscalYearRepo := tenantrepo.NewFiscalYearRepo(db)
+	invitationRepo := tenantrepo.NewInvitationRepo(db)
 	userLookup := &userLookupAdapter{users: userRepo}
+
+	// ── حالا AuthHandler با AcceptInvitation که به invitationRepo نیاز دارد ──
+	invitationStore := adapter.NewInvitationStoreAdapter(invitationRepo)
+	tenantAdder := adapter.NewTenantAdderAdapter(memberRepo, roleInitializer)
+	acceptInvitationUC := authusecase.NewAcceptInvitationUseCase(
+		userRepo, invitationStore, tenantAdder, jwtSvc,
+	)
+
+	c.AuthHandler = authhttp.NewHandler(
+		authusecase.NewRegisterUseCase(userRepo, otpStore, smsSender, otpCfg),
+		authusecase.NewVerifyOTPUseCase(userRepo, otpStore, tokenStore, jwtSvc),
+		authusecase.NewResendOTPUseCase(userRepo, otpStore, smsSender, otpCfg),
+		authusecase.NewLoginUseCase(userRepo, tokenStore, jwtSvc),
+		authusecase.NewRefreshUseCase(userRepo, tokenStore, jwtSvc),
+		authusecase.NewLogoutUseCase(tokenStore, jwtSvc),
+		authusecase.NewChangePasswordUseCase(userRepo),
+		authusecase.NewUpdateProfileUseCase(userRepo),
+		authusecase.NewGetMeUseCase(userRepo),
+		authusecase.NewForgotPasswordRequestUseCase(userRepo, otpStore, smsSender, otpCfg),
+		authusecase.NewForgotPasswordVerifyUseCase(userRepo, otpStore, resetStore),
+		authusecase.NewResetPasswordUseCase(userRepo, resetStore, tokenStore),
+		acceptInvitationUC,
+	)
 
 	// ── Accounting Module ─────────────────────────────────────────
 	accountRepo := accountingrepo.NewAccountRepo(db)
@@ -235,6 +295,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
 	adjustingRepo := accountingrepo.NewAdjustingEntryRepo(db)
 	budgetRepo := accountingrepo.NewBudgetRepo(db)
+	bankRepo := accountingrepo.NewBankRepo(db)
+	dashboardRepo := accountingrepo.NewDashboardRepo(db)
+	chequeRepo := accountingrepo.NewChequeRepo(db)
 	journalRepo := accountingrepo.NewJournalRepo(db)
 	fiscalYearAccRepo := accountingrepo.NewFiscalYearRepo(db)
 	auditRepo := accountingrepo.NewAuditLogRepo(db)
@@ -266,6 +329,19 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// ── Tenant Handler — حالا با accounting initializer ──
 	accountingInit := accountingadapter.NewAccountingInitializer(seedDefaultUC)
+
+	// Phase 4.7: SmartInvite + Accept Invitation
+	inviteSender := adapter.NewInviteSenderAdapter(smsSender)
+	tenantInfo := adapter.NewTenantInfoAdapter(tenantRepo, userRepo)
+	frontendURL := os.Getenv("FRONTEND_URL")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:3000"
+	}
+	smartInviteUC := tenantusecase.NewSmartInviteUseCase(
+		memberRepo, userLookup, invitationRepo, roleInitializer,
+		inviteSender, tenantInfo, frontendURL,
+	)
+
 	c.TenantHandler = tenanthttp.NewHandler(
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
 		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
@@ -276,8 +352,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewListFiscalYearsUseCase(fiscalYearRepo, memberRepo),
 		tenantusecase.NewCloseFiscalYearUseCase(fiscalYearRepo, memberRepo),
 		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
+		smartInviteUC,
 		tenantusecase.NewListMembersUseCase(memberRepo),
 		tenantusecase.NewRemoveMemberUseCase(memberRepo),
+		invitationRepo,
 	)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
@@ -344,6 +422,13 @@ func Build(cfg *config.Config) (*Container, error) {
 			journalCreateDraft, journalPromoteTemp, journalPostFinal),
 		// Budgeting
 		accountingbudget.NewCRUDUseCase(budgetRepo, accountRepo, fiscalYearAccRepo),
+		// Banking
+		accountingbank.NewCRUDUseCase(bankRepo, accountRepo),
+		// Dashboard
+		accountingdashboard.NewSnapshotUseCase(dashboardRepo, fiscalYearAccRepo),
+		// Cheque
+		accountingcheque.NewCRUDUseCase(chequeRepo, bankRepo, accountRepo, fiscalYearAccRepo,
+			journalCreateDraft, journalPromoteTemp, journalPostFinal),
 	)
 
 	// ── Inventory module ─────────────────────────────────────────
@@ -369,9 +454,41 @@ func Build(cfg *config.Config) (*Container, error) {
 		journalReverseEntry,
 	)
 
+	// Phase 4.2: Storage برای upload عکس‌ها
+	// Provider configurable: "local" (default) یا "s3"
+	var fileStorage storage.Storage
+	switch cfg.Storage.Provider {
+	case "s3":
+		s3st, s3Err := storage.NewS3(context.Background(), storage.S3Config{
+			Endpoint:       cfg.Storage.S3Endpoint,
+			Region:         cfg.Storage.S3Region,
+			Bucket:         cfg.Storage.S3Bucket,
+			AccessKey:      cfg.Storage.S3AccessKey,
+			SecretKey:      cfg.Storage.S3SecretKey,
+			ForcePathStyle: cfg.Storage.S3ForcePathStyle,
+			PublicURL:      cfg.Storage.PublicURL,
+		})
+		if s3Err != nil {
+			// non-fatal: continue without storage
+			fileStorage = nil
+		} else {
+			fileStorage = s3st
+		}
+	default: // "local" یا empty
+		localSt, localErr := storage.NewLocal(cfg.Storage.LocalDir, cfg.Storage.PublicURL)
+		if localErr != nil {
+			fileStorage = nil
+		} else {
+			fileStorage = localSt
+		}
+	}
+	c.fileStorage = fileStorage
+
+	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
+
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
-		invproducts.NewCRUDUseCase(productRepo),
+		productsUseCase,
 		invwarehouses.NewCRUDUseCase(warehouseRepo),
 		invdocuments.NewCRUDUseCase(
 			docRepo, docLineRepo, movementRepo, stockRepo,
@@ -380,6 +497,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		invstock.NewUseCase(stockRepo, movementRepo),
 		invreports.NewUseCase(stockRepo, movementRepo),
 		invsettings.NewUseCase(invSettingsRepo),
+		fileStorage,
 	)
 
 	// ── Sales module ─────────────────────────────────────────────
@@ -400,19 +518,78 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	invAdapter := &inventoryAdapter{inv: invDocUseCase}
 
-	salesDocsUseCase := salesdocuments.NewCRUDUseCase(
-		salesDocRepo, salesCustomerRepo, salesSettingsRepo,
-		salesPostingEngine, invAdapter,
+	// ── Pricing (Phase 1: Price Lists & Coupons) ───────────────────
+	// قبل از sales init می‌شود تا بتوانیم adapter را به sales پاس بدهیم.
+	pricingRepository := pricingrepo.New(db)
+	priceListUC := pricinglist.New(pricingRepository)
+	couponUC := pricingcoupon.New(pricingRepository)
+	c.PricingHandler = pricinghttp.NewHandler(priceListUC, couponUC)
+
+	// adapter: pricing module را به interface مورد نیاز sales تبدیل می‌کند
+	salesPricingAdapter := &pricingAdapter{
+		priceListUC: priceListUC,
+		couponUC:    couponUC,
+		repo:        pricingRepository,
+	}
+
+	// ── Agents (Phase 3: Sales Agents, Commissions, Visits) ────────
+	agentsRepository := agentsrepo.New(db)
+	agentUseCase := agentuc.New(agentsRepository)
+	commissionUseCase := commissionuc.New(agentsRepository)
+	attributionUseCase := attributionuc.New(agentsRepository)
+	visitUseCase := visituc.New(agentsRepository)
+	c.AgentsHandler = agentshttp.NewHandler(
+		agentUseCase, commissionUseCase, attributionUseCase, visitUseCase,
 	)
 
+	// adapter: agents/commission را به interface مورد نیاز sales تبدیل می‌کند
+	salesCommissionAdapter := &commissionAdapter{
+		commissionUC: commissionUseCase,
+		repo:         agentsRepository,
+	}
+
+	// Phase 3.1: posting adapter برای ساخت journal entries هنگام approve/pay کمیسیون
+	commissionPostAdapter := &commissionPostingAdapter{
+		salesSettings: salesSettingsRepo,
+		fiscalYears:   fiscalYearAccRepo,
+		createDraft:   journalCreateDraft,
+		promoteTemp:   journalPromoteTemp,
+		postFinal:     journalPostFinal,
+	}
+	commissionUseCase.SetPosting(commissionPostAdapter)
+
+	// ── Phase 4: Visitor Portal Authentication ────────────────────
+	// از همان JWT secret اصلی استفاده می‌کنیم، با expiry طولانی‌تر (یک هفته)
+	visitorJwtService := visitorjwt.NewService(cfg.JWT.Secret, 7*24*time.Hour)
+	visitorAuthRepo := visitorauthrepo.New(db)
+	credentialUseCase := credentialuc.New(visitorAuthRepo, agentsRepository)
+	visitorSessionUC := sessionuc.New(visitorAuthRepo, agentsRepository, visitorJwtService)
+	c.VisitorAuthHandler = visitorauthhttp.NewHandler(credentialUseCase, visitorSessionUC)
+	c.VisitorMW = middleware.VisitorAuth(visitorSessionUC)
+
+	salesDocsUseCase := salesdocuments.NewCRUDUseCase(
+		salesDocRepo, salesCustomerRepo, salesSettingsRepo,
+		salesPostingEngine, invAdapter, salesPricingAdapter, salesCommissionAdapter,
+	)
+
+	salesCustomersUseCase := salescustomers.NewCRUDUseCase(salesCustomerRepo)
+
 	c.SalesHandler = saleshttp.NewHandler(
-		salescustomers.NewCRUDUseCase(salesCustomerRepo),
+		salesCustomersUseCase,
 		salesDocsUseCase,
-		salespayments.NewUseCase(salesPaymentRepo, salesDocRepo, salesCustomerRepo, salesSettingsRepo, salesPostingEngine),
+		salespayments.NewUseCase(salesPaymentRepo, salesDocRepo, salesCustomerRepo, salesSettingsRepo, salesPostingEngine, salesCommissionAdapter),
 		salessettings.NewUseCase(salesSettingsRepo),
 		salesreports.NewUseCase(db),
 		salesstatements.NewUseCase(db),
 	)
+
+	// Phase 4: Visitor Portal handlers (پس از sales تا UC ها در دسترس باشند)
+	visitorProductsAdapter := &visitorProductAdapter{productsUC: productsUseCase}
+	visitorVisitsAdapter := &visitorVisitAdapter{visitUC: visitUseCase}
+	c.VisitorPortalHandler = visitorportalhttp.NewHandler(
+		salesCustomersUseCase, salesDocsUseCase, visitorProductsAdapter, visitorVisitsAdapter,
+	)
+
 	_ = invdomain.InvDocReceipt // keep import used
 
 	// ── Purchases module ──────────────────────────────────────────
@@ -444,7 +621,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Treasury ─────────────────────────────────────────────────
 	treasCashBoxRepo := treasuryrepo.NewCashBoxRepo(db)
 	treasBankRepo := treasuryrepo.NewBankAccountRepo(db)
-	treasChequeRepo := treasuryrepo.NewChequeRepo(db)
 	treasChequeBookRepo := treasuryrepo.NewChequeBookRepo(db)
 	treasTxRepo := treasuryrepo.NewTreasuryTxRepo(db)
 	treasTransferRepo := treasuryrepo.NewInternalTransferRepo(db)
@@ -458,7 +634,6 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	treasCashBoxUC := treasuryuc.NewCashBoxUseCase(treasCashBoxRepo)
 	treasBankUC := treasuryuc.NewBankAccountUseCase(treasBankRepo)
-	treasChequeUC := treasuryuc.NewChequeUseCase(treasChequeRepo, treasPosting)
 	treasChequeBookUC := treasuryuc.NewChequeBookUseCase(treasChequeBookRepo)
 	treasTxUC := treasuryuc.NewTransactionUseCase(treasTxRepo, treasPosting)
 	treasTransferUC := treasuryuc.NewTransferUseCase(treasTransferRepo, treasTxRepo, treasPosting)
@@ -466,7 +641,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	treasSettingsUC := treasuryuc.NewSettingsUseCase(treasSettingsRepo)
 
 	c.TreasuryHandler = treasurydelivery.NewHandler(
-		treasCashBoxUC, treasBankUC, treasChequeUC, treasChequeBookUC,
+		treasCashBoxUC, treasBankUC, treasChequeBookUC,
 		treasTxUC, treasTransferUC, treasStmtUC, treasSettingsUC,
 	)
 
@@ -491,8 +666,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	subSubUC := subuc.NewSubscriptionUseCase(subSubRepo)
 	subCfgUC := subuc.NewConfigUseCase(subCfgRepo)
 
-	// frontend URL برای ساخت callback
-	frontendURL := cfg.App.FrontendURL
+	// frontend URL برای ساخت callback (از env یا config)
+	frontendURL = cfg.App.FrontendURL
 	if frontendURL == "" {
 		frontendURL = "http://localhost:3000"
 	}
@@ -607,6 +782,29 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Health ────────────────────────────────────────────────────
 	c.HealthHandler = buildHealthHandler(db)
 
+	// ── Notification System ───────────────────────────────────────
+	notifRepo := notifrepo.New(db)
+	notifCRUD := notifcrud.New(notifRepo)
+	notifEngine := notifengine.New(db, notifRepo)
+	c.NotificationHandler = notifhttp.NewHandler(notifCRUD, notifEngine)
+	// scheduler با interval ۱۵ دقیقه — قابل override با env
+	notifInterval := 15 * time.Minute
+	if v := os.Getenv("NOTIF_SCHEDULER_INTERVAL_MIN"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			notifInterval = time.Duration(n) * time.Minute
+		}
+	}
+	c.NotificationScheduler = notifscheduler.New(notifEngine, notifInterval)
+
+	// ── POS System ─────────────────────────────────────────────────
+	posRepository := posrepo.New(db)
+	posDeviceUC := posdevice.New(posRepository, dimTypeRepo, floatingSubRepo)
+	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
+		journalCreateDraft, journalPromoteTemp, journalPostFinal)
+	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
+		bankRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal)
+	c.POSHandler = poshttp.NewHandler(posRepository, posDeviceUC, posTxUC, posSettleUC)
+
 	return c, nil
 }
 
@@ -620,6 +818,9 @@ func MustBuild(cfg *config.Config) *Container {
 }
 
 func (c *Container) Close() {
+	if c.NotificationScheduler != nil {
+		c.NotificationScheduler.Stop()
+	}
 	if c.DB != nil {
 		c.DB.Close()
 	}
@@ -765,6 +966,51 @@ func (a *inventoryAdapter) ReverseIssue(ctx context.Context, tenantID, invDocID,
 	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
 }
 
+// CreateAndConfirmReceipt — برای برگشت از فروش (Phase 2): موجودی را افزایش می‌دهد
+func (a *inventoryAdapter) CreateAndConfirmReceipt(
+	ctx context.Context,
+	tenantID, fiscalYearID, warehouseID, customerID, userID uuid.UUID,
+	documentDate string,
+	reference string,
+	lines []salesdocuments.IssueLineInput,
+) (uuid.UUID, error) {
+	docDate, err := time.Parse("2006-01-02", documentDate)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
+	for _, l := range lines {
+		invLines = append(invLines, invdomain.DocumentLineInput{
+			ProductID: l.ProductID,
+			Quantity:  l.Quantity,
+			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
+		})
+	}
+
+	in := &invdomain.CreateDocumentInput{
+		TenantID:               tenantID,
+		FiscalYearID:           fiscalYearID,
+		DocumentType:           invdomain.DocTypeReceipt,
+		DocumentDate:           docDate,
+		DestinationWarehouseID: &warehouseID,
+		Reference:              reference,
+		CounterpartyID:         &customerID,
+		Lines:                  invLines,
+		CreatedBy:              userID,
+	}
+
+	doc, err := a.inv.Create(ctx, in, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	confirmed, err := a.inv.Confirm(ctx, tenantID, doc.ID, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return confirmed.ID, nil
+}
+
 // ── Purchases Inventory Adapter ───────────────────────────────────
 // adapts inventory.CRUDUseCase to purchases posting.InventoryAdapter
 // — purchase invoice creates an inventory RECEIPT (incoming stock)
@@ -837,4 +1083,16 @@ func (a *purchasesInventoryAdapter) ReverseDoc(
 	reason string,
 ) error {
 	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
+}
+
+// FileStorageRootDir — برای serve کردن استاتیک از طریق router
+// اگر storage موجود نباشد، رشته خالی برمی‌گرداند
+func (c *Container) FileStorageRootDir() string {
+	if c.fileStorage == nil {
+		return ""
+	}
+	if ls, ok := c.fileStorage.(interface{ RootDir() string }); ok {
+		return ls.RootDir()
+	}
+	return ""
 }

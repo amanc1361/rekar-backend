@@ -29,8 +29,8 @@ func NewAdminUseCase(
 }
 
 type LoginResult struct {
-	Token    string
-	Admin    *domain.PlatformAdmin
+	Token string
+	Admin *domain.PlatformAdmin
 }
 
 // Login — احراز هویت با username/password

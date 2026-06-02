@@ -11,11 +11,11 @@ import (
 // CreateDraftUseCase ساخت سند جدید (همیشه draft)
 // شماره سند (document_number) به صورت atomic allocate می‌شود
 type CreateDraftUseCase struct {
-	journals     domain.JournalRepository
-	accounts     domain.AccountRepository
-	dimTypes     domain.DimensionTypeRepository
-	fiscalYears  domain.FiscalYearRepository
-	audit        domain.AuditLogRepository
+	journals    domain.JournalRepository
+	accounts    domain.AccountRepository
+	dimTypes    domain.DimensionTypeRepository
+	fiscalYears domain.FiscalYearRepository
+	audit       domain.AuditLogRepository
 }
 
 func NewCreateDraftUseCase(

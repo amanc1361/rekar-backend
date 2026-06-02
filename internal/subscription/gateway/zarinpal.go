@@ -15,10 +15,10 @@ import (
 // مرجع: https://docs.zarinpal.com/paymentGateway/guide/
 //
 // مراحل:
-//   1. PaymentRequest → Authority می‌گیریم
-//   2. کاربر را به StartPaymentURL(Authority) ریدایرکت می‌کنیم
-//   3. زرین‌پال به callback URL با ?Authority=...&Status=OK|NOK برمی‌گرداند
-//   4. PaymentVerify → RefID می‌گیریم (تأیید نهایی)
+//  1. PaymentRequest → Authority می‌گیریم
+//  2. کاربر را به StartPaymentURL(Authority) ریدایرکت می‌کنیم
+//  3. زرین‌پال به callback URL با ?Authority=...&Status=OK|NOK برمی‌گرداند
+//  4. PaymentVerify → RefID می‌گیریم (تأیید نهایی)
 type Zarinpal struct {
 	httpClient *http.Client
 	isSandbox  bool
@@ -49,7 +49,7 @@ func (z *Zarinpal) StartPaymentURL(authority string) string {
 // PaymentRequest — مرحله ۱: درخواست authority
 type PaymentRequestInput struct {
 	MerchantID  string
-	Amount      int64  // به ریال (زرین‌پال از 2025 ریال می‌پذیرد)
+	Amount      int64 // به ریال (زرین‌پال از 2025 ریال می‌پذیرد)
 	Description string
 	CallbackURL string
 	Mobile      string // optional
@@ -80,21 +80,27 @@ type zpRequestData struct {
 }
 
 type zpRequestError struct {
-	Code     int    `json:"code"`
-	Message  string `json:"message"`
+	Code        int                 `json:"code"`
+	Message     string              `json:"message"`
 	Validations []map[string]string `json:"validations,omitempty"`
 }
 
 type zpEnvelope struct {
-	Data   json.RawMessage  `json:"data"`
-	Errors json.RawMessage  `json:"errors"`
+	Data   json.RawMessage `json:"data"`
+	Errors json.RawMessage `json:"errors"`
 }
 
 func (z *Zarinpal) PaymentRequest(ctx context.Context, in *PaymentRequestInput) (*PaymentRequestResponse, []byte, error) {
 	metadata := map[string]interface{}{}
-	if in.Mobile != "" { metadata["mobile"] = in.Mobile }
-	if in.Email != "" { metadata["email"] = in.Email }
-	if in.OrderID != "" { metadata["order_id"] = in.OrderID }
+	if in.Mobile != "" {
+		metadata["mobile"] = in.Mobile
+	}
+	if in.Email != "" {
+		metadata["email"] = in.Email
+	}
+	if in.OrderID != "" {
+		metadata["order_id"] = in.OrderID
+	}
 
 	payload := zpRequestPayload{
 		MerchantID:  in.MerchantID,
@@ -161,12 +167,12 @@ type PaymentVerifyInput struct {
 }
 
 type PaymentVerifyResponse struct {
-	Code        int    // 100=موفق، 101=قبلاً تأیید شده، سایر=خطا
-	RefID       string
-	CardPAN     string
-	CardHash    string
-	FeeType     string
-	Fee         int64
+	Code     int // 100=موفق، 101=قبلاً تأیید شده، سایر=خطا
+	RefID    string
+	CardPAN  string
+	CardHash string
+	FeeType  string
+	Fee      int64
 }
 
 type zpVerifyData struct {

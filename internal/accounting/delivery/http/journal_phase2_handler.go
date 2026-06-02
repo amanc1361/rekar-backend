@@ -20,11 +20,20 @@ func (h *Handler) CopyJournal(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.CopyJournalRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	targetFY, err := uuid.Parse(req.TargetFiscalYearID)
 	if err != nil {
@@ -44,7 +53,10 @@ func (h *Handler) CopyJournal(w http.ResponseWriter, r *http.Request) {
 		NewDescription:     req.NewDescription,
 		CopyReference:      req.CopyReference,
 	}, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.Created(w, dto.ToJournalResponse(created))
 }
@@ -55,11 +67,20 @@ func (h *Handler) ReverseJournal(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.ReverseJournalRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	revDate, err := time.Parse("2006-01-02", req.ReversalDate)
 	if err != nil {
@@ -72,7 +93,10 @@ func (h *Handler) ReverseJournal(w http.ResponseWriter, r *http.Request) {
 		ReversalDate:  revDate,
 		Reason:        req.Reason,
 	}, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.Created(w, dto.ToJournalResponse(created))
 }

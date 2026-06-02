@@ -33,7 +33,12 @@ func (r *statementRepo) Create(ctx context.Context, s *domain.BankStatement) err
 		RETURNING id`,
 		s.TenantID, s.BankAccountID, s.StatementDate, s.PeriodStart, s.PeriodEnd,
 		s.OpeningBalance, s.ClosingBalance,
-		func() interface{} { if s.Notes == "" { return nil }; return s.Notes }(),
+		func() interface{} {
+			if s.Notes == "" {
+				return nil
+			}
+			return s.Notes
+		}(),
 		s.CreatedBy,
 	).Scan(&statementID)
 	if err != nil {
@@ -47,7 +52,12 @@ func (r *statementRepo) Create(ctx context.Context, s *domain.BankStatement) err
 			INSERT INTO bank_statement_lines (statement_id, line_date, description, reference, debit, credit)
 			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
 			statementID, line.LineDate, line.Description,
-			func() interface{} { if line.Reference == "" { return nil }; return line.Reference }(),
+			func() interface{} {
+				if line.Reference == "" {
+					return nil
+				}
+				return line.Reference
+			}(),
 			line.Debit, line.Credit,
 		).Scan(&lid)
 		if err != nil {

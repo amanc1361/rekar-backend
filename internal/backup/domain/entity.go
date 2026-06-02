@@ -6,8 +6,8 @@ import (
 	"github.com/google/uuid"
 )
 
-type Status    string
-type Format    string
+type Status string
+type Format string
 type Frequency string
 
 const (

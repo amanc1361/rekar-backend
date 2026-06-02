@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 // ── CustomerRepository ───────────────────────────────────────────
@@ -12,6 +13,7 @@ import (
 type CustomerRepository interface {
 	Create(ctx context.Context, in *CreateCustomerInput) (*Customer, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateCustomerInput) (*Customer, error)
+	UpdateLocation(ctx context.Context, tenantID, id uuid.UUID, lat, lng *decimal.Decimal) error // Phase 4.3
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Customer, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Customer, error)
@@ -42,6 +44,15 @@ type SalesDocumentRepository interface {
 	SetInventoryDocID(ctx context.Context, tenantID, id, invDocID uuid.UUID) error
 	AddPaidAmount(ctx context.Context, tenantID, id uuid.UUID, amount string) error
 	GetCustomerBalance(ctx context.Context, tenantID, customerID uuid.UUID) (totalInvoices, totalPaid string, err error)
+	// Phase 2: returns
+	SumReturnsByInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	ListReturnsByInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID) ([]*SalesDocument, error)
+	// Phase 3.1: split commission persistence
+	ReplaceDocumentAgents(ctx context.Context, tenantID, docID uuid.UUID,
+		shares []CommissionShare, primaryAgentID *uuid.UUID) error
+	ListDocumentAgents(ctx context.Context, tenantID, docID uuid.UUID) ([]*SalesDocumentAgent, error)
+	// Phase 4.5: signature
+	SetSignature(ctx context.Context, tenantID, id uuid.UUID, dataURL string) error
 }
 
 type ListSalesDocOptions struct {
@@ -49,6 +60,7 @@ type ListSalesDocOptions struct {
 	DocumentType *SalesDocType
 	Status       *SalesDocStatus
 	CustomerID   *uuid.UUID
+	SalesAgentID *uuid.UUID // Phase 4: filter توسط agent (برای visitor portal)
 	FromDate     *time.Time
 	ToDate       *time.Time
 	Limit        int

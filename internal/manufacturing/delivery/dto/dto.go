@@ -83,21 +83,21 @@ type BOMItemResponse struct {
 }
 
 type BOMResponse struct {
-	ID             string             `json:"id"`
-	ProductID      string             `json:"product_id"`
-	ProductCode    string             `json:"product_code"`
-	ProductName    string             `json:"product_name"`
-	Code           string             `json:"code"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Version        string             `json:"version"`
-	OutputQuantity decimal.Decimal    `json:"output_quantity"`
-	OutputUnit     string             `json:"output_unit"`
-	IsDefault      bool               `json:"is_default"`
-	IsActive       bool               `json:"is_active"`
-	Notes          string             `json:"notes"`
-	Items          []BOMItemResponse  `json:"items"`
-	CreatedAt      string             `json:"created_at"`
+	ID             string            `json:"id"`
+	ProductID      string            `json:"product_id"`
+	ProductCode    string            `json:"product_code"`
+	ProductName    string            `json:"product_name"`
+	Code           string            `json:"code"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	Version        string            `json:"version"`
+	OutputQuantity decimal.Decimal   `json:"output_quantity"`
+	OutputUnit     string            `json:"output_unit"`
+	IsDefault      bool              `json:"is_default"`
+	IsActive       bool              `json:"is_active"`
+	Notes          string            `json:"notes"`
+	Items          []BOMItemResponse `json:"items"`
+	CreatedAt      string            `json:"created_at"`
 }
 
 func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {

@@ -24,6 +24,11 @@ func main() {
 	c := container.MustBuild(cfg)
 	defer c.Close()
 
+	// شروع scheduler اعلانات در background
+	notifCtx, cancelNotif := context.WithCancel(context.Background())
+	defer cancelNotif()
+	c.NotificationScheduler.Start(notifCtx)
+
 	// اجرای خودکار migration ها قبل از شروع سرور (skip with SKIP_MIGRATIONS=true)
 	if os.Getenv("SKIP_MIGRATIONS") != "true" {
 		// از پوشه‌ی embedded sql/ استفاده می‌کنیم

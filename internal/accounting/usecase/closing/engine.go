@@ -36,13 +36,13 @@ import (
 )
 
 type Engine struct {
-	fiscalYears  accdomain.FiscalYearRepository
-	accounts     accdomain.AccountRepository
-	reports      accdomain.ReportRepository
-	journals     accdomain.JournalRepository
-	createDraft  *accjournal.CreateDraftUseCase
-	promoteTemp  *accjournal.PromoteToTempUseCase
-	postFinal    *accjournal.PostFinalUseCase
+	fiscalYears accdomain.FiscalYearRepository
+	accounts    accdomain.AccountRepository
+	reports     accdomain.ReportRepository
+	journals    accdomain.JournalRepository
+	createDraft *accjournal.CreateDraftUseCase
+	promoteTemp *accjournal.PromoteToTempUseCase
+	postFinal   *accjournal.PostFinalUseCase
 }
 
 func NewEngine(
@@ -64,10 +64,10 @@ func NewEngine(
 // این حساب‌ها باید در chart of accounts موجود باشند
 
 const (
-	AccCodeCurrentProfitLoss   = "3032" // سود/زیان جاری
-	AccCodeRetainedEarnings    = "3031" // سود/زیان انباشته
-	AccCodeClosingBalance      = "811" // اختتامیه
-	AccCodeOpeningBalance      = "821" // افتتاحیه
+	AccCodeCurrentProfitLoss = "3032" // سود/زیان جاری
+	AccCodeRetainedEarnings  = "3031" // سود/زیان انباشته
+	AccCodeClosingBalance    = "811"  // اختتامیه
+	AccCodeOpeningBalance    = "821"  // افتتاحیه
 )
 
 // ── Step 1: Close Revenue & Expense Accounts ──────────────────────
@@ -658,6 +658,7 @@ func (e *Engine) resolveAccount(
 	}
 	return created, nil
 }
+
 // ── Preview Methods ────────────────────────────────────────────
 // نمایش پیش‌نمایش سند بدون ثبت آن — برای تأیید کاربر قبل از اجرا
 
@@ -671,7 +672,7 @@ type ClosingPreviewLine struct {
 }
 
 type ClosingPreview struct {
-	Step        string                  // re | pl | bs | opening
+	Step        string // re | pl | bs | opening
 	Description string
 	Lines       []*ClosingPreviewLine
 	TotalDebit  decimal.Decimal

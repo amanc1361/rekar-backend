@@ -174,10 +174,10 @@ func (r *budgetRepo) ListByFy(
 // ── Variance Report ─────────────────────────────────────────────
 //
 // منطق:
-//   1. همه بودجه‌های FY را می‌گیریم (همراه با account info)
-//   2. برای هر account، از v_account_actuals مقدار actual YTD را پیدا می‌کنیم
-//   3. monthly breakdown هم محاسبه می‌کنیم
-//   4. variance = actual - budget (مثبت = هزینه بیشتر از بودجه)
+//  1. همه بودجه‌های FY را می‌گیریم (همراه با account info)
+//  2. برای هر account، از v_account_actuals مقدار actual YTD را پیدا می‌کنیم
+//  3. monthly breakdown هم محاسبه می‌کنیم
+//  4. variance = actual - budget (مثبت = هزینه بیشتر از بودجه)
 func (r *budgetRepo) GetVarianceReport(
 	ctx context.Context, tenantID, fyID uuid.UUID, asOf time.Time,
 	accountType *domain.AccountType,

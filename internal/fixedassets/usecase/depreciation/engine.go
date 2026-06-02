@@ -2,23 +2,23 @@
 //
 // ۳ روش استهلاک پشتیبانی می‌شود:
 //
-//   ۱) خطی (Straight Line):
-//      maxDep = (cost - salvage) / useful_life_months
-//      عدد ثابت ماهانه — تا زمانی که accumulated < (cost - salvage) برسد
+//	۱) خطی (Straight Line):
+//	   maxDep = (cost - salvage) / useful_life_months
+//	   عدد ثابت ماهانه — تا زمانی که accumulated < (cost - salvage) برسد
 //
-//   ۲) نزولی (Declining Balance):
-//      maxDep = book_value × annual_rate / 12
-//      هر ماه روی مانده دفتری اعمال می‌شود — مانده هرگز کمتر از salvage نمی‌شود
+//	۲) نزولی (Declining Balance):
+//	   maxDep = book_value × annual_rate / 12
+//	   هر ماه روی مانده دفتری اعمال می‌شود — مانده هرگز کمتر از salvage نمی‌شود
 //
-//   ۳) تولید (Units of Production):
-//      maxDep = (cost - salvage) × (units_this_period / total_units)
-//      نیاز به ورودی units_this_period دارد
+//	۳) تولید (Units of Production):
+//	   maxDep = (cost - salvage) × (units_this_period / total_units)
+//	   نیاز به ورودی units_this_period دارد
 //
 // قواعد عمومی:
-//   • cap نهایی: depreciation هرگز باعث نمی‌شود accumulated > (cost - salvage) باشد
-//   • اگر دارایی fully depreciated باشد، 0 برمی‌گرداند
-//   • اگر روش units است و units_this_period داده نشده، 0 برمی‌گرداند
-//   • تاریخ بهره‌برداری بعد از پایان دوره → 0 (هنوز شروع نشده)
+//   - cap نهایی: depreciation هرگز باعث نمی‌شود accumulated > (cost - salvage) باشد
+//   - اگر دارایی fully depreciated باشد، 0 برمی‌گرداند
+//   - اگر روش units است و units_this_period داده نشده، 0 برمی‌گرداند
+//   - تاریخ بهره‌برداری بعد از پایان دوره → 0 (هنوز شروع نشده)
 package depreciation
 
 import (
@@ -149,7 +149,8 @@ func unitsOfProduction(a *domain.Asset, depreciableBase, unitsThisPeriod decimal
 // EstimateAnnualForecast — تخمین استهلاک یک سال آینده (برای schedule report)
 //
 // ساده: استهلاک ماهانه × ۱۲ (برای straight_line) یا
-//       جمع استهلاک تا ۱۲ ماه با کاهش مانده (برای declining)
+//
+//	جمع استهلاک تا ۱۲ ماه با کاهش مانده (برای declining)
 func EstimateAnnualForecast(a *domain.Asset, months int) []MonthlyForecast {
 	out := make([]MonthlyForecast, 0, months)
 	currentBook := a.BookValue()
@@ -187,7 +188,7 @@ func EstimateAnnualForecast(a *domain.Asset, months int) []MonthlyForecast {
 }
 
 type MonthlyForecast struct {
-	MonthOffset    int             // 1 = ماه آینده
+	MonthOffset    int // 1 = ماه آینده
 	DepAmount      decimal.Decimal
 	AccumulatedDep decimal.Decimal
 	BookValue      decimal.Decimal

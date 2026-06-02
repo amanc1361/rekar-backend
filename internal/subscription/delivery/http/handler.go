@@ -242,9 +242,13 @@ func (h *Handler) ListMyPayments(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 { page = 1 }
+	if page < 1 {
+		page = 1
+	}
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
-	if perPage < 1 { perPage = 50 }
+	if perPage < 1 {
+		perPage = 50
+	}
 
 	list, total, err := h.payments.ListByTenant(r.Context(), tenantID, page, perPage)
 	if err != nil {
@@ -270,9 +274,13 @@ func (h *Handler) ListAllPayments(w http.ResponseWriter, r *http.Request) {
 		status = &s
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 { page = 1 }
+	if page < 1 {
+		page = 1
+	}
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
-	if perPage < 1 { perPage = 50 }
+	if perPage < 1 {
+		perPage = 50
+	}
 
 	list, total, err := h.payments.ListAll(r.Context(), status, page, perPage)
 	if err != nil {

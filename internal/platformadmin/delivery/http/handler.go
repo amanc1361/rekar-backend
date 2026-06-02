@@ -72,15 +72,24 @@ func (h *Handler) AdminMW(next http.Handler) http.Handler {
 // POST /api/v1/public/contact
 func (h *Handler) SubmitContact(w http.ResponseWriter, r *http.Request) {
 	var req dto.SubmitContactRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	err := h.uc.SubmitContact(r.Context(), usecase.SubmitContactInput{
 		Name: req.Name, Email: req.Email, Phone: req.Phone,
 		Subject: req.Subject, Message: req.Message,
 		IPAddress: clientIP(r), UserAgent: r.UserAgent(),
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, map[string]string{"message": "پیام شما با موفقیت ارسال شد"})
 }
 
@@ -88,11 +97,20 @@ func (h *Handler) SubmitContact(w http.ResponseWriter, r *http.Request) {
 // POST /api/v1/platform-admin/login
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req dto.LoginRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	result, err := h.uc.Login(r.Context(), req.Username, req.Password)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.OK(w, dto.LoginResponse{
 		Token: result.Token,
@@ -104,7 +122,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	adminID := contextkey.UserID(r.Context())
 	admin, err := h.uc.GetByID(r.Context(), adminID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToAdminResponse(admin))
 }
 
@@ -112,11 +133,18 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	adminID := contextkey.UserID(r.Context())
 	var req dto.ChangePasswordRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	if err := h.uc.ChangePassword(r.Context(), adminID, req.OldPassword, req.NewPassword); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -125,7 +153,10 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 // GET /api/v1/platform-admin/dashboard
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	stats, err := h.uc.Dashboard(r.Context())
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, stats)
 }
 
@@ -135,7 +166,10 @@ func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
 	users, total, err := h.uc.ListUsers(r.Context(), q.Get("q"), page, perPage)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, map[string]any{"data": users, "total": total})
 }
 
@@ -145,7 +179,10 @@ func (h *Handler) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
 	subs, total, err := h.uc.ListSubscriptions(r.Context(), q.Get("status"), page, perPage)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, map[string]any{"data": subs, "total": total})
 }
 
@@ -156,7 +193,10 @@ func (h *Handler) ListContacts(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
 	contacts, total, err := h.uc.ListContacts(r.Context(), q.Get("status"), page, perPage)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]dto.ContactResponse, 0, len(contacts))
 	for _, c := range contacts {
 		out = append(out, dto.ToContactResponse(c))
@@ -167,13 +207,23 @@ func (h *Handler) ListContacts(w http.ResponseWriter, r *http.Request) {
 // PUT /api/v1/platform-admin/contacts/{id}/status
 func (h *Handler) UpdateContactStatus(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidID); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
 	var req dto.UpdateContactStatusRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	if err := h.uc.UpdateContactStatus(r.Context(), id, domain.ContactStatus(req.Status), req.Note); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -181,9 +231,13 @@ func (h *Handler) UpdateContactStatus(w http.ResponseWriter, r *http.Request) {
 // DELETE /api/v1/platform-admin/contacts/{id}
 func (h *Handler) DeleteContact(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidID); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
 	if err := h.uc.DeleteContact(r.Context(), id); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -193,7 +247,10 @@ func (h *Handler) DeleteContact(w http.ResponseWriter, r *http.Request) {
 // ListModules GET /platform-admin/modules
 func (h *Handler) ListModules(w http.ResponseWriter, r *http.Request) {
 	mods, err := h.catalog.ListModules(r.Context())
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, mods)
 }
 
@@ -202,16 +259,25 @@ func (h *Handler) ListModules(w http.ResponseWriter, r *http.Request) {
 // ListPlans GET /platform-admin/plans
 func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
 	plans, err := h.catalog.ListPlans(r.Context())
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, plans)
 }
 
 // GetPlan GET /platform-admin/plans/{id}
 func (h *Handler) GetPlan(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400)); return }
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
 	plan, err := h.catalog.GetPlan(r.Context(), id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, plan)
 }
 
@@ -219,9 +285,13 @@ func (h *Handler) GetPlan(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 	var req dto.PlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400)); return
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
 	}
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	plan, err := h.catalog.CreatePlan(r.Context(), usecase.PlanInput{
 		Code: req.Code, Name: req.Name, Description: req.Description,
@@ -229,20 +299,30 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		DiscountPercent: req.DiscountPercent, IsActive: req.IsActive,
 		Modules: req.Modules, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.Created(w, plan)
 }
 
 // UpdatePlan PUT /platform-admin/plans/{id}
 func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400)); return }
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
 
 	var req dto.PlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400)); return
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
 	}
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	plan, err := h.catalog.UpdatePlan(r.Context(), id, usecase.PlanInput{
 		Name: req.Name, Description: req.Description,
@@ -250,15 +330,24 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 		DiscountPercent: req.DiscountPercent, IsActive: req.IsActive,
 		Modules: req.Modules, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, plan)
 }
 
 // DeletePlan DELETE /platform-admin/plans/{id}
 func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400)); return }
-	if err := h.catalog.DeletePlan(r.Context(), id); err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.DeletePlan(r.Context(), id); err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, map[string]bool{"deleted": true})
 }
 
@@ -267,14 +356,19 @@ func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
 // SetUserActive PUT /platform-admin/users/{id}/active
 func (h *Handler) SetUserActive(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400)); return }
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
 
 	var req dto.SetUserActiveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400)); return
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
 	}
 	if err := h.catalog.SetUserActive(r.Context(), id, req.IsActive); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]bool{"is_active": req.IsActive})
 }

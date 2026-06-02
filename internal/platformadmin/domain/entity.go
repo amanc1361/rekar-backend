@@ -96,9 +96,9 @@ type PlanItem struct {
 	DiscountPercent float64        `json:"discount_percent"`
 	FinalPrice      int64          `json:"final_price"` // قیمت پس از تخفیف (محاسبه‌شده)
 	IsActive        bool           `json:"is_active"`
-	Modules         []string       `json:"modules"`      // کدهای ماژول
+	Modules         []string       `json:"modules"` // کدهای ماژول
 	MaxUsers        int            `json:"max_users"`
-	Limits          map[string]any `json:"limits"`       // سایر محدودیت‌ها
+	Limits          map[string]any `json:"limits"` // سایر محدودیت‌ها
 	DisplayOrder    int            `json:"display_order"`
 	CreatedAt       time.Time      `json:"created_at"`
 }

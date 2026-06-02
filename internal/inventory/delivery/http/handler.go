@@ -12,6 +12,7 @@ import (
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/pkg/storage"
 )
 
 type Handler struct {
@@ -22,6 +23,7 @@ type Handler struct {
 	stock      *stock.UseCase
 	reports    *reports.UseCase
 	settings   *settings.UseCase
+	storage    storage.Storage // nil-safe: اگر نباشد، آپلود غیرفعال است
 }
 
 func NewHandler(
@@ -32,10 +34,12 @@ func NewHandler(
 	stock *stock.UseCase,
 	reports *reports.UseCase,
 	settings *settings.UseCase,
+	storage storage.Storage,
 ) *Handler {
 	return &Handler{
 		categories: categories, products: products, warehouses: warehouses,
 		documents: documents, stock: stock, reports: reports, settings: settings,
+		storage: storage,
 	}
 }
 

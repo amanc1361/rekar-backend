@@ -11,15 +11,15 @@ import (
 // ── Plan ─────────────────────────────────────────────
 
 type PlanResponse struct {
-	ID            string         `json:"id"`
-	Code          string         `json:"code"`
-	Name          string         `json:"name"`
-	Description   string         `json:"description"`
-	DurationDays  int            `json:"duration_days"`
-	PriceIRR      int64          `json:"price_irr"`
-	IsActive      bool           `json:"is_active"`
-	Limits        map[string]any `json:"limits"`
-	DisplayOrder  int            `json:"display_order"`
+	ID           string         `json:"id"`
+	Code         string         `json:"code"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description"`
+	DurationDays int            `json:"duration_days"`
+	PriceIRR     int64          `json:"price_irr"`
+	IsActive     bool           `json:"is_active"`
+	Limits       map[string]any `json:"limits"`
+	DisplayOrder int            `json:"display_order"`
 }
 
 func PlanToResponse(p *domain.Plan) *PlanResponse {
@@ -56,36 +56,36 @@ type UpdatePlanRequest = CreatePlanRequest
 // ── Subscription ─────────────────────────────────────
 
 type SubscriptionResponse struct {
-	ID                   string  `json:"id"`
-	TenantID             string  `json:"tenant_id"`
-	PlanID               *string `json:"plan_id,omitempty"`
-	Status               string  `json:"status"`
-	TrialStartsAt        string  `json:"trial_starts_at"`
-	TrialEndsAt          string  `json:"trial_ends_at"`
-	CurrentPeriodStart   *string `json:"current_period_start,omitempty"`
-	CurrentPeriodEnd     *string `json:"current_period_end,omitempty"`
-	HasUsedTrial         bool    `json:"has_used_trial"`
-	CancelledAt          *string `json:"cancelled_at,omitempty"`
-	CancelReason         string  `json:"cancel_reason,omitempty"`
-	IsActive             bool    `json:"is_active"`
-	DaysRemaining        int     `json:"days_remaining"`
-	EffectiveEndsAt      string  `json:"effective_ends_at"`
+	ID                 string  `json:"id"`
+	TenantID           string  `json:"tenant_id"`
+	PlanID             *string `json:"plan_id,omitempty"`
+	Status             string  `json:"status"`
+	TrialStartsAt      string  `json:"trial_starts_at"`
+	TrialEndsAt        string  `json:"trial_ends_at"`
+	CurrentPeriodStart *string `json:"current_period_start,omitempty"`
+	CurrentPeriodEnd   *string `json:"current_period_end,omitempty"`
+	HasUsedTrial       bool    `json:"has_used_trial"`
+	CancelledAt        *string `json:"cancelled_at,omitempty"`
+	CancelReason       string  `json:"cancel_reason,omitempty"`
+	IsActive           bool    `json:"is_active"`
+	DaysRemaining      int     `json:"days_remaining"`
+	EffectiveEndsAt    string  `json:"effective_ends_at"`
 	// اگر plan مرتبط بود
-	Plan                 *PlanResponse `json:"plan,omitempty"`
+	Plan *PlanResponse `json:"plan,omitempty"`
 }
 
 func SubscriptionToResponse(s *domain.Subscription, plan *domain.Plan) *SubscriptionResponse {
 	r := &SubscriptionResponse{
-		ID:               s.ID.String(),
-		TenantID:         s.TenantID.String(),
-		Status:           string(s.Status),
-		TrialStartsAt:    s.TrialStartsAt.Format(time.RFC3339),
-		TrialEndsAt:      s.TrialEndsAt.Format(time.RFC3339),
-		HasUsedTrial:     s.HasUsedTrial,
-		IsActive:         s.IsActive(),
-		DaysRemaining:    s.DaysRemaining(),
-		EffectiveEndsAt:  s.EffectiveEndsAt().Format(time.RFC3339),
-		CancelReason:     s.CancelReason,
+		ID:              s.ID.String(),
+		TenantID:        s.TenantID.String(),
+		Status:          string(s.Status),
+		TrialStartsAt:   s.TrialStartsAt.Format(time.RFC3339),
+		TrialEndsAt:     s.TrialEndsAt.Format(time.RFC3339),
+		HasUsedTrial:    s.HasUsedTrial,
+		IsActive:        s.IsActive(),
+		DaysRemaining:   s.DaysRemaining(),
+		EffectiveEndsAt: s.EffectiveEndsAt().Format(time.RFC3339),
+		CancelReason:    s.CancelReason,
 	}
 	if s.PlanID != nil {
 		id := s.PlanID.String()
@@ -128,21 +128,21 @@ type InitiatePaymentResponse struct {
 }
 
 type PaymentResponse struct {
-	ID                       string  `json:"id"`
-	TenantID                 string  `json:"tenant_id"`
-	PlanID                   string  `json:"plan_id"`
-	AmountIRR                int64   `json:"amount_irr"`
-	Status                   string  `json:"status"`
-	Gateway                  string  `json:"gateway"`
-	GatewayAuthority         string  `json:"gateway_authority,omitempty"`
-	GatewayRefID             string  `json:"gateway_ref_id,omitempty"`
-	GatewayCardPAN           string  `json:"gateway_card_pan,omitempty"`
-	ActivatedSubscriptionID  *string `json:"activated_subscription_id,omitempty"`
-	InitiatedAt              string  `json:"initiated_at"`
-	PaidAt                   *string `json:"paid_at,omitempty"`
-	VerifiedAt               *string `json:"verified_at,omitempty"`
-	FailedAt                 *string `json:"failed_at,omitempty"`
-	FailureReason            string  `json:"failure_reason,omitempty"`
+	ID                      string  `json:"id"`
+	TenantID                string  `json:"tenant_id"`
+	PlanID                  string  `json:"plan_id"`
+	AmountIRR               int64   `json:"amount_irr"`
+	Status                  string  `json:"status"`
+	Gateway                 string  `json:"gateway"`
+	GatewayAuthority        string  `json:"gateway_authority,omitempty"`
+	GatewayRefID            string  `json:"gateway_ref_id,omitempty"`
+	GatewayCardPAN          string  `json:"gateway_card_pan,omitempty"`
+	ActivatedSubscriptionID *string `json:"activated_subscription_id,omitempty"`
+	InitiatedAt             string  `json:"initiated_at"`
+	PaidAt                  *string `json:"paid_at,omitempty"`
+	VerifiedAt              *string `json:"verified_at,omitempty"`
+	FailedAt                *string `json:"failed_at,omitempty"`
+	FailureReason           string  `json:"failure_reason,omitempty"`
 }
 
 func PaymentToResponse(p *domain.Payment) *PaymentResponse {

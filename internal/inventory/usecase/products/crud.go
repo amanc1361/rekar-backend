@@ -73,3 +73,16 @@ func (uc *CRUDUseCase) Search(ctx context.Context, tenantID uuid.UUID, query str
 	}
 	return uc.products.Search(ctx, tenantID, query, 20)
 }
+
+// GetByID — alias for handler convenience
+func (uc *CRUDUseCase) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.Product, error) {
+	return uc.products.GetByID(ctx, tenantID, id)
+}
+
+// UpdateImageURL — به‌روزرسانی فقط فیلد image_url (Phase 4.2)
+// خالی‌گذاشتن imageURL یعنی حذف عکس
+func (uc *CRUDUseCase) UpdateImageURL(
+	ctx context.Context, tenantID, id uuid.UUID, imageURL string,
+) error {
+	return uc.products.UpdateImageURL(ctx, tenantID, id, imageURL)
+}

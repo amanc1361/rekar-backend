@@ -11,11 +11,12 @@ import (
 )
 
 type UseCase struct {
-	payments  domain.PaymentRepository
-	docs      domain.SalesDocumentRepository
-	customers domain.CustomerRepository
-	settings  domain.SettingsRepository
-	posting   *posting.PostingEngine
+	payments   domain.PaymentRepository
+	docs       domain.SalesDocumentRepository
+	customers  domain.CustomerRepository
+	settings   domain.SettingsRepository
+	posting    *posting.PostingEngine
+	commission CommissionIntegration // nil-safe
 }
 
 func NewUseCase(
@@ -24,8 +25,12 @@ func NewUseCase(
 	customers domain.CustomerRepository,
 	settings domain.SettingsRepository,
 	post *posting.PostingEngine,
+	commission CommissionIntegration,
 ) *UseCase {
-	return &UseCase{payments: payments, docs: docs, customers: customers, settings: settings, posting: post}
+	return &UseCase{
+		payments: payments, docs: docs, customers: customers, settings: settings,
+		posting: post, commission: commission,
+	}
 }
 
 // Create — ثبت دریافت (به‌صورت confirmed مستقیم) + سند مالی
@@ -111,6 +116,17 @@ func (uc *UseCase) Create(ctx context.Context, in *domain.CreatePaymentInput) (*
 			if err := uc.payments.SetJournalEntryID(ctx, in.TenantID, created.ID, *journalID); err != nil {
 				return nil, err
 			}
+		}
+	}
+
+	// Phase 3.1: hook کمیسیون — اگر فاکتور مرتبط است و base=collected، approve می‌کند
+	if uc.commission != nil && in.SalesDocumentID != nil {
+		doc, err := uc.docs.GetByID(ctx, in.TenantID, *in.SalesDocumentID)
+		if err == nil && doc != nil {
+			_ = uc.commission.OnPaymentReceived(
+				ctx, in.TenantID, doc.ID, in.CreatedBy,
+				doc.PaidAmount.Add(in.Amount), doc.TotalAmount,
+			)
 		}
 	}
 

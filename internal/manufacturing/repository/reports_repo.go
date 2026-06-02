@@ -20,14 +20,14 @@ func NewReportsRepo(db *pgxpool.Pool) *ReportsRepo { return &ReportsRepo{db: db}
 // میانگین بهای واحد هر محصول از روی همه‌ی سفارش‌های تکمیل‌شده در بازه
 
 type ProductionCostRow struct {
-	ProductID      string `json:"product_id"`
-	ProductCode    string `json:"product_code"`
-	ProductName    string `json:"product_name"`
-	OrderCount     int    `json:"order_count"`
-	TotalProduced  string `json:"total_produced"`
-	TotalWasted    string `json:"total_wasted"`
-	TotalCost      string `json:"total_cost"`
-	AvgUnitCost    string `json:"avg_unit_cost"`
+	ProductID     string `json:"product_id"`
+	ProductCode   string `json:"product_code"`
+	ProductName   string `json:"product_name"`
+	OrderCount    int    `json:"order_count"`
+	TotalProduced string `json:"total_produced"`
+	TotalWasted   string `json:"total_wasted"`
+	TotalCost     string `json:"total_cost"`
+	AvgUnitCost   string `json:"avg_unit_cost"`
 }
 
 func (r *ReportsRepo) ProductionCost(ctx context.Context, tenantID uuid.UUID, from, to time.Time) ([]*ProductionCostRow, error) {
@@ -70,13 +70,13 @@ func (r *ReportsRepo) ProductionCost(ctx context.Context, tenantID uuid.UUID, fr
 // ── ۲) تحلیل ضایعات (Wastage Analysis) ────────────────────────────
 
 type WastageRow struct {
-	ProductID    string `json:"product_id"`
-	ProductCode  string `json:"product_code"`
-	ProductName  string `json:"product_name"`
-	TotalPlanned string `json:"total_planned"`
+	ProductID     string `json:"product_id"`
+	ProductCode   string `json:"product_code"`
+	ProductName   string `json:"product_name"`
+	TotalPlanned  string `json:"total_planned"`
 	TotalProduced string `json:"total_produced"`
-	TotalWasted  string `json:"total_wasted"`
-	WastagePct   string `json:"wastage_pct"`
+	TotalWasted   string `json:"total_wasted"`
+	WastagePct    string `json:"wastage_pct"`
 }
 
 func (r *ReportsRepo) WastageAnalysis(ctx context.Context, tenantID uuid.UUID, from, to time.Time) ([]*WastageRow, error) {
@@ -167,17 +167,17 @@ func (r *ReportsRepo) MaterialConsumption(ctx context.Context, tenantID uuid.UUI
 // ── ۴) پیشرفت سفارش‌های در جریان (In-Progress Orders) ─────────────
 
 type InProgressRow struct {
-	OrderID         string  `json:"order_id"`
-	OrderNo         string  `json:"order_no"`
-	ProductCode     string  `json:"product_code"`
-	ProductName     string  `json:"product_name"`
-	PlannedQty      string  `json:"planned_qty"`
-	ProducedQty     string  `json:"produced_qty"`
-	WastedQty       string  `json:"wasted_qty"`
-	ProgressPct     string  `json:"progress_pct"`
-	PlannedStart    *string `json:"planned_start"`
-	PlannedEnd      *string `json:"planned_end"`
-	DaysInProgress  int     `json:"days_in_progress"`
+	OrderID        string  `json:"order_id"`
+	OrderNo        string  `json:"order_no"`
+	ProductCode    string  `json:"product_code"`
+	ProductName    string  `json:"product_name"`
+	PlannedQty     string  `json:"planned_qty"`
+	ProducedQty    string  `json:"produced_qty"`
+	WastedQty      string  `json:"wasted_qty"`
+	ProgressPct    string  `json:"progress_pct"`
+	PlannedStart   *string `json:"planned_start"`
+	PlannedEnd     *string `json:"planned_end"`
+	DaysInProgress int     `json:"days_in_progress"`
 }
 
 func (r *ReportsRepo) InProgressOrders(ctx context.Context, tenantID uuid.UUID) ([]*InProgressRow, error) {

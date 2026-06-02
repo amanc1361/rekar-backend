@@ -20,8 +20,14 @@ func (h *Handler) CreateFloatingSub(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.CreateFloatingSubRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	dimID, err := uuid.Parse(req.DimensionTypeID)
 	if err != nil {
@@ -35,7 +41,10 @@ func (h *Handler) CreateFloatingSub(w http.ResponseWriter, r *http.Request) {
 		Metadata: req.Metadata,
 	}
 	created, err := h.subsCRUD.Create(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.Created(w, dto.ToFloatingSubResponse(created))
 }
 
@@ -45,18 +54,30 @@ func (h *Handler) UpdateFloatingSub(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.UpdateFloatingSubRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in := &domain.UpdateFloatingSubInput{
 		Name: req.Name, Description: req.Description,
 		IsActive: req.IsActive, Metadata: req.Metadata,
 	}
 	updated, err := h.subsCRUD.Update(r.Context(), tenantID, id, in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToFloatingSubResponse(updated))
 }
 
@@ -65,10 +86,14 @@ func (h *Handler) DeleteFloatingSub(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	if err := h.subsCRUD.Delete(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -79,9 +104,13 @@ func (h *Handler) ListFloatingSubs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 { page = 1 }
+	if page < 1 {
+		page = 1
+	}
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
-	if perPage <= 0 { perPage = 50 }
+	if perPage <= 0 {
+		perPage = 50
+	}
 
 	var dimID uuid.UUID
 	if v := q.Get("dimension_type_id"); v != "" {
@@ -91,7 +120,10 @@ func (h *Handler) ListFloatingSubs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results, total, err := h.subsCRUD.List(r.Context(), tenantID, dimID, page, perPage, q.Get("q"))
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	out := make([]*dto.FloatingSubResponse, 0, len(results))
 	for _, s := range results {
@@ -104,7 +136,10 @@ func (h *Handler) ListFloatingSubs(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ListDimensionTypes(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	results, err := h.subsCRUD.ListDimensionTypes(r.Context(), tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]*dto.DimensionTypeResponse, 0, len(results))
 	for _, d := range results {
 		out = append(out, dto.ToDimensionTypeResponse(d))

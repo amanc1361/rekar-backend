@@ -108,23 +108,23 @@ type DocumentLineResponse struct {
 }
 
 type DocumentResponse struct {
-	ID                     uuid.UUID  `json:"id"`
-	FiscalYearID           uuid.UUID  `json:"fiscal_year_id"`
-	DocumentType           string     `json:"document_type"`
-	DocumentNumber         int        `json:"document_number"`
-	Status                 string     `json:"status"`
-	DocumentDate           string     `json:"document_date"`
-	SourceWarehouseID      *uuid.UUID `json:"source_warehouse_id"`
-	DestinationWarehouseID *uuid.UUID `json:"destination_warehouse_id"`
-	Reference              string     `json:"reference"`
-	CounterpartyID         *uuid.UUID `json:"counterparty_id"`
-	CounterpartyAccountID  *uuid.UUID `json:"counterparty_account_id"`
-	ReversalJournalEntryID *uuid.UUID `json:"reversal_journal_entry_id"`
-	Description            string     `json:"description"`
-	JournalEntryID         *uuid.UUID `json:"journal_entry_id"`
-	ConfirmedAt            *string    `json:"confirmed_at"`
-	CreatedAt              string     `json:"created_at"`
-	CreatedBy              uuid.UUID  `json:"created_by"`
+	ID                     uuid.UUID               `json:"id"`
+	FiscalYearID           uuid.UUID               `json:"fiscal_year_id"`
+	DocumentType           string                  `json:"document_type"`
+	DocumentNumber         int                     `json:"document_number"`
+	Status                 string                  `json:"status"`
+	DocumentDate           string                  `json:"document_date"`
+	SourceWarehouseID      *uuid.UUID              `json:"source_warehouse_id"`
+	DestinationWarehouseID *uuid.UUID              `json:"destination_warehouse_id"`
+	Reference              string                  `json:"reference"`
+	CounterpartyID         *uuid.UUID              `json:"counterparty_id"`
+	CounterpartyAccountID  *uuid.UUID              `json:"counterparty_account_id"`
+	ReversalJournalEntryID *uuid.UUID              `json:"reversal_journal_entry_id"`
+	Description            string                  `json:"description"`
+	JournalEntryID         *uuid.UUID              `json:"journal_entry_id"`
+	ConfirmedAt            *string                 `json:"confirmed_at"`
+	CreatedAt              string                  `json:"created_at"`
+	CreatedBy              uuid.UUID               `json:"created_by"`
 	Lines                  []*DocumentLineResponse `json:"lines"`
 }
 
@@ -145,14 +145,14 @@ func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
 	return &DocumentResponse{
 		ID: d.ID, FiscalYearID: d.FiscalYearID, DocumentType: string(d.DocumentType),
 		DocumentNumber: d.DocumentNumber, Status: string(d.Status),
-		DocumentDate: d.DocumentDate.Format("2006-01-02"),
+		DocumentDate:      d.DocumentDate.Format("2006-01-02"),
 		SourceWarehouseID: d.SourceWarehouseID, DestinationWarehouseID: d.DestinationWarehouseID,
 		Reference: d.Reference, CounterpartyID: d.CounterpartyID, CounterpartyAccountID: d.CounterpartyAccountID,
 		ReversalJournalEntryID: d.ReversalJournalEntryID, Description: d.Description,
 		JournalEntryID: d.JournalEntryID, ConfirmedAt: confirmedAt,
 		CreatedAt: d.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		CreatedBy: d.CreatedBy,
-		Lines: lines,
+		Lines:     lines,
 	}
 }
 
@@ -180,7 +180,7 @@ func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
 	}
 	return &StockBalanceResponse{
 		ProductID: r.ProductID, ProductCode: r.ProductCode, ProductName: r.ProductName,
-		BaseUnit: r.BaseUnit,
+		BaseUnit:    r.BaseUnit,
 		WarehouseID: r.WarehouseID, WarehouseName: r.WarehouseName,
 		Quantity: r.Quantity.String(), AvgCost: r.AvgCost.String(), TotalValue: r.TotalValue.String(),
 		MinStockLevel: r.MinStockLevel.String(), ReorderPoint: reorder,
@@ -207,12 +207,12 @@ func ToStockMovementResponse(m *domain.StockMovement) *StockMovementResponse {
 	return &StockMovementResponse{
 		ID: m.ID, DocumentID: m.DocumentID, MovementType: string(m.MovementType),
 		MovementDate: m.MovementDate.Format("2006-01-02"),
-		ProductID: m.ProductID, WarehouseID: m.WarehouseID,
+		ProductID:    m.ProductID, WarehouseID: m.WarehouseID,
 		Quantity: m.Quantity.String(), UnitCost: m.UnitCost.String(), TotalCost: m.TotalCost.String(),
-		BalanceAfterQty: m.BalanceAfterQty.String(),
+		BalanceAfterQty:   m.BalanceAfterQty.String(),
 		BalanceAfterValue: m.BalanceAfterValue.String(),
-		AvgCostAfter: m.AvgCostAfter.String(),
-		CreatedAt: m.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		AvgCostAfter:      m.AvgCostAfter.String(),
+		CreatedAt:         m.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }
 
@@ -243,7 +243,7 @@ func uuidToStr(u *uuid.UUID) *string {
 
 func ToSettingsResponse(s *domain.InventorySettings) *SettingsResponse {
 	return &SettingsResponse{
-		TenantID: s.TenantID.String(),
+		TenantID:                        s.TenantID.String(),
 		DefaultInventoryAccountID:       uuidToStr(s.DefaultInventoryAccountID),
 		DefaultCOGSAccountID:            uuidToStr(s.DefaultCOGSAccountID),
 		DefaultRevenueAccountID:         uuidToStr(s.DefaultRevenueAccountID),
@@ -252,8 +252,8 @@ func ToSettingsResponse(s *domain.InventorySettings) *SettingsResponse {
 		DefaultCashAccountID:            uuidToStr(s.DefaultCashAccountID),
 		DefaultInventoryGainAccountID:   uuidToStr(s.DefaultInventoryGainAccountID),
 		DefaultInventoryLossAccountID:   uuidToStr(s.DefaultInventoryLossAccountID),
-		AutoPostJournal:     s.AutoPostJournal,
-		RequireCounterparty: s.RequireCounterparty,
-		UpdatedAt:           s.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		AutoPostJournal:                 s.AutoPostJournal,
+		RequireCounterparty:             s.RequireCounterparty,
+		UpdatedAt:                       s.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }

@@ -25,6 +25,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/products", h.CreateProduct)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}", h.UpdateProduct)
 		r.With(middleware.RequirePermission("inv:product:delete")).Delete("/inventory/products/{id}", h.DeleteProduct)
+		// Phase 4.2: image upload
+		r.With(middleware.RequirePermission("inv:product:update")).Post("/inventory/products/{id}/image", h.UploadProductImage)
+		r.With(middleware.RequirePermission("inv:product:update")).Delete("/inventory/products/{id}/image", h.DeleteProductImage)
 
 		// Warehouses
 		r.With(middleware.RequirePermission("inv:warehouse:read")).Get("/inventory/warehouses", h.ListWarehouses)

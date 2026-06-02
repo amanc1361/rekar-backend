@@ -15,9 +15,9 @@ import (
 )
 
 type CRUDUseCase struct {
-	subs         domain.FloatingSubRepository
-	dimTypes     domain.DimensionTypeRepository
-	costCenters  domain.CostCenterRepository
+	subs        domain.FloatingSubRepository
+	dimTypes    domain.DimensionTypeRepository
+	costCenters domain.CostCenterRepository
 }
 
 func NewCRUDUseCase(

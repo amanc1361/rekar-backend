@@ -11,14 +11,14 @@ import (
 type AdjustmentType string
 
 const (
-	AdjustmentPrepaidExpense     AdjustmentType = "prepaid_expense"      // پیش‌پرداخت هزینه
-	AdjustmentUnearnedRevenue    AdjustmentType = "unearned_revenue"     // پیش‌دریافت درآمد
-	AdjustmentAccruedExpense     AdjustmentType = "accrued_expense"      // هزینه معوق
-	AdjustmentAccruedRevenue     AdjustmentType = "accrued_revenue"      // درآمد معوق
-	AdjustmentDepreciation       AdjustmentType = "depreciation"         // استهلاک
-	AdjustmentBadDebtProvision   AdjustmentType = "bad_debt_provision"   // ذخیره مطالبات مشکوک
-	AdjustmentInventoryAdjust    AdjustmentType = "inventory_adjustment" // تعدیل موجودی
-	AdjustmentCustom             AdjustmentType = "custom"               // سفارشی
+	AdjustmentPrepaidExpense   AdjustmentType = "prepaid_expense"      // پیش‌پرداخت هزینه
+	AdjustmentUnearnedRevenue  AdjustmentType = "unearned_revenue"     // پیش‌دریافت درآمد
+	AdjustmentAccruedExpense   AdjustmentType = "accrued_expense"      // هزینه معوق
+	AdjustmentAccruedRevenue   AdjustmentType = "accrued_revenue"      // درآمد معوق
+	AdjustmentDepreciation     AdjustmentType = "depreciation"         // استهلاک
+	AdjustmentBadDebtProvision AdjustmentType = "bad_debt_provision"   // ذخیره مطالبات مشکوک
+	AdjustmentInventoryAdjust  AdjustmentType = "inventory_adjustment" // تعدیل موجودی
+	AdjustmentCustom           AdjustmentType = "custom"               // سفارشی
 )
 
 // AdjustmentStatus
@@ -57,49 +57,49 @@ type AdjustingEntry struct {
 
 // AdjustmentSchedule — برنامه دوره‌ای برای تعدیلات تقسیمی
 type AdjustmentSchedule struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	AdjustingEntryID  uuid.UUID
-	PeriodNo          int
-	PeriodDate        time.Time
-	Amount            decimal.Decimal
-	Status            string // pending | executed | cancelled
-	JournalEntryID    *uuid.UUID
-	CreatedAt         time.Time
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	AdjustingEntryID uuid.UUID
+	PeriodNo         int
+	PeriodDate       time.Time
+	Amount           decimal.Decimal
+	Status           string // pending | executed | cancelled
+	JournalEntryID   *uuid.UUID
+	CreatedAt        time.Time
 }
 
 // ── Inputs ────────────────────────────────────────────────────────
 
 type CreateAdjustingEntryInput struct {
-	TenantID         uuid.UUID
-	FiscalYearID     uuid.UUID
-	AdjustmentType   AdjustmentType
-	Title            string
-	Description      string
-	TotalAmount      decimal.Decimal
-	DebitAccountID   uuid.UUID
-	CreditAccountID  uuid.UUID
-	AdjustmentDate   time.Time
-	ReverseDate      *time.Time
-	IsRecurring      bool
-	AutoReverse      bool
-	Notes            string
-	CreatedBy        uuid.UUID
+	TenantID        uuid.UUID
+	FiscalYearID    uuid.UUID
+	AdjustmentType  AdjustmentType
+	Title           string
+	Description     string
+	TotalAmount     decimal.Decimal
+	DebitAccountID  uuid.UUID
+	CreditAccountID uuid.UUID
+	AdjustmentDate  time.Time
+	ReverseDate     *time.Time
+	IsRecurring     bool
+	AutoReverse     bool
+	Notes           string
+	CreatedBy       uuid.UUID
 	// برای تعدیلات تقسیمی (مثل پیش‌پرداخت ۱۲ماهه)
-	NumPeriods       int // اگر > 1، schedule ساخته می‌شود
+	NumPeriods int // اگر > 1، schedule ساخته می‌شود
 }
 
 type UpdateAdjustingEntryInput struct {
-	Title            string
-	Description      string
-	TotalAmount      decimal.Decimal
-	DebitAccountID   uuid.UUID
-	CreditAccountID  uuid.UUID
-	AdjustmentDate   time.Time
-	ReverseDate      *time.Time
-	IsRecurring      bool
-	AutoReverse      bool
-	Notes            string
+	Title           string
+	Description     string
+	TotalAmount     decimal.Decimal
+	DebitAccountID  uuid.UUID
+	CreditAccountID uuid.UUID
+	AdjustmentDate  time.Time
+	ReverseDate     *time.Time
+	IsRecurring     bool
+	AutoReverse     bool
+	Notes           string
 }
 
 // AdjustmentTypeLabels — برچسب فارسی برای هر نوع

@@ -8,7 +8,9 @@ import (
 	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 )
 
-type fyFinderAdapter struct{ repo accdomain.FiscalYearRepository }
+type fyFinderAdapter struct {
+	repo accdomain.FiscalYearRepository
+}
 
 func NewFYFinder(repo accdomain.FiscalYearRepository) FiscalYearFinder {
 	return &fyFinderAdapter{repo: repo}

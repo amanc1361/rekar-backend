@@ -24,12 +24,14 @@ type CustomerResponse struct {
 	FloatingSubID       *uuid.UUID `json:"floating_sub_id"`
 	IsActive            bool       `json:"is_active"`
 	Notes               string     `json:"notes"`
+	Latitude            *string    `json:"latitude"`  // Phase 4.3
+	Longitude           *string    `json:"longitude"` // Phase 4.3
 	CreatedAt           string     `json:"created_at"`
 	UpdatedAt           string     `json:"updated_at"`
 }
 
 func ToCustomerResponse(c *domain.Customer) *CustomerResponse {
-	return &CustomerResponse{
+	resp := &CustomerResponse{
 		ID:                  c.ID.String(),
 		Code:                c.Code,
 		Name:                c.Name,
@@ -51,6 +53,15 @@ func ToCustomerResponse(c *domain.Customer) *CustomerResponse {
 		CreatedAt:           c.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		UpdatedAt:           c.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}
+	if c.Latitude != nil {
+		s := c.Latitude.String()
+		resp.Latitude = &s
+	}
+	if c.Longitude != nil {
+		s := c.Longitude.String()
+		resp.Longitude = &s
+	}
+	return resp
 }
 
 type SalesDocLineResponse struct {
@@ -66,33 +77,49 @@ type SalesDocLineResponse struct {
 	LineSubtotal   string `json:"line_subtotal"`
 	LineTotal      string `json:"line_total"`
 	Description    string `json:"description"`
+	// Phase 1
+	BaseUnitPrice      string `json:"base_unit_price"`
+	ItemDiscountType   string `json:"item_discount_type"`
+	ItemDiscountValue  string `json:"item_discount_value"`
+	ItemDiscountAmount string `json:"item_discount_amount"`
 }
 
 type SalesDocResponse struct {
-	ID                     string                 `json:"id"`
-	FiscalYearID           string                 `json:"fiscal_year_id"`
-	DocumentType           string                 `json:"document_type"`
-	DocumentNumber         int                    `json:"document_number"`
-	Status                 string                 `json:"status"`
-	DocumentDate           string                 `json:"document_date"`
-	DueDate                *string                `json:"due_date"`
-	CustomerID             string                 `json:"customer_id"`
-	WarehouseID            *uuid.UUID             `json:"warehouse_id"`
-	Reference              string                 `json:"reference"`
-	Description            string                 `json:"description"`
-	ParentDocumentID       *uuid.UUID             `json:"parent_document_id"`
-	Subtotal               string                 `json:"subtotal"`
-	DiscountAmount         string                 `json:"discount_amount"`
-	OverallDiscount        string                 `json:"overall_discount"`
-	OverallDiscountPct     string                 `json:"overall_discount_pct"`
-	TaxAmount              string                 `json:"tax_amount"`
-	TotalAmount            string                 `json:"total_amount"`
-	PaidAmount             string                 `json:"paid_amount"`
-	JournalEntryID         *uuid.UUID             `json:"journal_entry_id"`
-	InventoryDocID         *uuid.UUID             `json:"inventory_doc_id"`
-	ReversalJournalEntryID *uuid.UUID             `json:"reversal_journal_entry_id"`
-	Lines                  []SalesDocLineResponse `json:"lines"`
-	CreatedAt              string                 `json:"created_at"`
+	ID                     string     `json:"id"`
+	FiscalYearID           string     `json:"fiscal_year_id"`
+	DocumentType           string     `json:"document_type"`
+	DocumentNumber         int        `json:"document_number"`
+	Status                 string     `json:"status"`
+	DocumentDate           string     `json:"document_date"`
+	DueDate                *string    `json:"due_date"`
+	CustomerID             string     `json:"customer_id"`
+	WarehouseID            *uuid.UUID `json:"warehouse_id"`
+	Reference              string     `json:"reference"`
+	Description            string     `json:"description"`
+	ParentDocumentID       *uuid.UUID `json:"parent_document_id"`
+	Subtotal               string     `json:"subtotal"`
+	DiscountAmount         string     `json:"discount_amount"`
+	OverallDiscount        string     `json:"overall_discount"`
+	OverallDiscountPct     string     `json:"overall_discount_pct"`
+	TaxAmount              string     `json:"tax_amount"`
+	TotalAmount            string     `json:"total_amount"`
+	PaidAmount             string     `json:"paid_amount"`
+	JournalEntryID         *uuid.UUID `json:"journal_entry_id"`
+	InventoryDocID         *uuid.UUID `json:"inventory_doc_id"`
+	ReversalJournalEntryID *uuid.UUID `json:"reversal_journal_entry_id"`
+	// Phase 1
+	PriceListID          *uuid.UUID `json:"price_list_id"`
+	DocDiscountType      string     `json:"doc_discount_type"`
+	DocDiscountValue     string     `json:"doc_discount_value"`
+	DocDiscountAmount    string     `json:"doc_discount_amount"`
+	CouponID             *uuid.UUID `json:"coupon_id"`
+	CouponDiscountAmount string     `json:"coupon_discount_amount"`
+	TotalDiscountAmount  string     `json:"total_discount_amount"`
+	// Phase 3
+	SalesAgentID      *uuid.UUID             `json:"sales_agent_id"`
+	AgentRoleSnapshot string                 `json:"agent_role_snapshot"`
+	Lines             []SalesDocLineResponse `json:"lines"`
+	CreatedAt         string                 `json:"created_at"`
 }
 
 func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
@@ -116,6 +143,11 @@ func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
 			LineSubtotal:   l.LineSubtotal.String(),
 			LineTotal:      l.LineTotal.String(),
 			Description:    l.Description,
+			// Phase 1
+			BaseUnitPrice:      l.BaseUnitPrice.String(),
+			ItemDiscountType:   l.ItemDiscountType,
+			ItemDiscountValue:  l.ItemDiscountValue.String(),
+			ItemDiscountAmount: l.ItemDiscountAmount.String(),
 		})
 	}
 	return &SalesDocResponse{
@@ -141,8 +173,19 @@ func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
 		JournalEntryID:         d.JournalEntryID,
 		InventoryDocID:         d.InventoryDocID,
 		ReversalJournalEntryID: d.ReversalJournalEntryID,
-		Lines:                  lines,
-		CreatedAt:              d.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		// Phase 1
+		PriceListID:          d.PriceListID,
+		DocDiscountType:      d.DocDiscountType,
+		DocDiscountValue:     d.DocDiscountValue.String(),
+		DocDiscountAmount:    d.DocDiscountAmount.String(),
+		CouponID:             d.CouponID,
+		CouponDiscountAmount: d.CouponDiscountAmount.String(),
+		TotalDiscountAmount:  d.TotalDiscountAmount.String(),
+		// Phase 3
+		SalesAgentID:      d.SalesAgentID,
+		AgentRoleSnapshot: d.AgentRoleSnapshot,
+		Lines:             lines,
+		CreatedAt:         d.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }
 
@@ -192,6 +235,9 @@ type SalesSettingsResponse struct {
 	DefaultTaxPayableAccountID *uuid.UUID `json:"default_tax_payable_account_id"`
 	DefaultDiscountAccountID   *uuid.UUID `json:"default_discount_account_id"`
 	DefaultCashAccountID       *uuid.UUID `json:"default_cash_account_id"`
+	// Phase 3.1
+	CommissionExpenseAccountID *uuid.UUID `json:"commission_expense_account_id"`
+	CommissionPayableAccountID *uuid.UUID `json:"commission_payable_account_id"`
 	DefaultTaxRate             string     `json:"default_tax_rate"`
 	AutoPostJournal            bool       `json:"auto_post_journal"`
 	AutoCreateInventoryDoc     bool       `json:"auto_create_inventory_doc"`
@@ -207,6 +253,9 @@ func ToSalesSettingsResponse(s *domain.SalesSettings) *SalesSettingsResponse {
 		DefaultTaxPayableAccountID: s.DefaultTaxPayableAccountID,
 		DefaultDiscountAccountID:   s.DefaultDiscountAccountID,
 		DefaultCashAccountID:       s.DefaultCashAccountID,
+		// Phase 3.1
+		CommissionExpenseAccountID: s.CommissionExpenseAccountID,
+		CommissionPayableAccountID: s.CommissionPayableAccountID,
 		DefaultTaxRate:             s.DefaultTaxRate.String(),
 		AutoPostJournal:            s.AutoPostJournal,
 		AutoCreateInventoryDoc:     s.AutoCreateInventoryDoc,

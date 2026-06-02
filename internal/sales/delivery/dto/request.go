@@ -7,56 +7,70 @@ import (
 // ── Customers ───────────────────────────────────────────────────
 
 type CreateCustomerRequest struct {
-	Code             string  `json:"code"               validate:"required,min=1,max=50"`
-	Name             string  `json:"name"               validate:"required,min=1,max=200"`
-	CustomerType     string  `json:"customer_type"      validate:"omitempty,oneof=person company"`
-	Phone            string  `json:"phone"              validate:"omitempty,max=50"`
-	Email            string  `json:"email"              validate:"omitempty,email"`
-	Address          string  `json:"address"            validate:"omitempty,max=500"`
-	PostalCode       string  `json:"postal_code"        validate:"omitempty,max=20"`
-	City             string  `json:"city"               validate:"omitempty,max=100"`
-	NationalID       string  `json:"national_id"        validate:"omitempty,max=20"`
-	TaxID            string  `json:"tax_id"             validate:"omitempty,max=20"`
-	EconomicCode     string  `json:"economic_code"      validate:"omitempty,max=20"`
-	CreditLimit      string  `json:"credit_limit"       validate:"omitempty"` // decimal as string
-	PaymentTermsDays int     `json:"payment_terms_days" validate:"omitempty,min=0"`
+	Code                string     `json:"code"               validate:"required,min=1,max=50"`
+	Name                string     `json:"name"               validate:"required,min=1,max=200"`
+	CustomerType        string     `json:"customer_type"      validate:"omitempty,oneof=person company"`
+	Phone               string     `json:"phone"              validate:"omitempty,max=50"`
+	Email               string     `json:"email"              validate:"omitempty,email"`
+	Address             string     `json:"address"            validate:"omitempty,max=500"`
+	PostalCode          string     `json:"postal_code"        validate:"omitempty,max=20"`
+	City                string     `json:"city"               validate:"omitempty,max=100"`
+	NationalID          string     `json:"national_id"        validate:"omitempty,max=20"`
+	TaxID               string     `json:"tax_id"             validate:"omitempty,max=20"`
+	EconomicCode        string     `json:"economic_code"      validate:"omitempty,max=20"`
+	CreditLimit         string     `json:"credit_limit"       validate:"omitempty"` // decimal as string
+	PaymentTermsDays    int        `json:"payment_terms_days" validate:"omitempty,min=0"`
 	ReceivableAccountID *uuid.UUID `json:"receivable_account_id"`
-	Notes            string  `json:"notes"              validate:"omitempty,max=1000"`
+	Notes               string     `json:"notes"              validate:"omitempty,max=1000"`
 }
 
 type UpdateCustomerRequest struct {
-	Name             string  `json:"name"               validate:"required,min=1,max=200"`
-	CustomerType     string  `json:"customer_type"      validate:"omitempty,oneof=person company"`
-	Phone            string  `json:"phone"              validate:"omitempty,max=50"`
-	Email            string  `json:"email"              validate:"omitempty,email"`
-	Address          string  `json:"address"            validate:"omitempty,max=500"`
-	PostalCode       string  `json:"postal_code"        validate:"omitempty,max=20"`
-	City             string  `json:"city"               validate:"omitempty,max=100"`
-	NationalID       string  `json:"national_id"        validate:"omitempty,max=20"`
-	TaxID            string  `json:"tax_id"             validate:"omitempty,max=20"`
-	EconomicCode     string  `json:"economic_code"      validate:"omitempty,max=20"`
-	CreditLimit      string  `json:"credit_limit"       validate:"omitempty"`
-	PaymentTermsDays int     `json:"payment_terms_days" validate:"omitempty,min=0"`
+	Name                string     `json:"name"               validate:"required,min=1,max=200"`
+	CustomerType        string     `json:"customer_type"      validate:"omitempty,oneof=person company"`
+	Phone               string     `json:"phone"              validate:"omitempty,max=50"`
+	Email               string     `json:"email"              validate:"omitempty,email"`
+	Address             string     `json:"address"            validate:"omitempty,max=500"`
+	PostalCode          string     `json:"postal_code"        validate:"omitempty,max=20"`
+	City                string     `json:"city"               validate:"omitempty,max=100"`
+	NationalID          string     `json:"national_id"        validate:"omitempty,max=20"`
+	TaxID               string     `json:"tax_id"             validate:"omitempty,max=20"`
+	EconomicCode        string     `json:"economic_code"      validate:"omitempty,max=20"`
+	CreditLimit         string     `json:"credit_limit"       validate:"omitempty"`
+	PaymentTermsDays    int        `json:"payment_terms_days" validate:"omitempty,min=0"`
 	ReceivableAccountID *uuid.UUID `json:"receivable_account_id"`
-	IsActive         bool    `json:"is_active"`
-	Notes            string  `json:"notes"              validate:"omitempty,max=1000"`
+	IsActive            bool       `json:"is_active"`
+	Notes               string     `json:"notes"              validate:"omitempty,max=1000"`
 }
 
 // ── Sales Document ──────────────────────────────────────────────
 
 type CreateSalesDocRequest struct {
-	FiscalYearID       uuid.UUID          `json:"fiscal_year_id"        validate:"required"`
-	DocumentType       string             `json:"document_type"         validate:"required,oneof=quote order invoice return"`
-	DocumentDate       string             `json:"document_date"         validate:"required"`
-	DueDate            string             `json:"due_date"              validate:"omitempty"`
-	CustomerID         uuid.UUID          `json:"customer_id"           validate:"required"`
-	WarehouseID        *uuid.UUID         `json:"warehouse_id"`
-	Reference          string             `json:"reference"             validate:"omitempty,max=200"`
-	Description        string             `json:"description"           validate:"omitempty,max=2000"`
-	ParentDocumentID   *uuid.UUID         `json:"parent_document_id"`
-	OverallDiscount    string             `json:"overall_discount"      validate:"omitempty"`
-	OverallDiscountPct string             `json:"overall_discount_pct"  validate:"omitempty"`
-	Lines              []SalesLineRequest `json:"lines"                 validate:"required,min=1,dive"`
+	FiscalYearID       uuid.UUID  `json:"fiscal_year_id"        validate:"required"`
+	DocumentType       string     `json:"document_type"         validate:"required,oneof=quote order invoice return"`
+	DocumentDate       string     `json:"document_date"         validate:"required"`
+	DueDate            string     `json:"due_date"              validate:"omitempty"`
+	CustomerID         uuid.UUID  `json:"customer_id"           validate:"required"`
+	WarehouseID        *uuid.UUID `json:"warehouse_id"`
+	Reference          string     `json:"reference"             validate:"omitempty,max=200"`
+	Description        string     `json:"description"           validate:"omitempty,max=2000"`
+	ParentDocumentID   *uuid.UUID `json:"parent_document_id"`
+	OverallDiscount    string     `json:"overall_discount"      validate:"omitempty"`
+	OverallDiscountPct string     `json:"overall_discount_pct"  validate:"omitempty"`
+	// ── Phase 1 fields ─────────────────────────────────────────
+	PriceListID      *uuid.UUID `json:"price_list_id"`
+	DocDiscountType  string     `json:"doc_discount_type"  validate:"omitempty,oneof=percentage fixed"`
+	DocDiscountValue string     `json:"doc_discount_value" validate:"omitempty"`
+	CouponCode       string     `json:"coupon_code"        validate:"omitempty,max=50"`
+	// ── Phase 3 fields ─────────────────────────────────────────
+	SalesAgentID     *uuid.UUID               `json:"sales_agent_id"`
+	CommissionShares []CommissionShareRequest `json:"commission_shares" validate:"omitempty,dive"`
+	// ───────────────────────────────────────────────────────────
+	Lines []SalesLineRequest `json:"lines"                 validate:"required,min=1,dive"`
+}
+
+type CommissionShareRequest struct {
+	AgentID      uuid.UUID `json:"agent_id"      validate:"required"`
+	SharePercent string    `json:"share_percent" validate:"required"`
 }
 
 type SalesLineRequest struct {
@@ -67,6 +81,9 @@ type SalesLineRequest struct {
 	DiscountAmount string    `json:"discount_amount" validate:"omitempty"`
 	TaxRate        string    `json:"tax_rate"        validate:"omitempty"`
 	Description    string    `json:"description"     validate:"omitempty,max=500"`
+	// ── Phase 1 fields ─────────────────────────────────────────
+	ItemDiscountType  string `json:"item_discount_type"  validate:"omitempty,oneof=percentage fixed"`
+	ItemDiscountValue string `json:"item_discount_value" validate:"omitempty"`
 }
 
 type VoidSalesDocRequest struct {
@@ -106,6 +123,9 @@ type UpdateSalesSettingsRequest struct {
 	DefaultTaxPayableAccountID string `json:"default_tax_payable_account_id" validate:"omitempty,uuid4"`
 	DefaultDiscountAccountID   string `json:"default_discount_account_id"   validate:"omitempty,uuid4"`
 	DefaultCashAccountID       string `json:"default_cash_account_id"       validate:"omitempty,uuid4"`
+	// Phase 3.1
+	CommissionExpenseAccountID string `json:"commission_expense_account_id" validate:"omitempty,uuid4"`
+	CommissionPayableAccountID string `json:"commission_payable_account_id" validate:"omitempty,uuid4"`
 	DefaultTaxRate             string `json:"default_tax_rate"              validate:"omitempty"`
 	AutoPostJournal            bool   `json:"auto_post_journal"`
 	AutoCreateInventoryDoc     bool   `json:"auto_create_inventory_doc"`

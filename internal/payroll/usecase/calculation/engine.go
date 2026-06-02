@@ -1,13 +1,14 @@
 // Package calculation — موتور محاسبه فیش حقوقی
 //
 // منطق:
-//   ۱. حقوق پایه نسبت روزهای واقعی کار به ۳۰
-//   ۲. مزایا (مسکن، بن، اولاد، ایاب و ذهاب) — کامل اگر روزهای کار > ۰
-//   ۳. اضافه‌کاری = ساعات اضافه‌کار × (حقوق پایه / (روزهای کاری × ساعات روزانه)) × ضریب
-//   ۴. سهم بیمه کارمند = جمع کل دریافتی × ۷٪
-//   ۵. سهم بیمه کارفرما = جمع کل دریافتی × (۲۰٪ + ۳٪ بیمه بیکاری)
-//   ۶. مالیات: پلکانی روی (جمع کل - معافیت - بیمه کارمند)
-//   ۷. خالص پرداختی = جمع کل - بیمه کارمند - مالیات - قسط وام
+//
+//	۱. حقوق پایه نسبت روزهای واقعی کار به ۳۰
+//	۲. مزایا (مسکن، بن، اولاد، ایاب و ذهاب) — کامل اگر روزهای کار > ۰
+//	۳. اضافه‌کاری = ساعات اضافه‌کار × (حقوق پایه / (روزهای کاری × ساعات روزانه)) × ضریب
+//	۴. سهم بیمه کارمند = جمع کل دریافتی × ۷٪
+//	۵. سهم بیمه کارفرما = جمع کل دریافتی × (۲۰٪ + ۳٪ بیمه بیکاری)
+//	۶. مالیات: پلکانی روی (جمع کل - معافیت - بیمه کارمند)
+//	۷. خالص پرداختی = جمع کل - بیمه کارمند - مالیات - قسط وام
 //
 // همه‌ی توابع pure هستند و قابل تست.
 package calculation
@@ -45,9 +46,9 @@ type Input struct {
 // Result — خروجی محاسبه فیش
 type Result struct {
 	// روزها (echo)
-	WorkingDays     decimal.Decimal
-	PayableDays     decimal.Decimal // روزهای حقوق‌دار = working + vacation + sick
-	OvertimeHours   decimal.Decimal
+	WorkingDays   decimal.Decimal
+	PayableDays   decimal.Decimal // روزهای حقوق‌دار = working + vacation + sick
+	OvertimeHours decimal.Decimal
 
 	// دریافتی‌ها
 	BaseSalaryActual        decimal.Decimal
@@ -61,8 +62,8 @@ type Result struct {
 	TotalEarnings           decimal.Decimal
 
 	// محاسبات میانی
-	HourlyRate              decimal.Decimal // نرخ ساعتی برای اضافه‌کار
-	InsuranceBase           decimal.Decimal // مبنای محاسبه بیمه
+	HourlyRate    decimal.Decimal // نرخ ساعتی برای اضافه‌کار
+	InsuranceBase decimal.Decimal // مبنای محاسبه بیمه
 
 	// کسورات
 	InsuranceEmployeeShare decimal.Decimal // ۷٪ از کارمند کسر

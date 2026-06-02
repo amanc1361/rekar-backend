@@ -29,7 +29,10 @@ func (h *Handler) ListCurrencies(w http.ResponseWriter, r *http.Request) {
 	} else {
 		cs, err = h.currencyCRUD.ListCurrencies(r.Context())
 	}
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]*dto.CurrencyResponse, len(cs))
 	for i, c := range cs {
 		out[i] = dto.ToCurrencyResponse(c)
@@ -46,21 +49,32 @@ func (h *Handler) ListExchangeRates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	var fromCur, toCur *string
-	if s := q.Get("from"); s != "" { fromCur = &s }
-	if s := q.Get("to"); s != "" { toCur = &s }
+	if s := q.Get("from"); s != "" {
+		fromCur = &s
+	}
+	if s := q.Get("to"); s != "" {
+		toCur = &s
+	}
 
 	var fromDate, toDate *time.Time
 	if s := q.Get("from_date"); s != "" {
 		t, err := time.Parse("2006-01-02", s)
-		if err == nil { fromDate = &t }
+		if err == nil {
+			fromDate = &t
+		}
 	}
 	if s := q.Get("to_date"); s != "" {
 		t, err := time.Parse("2006-01-02", s)
-		if err == nil { toDate = &t }
+		if err == nil {
+			toDate = &t
+		}
 	}
 
 	rates, err := h.currencyCRUD.ListRates(r.Context(), tenantID, fromCur, toCur, fromDate, toDate)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	out := make([]*dto.ExchangeRateResponse, len(rates))
 	for i, rate := range rates {
@@ -71,7 +85,10 @@ func (h *Handler) ListExchangeRates(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) UpsertExchangeRate(w http.ResponseWriter, r *http.Request) {
 	var req dto.UpsertRateRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	tenantID := contextkey.TenantID(r.Context())
 	rate, err := decimal.NewFromString(req.Rate)
@@ -89,17 +106,22 @@ func (h *Handler) UpsertExchangeRate(w http.ResponseWriter, r *http.Request) {
 		FromCurrency: req.FromCurrency, ToCurrency: req.ToCurrency,
 		Rate: rate, Date: rateDate,
 	}); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"saved": true})
 }
 
 func (h *Handler) DeleteExchangeRate(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 	if err := h.currencyCRUD.DeleteRate(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"deleted": true})
 }
@@ -111,13 +133,19 @@ func (h *Handler) DeleteExchangeRate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetFxSettings(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	s, err := h.currencyCRUD.GetFxSettings(r.Context(), tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToFxSettingsResponse(s))
 }
 
 func (h *Handler) UpdateFxSettings(w http.ResponseWriter, r *http.Request) {
 	var req dto.UpdateFxSettingsRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	tenantID := contextkey.TenantID(r.Context())
 	s := &domain.FxSettings{
@@ -126,7 +154,8 @@ func (h *Handler) UpdateFxSettings(w http.ResponseWriter, r *http.Request) {
 		RateSource:      req.RateSource,
 	}
 	if err := h.currencyCRUD.UpdateFxSettings(r.Context(), tenantID, s); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 
 	// خواندن مجدد برای پاسخ
@@ -159,7 +188,10 @@ func (h *Handler) GetForeignBalances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	balances, err := h.currencyCRUD.GetForeignBalances(r.Context(), tenantID, fyID, asOf)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	out := make([]*dto.CurrencyBalanceResponse, len(balances))
 	for i, b := range balances {
@@ -174,7 +206,10 @@ func (h *Handler) GetForeignBalances(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) PreviewFxRevaluation(w http.ResponseWriter, r *http.Request) {
 	var req dto.PreviewRevaluationRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	tenantID := contextkey.TenantID(r.Context())
 	revDate, err := time.Parse("2006-01-02", req.RevaluationDate)
@@ -189,13 +224,19 @@ func (h *Handler) PreviewFxRevaluation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rev, err := h.fxRevaluation.Preview(r.Context(), tenantID, req.FiscalYearID, revDate, rates)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToFxRevaluationResponse(rev))
 }
 
 func (h *Handler) CreateFxRevaluation(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateRevaluationRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
@@ -222,7 +263,10 @@ func (h *Handler) CreateFxRevaluation(w http.ResponseWriter, r *http.Request) {
 		Notes:           req.Notes,
 		CreatedBy:       userID,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.OK(w, map[string]any{
 		"revaluation":      dto.ToFxRevaluationResponse(rev),
@@ -240,7 +284,10 @@ func (h *Handler) ListFxRevaluations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	revs, err := h.fxRevaluation.List(r.Context(), tenantID, fyID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]*dto.FxRevaluationResponse, len(revs))
 	for i, rv := range revs {
 		out[i] = dto.ToFxRevaluationResponse(rv)
@@ -250,19 +297,29 @@ func (h *Handler) ListFxRevaluations(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetFxRevaluation(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 	rev, err := h.fxRevaluation.Get(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToFxRevaluationResponse(rev))
 }
 
 func (h *Handler) CancelFxRevaluation(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 	if err := h.fxRevaluation.Cancel(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"cancelled": true})
 }

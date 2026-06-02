@@ -54,16 +54,16 @@ type MemberPermissionRepository interface {
 
 // PermissionMatrixRow — یک سطر از ماتریس
 type PermissionMatrixRow struct {
-	TenantMemberID  uuid.UUID
-	UserID          uuid.UUID
-	UserName        string
-	UserPhone       string
-	Email           string
-	IsOwner         bool
-	Roles           []*Role
-	EffectivePerms  []string // codes
-	DirectGrants    []string // codes (override granted=true)
-	DirectDenies    []string // codes (override granted=false)
+	TenantMemberID uuid.UUID
+	UserID         uuid.UUID
+	UserName       string
+	UserPhone      string
+	Email          string
+	IsOwner        bool
+	Roles          []*Role
+	EffectivePerms []string // codes
+	DirectGrants   []string // codes (override granted=true)
+	DirectDenies   []string // codes (override granted=false)
 }
 
 // PermissionRepository مدیریت permissions

@@ -179,7 +179,9 @@ func (r *paymentRepo) CreateAllocations(ctx context.Context, paymentID uuid.UUID
 		return nil
 	}
 	tx, err := r.db.Begin(ctx)
-	if err != nil { return apperror.ErrInternal.Wrap(err) }
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	for _, a := range allocations {
@@ -201,7 +203,9 @@ func (r *paymentRepo) ListAllocations(ctx context.Context, tenantID, paymentID u
 		JOIN sales_payments p ON p.id = a.payment_id
 		WHERE a.payment_id = $1 AND p.tenant_id = $2`,
 		paymentID, tenantID)
-	if err != nil { return nil, apperror.ErrInternal.Wrap(err) }
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	defer rows.Close()
 	result := []*domain.PaymentAllocation{}
 	for rows.Next() {
@@ -222,7 +226,9 @@ func (r *paymentRepo) GetAllocationsForDocument(ctx context.Context, tenantID, d
 		WHERE a.sales_document_id = $1 AND d.tenant_id = $2
 		ORDER BY a.created_at`,
 		docID, tenantID)
-	if err != nil { return nil, apperror.ErrInternal.Wrap(err) }
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	defer rows.Close()
 	result := []*domain.PaymentAllocation{}
 	for rows.Next() {

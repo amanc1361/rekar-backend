@@ -54,8 +54,8 @@ func (r *valuationLayerRepo) ConsumeFIFO(ctx context.Context, tenantID, productI
 	}
 
 	type consumed struct {
-		ID       uuid.UUID
-		NewRem   decimal.Decimal
+		ID     uuid.UUID
+		NewRem decimal.Decimal
 	}
 	updates := []consumed{}
 	totalCost := decimal.Zero

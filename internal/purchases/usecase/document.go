@@ -12,8 +12,8 @@ import (
 )
 
 type DocumentCRUDUseCase struct {
-	docs     domain.PurchaseDocumentRepository
-	posting  *posting.PostingEngine
+	docs    domain.PurchaseDocumentRepository
+	posting *posting.PostingEngine
 }
 
 func NewDocumentCRUD(

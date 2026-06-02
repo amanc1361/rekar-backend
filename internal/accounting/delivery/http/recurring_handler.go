@@ -21,8 +21,14 @@ func (h *Handler) CreateRecurring(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.CreateRecurringRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	templateID, err := uuid.Parse(req.TemplateID)
 	if err != nil {
@@ -56,7 +62,10 @@ func (h *Handler) CreateRecurring(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, err := h.recurringCRUD.Create(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.Created(w, dto.ToRecurringResponse(created))
 }
 
@@ -65,7 +74,10 @@ func (h *Handler) ListRecurrings(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	activeOnly, _ := strconv.ParseBool(r.URL.Query().Get("active_only"))
 	results, err := h.recurringCRUD.List(r.Context(), tenantID, activeOnly)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	out := make([]*dto.RecurringEntryResponse, 0, len(results))
 	for _, rec := range results {
 		out = append(out, dto.ToRecurringResponse(rec))
@@ -78,9 +90,13 @@ func (h *Handler) DeleteRecurring(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.recurringCRUD.Delete(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -92,10 +108,13 @@ func (h *Handler) RunDueRecurrings(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	results, err := h.runDue.Execute(r.Context(), tenantID, time.Now(), userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	resp := dto.RunDueResponse{
-		Results: make([]dto.RunDueResultDTO, 0, len(results)),
+		Results:  make([]dto.RunDueResultDTO, 0, len(results)),
 		TotalRun: len(results),
 	}
 	for _, res := range results {

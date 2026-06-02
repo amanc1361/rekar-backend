@@ -17,26 +17,26 @@ const (
 )
 
 type Supplier struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	Code              string
-	Name              string
-	SupplierType      SupplierType
-	Phone             string
-	Email             string
-	Address           string
-	PostalCode        string
-	City              string
-	NationalID        string
-	TaxID             string
-	EconomicCode      string
-	PaymentTermsDays  int
-	PayableAccountID  *uuid.UUID
-	FloatingSubID     *uuid.UUID
-	IsActive          bool
-	Notes             string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	Code             string
+	Name             string
+	SupplierType     SupplierType
+	Phone            string
+	Email            string
+	Address          string
+	PostalCode       string
+	City             string
+	NationalID       string
+	TaxID            string
+	EconomicCode     string
+	PaymentTermsDays int
+	PayableAccountID *uuid.UUID
+	FloatingSubID    *uuid.UUID
+	IsActive         bool
+	Notes            string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type CreateSupplierInput struct {
@@ -94,38 +94,38 @@ const (
 )
 
 type PurchaseDocument struct {
-	ID                       uuid.UUID
-	TenantID                 uuid.UUID
-	FiscalYearID             uuid.UUID
-	DocumentType             PurchaseDocType
-	DocumentNumber           int
-	Status                   PurchaseDocStatus
-	DocumentDate             time.Time
-	DueDate                  *time.Time
-	SupplierID               uuid.UUID
-	WarehouseID              *uuid.UUID
-	Reference                string
-	Description              string
-	ParentDocumentID         *uuid.UUID
-	Subtotal                 decimal.Decimal
-	DiscountAmount           decimal.Decimal
-	OverallDiscount          decimal.Decimal
-	OverallDiscountPct       decimal.Decimal
-	TaxAmount                decimal.Decimal
-	TotalAmount              decimal.Decimal
-	PaidAmount               decimal.Decimal
-	JournalEntryID           *uuid.UUID
-	InventoryDocID           *uuid.UUID
-	ReversalJournalEntryID   *uuid.UUID
-	ConfirmedAt              *time.Time
-	ConfirmedBy              *uuid.UUID
-	VoidedAt                 *time.Time
-	VoidedBy                 *uuid.UUID
-	VoidReason               string
-	CreatedAt                time.Time
-	CreatedBy                uuid.UUID
-	UpdatedAt                time.Time
-	Lines                    []*PurchaseDocLine
+	ID                     uuid.UUID
+	TenantID               uuid.UUID
+	FiscalYearID           uuid.UUID
+	DocumentType           PurchaseDocType
+	DocumentNumber         int
+	Status                 PurchaseDocStatus
+	DocumentDate           time.Time
+	DueDate                *time.Time
+	SupplierID             uuid.UUID
+	WarehouseID            *uuid.UUID
+	Reference              string
+	Description            string
+	ParentDocumentID       *uuid.UUID
+	Subtotal               decimal.Decimal
+	DiscountAmount         decimal.Decimal
+	OverallDiscount        decimal.Decimal
+	OverallDiscountPct     decimal.Decimal
+	TaxAmount              decimal.Decimal
+	TotalAmount            decimal.Decimal
+	PaidAmount             decimal.Decimal
+	JournalEntryID         *uuid.UUID
+	InventoryDocID         *uuid.UUID
+	ReversalJournalEntryID *uuid.UUID
+	ConfirmedAt            *time.Time
+	ConfirmedBy            *uuid.UUID
+	VoidedAt               *time.Time
+	VoidedBy               *uuid.UUID
+	VoidReason             string
+	CreatedAt              time.Time
+	CreatedBy              uuid.UUID
+	UpdatedAt              time.Time
+	Lines                  []*PurchaseDocLine
 }
 
 type PurchaseDocLine struct {
@@ -217,11 +217,11 @@ type PurchasePayment struct {
 }
 
 type PurchasePaymentAllocation struct {
-	ID                  uuid.UUID
-	PaymentID           uuid.UUID
-	PurchaseDocumentID  uuid.UUID
-	Amount              decimal.Decimal
-	CreatedAt           time.Time
+	ID                 uuid.UUID
+	PaymentID          uuid.UUID
+	PurchaseDocumentID uuid.UUID
+	Amount             decimal.Decimal
+	CreatedAt          time.Time
 }
 
 type CreatePurchasePaymentInput struct {
@@ -247,16 +247,16 @@ type CreatePurchasePaymentAllocInput struct {
 // ── Settings ──────────────────────────────────────────────────────
 
 type PurchasesSettings struct {
-	TenantID                       uuid.UUID
-	DefaultPayableAccountID        *uuid.UUID
-	DefaultCashAccountID           *uuid.UUID
-	DefaultPurchaseAccountID       *uuid.UUID
-	DefaultTaxAccountID            *uuid.UUID
-	DefaultWarehouseID             *uuid.UUID
-	DefaultSupplierFloatingSubID   *uuid.UUID
-	DefaultTaxRate                 decimal.Decimal
-	RequireSupplierCode            bool
-	UpdatedAt                      time.Time
+	TenantID                     uuid.UUID
+	DefaultPayableAccountID      *uuid.UUID
+	DefaultCashAccountID         *uuid.UUID
+	DefaultPurchaseAccountID     *uuid.UUID
+	DefaultTaxAccountID          *uuid.UUID
+	DefaultWarehouseID           *uuid.UUID
+	DefaultSupplierFloatingSubID *uuid.UUID
+	DefaultTaxRate               decimal.Decimal
+	RequireSupplierCode          bool
+	UpdatedAt                    time.Time
 }
 
 // ── Filters ───────────────────────────────────────────────────────

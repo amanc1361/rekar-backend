@@ -84,8 +84,12 @@ func (r *BackupRepo) UpdateStatus(
 func (r *BackupRepo) List(
 	ctx context.Context, tenantID uuid.UUID, page, perPage int,
 ) ([]*domain.Backup, int64, error) {
-	if page < 1 { page = 1 }
-	if perPage < 1 || perPage > 100 { perPage = 20 }
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
 	offset := (page - 1) * perPage
 
 	var total int64
@@ -102,7 +106,9 @@ func (r *BackupRepo) List(
 	var out []*domain.Backup
 	for rows.Next() {
 		b, err := scanBackup(rows)
-		if err != nil { return nil, 0, err }
+		if err != nil {
+			return nil, 0, err
+		}
 		out = append(out, b)
 	}
 	return out, total, nil
@@ -132,7 +138,9 @@ func (r *BackupRepo) ListOlderThanKeep(
 	var out []*domain.Backup
 	for rows.Next() {
 		b, err := scanBackup(rows)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, b)
 	}
 	return out, nil

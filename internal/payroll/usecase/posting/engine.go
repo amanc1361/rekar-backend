@@ -2,17 +2,18 @@
 //
 // منطق صدور سند برای یک دوره (Aggregated):
 //
-//   هنگام Finalize دوره:
-//     Dr  ۵۱۱۱ حقوق پایه                  TotalEarnings (جمع همه دریافتی‌ها)
-//     Dr  ۵۱۱۵ حق بیمه سهم کارفرما        InsuranceEmployerShare + UnemploymentInsurance
-//     Cr  ۲۰۳۱ حقوق پرسنل پرداختنی        TotalNetPayable (خالص پرداختی به همه)
-//     Cr  ۲۰۲۵ بیمه تأمین اجتماعی پرداختنی   SumEmployeeIns + SumEmployerIns + SumUnemployment
-//     Cr  ۲۰۲۳ مالیات حقوق و دستمزد        SumTax
+//	هنگام Finalize دوره:
+//	  Dr  ۵۱۱۱ حقوق پایه                  TotalEarnings (جمع همه دریافتی‌ها)
+//	  Dr  ۵۱۱۵ حق بیمه سهم کارفرما        InsuranceEmployerShare + UnemploymentInsurance
+//	  Cr  ۲۰۳۱ حقوق پرسنل پرداختنی        TotalNetPayable (خالص پرداختی به همه)
+//	  Cr  ۲۰۲۵ بیمه تأمین اجتماعی پرداختنی   SumEmployeeIns + SumEmployerIns + SumUnemployment
+//	  Cr  ۲۰۲۳ مالیات حقوق و دستمزد        SumTax
 //
 // چک تعادل: مجموع debit == مجموع credit
-//   debit  = TotalEarnings + (Emp_Share + Unemp)
-//   credit = NetPayable + (EmpEmp + Emp_Share + Unemp) + Tax
-//   NetPayable = TotalEarnings - EmpEmp - Tax  →  بنابراین debit == credit ✓
+//
+//	debit  = TotalEarnings + (Emp_Share + Unemp)
+//	credit = NetPayable + (EmpEmp + Emp_Share + Unemp) + Tax
+//	NetPayable = TotalEarnings - EmpEmp - Tax  →  بنابراین debit == credit ✓
 package posting
 
 import (
@@ -30,11 +31,11 @@ import (
 
 // کدهای پیش‌فرض سرفصل برای payroll
 const (
-	AccSalaryBase     = "5111" // حقوق پایه (هزینه)
-	AccEmployerIns    = "5115" // حق بیمه سهم کارفرما (هزینه)
-	AccSalaryPayable  = "2031" // حقوق پرسنل پرداختنی
-	AccInsurancePay   = "2025" // بیمه تأمین اجتماعی پرداختنی
-	AccTaxPayable     = "2023" // مالیات حقوق و دستمزد
+	AccSalaryBase    = "5111" // حقوق پایه (هزینه)
+	AccEmployerIns   = "5115" // حق بیمه سهم کارفرما (هزینه)
+	AccSalaryPayable = "2031" // حقوق پرسنل پرداختنی
+	AccInsurancePay  = "2025" // بیمه تأمین اجتماعی پرداختنی
+	AccTaxPayable    = "2023" // مالیات حقوق و دستمزد
 )
 
 // FiscalYearFinder — یافتن سال مالی فعال
@@ -94,11 +95,11 @@ func (e *PostingEngine) resolveFY(ctx context.Context, tenantID uuid.UUID) (uuid
 
 // PostPeriod — صدور سند حسابداری Aggregated برای دوره
 //
-//   Dr  ۵۱۱۱ حقوق پایه                  ← Σ total_earnings
-//   Dr  ۵۱۱۵ حق بیمه سهم کارفرما         ← Σ (employer_share + unemployment)
-//   Cr  ۲۰۳۱ حقوق پرسنل پرداختنی        ← Σ net_payable
-//   Cr  ۲۰۲۵ بیمه پرداختنی               ← Σ (employee_share + employer_share + unemployment)
-//   Cr  ۲۰۲۳ مالیات حقوق                ← Σ tax
+//	Dr  ۵۱۱۱ حقوق پایه                  ← Σ total_earnings
+//	Dr  ۵۱۱۵ حق بیمه سهم کارفرما         ← Σ (employer_share + unemployment)
+//	Cr  ۲۰۳۱ حقوق پرسنل پرداختنی        ← Σ net_payable
+//	Cr  ۲۰۲۵ بیمه پرداختنی               ← Σ (employee_share + employer_share + unemployment)
+//	Cr  ۲۰۲۳ مالیات حقوق                ← Σ tax
 func (e *PostingEngine) PostPeriod(
 	ctx context.Context,
 	period *paydomain.PayrollPeriod,

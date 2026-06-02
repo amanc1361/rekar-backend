@@ -267,7 +267,7 @@ func convertBrowseNode(node *reports.BrowseNode) *dto.AccountBrowseNodeDTO {
 	d := &dto.AccountBrowseNodeDTO{
 		AccountID: row.AccountID, AccountCode: row.AccountCode,
 		AccountName: row.AccountName, AccountType: string(row.AccountType),
-		Level:    row.Level, ParentID: row.ParentID,
+		Level: row.Level, ParentID: row.ParentID,
 		OpeningDebit:  row.OpeningDebit.String(),
 		OpeningCredit: row.OpeningCredit.String(),
 		PeriodDebit:   row.PeriodDebit.String(),

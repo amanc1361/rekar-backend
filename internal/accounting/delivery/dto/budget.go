@@ -33,12 +33,12 @@ func ToBudgetResponse(b *domain.AccountBudget) *AccountBudgetResponse {
 	return &AccountBudgetResponse{
 		ID: b.ID, FiscalYearID: b.FiscalYearID, AccountID: b.AccountID,
 		AccountCode: b.AccountCode, AccountName: b.AccountName,
-		AccountType: string(b.AccountType),
-		AnnualBudget: b.AnnualBudget.String(),
+		AccountType:   string(b.AccountType),
+		AnnualBudget:  b.AnnualBudget.String(),
 		MonthlyBudget: monthly,
-		BudgetType: string(b.BudgetType),
-		Notes: b.Notes,
-		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
+		BudgetType:    string(b.BudgetType),
+		Notes:         b.Notes,
+		CreatedAt:     b.CreatedAt, UpdatedAt: b.UpdatedAt,
 	}
 }
 
@@ -103,25 +103,25 @@ func ToVarianceLineResponse(l *domain.VarianceLine) *VarianceLineResponse {
 		ma[i] = d.String()
 	}
 	return &VarianceLineResponse{
-		AccountID: l.AccountID,
+		AccountID:   l.AccountID,
 		AccountCode: l.AccountCode, AccountName: l.AccountName,
-		AccountType: string(l.AccountType),
-		BudgetAmount: l.BudgetAmount.String(),
-		ActualAmount: l.ActualAmount.String(),
-		VarianceAmount: l.VarianceAmount.String(),
+		AccountType:     string(l.AccountType),
+		BudgetAmount:    l.BudgetAmount.String(),
+		ActualAmount:    l.ActualAmount.String(),
+		VarianceAmount:  l.VarianceAmount.String(),
 		VariancePercent: l.VariancePercent.String(),
-		MonthlyBudgets: mb,
-		MonthlyActuals: ma,
+		MonthlyBudgets:  mb,
+		MonthlyActuals:  ma,
 	}
 }
 
 type VarianceReportResponse struct {
-	FiscalYearID   uuid.UUID               `json:"fiscal_year_id"`
-	AsOfDate       string                  `json:"as_of_date"`
-	Lines          []*VarianceLineResponse `json:"lines"`
-	TotalBudget    string                  `json:"total_budget"`
-	TotalActual    string                  `json:"total_actual"`
-	TotalVariance  string                  `json:"total_variance"`
+	FiscalYearID  uuid.UUID               `json:"fiscal_year_id"`
+	AsOfDate      string                  `json:"as_of_date"`
+	Lines         []*VarianceLineResponse `json:"lines"`
+	TotalBudget   string                  `json:"total_budget"`
+	TotalActual   string                  `json:"total_actual"`
+	TotalVariance string                  `json:"total_variance"`
 }
 
 func ToVarianceReportResponse(r *domain.VarianceReport) *VarianceReportResponse {
@@ -130,11 +130,11 @@ func ToVarianceReportResponse(r *domain.VarianceReport) *VarianceReportResponse 
 		lines[i] = ToVarianceLineResponse(l)
 	}
 	return &VarianceReportResponse{
-		FiscalYearID: r.FiscalYearID,
-		AsOfDate: r.AsOfDate.Format("2006-01-02"),
-		Lines: lines,
-		TotalBudget: r.TotalBudget.String(),
-		TotalActual: r.TotalActual.String(),
+		FiscalYearID:  r.FiscalYearID,
+		AsOfDate:      r.AsOfDate.Format("2006-01-02"),
+		Lines:         lines,
+		TotalBudget:   r.TotalBudget.String(),
+		TotalActual:   r.TotalActual.String(),
 		TotalVariance: r.TotalVariance.String(),
 	}
 }

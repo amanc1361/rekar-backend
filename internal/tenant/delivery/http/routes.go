@@ -9,27 +9,40 @@ import (
 // RegisterRoutes ثبت route های tenant
 // نکته: Auth middleware از بیرون اعمال شده است
 // verifiedMW برای ساخت tenant (می‌خواهیم فقط verified ها بسازند)
+//
+// مهم: همه‌ی route ها داخل یک r.Route("/tenants", ...) قرار گرفتند تا
+// chi router دچار ابهام در nested mounting نشود. ساختار قبلی که از
+// r.Get("/tenants", ...) در کنار r.Route("/tenants/{tenantID}", ...)
+// استفاده می‌کرد، در برخی نسخه‌های chi باعث 404 برای route های nested
+// مثل /tenants/{id}/members/invite می‌شد.
 func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) http.Handler) {
-	// لیست tenants — هر کاربر می‌تواند ببیند
-	r.Get("/tenants", h.List)
+	r.Route("/tenants", func(r chi.Router) {
+		// لیست tenants — هر کاربر می‌تواند ببیند
+		r.Get("/", h.List)
 
-	// ساخت tenant — حتماً موبایل تایید شده باشد
-	r.With(verifiedMW).Post("/tenants", h.Create)
+		// ساخت tenant — حتماً موبایل تایید شده باشد
+		r.With(verifiedMW).Post("/", h.Create)
 
-	r.Route("/tenants/{tenantID}", func(r chi.Router) {
-		r.Get("/", h.Get)
-		r.Patch("/info", h.UpdateTenant)
-		r.Post("/logo", h.UploadLogo)
-		r.Put("/settings", h.UpdateSettings)
+		// زیر-روت‌های یک tenant خاص
+		r.Route("/{tenantID}", func(r chi.Router) {
+			r.Get("/", h.Get)
+			r.Patch("/info", h.UpdateTenant)
+			r.Post("/logo", h.UploadLogo)
+			r.Put("/settings", h.UpdateSettings)
 
-		// سال مالی
-		r.Get("/fiscal-years", h.ListFiscalYears)
-		r.Post("/fiscal-years", h.CreateFiscalYear)
-		r.Post("/fiscal-years/{fyID}/close", h.CloseFiscalYear)
+			// سال مالی
+			r.Get("/fiscal-years", h.ListFiscalYears)
+			r.Post("/fiscal-years", h.CreateFiscalYear)
+			r.Post("/fiscal-years/{fyID}/close", h.CloseFiscalYear)
 
-		// اعضا
-		r.Post("/members/invite", h.InviteUser)
-		r.Get("/members", h.ListMembers)
-		r.Delete("/members/{memberID}", h.RemoveMember)
+			// اعضا
+			r.Post("/members/invite", h.InviteUser)
+			r.Get("/members", h.ListMembers)
+			r.Delete("/members/{memberID}", h.RemoveMember)
+
+			// دعوت‌نامه‌های در حال انتظار
+			r.Get("/invitations", h.ListInvitations)
+			r.Delete("/invitations/{invitationID}", h.RevokeInvitation)
+		})
 	})
 }

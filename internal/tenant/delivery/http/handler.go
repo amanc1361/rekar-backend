@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/internal/tenant/delivery/dto"
+	"github.com/saas-accounting/backend/internal/tenant/domain"
 	"github.com/saas-accounting/backend/internal/tenant/usecase"
 	"github.com/saas-accounting/backend/pkg/validator"
 )
@@ -28,9 +29,11 @@ type Handler struct {
 	createFiscalYear *usecase.CreateFiscalYearUseCase
 	listFiscalYears  *usecase.ListFiscalYearsUseCase
 	closeFiscalYear  *usecase.CloseFiscalYearUseCase
-	inviteUser       *usecase.InviteUserUseCase
+	inviteUser       *usecase.InviteUserUseCase  // legacy: فقط برای کاربر موجود
+	smartInvite      *usecase.SmartInviteUseCase // جدید: کاربر موجود یا جدید
 	listMembers      *usecase.ListMembersUseCase
 	removeMember     *usecase.RemoveMemberUseCase
+	invitations      domain.InvitationRepository
 }
 
 func NewHandler(
@@ -43,15 +46,20 @@ func NewHandler(
 	listFY *usecase.ListFiscalYearsUseCase,
 	closeFY *usecase.CloseFiscalYearUseCase,
 	invite *usecase.InviteUserUseCase,
+	smartInv *usecase.SmartInviteUseCase,
 	listMem *usecase.ListMembersUseCase,
 	removeMem *usecase.RemoveMemberUseCase,
+	invitations domain.InvitationRepository,
 ) *Handler {
 	return &Handler{
 		createTenant: create, getTenant: get, listTenants: list,
 		updateTenant:   updateTenant,
 		updateSettings: updateSettings, createFiscalYear: createFY,
 		listFiscalYears: listFY, closeFiscalYear: closeFY,
-		inviteUser: invite, listMembers: listMem, removeMember: removeMem,
+		inviteUser:  invite,
+		smartInvite: smartInv,
+		listMembers: listMem, removeMember: removeMem,
+		invitations: invitations,
 	}
 }
 
@@ -219,6 +227,9 @@ func (h *Handler) CloseFiscalYear(w http.ResponseWriter, r *http.Request) {
 }
 
 // InviteUser POST /api/v1/tenants/{tenantID}/members/invite
+// رفتار هوشمند:
+//   - اگر کاربر با phone/email موجود است → فوراً اضافه می‌شود (response: "added")
+//   - اگر نه → دعوت‌نامه با token ساخته و SMS/Email ارسال می‌شود (response: "invited")
 func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := uuidParam(r, "tenantID")
 	if err != nil {
@@ -236,16 +247,37 @@ func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	member, err := h.inviteUser.Execute(r.Context(), tenantID, contextkey.UserID(r.Context()),
-		usecase.InviteUserInput{
-		Phone: validator.NormalizePhone(req.Phone),
-		Email: req.Email,
-	})
+	if strings.TrimSpace(req.Phone) == "" && strings.TrimSpace(req.Email) == "" {
+		response.Error(w, apperror.New("INVALID_INVITE",
+			"لطفاً شماره موبایل یا ایمیل را وارد کنید", 400))
+		return
+	}
+
+	inviterID := contextkey.UserID(r.Context())
+	if inviterID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED",
+			"دسترسی غیرمجاز — لطفاً مجدداً وارد شوید", 401))
+		return
+	}
+
+	// تشخیص channel از body (sms/email)
+	channel := domain.InvitationChannel(strings.ToLower(strings.TrimSpace(req.Channel)))
+	if channel != domain.InvitationChannelSMS && channel != domain.InvitationChannelEmail {
+		channel = "" // smart-invite خودش حدس می‌زند
+	}
+
+	result, err := h.smartInvite.Execute(r.Context(), tenantID, inviterID,
+		usecase.SmartInviteInput{
+			Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
+			Email:    strings.TrimSpace(req.Email),
+			FullName: strings.TrimSpace(req.FullName),
+			Channel:  channel,
+		})
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToMemberResponse(member))
+	response.Created(w, dto.SmartInviteResponseFrom(result))
 }
 
 // ListMembers GET /api/v1/tenants/{tenantID}/members
@@ -325,13 +357,20 @@ func queryInt(r *http.Request, key string, def int) int {
 func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
 	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON); return
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
 	}
 	actorID := contextkey.UserID(r.Context())
 
 	var req dto.UpdateTenantRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	t, err := h.updateTenant.Execute(r.Context(), actorID, tenantID, usecase.UpdateTenantInput{
 		Name:       req.Name,
@@ -340,7 +379,10 @@ func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 		TaxID:      req.TaxID,
 		LogoURL:    req.LogoURL,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToTenantResponse(t))
 }
 
@@ -350,42 +392,53 @@ func (h *Handler) UpdateTenant(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) UploadLogo(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
 	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON); return
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
 	}
 	actorID := contextkey.UserID(r.Context())
 
 	// Limit upload to 2MB
 	const maxLogoBytes = 2 << 20
 	if err := r.ParseMultipartForm(maxLogoBytes); err != nil {
-		response.Error(w, apperror.New("INVALID_FORM", "خطا در پردازش فرم", 400)); return
+		response.Error(w, apperror.New("INVALID_FORM", "خطا در پردازش فرم", 400))
+		return
 	}
 
 	file, header, err := r.FormFile("logo")
 	if err != nil {
-		response.Error(w, apperror.New("LOGO_REQUIRED", "فایل لوگو الزامی است", 400)); return
+		response.Error(w, apperror.New("LOGO_REQUIRED", "فایل لوگو الزامی است", 400))
+		return
 	}
 	defer file.Close()
 
 	if header.Size > maxLogoBytes {
-		response.Error(w, apperror.New("LOGO_TOO_LARGE", "حجم لوگو نباید بیشتر از ۲ مگابایت باشد", 400)); return
+		response.Error(w, apperror.New("LOGO_TOO_LARGE", "حجم لوگو نباید بیشتر از ۲ مگابایت باشد", 400))
+		return
 	}
 
 	// Detect mime type by extension
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 	var mime string
 	switch ext {
-	case ".png":  mime = "image/png"
-	case ".jpg", ".jpeg": mime = "image/jpeg"
-	case ".gif":  mime = "image/gif"
-	case ".webp": mime = "image/webp"
-	case ".svg":  mime = "image/svg+xml"
+	case ".png":
+		mime = "image/png"
+	case ".jpg", ".jpeg":
+		mime = "image/jpeg"
+	case ".gif":
+		mime = "image/gif"
+	case ".webp":
+		mime = "image/webp"
+	case ".svg":
+		mime = "image/svg+xml"
 	default:
-		response.Error(w, apperror.New("UNSUPPORTED_FORMAT", "فرمت تصویر پشتیبانی نمی‌شود (png, jpg, gif, webp, svg)", 400)); return
+		response.Error(w, apperror.New("UNSUPPORTED_FORMAT", "فرمت تصویر پشتیبانی نمی‌شود (png, jpg, gif, webp, svg)", 400))
+		return
 	}
 
 	buf := make([]byte, header.Size)
 	if _, err := io.ReadFull(file, buf); err != nil {
-		response.Error(w, apperror.New("READ_FAILED", "خطا در خواندن فایل", 500)); return
+		response.Error(w, apperror.New("READ_FAILED", "خطا در خواندن فایل", 500))
+		return
 	}
 
 	dataURL := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buf)
@@ -393,6 +446,51 @@ func (h *Handler) UploadLogo(w http.ResponseWriter, r *http.Request) {
 	t, err := h.updateTenant.Execute(r.Context(), actorID, tenantID, usecase.UpdateTenantInput{
 		LogoURL: &dataURL,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToTenantResponse(t))
+}
+
+// ── Invitation management ──────────────────────────────────────────
+
+// ListInvitations GET /api/v1/tenants/{tenantID}/invitations
+func (h *Handler) ListInvitations(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	includeAccepted := r.URL.Query().Get("include_accepted") == "true"
+
+	invs, err := h.invitations.List(r.Context(), tenantID, includeAccepted)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]*dto.InvitationResponse, 0, len(invs))
+	for _, i := range invs {
+		out = append(out, dto.ToInvitationResponse(i))
+	}
+	response.OK(w, out)
+}
+
+// RevokeInvitation DELETE /api/v1/tenants/{tenantID}/invitations/{invitationID}
+func (h *Handler) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	invID, err := uuidParam(r, "invitationID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.invitations.Revoke(r.Context(), invID, tenantID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
 }

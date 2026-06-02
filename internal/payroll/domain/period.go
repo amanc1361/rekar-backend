@@ -35,10 +35,10 @@ type PayrollPeriod struct {
 	UpdatedAt      time.Time
 
 	// آمارها (اختیاری در List)
-	SlipCount        int
-	TotalNetPayable  decimal.Decimal
-	TotalEarnings    decimal.Decimal
-	TotalDeductions  decimal.Decimal
+	SlipCount       int
+	TotalNetPayable decimal.Decimal
+	TotalEarnings   decimal.Decimal
+	TotalDeductions decimal.Decimal
 }
 
 type CreatePeriodInput struct {

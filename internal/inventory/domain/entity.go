@@ -15,8 +15,8 @@ type ProductCategory struct {
 	ParentID    *uuid.UUID
 	Name        string
 	Description string
-	Path        string  // 'electronics/computers/laptops'
-	Level       int     // 0-based depth
+	Path        string // 'electronics/computers/laptops'
+	Level       int    // 0-based depth
 	IsActive    bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -37,9 +37,9 @@ const (
 type ValuationMethod string
 
 const (
-	ValuationFIFO          ValuationMethod = "fifo"
-	ValuationWeightedAvg   ValuationMethod = "weighted_average"
-	ValuationMovingAvg     ValuationMethod = "moving_average"
+	ValuationFIFO        ValuationMethod = "fifo"
+	ValuationWeightedAvg ValuationMethod = "weighted_average"
+	ValuationMovingAvg   ValuationMethod = "moving_average"
 )
 
 type Product struct {
@@ -88,14 +88,14 @@ type Warehouse struct {
 
 // StockItem — موجودی یک کالا در یک انبار (cached state)
 type StockItem struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	ProductID    uuid.UUID
-	WarehouseID  uuid.UUID
-	Quantity     decimal.Decimal
-	AvgCost      decimal.Decimal
-	TotalValue   decimal.Decimal
-	UpdatedAt    time.Time
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	ProductID   uuid.UUID
+	WarehouseID uuid.UUID
+	Quantity    decimal.Decimal
+	AvgCost     decimal.Decimal
+	TotalValue  decimal.Decimal
+	UpdatedAt   time.Time
 }
 
 // ── Inventory Document ───────────────────────────────────────────
@@ -164,13 +164,13 @@ type DocumentLine struct {
 type StockMovementType string
 
 const (
-	MoveIn             StockMovementType = "in"
-	MoveOut            StockMovementType = "out"
-	MoveTransferIn     StockMovementType = "transfer_in"
-	MoveTransferOut    StockMovementType = "transfer_out"
-	MoveAdjustmentIn   StockMovementType = "adjustment_in"
-	MoveAdjustmentOut  StockMovementType = "adjustment_out"
-	MoveOpening        StockMovementType = "opening"
+	MoveIn            StockMovementType = "in"
+	MoveOut           StockMovementType = "out"
+	MoveTransferIn    StockMovementType = "transfer_in"
+	MoveTransferOut   StockMovementType = "transfer_out"
+	MoveAdjustmentIn  StockMovementType = "adjustment_in"
+	MoveAdjustmentOut StockMovementType = "adjustment_out"
+	MoveOpening       StockMovementType = "opening"
 )
 
 // IsIncoming — آیا حرکت موجودی را افزایش می‌دهد
@@ -181,8 +181,6 @@ func (m StockMovementType) IsIncoming() bool {
 	}
 	return false
 }
-
-
 
 // ── Backwards-compatible aliases ───────────────────────────────────
 // Earlier code used InvDoc*/StockMov*/InvDocStatus* names; we keep them as aliases.
@@ -200,13 +198,13 @@ const (
 	InvDocStatusConfirmed = DocStatusConfirmed
 	InvDocStatusVoided    = DocStatusVoided
 
-	StockMovIn             = MoveIn
-	StockMovOut            = MoveOut
-	StockMovTransferIn     = MoveTransferIn
-	StockMovTransferOut    = MoveTransferOut
-	StockMovAdjustmentIn   = MoveAdjustmentIn
-	StockMovAdjustmentOut  = MoveAdjustmentOut
-	StockMovOpening        = MoveOpening
+	StockMovIn            = MoveIn
+	StockMovOut           = MoveOut
+	StockMovTransferIn    = MoveTransferIn
+	StockMovTransferOut   = MoveTransferOut
+	StockMovAdjustmentIn  = MoveAdjustmentIn
+	StockMovAdjustmentOut = MoveAdjustmentOut
+	StockMovOpening       = MoveOpening
 )
 
 type StockMovement struct {

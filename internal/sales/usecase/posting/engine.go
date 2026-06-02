@@ -2,24 +2,24 @@
 //
 // منطق:
 //
-//   فاکتور فروش (Invoice):
-//     Dr  حساب‌های دریافتنی (مشتری)     total_amount
-//     Cr  درآمد فروش                    subtotal - discount
-//     Cr  مالیات بر فروش                tax_amount
-//     (تخفیف به‌صورت کاهش subtotal لحاظ می‌شود، نه ردیف جدا)
-//     در صورت تنظیم default_discount_account_id:
-//     Dr  هزینه‌ی تخفیف فروش            discount
-//     Cr  حساب‌های دریافتنی              discount (به‌جای کاهش subtotal)
+//	فاکتور فروش (Invoice):
+//	  Dr  حساب‌های دریافتنی (مشتری)     total_amount
+//	  Cr  درآمد فروش                    subtotal - discount
+//	  Cr  مالیات بر فروش                tax_amount
+//	  (تخفیف به‌صورت کاهش subtotal لحاظ می‌شود، نه ردیف جدا)
+//	  در صورت تنظیم default_discount_account_id:
+//	  Dr  هزینه‌ی تخفیف فروش            discount
+//	  Cr  حساب‌های دریافتنی              discount (به‌جای کاهش subtotal)
 //
-//   برگشت از فروش (Return):
-//     عکس Invoice
+//	برگشت از فروش (Return):
+//	  عکس Invoice
 //
-//   پیش‌فاکتور (Quote) / سفارش (Order):
-//     هیچ سند مالی ندارند
+//	پیش‌فاکتور (Quote) / سفارش (Order):
+//	  هیچ سند مالی ندارند
 //
-//   دریافت (Payment):
-//     Dr  صندوق/بانک                    amount
-//     Cr  حساب‌های دریافتنی              amount
+//	دریافت (Payment):
+//	  Dr  صندوق/بانک                    amount
+//	  Cr  حساب‌های دریافتنی              amount
 package posting
 
 import (
@@ -138,9 +138,10 @@ func (e *PostingEngine) PostDocument(
 }
 
 // buildInvoiceLines:
-//   Dr  A/R         total_amount
-//   Cr  Revenue     subtotal - discount
-//   Cr  Tax         tax_amount
+//
+//	Dr  A/R         total_amount
+//	Cr  Revenue     subtotal - discount
+//	Cr  Tax         tax_amount
 func (e *PostingEngine) buildInvoiceLines(
 	doc *salesdomain.SalesDocument,
 	settings *salesdomain.SalesSettings,
@@ -272,8 +273,8 @@ func (e *PostingEngine) ReverseDocument(
 
 // ── PostPayment — ثبت دریافت ────────────────────────────────────
 //
-//   Dr  Cash/Bank   amount
-//   Cr  A/R         amount
+//	Dr  Cash/Bank   amount
+//	Cr  A/R         amount
 func (e *PostingEngine) PostPayment(
 	ctx context.Context,
 	p *salesdomain.SalesPayment,

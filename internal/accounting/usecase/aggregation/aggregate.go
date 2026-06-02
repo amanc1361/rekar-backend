@@ -14,21 +14,21 @@ import (
 // AggregateUseCase ادغام چندین سند کوچک به یک سند خلاصه
 //
 // منطق:
-//   1. همه‌ی اسناد final در دوره‌ی مشخص را پیدا می‌کنیم
-//   2. ردیف‌های یکسان (account+dimensions) را جمع می‌کنیم
-//   3. یک سند جدید می‌سازیم با مجموع‌ها
-//   4. در journal_aggregations لینک می‌دهیم سند ادغامی به اسناد مبدأ
+//  1. همه‌ی اسناد final در دوره‌ی مشخص را پیدا می‌کنیم
+//  2. ردیف‌های یکسان (account+dimensions) را جمع می‌کنیم
+//  3. یک سند جدید می‌سازیم با مجموع‌ها
+//  4. در journal_aggregations لینک می‌دهیم سند ادغامی به اسناد مبدأ
 //
 // نکته مهم: اسناد مبدأ پاک نمی‌شوند، فقط reference دارند
 // در گزارش‌ها می‌توان جمع را از سند ادغامی گرفت
 //
 // محدودیت: فقط روی اسناد final قابل اعمال است
 type AggregateUseCase struct {
-	journals      domain.JournalRepository
-	aggregations  domain.AggregationRepository
-	accounts      domain.AccountRepository
-	fiscalYears   domain.FiscalYearRepository
-	audit         domain.AuditLogRepository
+	journals     domain.JournalRepository
+	aggregations domain.AggregationRepository
+	accounts     domain.AccountRepository
+	fiscalYears  domain.FiscalYearRepository
+	audit        domain.AuditLogRepository
 }
 
 func NewAggregateUseCase(
@@ -120,7 +120,7 @@ func (uc *AggregateUseCase) Execute(
 
 	// مرحله ۵: ادغام ردیف‌ها بر اساس کلید (account_id + dimension_signature)
 	type aggKey struct {
-		accountID         uuid.UUID
+		accountID          uuid.UUID
 		dimensionSignature string
 	}
 	type aggValue struct {

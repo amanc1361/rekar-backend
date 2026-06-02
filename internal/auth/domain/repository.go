@@ -10,6 +10,8 @@ import (
 // UserRepository — فقط contract، بدون SQL
 type UserRepository interface {
 	Create(ctx context.Context, user *CreateUserInput) (*User, error)
+	// CreateVerified — برای accept-invitation: کاربر با is_verified=true و phone_verified_at=NOW()
+	CreateVerified(ctx context.Context, user *CreateUserInput) (*User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
 	GetByPhone(ctx context.Context, phone string) (*User, error)
 	GetByEmail(ctx context.Context, email string) (*User, error)

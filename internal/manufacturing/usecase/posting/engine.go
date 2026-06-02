@@ -2,16 +2,16 @@
 //
 // منطق:
 //
-//   حواله مصرف (Material Issue) — هنگام Post:
-//     Dr  ۱۰۳۳ موجودی کالای در جریان ساخت     TotalCost
-//     Cr  ۱۰۳۲ موجودی مواد اولیه               TotalCost
+//	حواله مصرف (Material Issue) — هنگام Post:
+//	  Dr  ۱۰۳۳ موجودی کالای در جریان ساخت     TotalCost
+//	  Cr  ۱۰۳۲ موجودی مواد اولیه               TotalCost
 //
-//   رسید تولید (Production Receipt) — هنگام Post:
-//     Dr  ۱۰۳۴ موجودی کالای ساخته‌شده          TotalCost (محصول سالم)
-//     Dr  ۱۰۳۷ موجودی ضایعات                  WastedCost (در صورت ضایعات)
-//     Cr  ۱۰۳۳ موجودی کالای در جریان ساخت     TotalCost + WastedCost
+//	رسید تولید (Production Receipt) — هنگام Post:
+//	  Dr  ۱۰۳۴ موجودی کالای ساخته‌شده          TotalCost (محصول سالم)
+//	  Dr  ۱۰۳۷ موجودی ضایعات                  WastedCost (در صورت ضایعات)
+//	  Cr  ۱۰۳۳ موجودی کالای در جریان ساخت     TotalCost + WastedCost
 //
-//   نکته: WastedCost = unit_cost * wasted_quantity (تخصیص نسبتی)
+//	نکته: WastedCost = unit_cost * wasted_quantity (تخصیص نسبتی)
 package posting
 
 import (
@@ -29,10 +29,10 @@ import (
 
 // کدهای سرفصل پیش‌فرض برای تولید
 const (
-	AccWIP        = "1033" // موجودی کالای در جریان ساخت
-	AccRawMat     = "1032" // موجودی مواد اولیه
-	AccFinished   = "1034" // موجودی کالای ساخته‌شده
-	AccScrap      = "1037" // موجودی ضایعات
+	AccWIP      = "1033" // موجودی کالای در جریان ساخت
+	AccRawMat   = "1032" // موجودی مواد اولیه
+	AccFinished = "1034" // موجودی کالای ساخته‌شده
+	AccScrap    = "1037" // موجودی ضایعات
 )
 
 // FiscalYearFinder — یافتن سال مالی فعال
@@ -157,7 +157,8 @@ func (e *PostingEngine) PostMaterialIssue(
 //
 // محصول سالم: Dr ۱۰۳۴ کالای ساخته‌شده  TotalCost
 // ضایعات:    Dr ۱۰۳۷ موجودی ضایعات    WastedCost
-//            Cr ۱۰۳۳ کالای در جریان ساخت (TotalCost + WastedCost)
+//
+//	Cr ۱۰۳۳ کالای در جریان ساخت (TotalCost + WastedCost)
 //
 // WastedCost با همان نرخ unit_cost محاسبه می‌شود.
 func (e *PostingEngine) PostProductionReceipt(

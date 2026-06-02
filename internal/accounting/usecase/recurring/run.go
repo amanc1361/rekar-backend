@@ -30,11 +30,11 @@ func NewRunDueUseCase(
 
 // RunResult نتیجه اجرا
 type RunResult struct {
-	RecurringID  uuid.UUID
-	Name         string
-	JournalID    *uuid.UUID
-	Success      bool
-	Error        string
+	RecurringID uuid.UUID
+	Name        string
+	JournalID   *uuid.UUID
+	Success     bool
+	Error       string
 }
 
 // Execute برای یک tenant همه‌ی recurring های due را اجرا می‌کند

@@ -19,7 +19,6 @@ import (
 type Handler struct {
 	cashBoxes    *usecase.CashBoxUseCase
 	banks        *usecase.BankAccountUseCase
-	cheques      *usecase.ChequeUseCase
 	chequeBooks  *usecase.ChequeBookUseCase
 	transactions *usecase.TransactionUseCase
 	transfers    *usecase.TransferUseCase
@@ -30,7 +29,6 @@ type Handler struct {
 func NewHandler(
 	cb *usecase.CashBoxUseCase,
 	b *usecase.BankAccountUseCase,
-	ch *usecase.ChequeUseCase,
 	cbook *usecase.ChequeBookUseCase,
 	tx *usecase.TransactionUseCase,
 	tr *usecase.TransferUseCase,
@@ -38,7 +36,7 @@ func NewHandler(
 	s *usecase.SettingsUseCase,
 ) *Handler {
 	return &Handler{
-		cashBoxes: cb, banks: b, cheques: ch, chequeBooks: cbook,
+		cashBoxes: cb, banks: b, chequeBooks: cbook,
 		transactions: tx, transfers: tr, statements: st, settings: s,
 	}
 }
@@ -289,281 +287,6 @@ func (h *Handler) DeleteBank(w http.ResponseWriter, r *http.Request) {
 	response.NoContent(w)
 }
 
-// ── Cheque Handlers ────────────────────────────────────────────
-
-func (h *Handler) CreateCheque(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateChequeRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-
-	issueDate, _ := dto.ParseDate(req.IssueDate)
-	dueDate, _ := dto.ParseDate(req.DueDate)
-
-	in := &domain.CreateChequeInput{
-		TenantID: tenantID, Direction: req.Direction,
-		ChequeNumber: req.ChequeNumber, SerialNumber: req.SerialNumber,
-		BankAccountID: req.BankAccountID, ChequeBookID: req.ChequeBookID,
-		BankName: req.BankName, BranchName: req.BranchName,
-		IssueDate: issueDate, DueDate: dueDate,
-		Amount: dto.ParseDecimal(req.Amount), CurrencyCode: req.CurrencyCode,
-		PayerName: req.PayerName, PayerIDNo: req.PayerIDNo, PayeeName: req.PayeeName,
-		CustomerID: req.CustomerID, SupplierID: req.SupplierID,
-		Description: req.Description, Notes: req.Notes,
-		CreatedBy: userID,
-	}
-	c, err := h.cheques.Create(r.Context(), in)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) GetCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	c, err := h.cheques.Get(r.Context(), id, tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) ListCheques(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	q := r.URL.Query()
-	f := &domain.ListChequesFilter{
-		TenantID:   tenantID,
-		CustomerID: parseUUIDQuery(r, "customer_id"),
-		SupplierID: parseUUIDQuery(r, "supplier_id"),
-		Search:     q.Get("search"),
-		Page:       parseInt(q.Get("page"), 1),
-		PerPage:    parseInt(q.Get("per_page"), 50),
-	}
-	if d := q.Get("direction"); d != "" {
-		dir := domain.ChequeDirection(d)
-		f.Direction = &dir
-	}
-	if s := q.Get("status"); s != "" {
-		st := domain.ChequeStatus(s)
-		f.Status = &st
-	}
-	if v := q.Get("from"); v != "" {
-		if t, err := dto.ParseDate(v); err == nil {
-			f.FromDate = &t
-		}
-	}
-	if v := q.Get("to"); v != "" {
-		if t, err := dto.ParseDate(v); err == nil {
-			f.ToDate = &t
-		}
-	}
-	if v := q.Get("due_from"); v != "" {
-		if t, err := dto.ParseDate(v); err == nil {
-			f.DueFrom = &t
-		}
-	}
-	if v := q.Get("due_to"); v != "" {
-		if t, err := dto.ParseDate(v); err == nil {
-			f.DueTo = &t
-		}
-	}
-
-	list, total, err := h.cheques.List(r.Context(), f)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]*dto.ChequeResponse, 0, len(list))
-	for _, c := range list {
-		out = append(out, dto.ChequeToResponse(c))
-	}
-	response.OK(w, map[string]any{
-		"data": out, "total": total, "page": f.Page, "per_page": f.PerPage,
-	})
-}
-
-func (h *Handler) DeleteCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	if err := h.cheques.Delete(r.Context(), id, tenantID); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.NoContent(w)
-}
-
-// State transitions
-
-func (h *Handler) DepositCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-	var req dto.ChequeDepositRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	depositDate, _ := dto.ParseDate(req.DepositDate)
-	c, err := h.cheques.Deposit(r.Context(), id, tenantID, req.BankAccountID, req.FiscalYearID, userID, depositDate)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) ClearCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	var req dto.ChequeClearRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	clearedDate, _ := dto.ParseDate(req.ClearedDate)
-	c, err := h.cheques.Clear(r.Context(), id, tenantID, clearedDate)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) BounceCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-	var req dto.ChequeBounceRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	bouncedDate, _ := dto.ParseDate(req.BouncedDate)
-	c, err := h.cheques.Bounce(r.Context(), id, tenantID, req.CustomerAccountID, req.FiscalYearID, userID, bouncedDate, req.Reason)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) ReturnChequeToPayer(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	var req dto.ChequeReasonRequest
-	_ = decode(r, &req)
-	c, err := h.cheques.ReturnToPayer(r.Context(), id, tenantID, req.Reason)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) IssueCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	c, err := h.cheques.Issue(r.Context(), id, tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) PayCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	var req dto.ChequeClearRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	paidDate, _ := dto.ParseDate(req.ClearedDate)
-	c, err := h.cheques.Pay(r.Context(), id, tenantID, paidDate)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) BounceIssuedCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	var req dto.ChequeBounceRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	bouncedDate, _ := dto.ParseDate(req.BouncedDate)
-	c, err := h.cheques.BounceIssued(r.Context(), id, tenantID, bouncedDate, req.Reason)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
-func (h *Handler) CancelCheque(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	var req dto.ChequeReasonRequest
-	_ = decode(r, &req)
-	c, err := h.cheques.Cancel(r.Context(), id, tenantID, req.Reason)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ChequeToResponse(c))
-}
-
 // ── Cheque Book Handlers ────────────────────────────────────────
 
 func (h *Handler) CreateChequeBook(w http.ResponseWriter, r *http.Request) {
@@ -637,7 +360,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 		AccountType: req.AccountType, CashBoxID: req.CashBoxID, BankAccountID: req.BankAccountID,
 		Amount: dto.ParseDecimal(req.Amount), CurrencyCode: req.CurrencyCode,
 		CounterpartyAccountID: req.CounterpartyAccountID,
-		Reference: req.Reference, Description: req.Description, ChequeID: req.ChequeID,
+		Reference:             req.Reference, Description: req.Description, ChequeID: req.ChequeID,
 		CreatedBy: userID,
 	})
 	if err != nil {
@@ -774,7 +497,7 @@ func (h *Handler) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 	t, err := h.transfers.Create(r.Context(), &domain.CreateInternalTransferInput{
 		TenantID: tenantID, FiscalYearID: req.FiscalYearID,
 		TransferDate: transferDate,
-		FromType: req.FromType, FromCashBoxID: req.FromCashBoxID, FromBankID: req.FromBankID,
+		FromType:     req.FromType, FromCashBoxID: req.FromCashBoxID, FromBankID: req.FromBankID,
 		ToType: req.ToType, ToCashBoxID: req.ToCashBoxID, ToBankID: req.ToBankID,
 		Amount: dto.ParseDecimal(req.Amount), Fee: dto.ParseDecimal(req.Fee),
 		FeeAccountID: req.FeeAccountID, Method: req.Method,

@@ -32,6 +32,12 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("sales:invoice:void")).Post("/sales/documents/{id}/void", h.VoidSalesDoc)
 		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/convert-to-invoice", h.ConvertSalesDocToInvoice)
 		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/duplicate", h.DuplicateSalesDoc)
+		// Phase 2: Returns
+		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/create-return", h.CreateReturnFromInvoice)
+		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/returns", h.ListReturnsForInvoice)
+		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/returnable-quantities", h.GetReturnableQuantities)
+		// Phase 3.1: Document Agents (split shares persistence)
+		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/agents", h.GetDocumentAgents)
 
 		// ── Payments ────────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:payment:read")).Get("/sales/payments", h.ListPayments)

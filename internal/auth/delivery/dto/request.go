@@ -62,3 +62,9 @@ type UpdateProfileRequest struct {
 	Email     *string `json:"email"      validate:"omitempty,email"`
 	AvatarURL *string `json:"avatar_url" validate:"omitempty"`
 }
+
+// AcceptInvitationRequest — کاربر دعوت‌شده هنگام پذیرش این را می‌فرستد
+type AcceptInvitationRequest struct {
+	Password string `json:"password"  validate:"required,min=8,max=128"`
+	FullName string `json:"full_name" validate:"omitempty,min=2,max=150"`
+}

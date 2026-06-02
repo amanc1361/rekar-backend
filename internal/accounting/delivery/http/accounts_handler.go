@@ -20,8 +20,14 @@ func (h *Handler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.CreateAccountRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	var parentID *uuid.UUID
 	if req.ParentID != nil && *req.ParentID != "" {
@@ -36,15 +42,18 @@ func (h *Handler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	in := &domain.CreateAccountInput{
 		TenantID: tenantID, ParentID: parentID,
 		Code: req.Code, Name: req.Name, Description: req.Description,
-		AccountType: domain.AccountType(req.AccountType),
-		Nature:      domain.AccountNature(req.Nature),
-		IsPostable:  req.IsPostable,
+		AccountType:        domain.AccountType(req.AccountType),
+		Nature:             domain.AccountNature(req.Nature),
+		IsPostable:         req.IsPostable,
 		RequiredDimensions: req.RequiredDimensions,
 		AllowedDimensions:  req.AllowedDimensions,
 		CurrencyCode:       req.CurrencyCode,
 	}
 	created, err := h.createAcc.Execute(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.Created(w, dto.ToAccountResponse(created))
 }
@@ -55,11 +64,20 @@ func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.UpdateAccountRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in := &domain.UpdateAccountInput{
 		Name: req.Name, Description: req.Description, IsActive: req.IsActive,
@@ -67,7 +85,10 @@ func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		AllowedDimensions:  req.AllowedDimensions,
 	}
 	updated, err := h.updateAcc.Execute(r.Context(), tenantID, id, in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	response.OK(w, dto.ToAccountResponse(updated))
 }
@@ -78,10 +99,14 @@ func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	if err := h.deleteAcc.Execute(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -116,7 +141,10 @@ func (h *Handler) ListAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	accs, err := h.listAcc.Execute(r.Context(), tenantID, filter)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToAccountListResponse(accs))
 }
 
@@ -129,7 +157,10 @@ func (h *Handler) GetAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acc, err := h.getAcc.Execute(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToAccountResponse(acc))
 }
 
@@ -137,7 +168,10 @@ func (h *Handler) GetAccount(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetAccountTree(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	roots, err := h.treeAcc.Execute(r.Context(), tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToTreeResponse(roots))
 }
 
@@ -150,7 +184,10 @@ func (h *Handler) SearchAccounts(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
 	results, err := h.searchAcc.Execute(r.Context(), tenantID, query, postableOnly, limit)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToAccountListResponse(results))
 }
 
@@ -159,7 +196,8 @@ func (h *Handler) SearchAccounts(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SeedDefaultAccounts(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	if err := h.seedAcc.Execute(r.Context(), tenantID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"message": "default chart of accounts seeded successfully"})
 }

@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/purchases/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 )
 
@@ -23,14 +23,14 @@ func NewUseCase(db *pgxpool.Pool) *UseCase {
 // ── SalesByPeriod — خرید به تفکیک ماه ──────────────────────────
 
 type PurchasesByPeriodRow struct {
-	Period      string          // "2025-01" or "1403-01"
+	Period       string // "2025-01" or "1403-01"
 	InvoiceCount int
-	Subtotal    decimal.Decimal
-	Discount    decimal.Decimal
-	Tax         decimal.Decimal
-	Total       decimal.Decimal
-	PaidAmount  decimal.Decimal
-	Balance     decimal.Decimal
+	Subtotal     decimal.Decimal
+	Discount     decimal.Decimal
+	Tax          decimal.Decimal
+	Total        decimal.Decimal
+	PaidAmount   decimal.Decimal
+	Balance      decimal.Decimal
 }
 
 // SalesByPeriod — خرید ماهیانه (date_trunc by month)
@@ -95,13 +95,13 @@ func (uc *UseCase) PurchasesByPeriod(
 // ── TopSuppliers — رتبه‌بندی تامین‌کنندهان ───────────────────────────
 
 type TopSupplierRow struct {
-	SupplierID    uuid.UUID
-	SupplierCode  string
-	SupplierName  string
-	InvoiceCount  int
-	TotalAmount   decimal.Decimal
-	PaidAmount    decimal.Decimal
-	Balance       decimal.Decimal
+	SupplierID   uuid.UUID
+	SupplierCode string
+	SupplierName string
+	InvoiceCount int
+	TotalAmount  decimal.Decimal
+	PaidAmount   decimal.Decimal
+	Balance      decimal.Decimal
 }
 
 func (uc *UseCase) TopSuppliers(
@@ -159,11 +159,11 @@ func (uc *UseCase) TopSuppliers(
 // ── TopProducts — کالاهای پرخرید ───────────────────────────────
 
 type TopProductRow struct {
-	ProductID    uuid.UUID
-	ProductCode  string
-	ProductName  string
-	Quantity     decimal.Decimal
-	TotalAmount  decimal.Decimal
+	ProductID   uuid.UUID
+	ProductCode string
+	ProductName string
+	Quantity    decimal.Decimal
+	TotalAmount decimal.Decimal
 }
 
 func (uc *UseCase) TopProducts(
@@ -222,11 +222,11 @@ func (uc *UseCase) TopProducts(
 type AgingBucket string
 
 const (
-	BucketCurrent      AgingBucket = "current"       // مهلت پرداخت نگذشته
-	BucketOverdue30    AgingBucket = "overdue_1_30"  // 1-30 روز
-	BucketOverdue60    AgingBucket = "overdue_31_60" // 31-60 روز
-	BucketOverdue90    AgingBucket = "overdue_61_90" // 61-90 روز
-	BucketOver90 AgingBucket = "overdue_90_plus" // 90+ روز
+	BucketCurrent   AgingBucket = "current"         // مهلت پرداخت نگذشته
+	BucketOverdue30 AgingBucket = "overdue_1_30"    // 1-30 روز
+	BucketOverdue60 AgingBucket = "overdue_31_60"   // 31-60 روز
+	BucketOverdue90 AgingBucket = "overdue_61_90"   // 61-90 روز
+	BucketOver90    AgingBucket = "overdue_90_plus" // 90+ روز
 )
 
 type PayablesAgingRow struct {
@@ -295,15 +295,15 @@ func (uc *UseCase) PayablesAging(
 // ── Summary — خلاصه برای داشبورد ─────────────────────────────────
 
 type PurchasesSummary struct {
-	InvoiceCount        int             // تعداد کل فاکتورها
-	TotalPurchases      decimal.Decimal // خرید کل
-	TotalPayable        decimal.Decimal // کل پرداختنی فعلی
-	TotalPaid           decimal.Decimal // کل پرداخت‌شده
-	ReturnCount         int             // تعداد برگشت‌ها
-	TotalReturns        decimal.Decimal
-	OrderCount          int             // تعداد سفارش‌ها
-	TopSupplierName     string
-	TopSupplierAmount   decimal.Decimal
+	InvoiceCount      int             // تعداد کل فاکتورها
+	TotalPurchases    decimal.Decimal // خرید کل
+	TotalPayable      decimal.Decimal // کل پرداختنی فعلی
+	TotalPaid         decimal.Decimal // کل پرداخت‌شده
+	ReturnCount       int             // تعداد برگشت‌ها
+	TotalReturns      decimal.Decimal
+	OrderCount        int // تعداد سفارش‌ها
+	TopSupplierName   string
+	TopSupplierAmount decimal.Decimal
 }
 
 func (uc *UseCase) Summary(

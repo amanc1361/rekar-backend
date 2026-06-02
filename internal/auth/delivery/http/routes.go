@@ -25,6 +25,10 @@ func (h *Handler) RegisterPublicRoutes(r chi.Router) {
 	r.Post("/auth/forgot-password", h.ForgotPassword)
 	r.Post("/auth/verify-reset-otp", h.VerifyResetOTP)
 	r.Post("/auth/reset-password", h.ResetPassword)
+
+	// Accept invitation (Phase 4.7) — کاربر دعوت‌شده اولین ورود
+	r.Get("/auth/invitations/{token}", h.GetInvitation)
+	r.Post("/auth/invitations/{token}/accept", h.AcceptInvitation)
 }
 
 // RegisterProtectedRoutes — endpoint های نیازمند JWT

@@ -225,24 +225,24 @@ func (uc *SubmissionUseCase) markError(ctx context.Context, id uuid.UUID, code, 
 
 // salesDataHeader — اطلاعات سرسند فروش
 type salesDataHeader struct {
-	DocumentDate    time.Time
-	Subtotal        decimal.Decimal
-	DiscountAmount  decimal.Decimal
-	TaxAmount       decimal.Decimal
-	TotalAmount     decimal.Decimal
+	DocumentDate   time.Time
+	Subtotal       decimal.Decimal
+	DiscountAmount decimal.Decimal
+	TaxAmount      decimal.Decimal
+	TotalAmount    decimal.Decimal
 }
 
 type salesDataLine struct {
-	LineNo       int
-	ProductName  string
-	ProductCode  string // shenase kala
-	UnitName     string
-	Quantity     decimal.Decimal
-	UnitPrice    decimal.Decimal
-	DiscountAmt  decimal.Decimal
-	TaxRate      decimal.Decimal
-	TaxAmount    decimal.Decimal
-	LineTotal    decimal.Decimal
+	LineNo      int
+	ProductName string
+	ProductCode string // shenase kala
+	UnitName    string
+	Quantity    decimal.Decimal
+	UnitPrice   decimal.Decimal
+	DiscountAmt decimal.Decimal
+	TaxRate     decimal.Decimal
+	TaxAmount   decimal.Decimal
+	LineTotal   decimal.Decimal
 }
 
 type salesDataBuyer struct {

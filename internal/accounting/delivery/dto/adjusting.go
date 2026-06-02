@@ -11,25 +11,25 @@ import (
 // ── Response ─────────────────────────────────────────────────────
 
 type AdjustingEntryResponse struct {
-	ID                uuid.UUID  `json:"id"`
-	FiscalYearID      uuid.UUID  `json:"fiscal_year_id"`
-	AdjustmentType    string     `json:"adjustment_type"`
-	AdjustmentTypeLabel string   `json:"adjustment_type_label"`
-	Title             string     `json:"title"`
-	Description       string     `json:"description"`
-	TotalAmount       string     `json:"total_amount"`
-	DebitAccountID    uuid.UUID  `json:"debit_account_id"`
-	CreditAccountID   uuid.UUID  `json:"credit_account_id"`
-	AdjustmentDate    string     `json:"adjustment_date"`
-	ReverseDate       *string    `json:"reverse_date,omitempty"`
-	Status            string     `json:"status"`
-	AdjustmentEntryID *uuid.UUID `json:"adjustment_entry_id,omitempty"`
-	ReversalEntryID   *uuid.UUID `json:"reversal_entry_id,omitempty"`
-	IsRecurring       bool       `json:"is_recurring"`
-	AutoReverse       bool       `json:"auto_reverse"`
-	Notes             string     `json:"notes"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                  uuid.UUID  `json:"id"`
+	FiscalYearID        uuid.UUID  `json:"fiscal_year_id"`
+	AdjustmentType      string     `json:"adjustment_type"`
+	AdjustmentTypeLabel string     `json:"adjustment_type_label"`
+	Title               string     `json:"title"`
+	Description         string     `json:"description"`
+	TotalAmount         string     `json:"total_amount"`
+	DebitAccountID      uuid.UUID  `json:"debit_account_id"`
+	CreditAccountID     uuid.UUID  `json:"credit_account_id"`
+	AdjustmentDate      string     `json:"adjustment_date"`
+	ReverseDate         *string    `json:"reverse_date,omitempty"`
+	Status              string     `json:"status"`
+	AdjustmentEntryID   *uuid.UUID `json:"adjustment_entry_id,omitempty"`
+	ReversalEntryID     *uuid.UUID `json:"reversal_entry_id,omitempty"`
+	IsRecurring         bool       `json:"is_recurring"`
+	AutoReverse         bool       `json:"auto_reverse"`
+	Notes               string     `json:"notes"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 func ToAdjustingResponse(a *domain.AdjustingEntry) *AdjustingEntryResponse {
@@ -60,12 +60,12 @@ func ToAdjustingResponse(a *domain.AdjustingEntry) *AdjustingEntryResponse {
 }
 
 type AdjustmentScheduleResponse struct {
-	ID               uuid.UUID  `json:"id"`
-	PeriodNo         int        `json:"period_no"`
-	PeriodDate       string     `json:"period_date"`
-	Amount           string     `json:"amount"`
-	Status           string     `json:"status"`
-	JournalEntryID   *uuid.UUID `json:"journal_entry_id,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	PeriodNo       int        `json:"period_no"`
+	PeriodDate     string     `json:"period_date"`
+	Amount         string     `json:"amount"`
+	Status         string     `json:"status"`
+	JournalEntryID *uuid.UUID `json:"journal_entry_id,omitempty"`
 }
 
 func ToAdjScheduleResponse(s *domain.AdjustmentSchedule) *AdjustmentScheduleResponse {

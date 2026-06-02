@@ -38,6 +38,10 @@ type CreateFiscalYearRequest struct {
 // InviteUserRequest — می‌توان عضو را با phone یا email دعوت کرد
 // حداقل یکی از این دو باید باشد
 type InviteUserRequest struct {
-	Phone string `json:"phone,omitempty" validate:"omitempty,iran_mobile"`
-	Email string `json:"email,omitempty" validate:"omitempty,email"`
+	Phone    string `json:"phone,omitempty"    validate:"omitempty,iran_mobile"`
+	Email    string `json:"email,omitempty"    validate:"omitempty,email"`
+	FullName string `json:"full_name,omitempty" validate:"omitempty,max=150"`
+	// Channel روش ارسال دعوت‌نامه — برای کاربر جدید: 'sms' یا 'email'
+	// اگر خالی باشد، خودکار حدس زده می‌شود (sms اگر phone موجود، email اگر email موجود)
+	Channel string `json:"channel,omitempty" validate:"omitempty,oneof=sms email"`
 }

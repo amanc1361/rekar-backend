@@ -20,6 +20,7 @@ import (
 // در زمان confirm:
 //   - حرکات موجودی ثبت می‌شود (مدیریت توسط valuation engine)
 //   - سند حسابداری متناظر ساخته می‌شود (در صورت تنظیم posting)
+//
 // در زمان void:
 //   - سند حسابداری معکوس می‌شود
 //   - status تغییر می‌کند (movement ها فعلاً پاک نمی‌شوند، فقط reversal سند مالی)
@@ -287,10 +288,10 @@ func (uc *CRUDUseCase) Confirm(
 // ── Void — ابطال سند ─────────────────────────────────────────────
 //
 // Void یک سند انبار:
-//   1. حرکات معکوس موجودی ایجاد می‌کند (audit-friendly، movement های اصلی باقی می‌مانند)
-//   2. moving_average و FIFO layers را تنظیم می‌کند
-//   3. سند حسابداری معکوس می‌سازد
-//   4. status را به voided تغییر می‌دهد
+//  1. حرکات معکوس موجودی ایجاد می‌کند (audit-friendly، movement های اصلی باقی می‌مانند)
+//  2. moving_average و FIFO layers را تنظیم می‌کند
+//  3. سند حسابداری معکوس می‌سازد
+//  4. status را به voided تغییر می‌دهد
 func (uc *CRUDUseCase) Void(
 	ctx context.Context,
 	tenantID, id uuid.UUID,

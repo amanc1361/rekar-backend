@@ -18,31 +18,31 @@ const (
 )
 
 type Asset struct {
-	ID                       uuid.UUID
-	TenantID                 uuid.UUID
-	CategoryID               uuid.UUID
-	AssetNo                  string
-	Name                     string
-	Description              string
-	SerialNo                 string
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	CategoryID  uuid.UUID
+	AssetNo     string
+	Name        string
+	Description string
+	SerialNo    string
 
 	// مالی
-	PurchaseDate     time.Time
-	InServiceDate    time.Time
-	AcquisitionCost  decimal.Decimal
-	SalvageValue     decimal.Decimal
+	PurchaseDate    time.Time
+	InServiceDate   time.Time
+	AcquisitionCost decimal.Decimal
+	SalvageValue    decimal.Decimal
 
 	// استهلاک
-	DepreciationMethod   DepreciationMethod
-	UsefulLifeMonths     int
-	DecliningRate        decimal.Decimal // برای روش declining
-	TotalUnits           decimal.Decimal // برای روش units
-	UnitsProducedToDate  decimal.Decimal
+	DepreciationMethod  DepreciationMethod
+	UsefulLifeMonths    int
+	DecliningRate       decimal.Decimal // برای روش declining
+	TotalUnits          decimal.Decimal // برای روش units
+	UnitsProducedToDate decimal.Decimal
 
 	// وضعیت
-	Status                AssetStatus
-	Location              string
-	CustodianEmployeeID   *uuid.UUID
+	Status              AssetStatus
+	Location            string
+	CustodianEmployeeID *uuid.UUID
 
 	// تجمیعی
 	AccumulatedDepreciation decimal.Decimal
@@ -56,12 +56,12 @@ type Asset struct {
 	UpdatedAt time.Time
 
 	// نمایش (join)
-	CategoryName             string
-	CategoryCode             string
-	CustodianEmployeeName    string
-	CategoryCostAccountCode  string
-	CategoryAccDepAccCode    string
-	CategoryDepExpAccCode    string
+	CategoryName            string
+	CategoryCode            string
+	CustodianEmployeeName   string
+	CategoryCostAccountCode string
+	CategoryAccDepAccCode   string
+	CategoryDepExpAccCode   string
 }
 
 // BookValue — ارزش دفتری = بهای تمام‌شده − استهلاک انباشته

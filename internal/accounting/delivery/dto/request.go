@@ -5,24 +5,24 @@ import "time"
 // ── Chart of Accounts ────────────────────────────────────────────
 
 type CreateAccountRequest struct {
-	ParentID            *string  `json:"parent_id"`
-	Code                string   `json:"code"             validate:"required,min=1,max=30"`
-	Name                string   `json:"name"             validate:"required,min=1,max=255"`
-	Description         string   `json:"description"      validate:"omitempty,max=2000"`
-	AccountType         string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue"`
-	Nature              string   `json:"nature"           validate:"omitempty,oneof=debit credit"`
-	IsPostable          bool     `json:"is_postable"`
-	RequiredDimensions  []string `json:"required_dimensions"`
-	AllowedDimensions   []string `json:"allowed_dimensions"`
-	CurrencyCode        string   `json:"currency_code"    validate:"omitempty,len=3"`
+	ParentID           *string  `json:"parent_id"`
+	Code               string   `json:"code"             validate:"required,min=1,max=30"`
+	Name               string   `json:"name"             validate:"required,min=1,max=255"`
+	Description        string   `json:"description"      validate:"omitempty,max=2000"`
+	AccountType        string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue"`
+	Nature             string   `json:"nature"           validate:"omitempty,oneof=debit credit"`
+	IsPostable         bool     `json:"is_postable"`
+	RequiredDimensions []string `json:"required_dimensions"`
+	AllowedDimensions  []string `json:"allowed_dimensions"`
+	CurrencyCode       string   `json:"currency_code"    validate:"omitempty,len=3"`
 }
 
 type UpdateAccountRequest struct {
-	Name                string   `json:"name"             validate:"omitempty,min=1,max=255"`
-	Description         string   `json:"description"      validate:"omitempty,max=2000"`
-	IsActive            bool     `json:"is_active"`
-	RequiredDimensions  []string `json:"required_dimensions"`
-	AllowedDimensions   []string `json:"allowed_dimensions"`
+	Name               string   `json:"name"             validate:"omitempty,min=1,max=255"`
+	Description        string   `json:"description"      validate:"omitempty,max=2000"`
+	IsActive           bool     `json:"is_active"`
+	RequiredDimensions []string `json:"required_dimensions"`
+	AllowedDimensions  []string `json:"allowed_dimensions"`
 }
 
 // ── Floating Subs ────────────────────────────────────────────────
@@ -53,23 +53,23 @@ type CreateDimensionTypeRequest struct {
 // ── Journal Entries ─────────────────────────────────────────────
 
 type CreateJournalRequest struct {
-	FiscalYearID    string                  `json:"fiscal_year_id"   validate:"required,uuid"`
-	EntryDate       string                  `json:"entry_date"       validate:"required"`  // ISO YYYY-MM-DD
-	Description     string                  `json:"description"      validate:"required,min=2,max=500"`
-	ReferenceNumber string                  `json:"reference_number" validate:"omitempty,max=50"`
-	Source          string                  `json:"source"           validate:"omitempty,oneof=manual auto aggregated copy reversal"`
-	SourceRef       *string                 `json:"source_ref"`
-	Lines           []CreateJournalLineDTO  `json:"lines"            validate:"required,min=2,dive"`
+	FiscalYearID    string                 `json:"fiscal_year_id"   validate:"required,uuid"`
+	EntryDate       string                 `json:"entry_date"       validate:"required"` // ISO YYYY-MM-DD
+	Description     string                 `json:"description"      validate:"required,min=2,max=500"`
+	ReferenceNumber string                 `json:"reference_number" validate:"omitempty,max=50"`
+	Source          string                 `json:"source"           validate:"omitempty,oneof=manual auto aggregated copy reversal"`
+	SourceRef       *string                `json:"source_ref"`
+	Lines           []CreateJournalLineDTO `json:"lines"            validate:"required,min=2,dive"`
 }
 
 type CreateJournalLineDTO struct {
-	AccountID    string                  `json:"account_id"     validate:"required,uuid"`
-	Description  string                  `json:"description"    validate:"omitempty,max=500"`
-	Debit        string                  `json:"debit"          validate:"required"`  // decimal as string
-	Credit       string                  `json:"credit"         validate:"required"`
-	CurrencyCode string                  `json:"currency_code"  validate:"omitempty,len=3"`
-	FCAmount     string                  `json:"fc_amount"      validate:"omitempty"`
-	ExchangeRate string                  `json:"exchange_rate"  validate:"omitempty"`
+	AccountID    string                   `json:"account_id"     validate:"required,uuid"`
+	Description  string                   `json:"description"    validate:"omitempty,max=500"`
+	Debit        string                   `json:"debit"          validate:"required"` // decimal as string
+	Credit       string                   `json:"credit"         validate:"required"`
+	CurrencyCode string                   `json:"currency_code"  validate:"omitempty,len=3"`
+	FCAmount     string                   `json:"fc_amount"      validate:"omitempty"`
+	ExchangeRate string                   `json:"exchange_rate"  validate:"omitempty"`
 	Dimensions   []CreateLineDimensionDTO `json:"dimensions"`
 }
 
@@ -113,10 +113,10 @@ type ReverseJournalRequest struct {
 // ── Phase 2 — Templates ──────────────────────────────────────────
 
 type TemplateLineDTO struct {
-	AccountCode      string                  `json:"account_code"      validate:"required"`
-	Side             string                  `json:"side"              validate:"required,oneof=debit credit"`
-	AmountExpr       string                  `json:"amount_expr"       validate:"required"`
-	DescriptionExpr  string                  `json:"description_expr"`
+	AccountCode       string                 `json:"account_code"      validate:"required"`
+	Side              string                 `json:"side"              validate:"required,oneof=debit credit"`
+	AmountExpr        string                 `json:"amount_expr"       validate:"required"`
+	DescriptionExpr   string                 `json:"description_expr"`
 	DimensionDefaults []TemplateDimensionDTO `json:"dimension_defaults"`
 }
 
@@ -170,7 +170,6 @@ type AggregateRequest struct {
 	Description   string `json:"description"    validate:"required,min=2,max=500"`
 	OnlyAccountID string `json:"only_account_id" validate:"omitempty,uuid"`
 }
-
 
 // ════════════════════════════════════════════════════════════
 // Phase 3 — Reports

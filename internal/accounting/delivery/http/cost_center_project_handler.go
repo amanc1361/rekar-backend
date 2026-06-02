@@ -48,46 +48,74 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	p, err := h.projectCRUD.Get(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToProjectResponse(p))
 }
 
 func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateProjectRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	in, err := req.ToDomain(tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	p, err := h.projectCRUD.Create(r.Context(), in)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToProjectResponse(p))
 }
 
 func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	var req dto.UpdateProjectRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	p, err := h.projectCRUD.Update(r.Context(), tenantID, id, req.ToDomain())
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToProjectResponse(p))
 }
 
 func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	if err := h.projectCRUD.Delete(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"deleted": true})
 }
@@ -107,7 +135,10 @@ func (h *Handler) ListCostCenters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ccs, err := h.costCenterCRUD.List(r.Context(), tenantID, centerType)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	items := make([]*dto.CostCenterResponse, len(ccs))
 	for i, c := range ccs {
@@ -118,43 +149,68 @@ func (h *Handler) ListCostCenters(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) GetCostCenter(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	c, err := h.costCenterCRUD.Get(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToCostCenterResponse(c))
 }
 
 func (h *Handler) CreateCostCenter(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateCostCenterRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	c, err := h.costCenterCRUD.Create(r.Context(), req.ToDomain(tenantID))
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToCostCenterResponse(c))
 }
 
 func (h *Handler) UpdateCostCenter(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	var req dto.UpdateCostCenterRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	c, err := h.costCenterCRUD.Update(r.Context(), tenantID, id, req.ToDomain())
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToCostCenterResponse(c))
 }
 
 func (h *Handler) DeleteCostCenter(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	tenantID := contextkey.TenantID(r.Context())
 
 	if err := h.costCenterCRUD.Delete(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"deleted": true})
 }
@@ -196,6 +252,9 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 		FromDate:        from,
 		ToDate:          to,
 	})
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, report)
 }

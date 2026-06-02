@@ -94,17 +94,17 @@ func (r *Repo) PeriodSummary(ctx context.Context, tenantID, periodID uuid.UUID) 
 // AnnualSummaryRow — جمع ماهانه برای یک سال جلالی
 
 type AnnualSummaryRow struct {
-	Month               int             `json:"month"`
-	MonthName           string          `json:"month_name"`
-	SlipCount           int             `json:"slip_count"`
-	TotalEarnings       decimal.Decimal `json:"total_earnings"`
-	TotalInsuranceEmp   decimal.Decimal `json:"total_insurance_employee"`
-	TotalInsuranceEmpr  decimal.Decimal `json:"total_insurance_employer"`
-	TotalUnemployment   decimal.Decimal `json:"total_unemployment"`
-	TotalTax            decimal.Decimal `json:"total_tax"`
-	TotalNetPayable     decimal.Decimal `json:"total_net_payable"`
-	PeriodID            *string         `json:"period_id"`
-	PeriodStatus        string          `json:"period_status"`
+	Month              int             `json:"month"`
+	MonthName          string          `json:"month_name"`
+	SlipCount          int             `json:"slip_count"`
+	TotalEarnings      decimal.Decimal `json:"total_earnings"`
+	TotalInsuranceEmp  decimal.Decimal `json:"total_insurance_employee"`
+	TotalInsuranceEmpr decimal.Decimal `json:"total_insurance_employer"`
+	TotalUnemployment  decimal.Decimal `json:"total_unemployment"`
+	TotalTax           decimal.Decimal `json:"total_tax"`
+	TotalNetPayable    decimal.Decimal `json:"total_net_payable"`
+	PeriodID           *string         `json:"period_id"`
+	PeriodStatus       string          `json:"period_status"`
 }
 
 var jalaliMonthNames = []string{
@@ -160,18 +160,18 @@ func (r *Repo) AnnualSummary(ctx context.Context, tenantID uuid.UUID, year int) 
 // InsuranceRow — هر پرسنل با اطلاعات بیمه
 
 type InsuranceRow struct {
-	EmployeeID             string          `json:"employee_id"`
-	EmployeeName           string          `json:"employee_name"`
-	PersonnelCode          string          `json:"personnel_code"`
-	NationalID             string          `json:"national_id"`
-	InsuranceNo            string          `json:"insurance_no"`
-	WorkingDays            decimal.Decimal `json:"working_days"`
-	TotalEarnings          decimal.Decimal `json:"total_earnings"`
-	InsuranceBase          decimal.Decimal `json:"insurance_base"`
-	EmployeeShare          decimal.Decimal `json:"employee_share"`           // ۷٪
-	EmployerShare          decimal.Decimal `json:"employer_share"`           // ۲۰٪
-	UnemploymentInsurance  decimal.Decimal `json:"unemployment_insurance"`   // ۳٪
-	TotalDue               decimal.Decimal `json:"total_due"`
+	EmployeeID            string          `json:"employee_id"`
+	EmployeeName          string          `json:"employee_name"`
+	PersonnelCode         string          `json:"personnel_code"`
+	NationalID            string          `json:"national_id"`
+	InsuranceNo           string          `json:"insurance_no"`
+	WorkingDays           decimal.Decimal `json:"working_days"`
+	TotalEarnings         decimal.Decimal `json:"total_earnings"`
+	InsuranceBase         decimal.Decimal `json:"insurance_base"`
+	EmployeeShare         decimal.Decimal `json:"employee_share"`         // ۷٪
+	EmployerShare         decimal.Decimal `json:"employer_share"`         // ۲۰٪
+	UnemploymentInsurance decimal.Decimal `json:"unemployment_insurance"` // ۳٪
+	TotalDue              decimal.Decimal `json:"total_due"`
 }
 
 func (r *Repo) InsuranceReport(ctx context.Context, tenantID, periodID uuid.UUID) ([]*InsuranceRow, error) {

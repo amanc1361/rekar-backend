@@ -43,27 +43,27 @@ func (t AccountType) IsIncomeStatement() bool {
 
 // LedgerAccount سرفصل حسابداری — ساختار درختی نامحدود
 type LedgerAccount struct {
-	ID                  uuid.UUID
-	TenantID            uuid.UUID
-	ParentID            *uuid.UUID
-	Code                string
-	Name                string
-	Description         string
-	AccountType         AccountType
-	Nature              AccountNature
-	Level               int
-	Path                string
-	IsPostable          bool
-	IsSystem            bool
-	IsActive            bool
-	IsCash              bool   // نقد یا معادل نقد (برای صورت جریان وجوه نقد)
-	CashFlowCategory    string // operating | investing | financing | none
-	RequiredDimensions  []string
-	AllowedDimensions   []string
-	CurrencyCode        string
-	Metadata            map[string]any
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	ParentID           *uuid.UUID
+	Code               string
+	Name               string
+	Description        string
+	AccountType        AccountType
+	Nature             AccountNature
+	Level              int
+	Path               string
+	IsPostable         bool
+	IsSystem           bool
+	IsActive           bool
+	IsCash             bool   // نقد یا معادل نقد (برای صورت جریان وجوه نقد)
+	CashFlowCategory   string // operating | investing | financing | none
+	RequiredDimensions []string
+	AllowedDimensions  []string
+	CurrencyCode       string
+	Metadata           map[string]any
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // CanBeChildOf آیا این حساب می‌تواند فرزند parent باشد
@@ -85,25 +85,25 @@ func (a *LedgerAccount) CanBeChildOf(parent *LedgerAccount) bool {
 
 // CreateAccountInput ورودی ایجاد سرفصل
 type CreateAccountInput struct {
-	TenantID            uuid.UUID
-	ParentID            *uuid.UUID
-	Code                string
-	Name                string
-	Description         string
-	AccountType         AccountType
-	Nature              AccountNature
-	IsPostable          bool
-	IsSystem            bool
-	RequiredDimensions  []string
-	AllowedDimensions   []string
-	CurrencyCode        string
+	TenantID           uuid.UUID
+	ParentID           *uuid.UUID
+	Code               string
+	Name               string
+	Description        string
+	AccountType        AccountType
+	Nature             AccountNature
+	IsPostable         bool
+	IsSystem           bool
+	RequiredDimensions []string
+	AllowedDimensions  []string
+	CurrencyCode       string
 }
 
 // UpdateAccountInput
 type UpdateAccountInput struct {
-	Name                string
-	Description         string
-	IsActive            bool
-	RequiredDimensions  []string
-	AllowedDimensions   []string
+	Name               string
+	Description        string
+	IsActive           bool
+	RequiredDimensions []string
+	AllowedDimensions  []string
 }

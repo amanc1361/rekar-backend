@@ -22,14 +22,26 @@ func (h *Handler) CreateJournal(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.CreateJournalRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in, err := buildJournalInput(&req, tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	created, err := h.createDraft.Execute(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.Created(w, dto.ToJournalResponse(created))
 }
 
@@ -39,17 +51,32 @@ func (h *Handler) UpdateJournal(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.CreateJournalRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	in, err := buildJournalInput(&req, tenantID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	updated, err := h.updateDraft.Execute(r.Context(), tenantID, id, in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToJournalResponse(updated))
 }
 
@@ -58,9 +85,13 @@ func (h *Handler) DeleteJournal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.deleteDraft.Execute(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.NoContent(w)
 }
@@ -70,9 +101,13 @@ func (h *Handler) PromoteJournalToTemp(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.promoteTemp.Execute(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"message": "promoted to temp"})
 }
@@ -82,9 +117,13 @@ func (h *Handler) PostJournalFinal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.postFinal.Execute(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"message": "posted as final"})
 }
@@ -94,9 +133,13 @@ func (h *Handler) DowngradeJournalToDraft(w http.ResponseWriter, r *http.Request
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	if err := h.downgradeDraft.Execute(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"message": "downgraded to draft"})
 }
@@ -106,14 +149,24 @@ func (h *Handler) VoidJournal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 
 	var req dto.VoidJournalRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	if err := h.voidEntry.Execute(r.Context(), tenantID, id, userID, req.Reason); err != nil {
-		response.Error(w, err); return
+		response.Error(w, err)
+		return
 	}
 	response.OK(w, map[string]any{"message": "entry voided"})
 }
@@ -122,9 +175,15 @@ func (h *Handler) VoidJournal(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetJournal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil { response.Error(w, apperror.ErrInvalidJSON); return }
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
 	entry, err := h.getJournal.Execute(r.Context(), tenantID, id)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ToJournalResponse(entry))
 }
 
@@ -134,9 +193,13 @@ func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 { page = 1 }
+	if page < 1 {
+		page = 1
+	}
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
-	if perPage <= 0 { perPage = 25 }
+	if perPage <= 0 {
+		perPage = 25
+	}
 
 	filter := domain.JournalFilter{SearchQuery: q.Get("q")}
 	if v := q.Get("fiscal_year_id"); v != "" {
@@ -169,7 +232,10 @@ func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries, total, err := h.listJournal.Execute(r.Context(), tenantID, filter, page, perPage)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	out := make([]*dto.JournalEntryResponse, 0, len(entries))
 	for _, e := range entries {
@@ -207,7 +273,7 @@ func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*doma
 		TenantID: tenantID, FiscalYearID: fyID,
 		EntryDate: entryDate, Description: req.Description,
 		ReferenceNumber: req.ReferenceNumber,
-		Source: source, SourceRef: sourceRef,
+		Source:          source, SourceRef: sourceRef,
 		Lines: make([]domain.CreateLineInput, 0, len(req.Lines)),
 	}
 
@@ -252,7 +318,7 @@ func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*doma
 			AccountID: accID, Description: line.Description,
 			Debit: debit, Credit: credit,
 			CurrencyCode: line.CurrencyCode,
-			FCAmount: fcAmount, ExchangeRate: exRate,
+			FCAmount:     fcAmount, ExchangeRate: exRate,
 			Dimensions: dims,
 		})
 	}
@@ -261,7 +327,9 @@ func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*doma
 }
 
 func parseDecimal(s string) (decimal.Decimal, error) {
-	if s == "" { return decimal.Zero, nil }
+	if s == "" {
+		return decimal.Zero, nil
+	}
 	return decimal.NewFromString(s)
 }
 

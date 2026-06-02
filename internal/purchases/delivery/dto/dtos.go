@@ -2,7 +2,7 @@ package dto
 
 import "time"
 
-
+// ── Supplier ─────────────────────────────────────────────────────
 
 type CreateSupplierRequest struct {
 	Code             string  `json:"code"`
@@ -72,18 +72,18 @@ type PurchaseDocLineRequest struct {
 }
 
 type CreatePurchaseDocRequest struct {
-	FiscalYearID       string                    `json:"fiscal_year_id" validate:"required,uuid"`
-	DocumentType       string                    `json:"document_type" validate:"required,oneof=order invoice return"`
-	DocumentDate       string                    `json:"document_date" validate:"required"`
-	DueDate            string                    `json:"due_date"`
-	SupplierID         string                    `json:"supplier_id" validate:"required,uuid"`
-	WarehouseID        string                    `json:"warehouse_id"`
-	Reference          string                    `json:"reference"`
-	Description        string                    `json:"description"`
-	ParentDocumentID   string                    `json:"parent_document_id"`
-	OverallDiscount    string                    `json:"overall_discount"`
-	OverallDiscountPct string                    `json:"overall_discount_pct"`
-	Lines              []PurchaseDocLineRequest  `json:"lines" validate:"required,min=1,dive"`
+	FiscalYearID       string                   `json:"fiscal_year_id" validate:"required,uuid"`
+	DocumentType       string                   `json:"document_type" validate:"required,oneof=order invoice return"`
+	DocumentDate       string                   `json:"document_date" validate:"required"`
+	DueDate            string                   `json:"due_date"`
+	SupplierID         string                   `json:"supplier_id" validate:"required,uuid"`
+	WarehouseID        string                   `json:"warehouse_id"`
+	Reference          string                   `json:"reference"`
+	Description        string                   `json:"description"`
+	ParentDocumentID   string                   `json:"parent_document_id"`
+	OverallDiscount    string                   `json:"overall_discount"`
+	OverallDiscountPct string                   `json:"overall_discount_pct"`
+	Lines              []PurchaseDocLineRequest `json:"lines" validate:"required,min=1,dive"`
 }
 
 type UpdatePurchaseDocRequest = CreatePurchaseDocRequest
@@ -107,37 +107,37 @@ type PurchaseDocLineResponse struct {
 }
 
 type PurchaseDocResponse struct {
-	ID                       string                    `json:"id"`
-	TenantID                 string                    `json:"tenant_id"`
-	FiscalYearID             string                    `json:"fiscal_year_id"`
-	DocumentType             string                    `json:"document_type"`
-	DocumentNumber           int                       `json:"document_number"`
-	Status                   string                    `json:"status"`
-	DocumentDate             string                    `json:"document_date"`
-	DueDate                  *string                   `json:"due_date"`
-	SupplierID               string                    `json:"supplier_id"`
-	WarehouseID              *string                   `json:"warehouse_id"`
-	Reference                string                    `json:"reference"`
-	Description              string                    `json:"description"`
-	ParentDocumentID         *string                   `json:"parent_document_id"`
-	Subtotal                 string                    `json:"subtotal"`
-	DiscountAmount           string                    `json:"discount_amount"`
-	OverallDiscount          string                    `json:"overall_discount"`
-	OverallDiscountPct       string                    `json:"overall_discount_pct"`
-	TaxAmount                string                    `json:"tax_amount"`
-	TotalAmount              string                    `json:"total_amount"`
-	PaidAmount               string                    `json:"paid_amount"`
-	JournalEntryID           *string                   `json:"journal_entry_id"`
-	InventoryDocID           *string                   `json:"inventory_doc_id"`
-	ReversalJournalEntryID   *string                   `json:"reversal_journal_entry_id"`
-	ConfirmedAt              *time.Time                `json:"confirmed_at"`
-	ConfirmedBy              *string                   `json:"confirmed_by"`
-	VoidedAt                 *time.Time                `json:"voided_at"`
-	VoidedBy                 *string                   `json:"voided_by"`
-	VoidReason               string                    `json:"void_reason"`
-	CreatedAt                time.Time                 `json:"created_at"`
-	CreatedBy                string                    `json:"created_by"`
-	Lines                    []PurchaseDocLineResponse `json:"lines"`
+	ID                     string                    `json:"id"`
+	TenantID               string                    `json:"tenant_id"`
+	FiscalYearID           string                    `json:"fiscal_year_id"`
+	DocumentType           string                    `json:"document_type"`
+	DocumentNumber         int                       `json:"document_number"`
+	Status                 string                    `json:"status"`
+	DocumentDate           string                    `json:"document_date"`
+	DueDate                *string                   `json:"due_date"`
+	SupplierID             string                    `json:"supplier_id"`
+	WarehouseID            *string                   `json:"warehouse_id"`
+	Reference              string                    `json:"reference"`
+	Description            string                    `json:"description"`
+	ParentDocumentID       *string                   `json:"parent_document_id"`
+	Subtotal               string                    `json:"subtotal"`
+	DiscountAmount         string                    `json:"discount_amount"`
+	OverallDiscount        string                    `json:"overall_discount"`
+	OverallDiscountPct     string                    `json:"overall_discount_pct"`
+	TaxAmount              string                    `json:"tax_amount"`
+	TotalAmount            string                    `json:"total_amount"`
+	PaidAmount             string                    `json:"paid_amount"`
+	JournalEntryID         *string                   `json:"journal_entry_id"`
+	InventoryDocID         *string                   `json:"inventory_doc_id"`
+	ReversalJournalEntryID *string                   `json:"reversal_journal_entry_id"`
+	ConfirmedAt            *time.Time                `json:"confirmed_at"`
+	ConfirmedBy            *string                   `json:"confirmed_by"`
+	VoidedAt               *time.Time                `json:"voided_at"`
+	VoidedBy               *string                   `json:"voided_by"`
+	VoidReason             string                    `json:"void_reason"`
+	CreatedAt              time.Time                 `json:"created_at"`
+	CreatedBy              string                    `json:"created_by"`
+	Lines                  []PurchaseDocLineResponse `json:"lines"`
 }
 
 // ── Payment ───────────────────────────────────────────────────────
@@ -161,21 +161,21 @@ type CreatePurchasePaymentRequest struct {
 }
 
 type PurchasePaymentResponse struct {
-	ID                     string     `json:"id"`
-	PaymentNumber          int        `json:"payment_number"`
-	PaymentDate            string     `json:"payment_date"`
-	SupplierID             string     `json:"supplier_id"`
-	PurchaseDocumentID     *string    `json:"purchase_document_id"`
-	Method                 string     `json:"method"`
-	Amount                 string     `json:"amount"`
-	Reference              string     `json:"reference"`
-	Description            string     `json:"description"`
-	CashAccountID          *string    `json:"cash_account_id"`
-	JournalEntryID         *string    `json:"journal_entry_id"`
-	IsVoided               bool       `json:"is_voided"`
-	VoidedAt               *time.Time `json:"voided_at"`
-	VoidReason             string     `json:"void_reason"`
-	CreatedAt              time.Time  `json:"created_at"`
+	ID                 string     `json:"id"`
+	PaymentNumber      int        `json:"payment_number"`
+	PaymentDate        string     `json:"payment_date"`
+	SupplierID         string     `json:"supplier_id"`
+	PurchaseDocumentID *string    `json:"purchase_document_id"`
+	Method             string     `json:"method"`
+	Amount             string     `json:"amount"`
+	Reference          string     `json:"reference"`
+	Description        string     `json:"description"`
+	CashAccountID      *string    `json:"cash_account_id"`
+	JournalEntryID     *string    `json:"journal_entry_id"`
+	IsVoided           bool       `json:"is_voided"`
+	VoidedAt           *time.Time `json:"voided_at"`
+	VoidReason         string     `json:"void_reason"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 // ── Settings ──────────────────────────────────────────────────────

@@ -17,33 +17,33 @@ const (
 
 // AccountBudget — بودجه per (account, fiscal_year)
 type AccountBudget struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	FiscalYearID    uuid.UUID
-	AccountID       uuid.UUID
-	AnnualBudget    decimal.Decimal
-	MonthlyBudget   []decimal.Decimal // ۱۲ ماه — می‌تواند خالی باشد
-	BudgetType      BudgetType
-	Notes           string
-	CreatedAt       time.Time
-	CreatedBy       *uuid.UUID
-	UpdatedAt       time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	FiscalYearID  uuid.UUID
+	AccountID     uuid.UUID
+	AnnualBudget  decimal.Decimal
+	MonthlyBudget []decimal.Decimal // ۱۲ ماه — می‌تواند خالی باشد
+	BudgetType    BudgetType
+	Notes         string
+	CreatedAt     time.Time
+	CreatedBy     *uuid.UUID
+	UpdatedAt     time.Time
 	// computed (در join با حساب)
-	AccountCode     string
-	AccountName     string
-	AccountType     AccountType
+	AccountCode string
+	AccountName string
+	AccountType AccountType
 }
 
 // CreateAccountBudgetInput
 type CreateAccountBudgetInput struct {
-	TenantID        uuid.UUID
-	FiscalYearID    uuid.UUID
-	AccountID       uuid.UUID
-	AnnualBudget    decimal.Decimal
-	MonthlyBudget   []decimal.Decimal
-	BudgetType      BudgetType
-	Notes           string
-	CreatedBy       uuid.UUID
+	TenantID      uuid.UUID
+	FiscalYearID  uuid.UUID
+	AccountID     uuid.UUID
+	AnnualBudget  decimal.Decimal
+	MonthlyBudget []decimal.Decimal
+	BudgetType    BudgetType
+	Notes         string
+	CreatedBy     uuid.UUID
 }
 
 // VarianceLine — یک سطر گزارش انحراف
@@ -57,16 +57,16 @@ type VarianceLine struct {
 	VarianceAmount  decimal.Decimal // actual - budget
 	VariancePercent decimal.Decimal // اگر budget = 0، صفر
 	// به تفکیک ماه (12 ماه)
-	MonthlyBudgets  []decimal.Decimal
-	MonthlyActuals  []decimal.Decimal
+	MonthlyBudgets []decimal.Decimal
+	MonthlyActuals []decimal.Decimal
 }
 
 // VarianceReport
 type VarianceReport struct {
-	FiscalYearID    uuid.UUID
-	AsOfDate        time.Time
-	Lines           []*VarianceLine
-	TotalBudget     decimal.Decimal
-	TotalActual     decimal.Decimal
-	TotalVariance   decimal.Decimal
+	FiscalYearID  uuid.UUID
+	AsOfDate      time.Time
+	Lines         []*VarianceLine
+	TotalBudget   decimal.Decimal
+	TotalActual   decimal.Decimal
+	TotalVariance decimal.Decimal
 }

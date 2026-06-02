@@ -11,22 +11,45 @@ import (
 )
 
 type Config struct {
-	App   AppConfig
-	DB    DBConfig
-	Redis RedisConfig
-	JWT   JWTConfig
-	Log   LogConfig
-	CORS  CORSConfig
-	SMS   SMSConfig
-	OTP   OTPConfig
+	App     AppConfig
+	DB      DBConfig
+	Redis   RedisConfig
+	JWT     JWTConfig
+	Log     LogConfig
+	CORS    CORSConfig
+	SMS     SMSConfig
+	OTP     OTPConfig
+	Storage StorageConfig
+}
+
+// StorageConfig — تنظیمات ذخیره فایل (Phase 4.2)
+//
+// Provider:
+//   - "local" (default): ذخیره روی filesystem
+//   - "s3": S3-compatible (AWS S3, آروان کلاد, MinIO)
+type StorageConfig struct {
+	// Provider — "local" یا "s3"
+	Provider string
+
+	// ── Local FS ─────────────────────────────────────────────
+	LocalDir  string // مسیر فیزیکی برای provider=local
+	PublicURL string // prefix URL برای دسترسی public
+
+	// ── S3 ───────────────────────────────────────────────────
+	S3Endpoint       string // خالی برای AWS S3
+	S3Region         string
+	S3Bucket         string
+	S3AccessKey      string
+	S3SecretKey      string
+	S3ForcePathStyle bool // true برای MinIO/آروان
 }
 
 type AppConfig struct {
-	Env         string
-	Port        string
-	Name        string
-	Version     string
-	IsProd      bool
+	Env           string
+	Port          string
+	Name          string
+	Version       string
+	IsProd        bool
 	FrontendURL   string
 	BackupDataDir string
 	SMTPHost      string
@@ -72,10 +95,10 @@ type CORSConfig struct {
 
 // SMSConfig تنظیمات SMS provider
 type SMSConfig struct {
-	Provider     string // "smsir" | "mock"
-	APIKey       string
-	TemplateID   int
-	ParamName    string
+	Provider   string // "smsir" | "mock"
+	APIKey     string
+	TemplateID int
+	ParamName  string
 }
 
 // OTPConfig تنظیمات OTP
@@ -90,27 +113,27 @@ func Load() (*Config, error) {
 
 	cfg := &Config{}
 
-	cfg.App.Env     = env("APP_ENV", "development")
-	cfg.App.Port    = env("APP_PORT", "8080")
-	cfg.App.Name    = env("APP_NAME", "rekar")
+	cfg.App.Env = env("APP_ENV", "development")
+	cfg.App.Port = env("APP_PORT", "8080")
+	cfg.App.Name = env("APP_NAME", "rekar")
 	cfg.App.Version = env("APP_VERSION", "1.0.0")
-	cfg.App.IsProd      = cfg.App.Env == "production"
-	cfg.App.FrontendURL   = env("FRONTEND_URL", "http://localhost:3000")
+	cfg.App.IsProd = cfg.App.Env == "production"
+	cfg.App.FrontendURL = env("FRONTEND_URL", "http://localhost:3000")
 	cfg.App.BackupDataDir = env("BACKUP_DATA_DIR", "/data/backups")
-	cfg.App.SMTPHost      = env("SMTP_HOST", "")
-	cfg.App.SMTPPort      = env("SMTP_PORT", "587")
-	cfg.App.SMTPUser      = env("SMTP_USER", "")
-	cfg.App.SMTPPass      = env("SMTP_PASS", "")
-	cfg.App.SMTPFrom      = env("SMTP_FROM", "")
+	cfg.App.SMTPHost = env("SMTP_HOST", "")
+	cfg.App.SMTPPort = env("SMTP_PORT", "587")
+	cfg.App.SMTPUser = env("SMTP_USER", "")
+	cfg.App.SMTPPass = env("SMTP_PASS", "")
+	cfg.App.SMTPFrom = env("SMTP_FROM", "")
 
-	cfg.DB.Host            = env("DB_HOST", "localhost")
-	cfg.DB.Port            = env("DB_PORT", "5432")
-	cfg.DB.User            = env("DB_USER", "postgres")
-	cfg.DB.Password        = env("DB_PASSWORD", "")
-	cfg.DB.Name            = env("DB_NAME", "rekar")
-	cfg.DB.SSLMode         = env("DB_SSLMODE", "disable")
-	cfg.DB.MaxConns        = envInt("DB_MAX_CONNS", 25)
-	cfg.DB.MinConns        = envInt("DB_MIN_CONNS", 5)
+	cfg.DB.Host = env("DB_HOST", "localhost")
+	cfg.DB.Port = env("DB_PORT", "5432")
+	cfg.DB.User = env("DB_USER", "postgres")
+	cfg.DB.Password = env("DB_PASSWORD", "")
+	cfg.DB.Name = env("DB_NAME", "rekar")
+	cfg.DB.SSLMode = env("DB_SSLMODE", "disable")
+	cfg.DB.MaxConns = envInt("DB_MAX_CONNS", 25)
+	cfg.DB.MinConns = envInt("DB_MIN_CONNS", 5)
 	cfg.DB.ConnMaxLifetime = envDuration("DB_CONN_MAX_LIFETIME", 5*time.Minute)
 	cfg.DB.DSN = fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s pool_max_conns=%d pool_min_conns=%d",
@@ -118,15 +141,15 @@ func Load() (*Config, error) {
 		cfg.DB.Name, cfg.DB.SSLMode, cfg.DB.MaxConns, cfg.DB.MinConns,
 	)
 
-	cfg.Redis.Addr     = fmt.Sprintf("%s:%s", env("REDIS_HOST", "localhost"), env("REDIS_PORT", "6379"))
+	cfg.Redis.Addr = fmt.Sprintf("%s:%s", env("REDIS_HOST", "localhost"), env("REDIS_PORT", "6379"))
 	cfg.Redis.Password = env("REDIS_PASSWORD", "")
-	cfg.Redis.DB       = envInt("REDIS_DB", 0)
+	cfg.Redis.DB = envInt("REDIS_DB", 0)
 
-	cfg.JWT.Secret        = env("JWT_SECRET", "")
-	cfg.JWT.AccessExpiry  = envDuration("JWT_ACCESS_EXPIRY", 15*time.Minute)
+	cfg.JWT.Secret = env("JWT_SECRET", "")
+	cfg.JWT.AccessExpiry = envDuration("JWT_ACCESS_EXPIRY", 15*time.Minute)
 	cfg.JWT.RefreshExpiry = envDuration("JWT_REFRESH_EXPIRY", 7*24*time.Hour)
 
-	cfg.Log.Level  = env("LOG_LEVEL", "info")
+	cfg.Log.Level = env("LOG_LEVEL", "info")
 	cfg.Log.Format = env("LOG_FORMAT", "console")
 
 	rawOrigins := env("CORS_ALLOWED_ORIGINS", "")
@@ -142,15 +165,27 @@ func Load() (*Config, error) {
 	}
 
 	// SMS
-	cfg.SMS.Provider   = env("SMS_PROVIDER", "mock")
-	cfg.SMS.APIKey     = env("SMS_API_KEY", "")
+	cfg.SMS.Provider = env("SMS_PROVIDER", "mock")
+	cfg.SMS.APIKey = env("SMS_API_KEY", "")
 	cfg.SMS.TemplateID = envInt("SMS_TEMPLATE_ID", 0)
-	cfg.SMS.ParamName  = env("SMS_PARAM_NAME", "Code")
+	cfg.SMS.ParamName = env("SMS_PARAM_NAME", "Code")
 
 	// OTP
-	cfg.OTP.CodeTTL        = envDuration("OTP_CODE_TTL", 2*time.Minute)
+	cfg.OTP.CodeTTL = envDuration("OTP_CODE_TTL", 2*time.Minute)
 	cfg.OTP.ResendCooldown = envDuration("OTP_RESEND_COOLDOWN", 60*time.Second)
-	cfg.OTP.HourlyLimit    = envInt("OTP_HOURLY_LIMIT", 5)
+	cfg.OTP.HourlyLimit = envInt("OTP_HOURLY_LIMIT", 5)
+
+	// Storage (Phase 4.2)
+	cfg.Storage.Provider = env("STORAGE_PROVIDER", "local")
+	cfg.Storage.LocalDir = env("STORAGE_LOCAL_DIR", "/var/lib/rekar/uploads")
+	cfg.Storage.PublicURL = env("STORAGE_PUBLIC_URL", "/static/uploads")
+	// S3-specific
+	cfg.Storage.S3Endpoint = env("STORAGE_S3_ENDPOINT", "")
+	cfg.Storage.S3Region = env("STORAGE_S3_REGION", "us-east-1")
+	cfg.Storage.S3Bucket = env("STORAGE_S3_BUCKET", "")
+	cfg.Storage.S3AccessKey = env("STORAGE_S3_ACCESS_KEY", "")
+	cfg.Storage.S3SecretKey = env("STORAGE_S3_SECRET_KEY", "")
+	cfg.Storage.S3ForcePathStyle = env("STORAGE_S3_FORCE_PATH_STYLE", "false") == "true"
 
 	// validations
 	if cfg.JWT.Secret == "" {

@@ -19,8 +19,14 @@ func (h *Handler) AggregateEntries(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	var req dto.AggregateRequest
-	if err := decode(r, &req); err != nil { response.Error(w, err); return }
-	if errs := validator.Validate(&req); errs != nil { response.ValidationError(w, errs); return }
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
 
 	fyID, err := uuid.Parse(req.FiscalYearID)
 	if err != nil {
@@ -54,7 +60,10 @@ func (h *Handler) AggregateEntries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := h.aggregate.Execute(r.Context(), in, userID)
-	if err != nil { response.Error(w, err); return }
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	resp := dto.AggregateResponse{
 		AggregateEntry: dto.ToJournalResponse(result.AggregateEntry),

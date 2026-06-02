@@ -93,7 +93,6 @@ type DimensionBudgetRepository interface {
 }
 
 // AdjustingEntryRepository — مدیریت تعدیلات پایان دوره
-
 type AdjustingEntryRepository interface {
 	Create(ctx context.Context, in *CreateAdjustingEntryInput) (*AdjustingEntry, error)
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*AdjustingEntry, error)
@@ -119,9 +118,48 @@ type BudgetRepository interface {
 	// ListByFy تمام بودجه‌های یک سال مالی
 	ListByFy(ctx context.Context, tenantID, fyID uuid.UUID) ([]*AccountBudget, error)
 	// GetVarianceReport — گزارش انحراف بودجه
-	// per_account = true: lines = per account
-	// per_account = false: تجمیع
 	GetVarianceReport(ctx context.Context, tenantID, fyID uuid.UUID, asOf time.Time, accountType *AccountType) (*VarianceReport, error)
+}
+
+// BankRepository — مدیریت حساب‌های بانکی، صورتحساب‌ها و تطبیق
+type BankRepository interface {
+	// ── Bank Accounts ──────────────────────────────────────────
+	CreateAccount(ctx context.Context, in *CreateBankAccountInput) (*BankAccount, error)
+	GetAccount(ctx context.Context, tenantID, id uuid.UUID) (*BankAccount, error)
+	UpdateAccount(ctx context.Context, tenantID, id uuid.UUID, in *UpdateBankAccountInput) (*BankAccount, error)
+	DeleteAccount(ctx context.Context, tenantID, id uuid.UUID) error
+	ListAccounts(ctx context.Context, tenantID uuid.UUID) ([]*BankAccount, error)
+	HasStatements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
+
+	// ── Statements ─────────────────────────────────────────────
+	CreateStatement(ctx context.Context, in *CreateBankStatementInput) (*BankStatement, error)
+	GetStatement(ctx context.Context, tenantID, id uuid.UUID) (*BankStatement, error)
+	ListStatements(ctx context.Context, tenantID, bankAccountID uuid.UUID) ([]*BankStatement, error)
+	SetStatementStatus(ctx context.Context, tenantID, id uuid.UUID, status BankStatementStatus) error
+	DeleteStatement(ctx context.Context, tenantID, id uuid.UUID) error
+
+	// ── Transactions ───────────────────────────────────────────
+	CreateTransactions(ctx context.Context, statementID, tenantID, bankAccountID uuid.UUID, txs []CreateBankTransactionInput) ([]*BankTransaction, error)
+	ListTransactions(ctx context.Context, tenantID, statementID uuid.UUID, status *BankMatchStatus) ([]*BankTransaction, error)
+	GetTransaction(ctx context.Context, tenantID, id uuid.UUID) (*BankTransaction, error)
+	SetTransactionStatus(ctx context.Context, tenantID, id uuid.UUID, status BankMatchStatus) error
+	DeleteTransaction(ctx context.Context, tenantID, id uuid.UUID) error
+
+	// ── Match Links ────────────────────────────────────────────
+	CreateMatch(ctx context.Context, link *BankMatchLink) (*BankMatchLink, error)
+	DeleteMatch(ctx context.Context, tenantID, id uuid.UUID) error
+	ListMatchesForTransaction(ctx context.Context, tenantID, txID uuid.UUID) ([]*BankMatchLink, error)
+	ListMatchesForJournalLine(ctx context.Context, tenantID, lineID uuid.UUID) ([]*BankMatchLink, error)
+
+	// ── Suggestions ────────────────────────────────────────────
+	SuggestMatches(ctx context.Context, tenantID, txID uuid.UUID, dateRange int) ([]*MatchSuggestion, error)
+	ListUnmatchedJournalLines(ctx context.Context, tenantID, bankAccountID uuid.UUID, fromDate, toDate time.Time) ([]*UnmatchedJournalLine, error)
+
+	// ── Reconciliations ────────────────────────────────────────
+	CreateReconciliation(ctx context.Context, rec *BankReconciliation) error
+	GetReconciliation(ctx context.Context, tenantID, id uuid.UUID) (*BankReconciliation, error)
+	ListReconciliations(ctx context.Context, tenantID, bankAccountID uuid.UUID) ([]*BankReconciliation, error)
+	GetLedgerBalance(ctx context.Context, tenantID, bankAccountID uuid.UUID, asOf time.Time) (decimal.Decimal, error)
 }
 
 // JournalRepository — مدیریت اسناد
@@ -311,4 +349,77 @@ type ReportRepository interface {
 	// OpeningBalance — مانده ابتدای دوره (مجموع تا قبل از from_date)
 	// از opening_balances + sum(period) قبل از from_date
 	OpeningBalance(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, beforeDate time.Time) (debit, credit decimal.Decimal, err error)
+}
+
+// DashboardRepository — کوئری‌های جمع‌بندی برای داشبورد مدیریتی
+type DashboardRepository interface {
+	// GetKPIs محاسبه همه KPIs در یک کوئری بهینه
+	GetKPIs(ctx context.Context, tenantID, fiscalYearID uuid.UUID, asOf time.Time) (*DashboardKPIs, error)
+
+	// GetMonthlyRevenueExpense — ۱۲ ماه درآمد و هزینه
+	GetMonthlyRevenueExpense(ctx context.Context, tenantID, fiscalYearID uuid.UUID) ([]MonthlyDataPoint, error)
+
+	// GetMonthlyCashBalance — ۱۲ ماه مانده نقد و بانک (در پایان هر ماه)
+	GetMonthlyCashBalance(ctx context.Context, tenantID, fiscalYearID uuid.UUID) ([]MonthlyDataPoint, error)
+
+	// GetExpenseDistribution — توزیع per حساب
+	GetExpenseDistribution(ctx context.Context, tenantID, fiscalYearID uuid.UUID, limit int) ([]DistributionItem, error)
+	GetRevenueDistribution(ctx context.Context, tenantID, fiscalYearID uuid.UUID, limit int) ([]DistributionItem, error)
+
+	// GetTopReceivables — مشتریان با بیشترین طلب (debit balance روی floating_subs مشتری)
+	GetTopReceivables(ctx context.Context, tenantID uuid.UUID, limit int) ([]EntityBalance, error)
+	GetTopPayables(ctx context.Context, tenantID uuid.UUID, limit int) ([]EntityBalance, error)
+
+	// CountOpenJournalEntries
+	CountOpenJournalEntries(ctx context.Context, tenantID, fiscalYearID uuid.UUID) (int, error)
+
+	// CountUnreconciledBankTx — تراکنش‌های بانک بدون تطبیق
+	CountUnreconciledBankTx(ctx context.Context, tenantID uuid.UUID) (int, error)
+
+	// CountBudgetOverruns — حساب‌هایی که actual > budget
+	CountBudgetOverruns(ctx context.Context, tenantID, fiscalYearID uuid.UUID) (int, error)
+
+	// CountPendingAdjustments
+	CountPendingAdjustments(ctx context.Context, tenantID, fiscalYearID uuid.UUID) (int, error)
+}
+
+// ChequeRepository — مدیریت چک‌ها
+type ChequeRepository interface {
+	// CRUD
+	Create(ctx context.Context, in *CreateChequeInput) (*Cheque, error)
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Cheque, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateChequeInput) (*Cheque, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) error
+	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status ChequeStatus) error
+	UpdateBankAccount(ctx context.Context, tenantID, id uuid.UUID, bankAccountID *uuid.UUID) error
+	UpdateCounterparty(ctx context.Context, tenantID, id uuid.UUID, counterpartyID *uuid.UUID, name string) error
+
+	// List with filters
+	List(ctx context.Context, tenantID uuid.UUID, filters ChequeListFilters) ([]*Cheque, error)
+
+	// Events
+	CreateEvent(ctx context.Context, evt *ChequeEvent) error
+	ListEvents(ctx context.Context, tenantID, chequeID uuid.UUID) ([]*ChequeEvent, error)
+
+	// Stats + Calendar
+	GetStats(ctx context.Context, tenantID uuid.UUID) (*ChequeStats, error)
+	GetCalendar(ctx context.Context, tenantID uuid.UUID, fromDate, toDate time.Time) ([]*Cheque, error)
+
+	// Cheque settings
+	GetSettings(ctx context.Context, tenantID uuid.UUID) (*ChequeSettings, error)
+	UpdateSettings(ctx context.Context, tenantID uuid.UUID, settings *ChequeSettings) error
+
+	// FindLastAccountForSub — حساب ledger آخرین journal_line که این sub در آن استفاده شده
+	FindLastAccountForSub(ctx context.Context, tenantID, subID uuid.UUID) (uuid.UUID, error)
+}
+
+type ChequeListFilters struct {
+	Direction    *ChequeDirection
+	Status       *ChequeStatus
+	FromDate     *time.Time // due_date >=
+	ToDate       *time.Time // due_date <=
+	Counterparty *uuid.UUID
+	BankAccount  *uuid.UUID
+	OnlyActive   bool   // فقط در حال کار (نه cleared / cancelled)
+	Search       string // در cheque_number / counterparty_name
 }

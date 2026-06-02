@@ -34,13 +34,13 @@ import (
 )
 
 type RevaluationUseCase struct {
-	fxRepo       domain.FxRepository
-	currencies   domain.CurrencyRepository
-	accounts     domain.AccountRepository
-	fiscalYears  domain.FiscalYearRepository
-	createDraft  *journal.CreateDraftUseCase
-	promoteTemp  *journal.PromoteToTempUseCase
-	postFinal    *journal.PostFinalUseCase
+	fxRepo      domain.FxRepository
+	currencies  domain.CurrencyRepository
+	accounts    domain.AccountRepository
+	fiscalYears domain.FiscalYearRepository
+	createDraft *journal.CreateDraftUseCase
+	promoteTemp *journal.PromoteToTempUseCase
+	postFinal   *journal.PostFinalUseCase
 }
 
 func NewRevaluationUseCase(
@@ -153,10 +153,10 @@ func (uc *RevaluationUseCase) Preview(
 // ── Create + Execute ─────────────────────────────────────────────
 
 // CreateAndExecute همه چیز را در یک تراکنش انجام می‌دهد:
-//   1. preview
-//   2. ذخیره revaluation + lines
-//   3. ساخت سند journal با تمام تعدیلات
-//   4. mark as executed
+//  1. preview
+//  2. ذخیره revaluation + lines
+//  3. ساخت سند journal با تمام تعدیلات
+//  4. mark as executed
 func (uc *RevaluationUseCase) CreateAndExecute(
 	ctx context.Context, in *domain.CreateFxRevaluationInput,
 ) (*domain.FxRevaluation, *domain.JournalEntry, error) {

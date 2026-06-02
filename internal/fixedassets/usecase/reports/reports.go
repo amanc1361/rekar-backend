@@ -84,11 +84,11 @@ func (r *Repo) AssetRegister(ctx context.Context, tenantID uuid.UUID, categoryID
 // ── ۲) Asset Aging — گروه‌بندی دارایی‌ها بر اساس سن ────────────
 
 type AssetAgingBucket struct {
-	BucketLabel       string          `json:"bucket_label"`
-	AssetCount        int             `json:"asset_count"`
-	TotalCost         decimal.Decimal `json:"total_cost"`
-	TotalAccDep       decimal.Decimal `json:"total_acc_dep"`
-	TotalBookValue    decimal.Decimal `json:"total_book_value"`
+	BucketLabel    string          `json:"bucket_label"`
+	AssetCount     int             `json:"asset_count"`
+	TotalCost      decimal.Decimal `json:"total_cost"`
+	TotalAccDep    decimal.Decimal `json:"total_acc_dep"`
+	TotalBookValue decimal.Decimal `json:"total_book_value"`
 }
 
 func (r *Repo) AssetAging(ctx context.Context, tenantID uuid.UUID) ([]*AssetAgingBucket, error) {
@@ -144,17 +144,17 @@ func (r *Repo) AssetAging(ctx context.Context, tenantID uuid.UUID) ([]*AssetAgin
 // ── ۳) Disposal Summary ─────────────────────────────────────────
 
 type DisposalSummaryRow struct {
-	DisposalID          string          `json:"disposal_id"`
-	DisposalNo          string          `json:"disposal_no"`
-	DisposalDate        string          `json:"disposal_date"`
-	DisposalType        string          `json:"disposal_type"`
-	AssetNo             string          `json:"asset_no"`
-	AssetName           string          `json:"asset_name"`
-	CategoryName        string          `json:"category_name"`
-	BookValueSnapshot   decimal.Decimal `json:"book_value_snapshot"`
-	SaleAmount          decimal.Decimal `json:"sale_amount"`
-	GainLoss            decimal.Decimal `json:"gain_loss"`
-	BuyerName           string          `json:"buyer_name"`
+	DisposalID        string          `json:"disposal_id"`
+	DisposalNo        string          `json:"disposal_no"`
+	DisposalDate      string          `json:"disposal_date"`
+	DisposalType      string          `json:"disposal_type"`
+	AssetNo           string          `json:"asset_no"`
+	AssetName         string          `json:"asset_name"`
+	CategoryName      string          `json:"category_name"`
+	BookValueSnapshot decimal.Decimal `json:"book_value_snapshot"`
+	SaleAmount        decimal.Decimal `json:"sale_amount"`
+	GainLoss          decimal.Decimal `json:"gain_loss"`
+	BuyerName         string          `json:"buyer_name"`
 }
 
 type DisposalSummaryResult struct {
@@ -244,16 +244,26 @@ func joinAND(conds []string) string {
 func itoa(n int) string {
 	// تبدیل ساده
 	switch n {
-	case 1: return "1"
-	case 2: return "2"
-	case 3: return "3"
-	case 4: return "4"
-	case 5: return "5"
-	case 6: return "6"
-	case 7: return "7"
-	case 8: return "8"
-	case 9: return "9"
-	case 10: return "10"
+	case 1:
+		return "1"
+	case 2:
+		return "2"
+	case 3:
+		return "3"
+	case 4:
+		return "4"
+	case 5:
+		return "5"
+	case 6:
+		return "6"
+	case 7:
+		return "7"
+	case 8:
+		return "8"
+	case 9:
+		return "9"
+	case 10:
+		return "10"
 	}
 	// fallback (نباید برسد چون فیلتر کم است)
 	s := ""

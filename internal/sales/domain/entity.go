@@ -38,6 +38,10 @@ type Customer struct {
 	Notes               string
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+
+	// Phase 4.3: static GPS coordinates (optional)
+	Latitude  *decimal.Decimal
+	Longitude *decimal.Decimal
 }
 
 type CreateCustomerInput struct {
@@ -98,23 +102,35 @@ const (
 )
 
 type SalesDocument struct {
-	ID                     uuid.UUID
-	TenantID               uuid.UUID
-	FiscalYearID           uuid.UUID
-	DocumentType           SalesDocType
-	DocumentNumber         int
-	Status                 SalesDocStatus
-	DocumentDate           time.Time
-	DueDate                *time.Time
-	CustomerID             uuid.UUID
-	WarehouseID            *uuid.UUID
-	Reference              string
-	Description            string
-	ParentDocumentID       *uuid.UUID
-	Subtotal               decimal.Decimal
-	DiscountAmount         decimal.Decimal // مجموع تخفیف‌های ردیفی + overall
-	OverallDiscount        decimal.Decimal // تخفیف کلی سند
-	OverallDiscountPct     decimal.Decimal // درصد تخفیف کلی (اگر استفاده شده)
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	FiscalYearID       uuid.UUID
+	DocumentType       SalesDocType
+	DocumentNumber     int
+	Status             SalesDocStatus
+	DocumentDate       time.Time
+	DueDate            *time.Time
+	CustomerID         uuid.UUID
+	WarehouseID        *uuid.UUID
+	Reference          string
+	Description        string
+	ParentDocumentID   *uuid.UUID
+	Subtotal           decimal.Decimal
+	DiscountAmount     decimal.Decimal // مجموع تخفیف‌های ردیفی + overall (legacy)
+	OverallDiscount    decimal.Decimal // تخفیف کلی سند (legacy)
+	OverallDiscountPct decimal.Decimal // درصد تخفیف کلی (legacy)
+	// ── فیلدهای جدید فاز ۱ (Pricing & Discounts) ─────────────────
+	PriceListID          *uuid.UUID      // لیست قیمت اعمال‌شده
+	DocDiscountType      string          // "percentage" یا "fixed"
+	DocDiscountValue     decimal.Decimal // مقدار/درصد
+	DocDiscountAmount    decimal.Decimal // مبلغ نهایی تخفیف سند
+	CouponID             *uuid.UUID      // کوپن اعمال‌شده
+	CouponDiscountAmount decimal.Decimal // مبلغ نهایی تخفیف کوپن
+	TotalDiscountAmount  decimal.Decimal // جمع همه تخفیف‌ها (item + doc + coupon)
+	// ── فاز ۳: agent ───────────────────────────────────────────
+	SalesAgentID      *uuid.UUID
+	AgentRoleSnapshot string // snapshot از agent_type هنگام صدور
+	// ──────────────────────────────────────────────────────────────
 	TaxAmount              decimal.Decimal
 	TotalAmount            decimal.Decimal
 	PaidAmount             decimal.Decimal
@@ -138,41 +154,81 @@ type SalesDocumentLine struct {
 	LineNo         int
 	ProductID      uuid.UUID
 	Quantity       decimal.Decimal
-	UnitPrice      decimal.Decimal
-	DiscountPct    decimal.Decimal
-	DiscountAmount decimal.Decimal
+	UnitPrice      decimal.Decimal // قیمت نهایی (بعد از price list)
+	DiscountPct    decimal.Decimal // legacy
+	DiscountAmount decimal.Decimal // مجموع تخفیف ردیف (item discount + share از doc/coupon discount)
 	TaxRate        decimal.Decimal
 	TaxAmount      decimal.Decimal
 	LineSubtotal   decimal.Decimal
 	LineTotal      decimal.Decimal
 	Description    string
+	// ── فیلدهای جدید فاز ۱ ────────────────────────────────────────
+	BaseUnitPrice      decimal.Decimal // قیمت پایه قبل از price list
+	ItemDiscountType   string          // "percentage" یا "fixed"
+	ItemDiscountValue  decimal.Decimal // مقدار/درصد تخفیف ردیفی
+	ItemDiscountAmount decimal.Decimal // مبلغ نهایی تخفیف ردیف
 }
 
 type CreateSalesDocInput struct {
-	TenantID         uuid.UUID
-	FiscalYearID     uuid.UUID
-	DocumentType     SalesDocType
-	DocumentDate     time.Time
-	DueDate          *time.Time
-	CustomerID       uuid.UUID
-	WarehouseID      *uuid.UUID
-	Reference        string
-	Description      string
+	TenantID           uuid.UUID
+	FiscalYearID       uuid.UUID
+	DocumentType       SalesDocType
+	DocumentDate       time.Time
+	DueDate            *time.Time
+	CustomerID         uuid.UUID
+	WarehouseID        *uuid.UUID
+	Reference          string
+	Description        string
 	ParentDocumentID   *uuid.UUID
-	OverallDiscount    decimal.Decimal
-	OverallDiscountPct decimal.Decimal
-	Lines              []SalesLineInput
-	CreatedBy          uuid.UUID
+	OverallDiscount    decimal.Decimal // legacy
+	OverallDiscountPct decimal.Decimal // legacy
+	// ── فیلدهای جدید فاز ۱ ────────────────────────────────────────
+	PriceListID      *uuid.UUID
+	DocDiscountType  string          // "percentage" یا "fixed"
+	DocDiscountValue decimal.Decimal // مقدار/درصد
+	CouponCode       string          // کد کوپن (resolved به ID در usecase)
+	// ── فیلدهای جدید فاز ۳ ────────────────────────────────────────
+	SalesAgentID     *uuid.UUID        // primary agent (denormalized)
+	CommissionShares []CommissionShare // optional split
+	// ──────────────────────────────────────────────────────────────
+	Lines     []SalesLineInput
+	CreatedBy uuid.UUID
+}
+
+// CommissionShare — برای split commission per agent
+type CommissionShare struct {
+	AgentID      uuid.UUID
+	SharePercent decimal.Decimal // 0-100
+}
+
+// SalesDocumentAgent — رکورد ذخیره‌شده‌ی split commission per (doc × agent)
+// Phase 3.1
+type SalesDocumentAgent struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	SalesDocumentID uuid.UUID
+	AgentID         uuid.UUID
+	SharePercent    decimal.Decimal
+	IsPrimary       bool
+	Notes           string
+	CreatedAt       time.Time
+	// computed
+	AgentName string
+	AgentCode string
+	AgentType string
 }
 
 type SalesLineInput struct {
 	ProductID      uuid.UUID
 	Quantity       decimal.Decimal
-	UnitPrice      decimal.Decimal
-	DiscountPct    decimal.Decimal
-	DiscountAmount decimal.Decimal
+	UnitPrice      decimal.Decimal // اگر BaseUnitPrice خالی است، این به‌عنوان base هم استفاده می‌شود
+	DiscountPct    decimal.Decimal // legacy
+	DiscountAmount decimal.Decimal // legacy
 	TaxRate        decimal.Decimal
 	Description    string
+	// ── فیلدهای جدید فاز ۱ ────────────────────────────────────────
+	ItemDiscountType  string          // "percentage" یا "fixed"
+	ItemDiscountValue decimal.Decimal // مقدار/درصد
 }
 
 // ── Payment ──────────────────────────────────────────────────────
@@ -216,8 +272,8 @@ type CreatePaymentInput struct {
 	FiscalYearID    uuid.UUID
 	PaymentDate     time.Time
 	CustomerID      uuid.UUID
-	SalesDocumentID *uuid.UUID         // legacy single-invoice link (deprecated when allocations provided)
-	Allocations     []AllocationInput  // optional: multi-invoice allocation
+	SalesDocumentID *uuid.UUID        // legacy single-invoice link (deprecated when allocations provided)
+	Allocations     []AllocationInput // optional: multi-invoice allocation
 	Method          PaymentMethod
 	Amount          decimal.Decimal
 	Reference       string
@@ -236,6 +292,9 @@ type SalesSettings struct {
 	DefaultTaxPayableAccountID *uuid.UUID
 	DefaultDiscountAccountID   *uuid.UUID
 	DefaultCashAccountID       *uuid.UUID
+	// Phase 3.1: commission accounts
+	CommissionExpenseAccountID *uuid.UUID
+	CommissionPayableAccountID *uuid.UUID
 	DefaultTaxRate             decimal.Decimal
 	AutoPostJournal            bool
 	AutoCreateInventoryDoc     bool
@@ -249,6 +308,9 @@ type UpdateSalesSettingsInput struct {
 	DefaultTaxPayableAccountID *uuid.UUID
 	DefaultDiscountAccountID   *uuid.UUID
 	DefaultCashAccountID       *uuid.UUID
+	// Phase 3.1
+	CommissionExpenseAccountID *uuid.UUID
+	CommissionPayableAccountID *uuid.UUID
 	DefaultTaxRate             decimal.Decimal
 	AutoPostJournal            bool
 	AutoCreateInventoryDoc     bool

@@ -16,6 +16,10 @@ const (
 	isOwnerKey      key = "is_owner"
 	modulesKey      key = "active_modules"
 	permissionsKey  key = "user_permissions"
+	// Phase 4: visitor portal
+	agentIDKey   key = "visitor_agent_id"
+	isVisitorKey key = "is_visitor"
+	jtiKey       key = "session_jti"
 )
 
 // ── Setters ───────────────────────────────────────────────────────
@@ -101,4 +105,36 @@ func HasPermission(ctx context.Context, code string) bool {
 		}
 	}
 	return false
+}
+
+// ── Phase 4: Visitor Portal ───────────────────────────────────────
+
+func WithVisitorAgentID(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, agentIDKey, id)
+}
+
+func WithIsVisitor(ctx context.Context, v bool) context.Context {
+	return context.WithValue(ctx, isVisitorKey, v)
+}
+
+func WithSessionJTI(ctx context.Context, jti string) context.Context {
+	return context.WithValue(ctx, jtiKey, jti)
+}
+
+// VisitorAgentID — agent_id از token visitor (یا nil UUID اگر visitor نیست)
+func VisitorAgentID(ctx context.Context) uuid.UUID {
+	v, _ := ctx.Value(agentIDKey).(uuid.UUID)
+	return v
+}
+
+// IsVisitor — آیا درخواست از طریق visitor portal آمده؟
+func IsVisitor(ctx context.Context) bool {
+	v, _ := ctx.Value(isVisitorKey).(bool)
+	return v
+}
+
+// SessionJTI — برای logout
+func SessionJTI(ctx context.Context) string {
+	v, _ := ctx.Value(jtiKey).(string)
+	return v
 }

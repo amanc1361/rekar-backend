@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 )
 
@@ -23,14 +23,14 @@ func NewUseCase(db *pgxpool.Pool) *UseCase {
 // ── SalesByPeriod — فروش به تفکیک ماه ──────────────────────────
 
 type SalesByPeriodRow struct {
-	Period      string          // "2025-01" or "1403-01"
+	Period       string // "2025-01" or "1403-01"
 	InvoiceCount int
-	Subtotal    decimal.Decimal
-	Discount    decimal.Decimal
-	Tax         decimal.Decimal
-	Total       decimal.Decimal
-	PaidAmount  decimal.Decimal
-	Balance     decimal.Decimal
+	Subtotal     decimal.Decimal
+	Discount     decimal.Decimal
+	Tax          decimal.Decimal
+	Total        decimal.Decimal
+	PaidAmount   decimal.Decimal
+	Balance      decimal.Decimal
 }
 
 // SalesByPeriod — فروش ماهیانه (date_trunc by month)
@@ -95,13 +95,13 @@ func (uc *UseCase) SalesByPeriod(
 // ── TopCustomers — رتبه‌بندی مشتریان ───────────────────────────
 
 type TopCustomerRow struct {
-	CustomerID    uuid.UUID
-	CustomerCode  string
-	CustomerName  string
-	InvoiceCount  int
-	TotalAmount   decimal.Decimal
-	PaidAmount    decimal.Decimal
-	Balance       decimal.Decimal
+	CustomerID   uuid.UUID
+	CustomerCode string
+	CustomerName string
+	InvoiceCount int
+	TotalAmount  decimal.Decimal
+	PaidAmount   decimal.Decimal
+	Balance      decimal.Decimal
 }
 
 func (uc *UseCase) TopCustomers(
@@ -159,11 +159,11 @@ func (uc *UseCase) TopCustomers(
 // ── TopProducts — کالاهای پرفروش ───────────────────────────────
 
 type TopProductRow struct {
-	ProductID    uuid.UUID
-	ProductCode  string
-	ProductName  string
-	Quantity     decimal.Decimal
-	Revenue      decimal.Decimal
+	ProductID   uuid.UUID
+	ProductCode string
+	ProductName string
+	Quantity    decimal.Decimal
+	Revenue     decimal.Decimal
 }
 
 func (uc *UseCase) TopProducts(
@@ -222,10 +222,10 @@ func (uc *UseCase) TopProducts(
 type AgingBucket string
 
 const (
-	BucketCurrent      AgingBucket = "current"       // مهلت پرداخت نگذشته
-	BucketOverdue30    AgingBucket = "overdue_1_30"  // 1-30 روز
-	BucketOverdue60    AgingBucket = "overdue_31_60" // 31-60 روز
-	BucketOverdue90    AgingBucket = "overdue_61_90" // 61-90 روز
+	BucketCurrent       AgingBucket = "current"         // مهلت پرداخت نگذشته
+	BucketOverdue30     AgingBucket = "overdue_1_30"    // 1-30 روز
+	BucketOverdue60     AgingBucket = "overdue_31_60"   // 31-60 روز
+	BucketOverdue90     AgingBucket = "overdue_61_90"   // 61-90 روز
 	BucketOverdue90Plus AgingBucket = "overdue_90_plus" // 90+ روز
 )
 
