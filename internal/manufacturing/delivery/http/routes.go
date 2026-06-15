@@ -18,6 +18,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("prd:bom:create")).Post("/manufacturing/boms", h.CreateBOM)
 		r.With(middleware.RequirePermission("prd:bom:update")).Put("/manufacturing/boms/{id}", h.UpdateBOM)
 		r.With(middleware.RequirePermission("prd:bom:delete")).Delete("/manufacturing/boms/{id}", h.DeleteBOM)
+		r.With(middleware.RequirePermission("prd:bom:read")).Get("/manufacturing/boms/{id}/explode", h.ExplodeBOM)
+		r.With(middleware.RequirePermission("prd:bom:read")).Get("/manufacturing/boms/{id}/availability", h.CheckBOMAvailability)
 
 		// Production Orders
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders", h.ListOrders)
@@ -53,5 +55,17 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/wastage", h.ReportWastage)
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/material-consumption", h.ReportMaterialConsumption)
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/in-progress", h.ReportInProgress)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/dashboard", h.Dashboard)
+
+		// بهای تمام‌شده — سربار/دستمزد per سفارش
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{orderId}/costs", h.ListProductionCosts)
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{orderId}/variance", h.OrderVariance)
+		r.With(middleware.RequirePermission("prd:order:update")).Post("/manufacturing/orders/{orderId}/costs", h.AddProductionCost)
+		r.With(middleware.RequirePermission("prd:order:update")).Post("/manufacturing/orders/{orderId}/apply-default-rates", h.ApplyDefaultRates)
+		r.With(middleware.RequirePermission("prd:order:update")).Delete("/manufacturing/costs/{costId}", h.DeleteProductionCost)
+
+		// تنظیمات تولید
+		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/settings", h.GetManufacturingSettings)
+		r.With(middleware.RequirePermission("prd:order:update")).Put("/manufacturing/settings", h.UpdateManufacturingSettings)
 	})
 }

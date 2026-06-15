@@ -49,7 +49,7 @@ func (r *templateRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*do
 		&dataJSON, &varsJSON, &t.CreatedAt, &t.CreatedBy, &t.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("TEMPLATE_NOT_FOUND", "template not found", 404)
+			return nil, apperror.New("TEMPLATE_NOT_FOUND", "قالب یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -109,7 +109,7 @@ func (r *templateRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("TEMPLATE_NOT_FOUND", "template not found", 404)
+		return apperror.New("TEMPLATE_NOT_FOUND", "قالب یافت نشد", 404)
 	}
 	return nil
 }

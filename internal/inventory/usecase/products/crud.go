@@ -21,7 +21,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
 	}
 	if in.BaseUnit == "" {
 		in.BaseUnit = "عدد"
@@ -35,6 +35,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 	// خدمات track stock نمی‌شوند
 	if in.ProductType == domain.ProductTypeService {
 		in.TrackStock = false
+		in.TrackingMode = domain.TrackingNone
 	}
 	return uc.products.Create(ctx, in)
 }
@@ -42,7 +43,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateProductInput) (*domain.Product, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
 	}
 	return uc.products.Update(ctx, tenantID, id, in)
 }
@@ -54,7 +55,7 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	}
 	if hasMovements {
 		return apperror.New("HAS_MOVEMENTS",
-			"product has stock movements — cannot delete. consider deactivating instead", 400)
+			"این محصول دارای گردش انبار است — به‌جای حذف، غیرفعالش کنید", 400)
 	}
 	return uc.products.Delete(ctx, tenantID, id)
 }

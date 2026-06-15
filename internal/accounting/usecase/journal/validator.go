@@ -24,7 +24,7 @@ func validateLines(
 	lines []domain.CreateLineInput,
 ) error {
 	if len(lines) < 2 {
-		return apperror.New("INVALID_LINES", "journal entry must have at least 2 lines", 400)
+		return apperror.New("INVALID_LINES", "سند حسابداری باید حداقل ۲ ردیف داشته باشد", 400)
 	}
 
 	// dimension type ID → code (برای validation با required_dimensions)

@@ -8,14 +8,16 @@ import (
 )
 
 type SaveConfigRequest struct {
-	EconomicCode  string `json:"economic_code"`
-	TaxpayerID    string `json:"taxpayer_id"`
-	MemoryID      string `json:"memory_id"`
-	ClientID      string `json:"client_id"`
-	PrivateKeyPEM string `json:"private_key_pem"`
-	Environment   string `json:"environment"`
-	BaseURL       string `json:"base_url"`
-	IsActive      bool   `json:"is_active"`
+	EconomicCode    string `json:"economic_code"`
+	TaxpayerID      string `json:"taxpayer_id"`
+	MemoryID        string `json:"memory_id"`
+	ClientID        string `json:"client_id"`
+	PrivateKeyPEM   string `json:"private_key_pem"`
+	OrgPublicKeyPEM string `json:"org_public_key_pem"`
+	OrgKeyID        string `json:"org_key_id"`
+	Environment     string `json:"environment"`
+	BaseURL         string `json:"base_url"`
+	IsActive        bool   `json:"is_active"`
 }
 
 type ConfigResponse struct {
@@ -24,6 +26,8 @@ type ConfigResponse struct {
 	MemoryID         string `json:"memory_id"`
 	ClientID         string `json:"client_id"`
 	HasPrivateKey    bool   `json:"has_private_key"`
+	HasOrgPublicKey  bool   `json:"has_org_public_key"`
+	OrgKeyID         string `json:"org_key_id"`
 	Environment      string `json:"environment"`
 	BaseURL          string `json:"base_url"`
 	IsActive         bool   `json:"is_active"`
@@ -32,14 +36,16 @@ type ConfigResponse struct {
 
 func ConfigToResponse(c *domain.Config) *ConfigResponse {
 	r := &ConfigResponse{
-		EconomicCode:  c.EconomicCode,
-		TaxpayerID:    c.TaxpayerID,
-		MemoryID:      c.MemoryID,
-		ClientID:      c.ClientID,
-		HasPrivateKey: c.PrivateKeyPEM != "",
-		Environment:   string(c.Environment),
-		BaseURL:       c.BaseURL,
-		IsActive:      c.IsActive,
+		EconomicCode:    c.EconomicCode,
+		TaxpayerID:      c.TaxpayerID,
+		MemoryID:        c.MemoryID,
+		ClientID:        c.ClientID,
+		HasPrivateKey:   c.PrivateKeyPEM != "",
+		HasOrgPublicKey: c.OrgPublicKeyPEM != "",
+		OrgKeyID:        c.OrgKeyID,
+		Environment:     string(c.Environment),
+		BaseURL:         c.BaseURL,
+		IsActive:        c.IsActive,
 	}
 	if c.CachedTokenExpiresAt != nil && c.CachedTokenExpiresAt.After(time.Now()) {
 		r.CachedTokenValid = true

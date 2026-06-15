@@ -33,7 +33,7 @@ func (uc *RemoveMemberUseCase) Execute(ctx context.Context, tenantID, callerID, 
 
 	// نمی‌توان خودت را حذف کنی
 	if memberID == caller.ID {
-		return apperror.New("CANNOT_REMOVE_SELF", "cannot remove yourself from the organization", 400)
+		return apperror.New("CANNOT_REMOVE_SELF", "شما نمی‌توانید خودتان را از فروشگاه حذف کنید", 400)
 	}
 
 	return uc.members.RemoveMember(ctx, tenantID, memberID)

@@ -69,7 +69,7 @@ func (r *warehouseRepo) Update(ctx context.Context, tenantID, id uuid.UUID, name
 	w, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("WAREHOUSE_NOT_FOUND", "warehouse not found", 404)
+			return nil, apperror.New("WAREHOUSE_NOT_FOUND", "انبار یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -84,7 +84,7 @@ func (r *warehouseRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) erro
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("WAREHOUSE_NOT_FOUND", "warehouse not found", 404)
+		return apperror.New("WAREHOUSE_NOT_FOUND", "انبار یافت نشد", 404)
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ func (r *warehouseRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*d
 	w, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("WAREHOUSE_NOT_FOUND", "warehouse not found", 404)
+			return nil, apperror.New("WAREHOUSE_NOT_FOUND", "انبار یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -138,7 +138,7 @@ func (r *warehouseRepo) SetDefault(ctx context.Context, tenantID, id uuid.UUID) 
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("WAREHOUSE_NOT_FOUND", "warehouse not found", 404)
+		return apperror.New("WAREHOUSE_NOT_FOUND", "انبار یافت نشد", 404)
 	}
 	return tx.Commit(ctx)
 }

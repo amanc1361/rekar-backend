@@ -69,7 +69,7 @@ func (r *reportRepo) AccountBalances(
 	query := fmt.Sprintf(`
 		WITH balance_calc AS (
 			SELECT
-				a.id, a.code, a.name, a.account_type,
+				a.id, a.code, a.name, a.account_type, a.path, a.level,
 				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.debit ELSE 0 END), 0) AS opening_debit,
 				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.credit ELSE 0 END), 0) AS opening_credit,
 				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4 THEN jl.debit ELSE 0 END), 0) AS period_debit,
@@ -83,9 +83,9 @@ func (r *reportRepo) AccountBalances(
 			WHERE a.tenant_id = $1
 			  AND a.is_postable = true
 			  %s
-			GROUP BY a.id, a.code, a.name, a.account_type
+			GROUP BY a.id, a.code, a.name, a.account_type, a.path, a.level
 		)
-		SELECT id, code, name, account_type,
+		SELECT id, code, name, account_type, path, level,
 			opening_debit, opening_credit,
 			period_debit, period_credit
 		FROM balance_calc
@@ -103,6 +103,7 @@ func (r *reportRepo) AccountBalances(
 		tr := &domain.TrialBalanceRow{}
 		err := rows.Scan(
 			&tr.AccountID, &tr.AccountCode, &tr.AccountName, &tr.AccountType,
+			&tr.AccountPath, &tr.AccountLevel,
 			&tr.OpeningDebit, &tr.OpeningCredit,
 			&tr.PeriodDebit, &tr.PeriodCredit,
 		)
@@ -115,6 +116,32 @@ func (r *reportRepo) AccountBalances(
 		results = append(results, tr)
 	}
 	return results, nil
+}
+
+// ── AccountsMeta — اطلاعات همه‌ی حساب‌ها برای تجمیع تراز ──────────
+
+func (r *reportRepo) AccountsMeta(
+	ctx context.Context,
+	tenantID uuid.UUID,
+) (map[string]domain.AccountMeta, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT code, name, account_type, level
+		FROM ledger_accounts
+		WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]domain.AccountMeta)
+	for rows.Next() {
+		var m domain.AccountMeta
+		if err := rows.Scan(&m.Code, &m.Name, &m.AccountType, &m.Level); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out[m.Code] = m
+	}
+	return out, nil
 }
 
 // ── GeneralLedgerLines ───────────────────────────────────────────

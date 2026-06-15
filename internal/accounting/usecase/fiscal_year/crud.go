@@ -31,11 +31,11 @@ func (uc *CRUDUseCase) Create(
 ) (*domain.FiscalYear, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "fiscal year name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام سال مالی الزامی است", 400)
 	}
 	if !in.StartDate.Before(in.EndDate) {
 		return nil, apperror.New("INVALID_DATES",
-			"start date must be before end date", 400)
+			"تاریخ شروع باید قبل از تاریخ پایان باشد", 400)
 	}
 
 	created, err := uc.fiscalYears.Create(ctx, in)
@@ -85,16 +85,16 @@ func (uc *CRUDUseCase) Update(
 
 	if before.Status != domain.FYOpen {
 		return nil, apperror.New("FISCAL_YEAR_NOT_OPEN",
-			"only open fiscal years can be edited", 400)
+			"فقط سال‌های مالی باز قابل ویرایش هستند", 400)
 	}
 
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, apperror.New("INVALID_INPUT", "fiscal year name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام سال مالی الزامی است", 400)
 	}
 	if !startDate.Before(endDate) {
 		return nil, apperror.New("INVALID_DATES",
-			"start date must be before end date", 400)
+			"تاریخ شروع باید قبل از تاریخ پایان باشد", 400)
 	}
 
 	// اگر سال سند دارد، تغییر تاریخ‌ها فقط اجازه‌ی گسترش می‌دهد (نه کوتاه کردن)
@@ -105,7 +105,7 @@ func (uc *CRUDUseCase) Update(
 	if hasEntries {
 		if startDate.After(before.StartDate) || endDate.Before(before.EndDate) {
 			return nil, apperror.New("FISCAL_YEAR_HAS_ENTRIES",
-				"cannot shrink date range when entries exist", 400)
+				"وقتی اسناد ثبت شده‌اند، بازه‌ی سال مالی قابل کاهش نیست", 400)
 		}
 	}
 
@@ -140,7 +140,7 @@ func (uc *CRUDUseCase) Delete(
 
 	if before.Status == domain.FYClosed || before.Status == domain.FYArchived {
 		return apperror.New("FISCAL_YEAR_CLOSED",
-			"cannot delete a closed or archived fiscal year", 400)
+			"سال مالی بسته یا آرشیوشده قابل حذف نیست", 400)
 	}
 
 	hasEntries, err := uc.fiscalYears.HasEntries(ctx, tenantID, id)
@@ -149,7 +149,7 @@ func (uc *CRUDUseCase) Delete(
 	}
 	if hasEntries {
 		return apperror.New("FISCAL_YEAR_HAS_ENTRIES",
-			"this fiscal year has journal entries — cannot delete", 400)
+			"این سال مالی دارای اسناد حسابداری است — قابل حذف نیست", 400)
 	}
 
 	if err := uc.fiscalYears.Delete(ctx, tenantID, id); err != nil {
@@ -183,7 +183,7 @@ func (uc *CRUDUseCase) Close(
 	}
 	if before.Status != domain.FYOpen {
 		return apperror.New("FISCAL_YEAR_NOT_OPEN",
-			"only open fiscal years can be closed", 400)
+			"فقط سال‌های مالی باز قابل بستن هستند", 400)
 	}
 
 	if err := uc.fiscalYears.UpdateStatus(ctx, tenantID, id, domain.FYClosed, userID); err != nil {
@@ -215,7 +215,7 @@ func (uc *CRUDUseCase) Reopen(
 	}
 	if before.Status != domain.FYClosed {
 		return apperror.New("FISCAL_YEAR_NOT_CLOSED",
-			"only closed fiscal years can be reopened", 400)
+			"فقط سال‌های مالی بسته قابل بازگشایی هستند", 400)
 	}
 
 	if err := uc.fiscalYears.UpdateStatus(ctx, tenantID, id, domain.FYOpen, userID); err != nil {

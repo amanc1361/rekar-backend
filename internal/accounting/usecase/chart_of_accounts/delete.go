@@ -31,21 +31,21 @@ func (uc *DeleteUseCase) Execute(ctx context.Context, tenantID, id uuid.UUID, us
 
 	if acc.IsSystem {
 		return apperror.New("ACCOUNT_IS_SYSTEM",
-			"system accounts cannot be deleted (you can deactivate instead)", 400)
+			"حساب‌های سیستمی قابل حذف نیستند — می‌توانید آن‌ها را غیرفعال کنید", 400)
 	}
 
 	if hasChildren, err := uc.accounts.HasChildren(ctx, tenantID, id); err != nil {
 		return err
 	} else if hasChildren {
 		return apperror.New("ACCOUNT_HAS_CHILDREN",
-			"cannot delete an account that has children", 400)
+			"حسابی که زیرحساب دارد قابل حذف نیست", 400)
 	}
 
 	if hasLines, err := uc.accounts.HasJournalLines(ctx, tenantID, id); err != nil {
 		return err
 	} else if hasLines {
 		return apperror.New("ACCOUNT_IN_USE",
-			"this account has been used in journal entries — deactivate instead", 400)
+			"این حساب در اسناد حسابداری استفاده شده — به‌جای حذف، غیرفعالش کنید", 400)
 	}
 
 	if err := uc.accounts.Delete(ctx, tenantID, id); err != nil {

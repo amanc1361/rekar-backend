@@ -123,7 +123,7 @@ func (r *docRepo) GetByID(ctx context.Context, id, tenantID uuid.UUID) (*domain.
 	d, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PURCHASE_DOC_NOT_FOUND", "purchase document not found", 404)
+			return nil, apperror.New("PURCHASE_DOC_NOT_FOUND", "سند خرید یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -267,7 +267,7 @@ func (r *docRepo) Delete(ctx context.Context, id, tenantID uuid.UUID) error {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if res.RowsAffected() == 0 {
-		return apperror.New("PURCHASE_DOC_NOT_DELETABLE", "document not found or not in draft", 409)
+		return apperror.New("PURCHASE_DOC_NOT_DELETABLE", "سند یافت نشد یا در وضعیت پیش‌نویس نیست", 409)
 	}
 	return nil
 }

@@ -68,7 +68,7 @@ func (r *paymentRepo) GetByID(ctx context.Context, id, tenantID uuid.UUID) (*dom
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PURCHASE_PAYMENT_NOT_FOUND", "payment not found", 404)
+			return nil, apperror.New("PURCHASE_PAYMENT_NOT_FOUND", "پرداخت یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

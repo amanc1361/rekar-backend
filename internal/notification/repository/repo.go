@@ -34,6 +34,17 @@ const notifCols = `
 	n.created_at
 `
 
+// نسخه بدون alias برای INSERT ... RETURNING
+const notifColsNoAlias = `
+	id, tenant_id, user_id, category, type, severity,
+	title, message,
+	COALESCE(related_type, ''), related_id,
+	COALESCE(action_url, ''), COALESCE(action_label, ''),
+	COALESCE(metadata, '{}'::JSONB),
+	source, COALESCE(dedup_key, ''),
+	created_at
+`
+
 func scanNotification(row pgx.Row) (*domain.Notification, error) {
 	n := &domain.Notification{}
 	var category, severity string
@@ -71,7 +82,7 @@ func (r *repo) Create(
 		   metadata, source, dedup_key)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
 			NULLIF($14, ''))
-		RETURNING `+notifCols,
+		RETURNING `+notifColsNoAlias,
 		in.TenantID, in.UserID, string(in.Category), in.Type, string(in.Severity),
 		in.Title, in.Message,
 		in.RelatedType, in.RelatedID, in.ActionURL, in.ActionLabel,
@@ -278,6 +289,15 @@ const ruleCols = `
 	r.created_at, r.updated_at, r.created_by
 `
 
+// نسخه بدون alias برای استفاده در INSERT ... RETURNING (که جدول alias ندارد)
+const ruleColsNoAlias = `
+	id, tenant_id, name, COALESCE(description,''),
+	rule_type, params, schedule,
+	last_run_at, next_run_at,
+	is_active, severity,
+	created_at, updated_at, created_by
+`
+
 func scanRule(row pgx.Row) (*domain.AlertRule, error) {
 	rl := &domain.AlertRule{}
 	var ruleType, schedule, severity string
@@ -320,7 +340,7 @@ func (r *repo) CreateRule(
 		  (tenant_id, name, description, rule_type, params, schedule,
 		   next_run_at, is_active, severity, created_by)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-		RETURNING `+ruleCols,
+		RETURNING `+ruleColsNoAlias,
 		in.TenantID, in.Name, in.Description, string(in.RuleType),
 		params, string(in.Schedule),
 		nextRun, in.IsActive, string(severity), in.CreatedBy,

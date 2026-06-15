@@ -97,7 +97,7 @@ func allocateNextNumberTx(
 func (r *journalRepo) AllocateNextNumber(ctx context.Context, txWrap domain.Tx, tenantID, fyID uuid.UUID, seqType domain.SequenceType) (int, error) {
 	t, ok := txWrap.(*pgTx)
 	if !ok {
-		return 0, fmt.Errorf("invalid tx type")
+		return 0, fmt.Errorf("نوع تراکنش نامعتبر است")
 	}
 	return allocateNextNumberTx(ctx, t.tx, tenantID, fyID, seqType)
 }
@@ -277,7 +277,7 @@ func (r *journalRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 	e, err := scanEntry(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ENTRY_NOT_FOUND", "journal entry not found", 404)
+			return nil, apperror.New("ENTRY_NOT_FOUND", "سند حسابداری یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -297,7 +297,7 @@ func (r *journalRepo) GetByDocumentNumber(ctx context.Context, tenantID, fyID uu
 	e, err := scanEntry(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ENTRY_NOT_FOUND", "journal entry not found", 404)
+			return nil, apperror.New("ENTRY_NOT_FOUND", "سند حسابداری یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -324,7 +324,7 @@ func (r *journalRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 		id, tenantID).Scan(&status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ENTRY_NOT_FOUND", "entry not found", 404)
+			return nil, apperror.New("ENTRY_NOT_FOUND", "سند یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -374,7 +374,7 @@ func (r *journalRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error 
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("ENTRY_NOT_FOUND_OR_NOT_DRAFT",
-			"entry not found or not in draft status", 400)
+			"سند یافت نشد یا در وضعیت پیش‌نویس نیست", 400)
 	}
 	return nil
 }
@@ -388,7 +388,7 @@ func (r *journalRepo) PromoteToTemp(ctx context.Context, tenantID, id uuid.UUID,
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("INVALID_TRANSITION", "entry not in draft status", 400)
+		return apperror.New("INVALID_TRANSITION", "سند در وضعیت پیش‌نویس نیست", 400)
 	}
 	return nil
 }
@@ -408,7 +408,7 @@ func (r *journalRepo) PostFinal(ctx context.Context, tenantID, id uuid.UUID, by 
 		 WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, tenantID).Scan(&fyID, &status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return apperror.New("ENTRY_NOT_FOUND", "entry not found", 404)
+			return apperror.New("ENTRY_NOT_FOUND", "سند یافت نشد", 404)
 		}
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -447,7 +447,7 @@ func (r *journalRepo) DowngradeToDraft(ctx context.Context, tenantID, id uuid.UU
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("INVALID_TRANSITION", "entry not in temp/final status", 400)
+		return apperror.New("INVALID_TRANSITION", "سند در وضعیت موقت/نهایی نیست", 400)
 	}
 	return nil
 }
@@ -463,7 +463,7 @@ func (r *journalRepo) Void(ctx context.Context, tenantID, id uuid.UUID, by uuid.
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("INVALID_TRANSITION",
-			"entry cannot be voided (must be draft or temp)", 400)
+			"این سند قابل ابطال نیست (باید پیش‌نویس یا موقت باشد)", 400)
 	}
 	return nil
 }
@@ -655,7 +655,7 @@ func (r *journalRepo) RenumberDocument(
 ) error {
 	t, ok := txWrap.(*pgTx)
 	if !ok {
-		return fmt.Errorf("invalid tx type")
+		return fmt.Errorf("نوع تراکنش نامعتبر است")
 	}
 	cmd, err := t.tx.Exec(ctx, `
 		UPDATE journal_entries
@@ -679,7 +679,7 @@ func (r *journalRepo) ResetSequence(
 ) error {
 	t, ok := txWrap.(*pgTx)
 	if !ok {
-		return fmt.Errorf("invalid tx type")
+		return fmt.Errorf("نوع تراکنش نامعتبر است")
 	}
 	_, err := t.tx.Exec(ctx, `
 		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)

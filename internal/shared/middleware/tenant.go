@@ -31,7 +31,7 @@ func TenantContext(loader TenantLoader) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tidStr := r.Header.Get("X-Tenant-ID")
 			if tidStr == "" {
-				response.Error(w, apperror.New("MISSING_TENANT_HEADER", "X-Tenant-ID header is required", http.StatusBadRequest))
+				response.Error(w, apperror.New("MISSING_TENANT_HEADER", "هدر X-Tenant-ID ارسال نشده است", http.StatusBadRequest))
 				return
 			}
 			tenantID, err := uuid.Parse(tidStr)

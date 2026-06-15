@@ -3,9 +3,11 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"fmt"
 	"net/smtp"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,6 +25,20 @@ type BackupUseCase struct {
 	exporter *service.Exporter
 	restorer *service.Restorer
 	smtp     SMTPConfig
+	storage  fileStore // اختیاری — برای آپلود backup به S3/storage
+}
+
+// fileStore — زیرمجموعه‌ای از storage.Storage که نیاز داریم (Save/URL/Delete/Open)
+type fileStore interface {
+	Save(ctx context.Context, prefix, filename, contentType string, reader io.Reader) (string, error)
+	URL(key string) string
+	Delete(ctx context.Context, key string) error
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
+}
+
+// SetStorage — تزریق اختیاری storage برای آپلود backup ها به S3
+func (uc *BackupUseCase) SetStorage(s fileStore) {
+	uc.storage = s
 }
 
 type SMTPConfig struct {
@@ -93,8 +109,21 @@ func (uc *BackupUseCase) Create(
 
 	countsJSON, _ := json.Marshal(result.TableCounts)
 	done := time.Now()
+
+	// آپلود فایل backup به storage (S3) در صورت پیکربندی.
+	// مسیر محلی را با کلید storage جایگزین می‌کنیم تا backup روی S3 بماند.
+	storedPath := result.FilePath
+	if uc.storage != nil {
+		if key, upErr := uc.uploadBackup(ctx, tenantID, result.FilePath); upErr == nil {
+			storedPath = key
+			// فایل محلی موقت را حذف می‌کنیم (دیگر روی S3 است)
+			_ = os.Remove(result.FilePath)
+		}
+		// اگر آپلود ناموفق بود، مسیر محلی حفظ می‌شود (non-fatal)
+	}
+
 	fields := map[string]any{
-		"file_path":       result.FilePath,
+		"file_path":       storedPath,
 		"file_size_bytes": result.FileSizeBytes,
 		"sha256":          result.SHA256,
 		"table_counts":    countsJSON,
@@ -145,12 +174,34 @@ func (uc *BackupUseCase) GetFilePath(ctx context.Context, id, tenantID uuid.UUID
 	if b.Status != domain.StatusCompleted || b.FilePath == "" {
 		return "", "", apperror.New("NOT_READY", "فایل backup هنوز آماده نیست", 400)
 	}
+	filename := fmt.Sprintf("backup_%s_%s.zip",
+		tenantID.String()[:8], b.CreatedAt.Format("20060102_150405"))
+	// اگر فایل روی S3 است، file_path یک کلید storage است (نه مسیر محلی).
+	// در این حالت os.Stat معنی ندارد و دانلود باید از URL انجام شود.
+	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
+		return b.FilePath, filename, nil
+	}
 	if _, err := os.Stat(b.FilePath); os.IsNotExist(err) {
 		return "", "", apperror.New("FILE_GONE", "فایل backup روی سرور یافت نشد", 404)
 	}
-	filename := fmt.Sprintf("backup_%s_%s.zip",
-		tenantID.String()[:8], b.CreatedAt.Format("20060102_150405"))
 	return b.FilePath, filename, nil
+}
+
+// GetDownloadURL — اگر backup روی S3 است، URL عمومی را برمی‌گرداند (برای redirect).
+// در غیر این صورت رشته‌ی خالی برمی‌گرداند (یعنی فایل محلی است و باید serve شود).
+func (uc *BackupUseCase) GetDownloadURL(ctx context.Context, id, tenantID uuid.UUID) (string, error) {
+	b, err := uc.backups.GetByID(ctx, id, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if b.Status != domain.StatusCompleted || b.FilePath == "" {
+		return "", apperror.New("NOT_READY", "فایل backup هنوز آماده نیست", 400)
+	}
+	// کلید storage (مسیر نسبی) و storage پیکربندی‌شده → URL عمومی
+	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
+		return uc.storage.URL(b.FilePath), nil
+	}
+	return "", nil // فایل محلی
 }
 
 // SendEmail — ارسال مجدد ایمیل برای backup موجود
@@ -192,7 +243,19 @@ func (uc *BackupUseCase) Restore(
 	if newTenantName == "" {
 		return nil, apperror.New("NAME_REQUIRED", "نام شرکت جدید الزامی است", 400)
 	}
-	return uc.restorer.RestoreFromJSON(ctx, b.FilePath, newTenantName, ownerUserID)
+
+	// اگر فایل روی S3 است (کلید نسبی)، ابتدا به فایل موقت محلی دانلود می‌کنیم
+	localPath := b.FilePath
+	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
+		tmpPath, dlErr := uc.downloadToTemp(ctx, b.FilePath)
+		if dlErr != nil {
+			return nil, apperror.New("DOWNLOAD_FAILED", "خطا در دریافت فایل backup از storage: "+dlErr.Error(), 500)
+		}
+		defer os.Remove(tmpPath)
+		localPath = tmpPath
+	}
+
+	return uc.restorer.RestoreFromJSON(ctx, localPath, newTenantName, ownerUserID)
 }
 
 func (uc *BackupUseCase) sendEmail(to, filePath string, tenantID uuid.UUID) error {
@@ -340,4 +403,49 @@ func nextRun(freq domain.Frequency, hour int) *time.Time {
 		next = next.AddDate(0, 0, 7)
 	}
 	return &next
+}
+
+// uploadBackup — فایل backup محلی را به storage (S3) آپلود می‌کند و کلید را برمی‌گرداند.
+func (uc *BackupUseCase) uploadBackup(ctx context.Context, tenantID uuid.UUID, localPath string) (string, error) {
+	f, err := os.Open(localPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	filename := filepath.Base(localPath)
+	contentType := "application/octet-stream"
+	if strings.HasSuffix(filename, ".json") {
+		contentType = "application/json"
+	} else if strings.HasSuffix(filename, ".sql") {
+		contentType = "application/sql"
+	}
+
+	prefix := "backups/" + tenantID.String()
+	key, err := uc.storage.Save(ctx, prefix, filename, contentType, f)
+	if err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// downloadToTemp — فایل را از storage (S3) به یک فایل موقت محلی دانلود می‌کند.
+func (uc *BackupUseCase) downloadToTemp(ctx context.Context, key string) (string, error) {
+	rc, err := uc.storage.Open(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+
+	tmp, err := os.CreateTemp("", "rekar-restore-*"+filepath.Ext(key))
+	if err != nil {
+		return "", err
+	}
+	defer tmp.Close()
+
+	if _, err := io.Copy(tmp, rc); err != nil {
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
 }

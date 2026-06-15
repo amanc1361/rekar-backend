@@ -25,7 +25,9 @@ const orderSelectColumns = `o.id, o.tenant_id, o.fiscal_year_id, o.order_no, o.p
 	o.planned_quantity, o.produced_quantity, o.wasted_quantity,
 	o.source_warehouse_id, o.destination_warehouse_id, o.status,
 	o.planned_start_date, o.planned_end_date, o.actual_start_date, o.actual_end_date,
-	o.total_material_cost, o.unit_cost, COALESCE(o.notes,''), o.created_at, o.updated_at,
+	o.total_material_cost, COALESCE(o.overhead_cost,0), COALESCE(o.labor_cost,0), COALESCE(o.total_cost,0),
+	COALESCE(o.cost_alloc_method,'by_actual_materials'), COALESCE(o.scrap_method,'absorb'),
+	o.unit_cost, COALESCE(o.notes,''), o.created_at, o.updated_at,
 	p.code, p.name, b.code, COALESCE(sw.name,''), COALESCE(dw.name,'')`
 
 func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
@@ -35,7 +37,9 @@ func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 		&o.PlannedQuantity, &o.ProducedQuantity, &o.WastedQuantity,
 		&o.SourceWarehouseID, &o.DestinationWarehouseID, &o.Status,
 		&o.PlannedStartDate, &o.PlannedEndDate, &o.ActualStartDate, &o.ActualEndDate,
-		&o.TotalMaterialCost, &o.UnitCost, &o.Notes, &o.CreatedAt, &o.UpdatedAt,
+		&o.TotalMaterialCost, &o.OverheadCost, &o.LaborCost, &o.TotalCost,
+		&o.CostAllocMethod, &o.ScrapMethod,
+		&o.UnitCost, &o.Notes, &o.CreatedAt, &o.UpdatedAt,
 		&o.ProductCode, &o.ProductName, &o.BOMCode, &o.SourceWarehouseName, &o.DestWarehouseName,
 	)
 	if err != nil {
@@ -58,11 +62,11 @@ func (r *ProductionOrderRepo) Create(ctx context.Context, o *domain.ProductionOr
 		INSERT INTO production_orders
 		(id, tenant_id, fiscal_year_id, order_no, product_id, bom_id, planned_quantity,
 		 source_warehouse_id, destination_warehouse_id, status,
-		 planned_start_date, planned_end_date, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13,''))`,
+		 planned_start_date, planned_end_date, cost_alloc_method, scrap_method, notes)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15,''))`,
 		o.ID, o.TenantID, o.FiscalYearID, o.OrderNo, o.ProductID, o.BOMID, o.PlannedQuantity,
 		o.SourceWarehouseID, o.DestinationWarehouseID, o.Status,
-		o.PlannedStartDate, o.PlannedEndDate, o.Notes,
+		o.PlannedStartDate, o.PlannedEndDate, string(o.CostAllocMethod), string(o.ScrapMethod), o.Notes,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -81,12 +85,15 @@ func (r *ProductionOrderRepo) Update(ctx context.Context, o *domain.ProductionOr
 			destination_warehouse_id = $5,
 			planned_start_date = $6,
 			planned_end_date = $7,
+			cost_alloc_method = $9,
+			scrap_method = $10,
 			notes = NULLIF($8,''),
 			updated_at = NOW()
 		WHERE tenant_id = $1 AND id = $2 AND status = 'draft'`,
 		o.TenantID, o.ID, o.PlannedQuantity,
 		o.SourceWarehouseID, o.DestinationWarehouseID,
 		o.PlannedStartDate, o.PlannedEndDate, o.Notes,
+		string(o.CostAllocMethod), string(o.ScrapMethod),
 	)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -131,6 +138,27 @@ func (r *ProductionOrderRepo) UpdateProgress(ctx context.Context, tenantID, id u
 			updated_at = NOW()
 		WHERE tenant_id = $1 AND id = $2`,
 		tenantID, id, producedQty, wastedQty, totalCost, unitCost)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// UpdateCosting — به‌روزرسانی کامل بهای تمام‌شده (مواد + سربار + دستمزد + کل)
+func (r *ProductionOrderRepo) UpdateCosting(
+	ctx context.Context, tenantID, id uuid.UUID,
+	materialCost, overheadCost, laborCost, totalCost, unitCost string,
+) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE production_orders SET
+			total_material_cost = $3,
+			overhead_cost = $4,
+			labor_cost = $5,
+			total_cost = $6,
+			unit_cost = $7,
+			updated_at = NOW()
+		WHERE tenant_id = $1 AND id = $2`,
+		tenantID, id, materialCost, overheadCost, laborCost, totalCost, unitCost)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -237,11 +265,13 @@ func (r *ProductionOrderRepo) List(ctx context.Context, tenantID uuid.UUID, filt
 func (r *ProductionOrderRepo) NextOrderNo(ctx context.Context, tenantID uuid.UUID) (string, error) {
 	prefix := "PO-" + time.Now().Format("20060102") + "-"
 	var maxNum int
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(MAX(SUBSTRING(order_no FROM $2)::int), 0)
+	// طول prefix یک عدد امن سمت‌سرور است؛ مستقیم در کوئری می‌گذاریم تا
+	// ابهام نوع پارامتر در SUBSTRING(... FROM $n) پیش نیاید.
+	q := fmt.Sprintf(`
+		SELECT COALESCE(MAX(SUBSTRING(order_no FROM %d)::int), 0)
 		FROM production_orders
-		WHERE tenant_id = $1 AND order_no LIKE $3`,
-		tenantID, len(prefix)+1, prefix+"%").Scan(&maxNum)
+		WHERE tenant_id = $1 AND order_no LIKE $2`, len(prefix)+1)
+	err := r.db.QueryRow(ctx, q, tenantID, prefix+"%").Scan(&maxNum)
 	if err != nil {
 		return "", apperror.ErrInternal.Wrap(err)
 	}

@@ -138,3 +138,39 @@ func SessionJTI(ctx context.Context) string {
 	v, _ := ctx.Value(jtiKey).(string)
 	return v
 }
+
+// ─── Phase 5 (Storefront/POS): Cashier ─────────────────────────────
+
+const (
+	cashierIDKey       key = "cashier_id"
+	cashierTenantIDKey key = "cashier_tenant_id"
+	isCashierKey       key = "is_cashier"
+)
+
+func WithCashierID(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, cashierIDKey, id)
+}
+func WithCashierTenantID(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, cashierTenantIDKey, id)
+}
+func WithIsCashier(ctx context.Context, v bool) context.Context {
+	return context.WithValue(ctx, isCashierKey, v)
+}
+
+// CashierID — id صندوقدار اگر از طریق POS token آمده
+func CashierID(ctx context.Context) uuid.UUID {
+	v, _ := ctx.Value(cashierIDKey).(uuid.UUID)
+	return v
+}
+
+// CashierTenantID — tenant id که در CashierToken بود
+func CashierTenantID(ctx context.Context) uuid.UUID {
+	v, _ := ctx.Value(cashierTenantIDKey).(uuid.UUID)
+	return v
+}
+
+// IsCashier — آیا درخواست از POS terminal آمده؟
+func IsCashier(ctx context.Context) bool {
+	v, _ := ctx.Value(isCashierKey).(bool)
+	return v
+}

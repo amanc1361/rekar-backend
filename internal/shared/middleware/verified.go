@@ -33,7 +33,7 @@ func RequireVerified(checker VerifiedChecker) func(http.Handler) http.Handler {
 			}
 			if !verified {
 				response.Error(w, apperror.New("PHONE_NOT_VERIFIED",
-					"this action requires a verified phone number", http.StatusForbidden))
+					"این عملیات نیاز به شماره موبایل تأیید شده دارد", http.StatusForbidden))
 				return
 			}
 			next.ServeHTTP(w, r)

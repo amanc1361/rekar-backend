@@ -20,7 +20,9 @@ type Config struct {
 	TaxpayerID           string
 	MemoryID             string
 	ClientID             string
-	PrivateKeyPEM        string
+	PrivateKeyPEM        string // کلید خصوصی مؤدی (برای امضا)
+	OrgPublicKeyPEM      string // کلید عمومی سازمان امور مالیاتی (برای رمزنگاری)
+	OrgKeyID             string // شناسه‌ی کلید عمومی سازمان
 	Environment          Environment
 	BaseURL              string
 	IsActive             bool

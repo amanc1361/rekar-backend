@@ -12,6 +12,7 @@ import (
 	"github.com/saas-accounting/backend/internal/purchases/domain"
 	"github.com/saas-accounting/backend/internal/purchases/usecase"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/reports"
+	supplieruc "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/statements"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
@@ -27,6 +28,7 @@ type Handler struct {
 	settings   *usecase.SettingsUseCase
 	reports    *reports.UseCase
 	statements *statements.UseCase
+	ensureSub  *supplieruc.EnsureSubUseCase // اختیاری — با Setter تزریق می‌شود
 }
 
 func NewHandler(
@@ -269,7 +271,7 @@ func (h *Handler) CreatePurchaseDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	docDate, err := parseDate(req.DocumentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid document_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند نامعتبر است", 400))
 		return
 	}
 	var dueDate *time.Time
@@ -398,7 +400,7 @@ func (h *Handler) UpdatePurchaseDoc(w http.ResponseWriter, r *http.Request) {
 	supplierID, _ := uuid.Parse(req.SupplierID)
 	docDate, err := parseDate(req.DocumentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ نامعتبر است", 400))
 		return
 	}
 	var dueDate *time.Time
@@ -531,7 +533,7 @@ func (h *Handler) CreatePurchasePayment(w http.ResponseWriter, r *http.Request) 
 	supplierID, _ := uuid.Parse(req.SupplierID)
 	payDate, err := parseDate(req.PaymentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ نامعتبر است", 400))
 		return
 	}
 
@@ -679,4 +681,36 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, dto.ToSettingsResponse(s))
+}
+
+
+// ── EnsureSupplierSub — تضمین تفصیلی شناور تأمین‌کننده ────────────
+// POST /purchases/suppliers/{id}/ensure-floating-sub
+
+func (h *Handler) SetEnsureSubUseCase(uc *supplieruc.EnsureSubUseCase) {
+	h.ensureSub = uc
+}
+
+func (h *Handler) EnsureSupplierSub(w http.ResponseWriter, r *http.Request) {
+	if h.ensureSub == nil {
+		response.Error(w, apperror.New("NOT_AVAILABLE", "سرویس در دسترس نیست", 500))
+		return
+	}
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	sub, err := h.ensureSub.Execute(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{
+		"id":                sub.ID,
+		"dimension_type_id": sub.DimensionTypeID,
+		"code":              sub.Code,
+		"name":              sub.Name,
+	})
 }

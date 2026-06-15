@@ -21,5 +21,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("moadian:submit:read")).Get("/moadian/sales-documents/{id}/submission", h.GetSubmissionBySalesDoc)
 		r.With(middleware.RequirePermission("moadian:submit:create")).Post("/moadian/sales-documents/{id}/submit", h.SubmitSalesDoc)
 		r.With(middleware.RequirePermission("moadian:submit:read")).Post("/moadian/submissions/{id}/inquire", h.InquireSubmission)
+
+		// گزارش فصلی (ماده ۱۶۹)
+		r.With(middleware.RequirePermission("moadian:submit:read")).Get("/moadian/seasonal-report", h.SeasonalReport)
+
+		// اظهارنامه ارزش افزوده
+		r.With(middleware.RequirePermission("moadian:submit:read")).Get("/moadian/vat-return", h.VATReturn)
 	})
 }

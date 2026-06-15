@@ -21,5 +21,3 @@ DELETE FROM role_permissions WHERE permission_id IN (
   SELECT id FROM permissions WHERE code LIKE 'acc:pos:%'
 );
 DELETE FROM permissions WHERE code LIKE 'acc:pos:%';
-
-DELETE FROM modules WHERE code = 'POS';

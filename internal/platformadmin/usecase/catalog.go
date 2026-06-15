@@ -34,6 +34,16 @@ func (uc *CatalogUseCase) SetUserActive(ctx context.Context, userID uuid.UUID, a
 	return uc.catalog.SetUserActive(ctx, userID, active)
 }
 
+// SetModuleActive — فعال/غیرفعال‌کردن سراسری یک ماژول برای همه‌ی شرکت‌ها
+func (uc *CatalogUseCase) SetModuleActive(ctx context.Context, moduleCode string, active bool) error {
+	return uc.catalog.SetModuleActive(ctx, moduleCode, active)
+}
+
+// SetFeatureActive — فعال/غیرفعال‌کردن سراسری یک زیرمجموعه برای همه‌ی شرکت‌ها
+func (uc *CatalogUseCase) SetFeatureActive(ctx context.Context, featureID uuid.UUID, active bool) error {
+	return uc.catalog.SetFeatureActive(ctx, featureID, active)
+}
+
 // ── Plans ────────────────────────────────────────────────────────
 
 // planToItem — تبدیل subscription.Plan به domain.PlanItem با باز کردن limits
@@ -56,6 +66,21 @@ func planToItem(p *subdomain.Plan) *domain.PlanItem {
 	}
 	if modules == nil {
 		modules = []string{}
+	}
+
+	// استخراج features (زیرمجموعه‌های شامل پلن)
+	var features []string
+	if raw, ok := limits["features"]; ok {
+		if arr, ok := raw.([]any); ok {
+			for _, v := range arr {
+				if s, ok := v.(string); ok {
+					features = append(features, s)
+				}
+			}
+		}
+	}
+	if features == nil {
+		features = []string{}
 	}
 
 	// استخراج max_users
@@ -83,6 +108,7 @@ func planToItem(p *subdomain.Plan) *domain.PlanItem {
 		FinalPrice:      finalPrice,
 		IsActive:        p.IsActive,
 		Modules:         modules,
+		Features:        features,
 		MaxUsers:        maxUsers,
 		Limits:          limits,
 		DisplayOrder:    p.DisplayOrder,
@@ -120,17 +146,22 @@ type PlanInput struct {
 	DiscountPercent float64
 	IsActive        bool
 	Modules         []string
+	Features        []string
 	MaxUsers        int
 	DisplayOrder    int
 }
 
-// buildLimits — ساخت JSON limits از ماژول‌ها و max_users
-func buildLimits(modules []string, maxUsers int) ([]byte, error) {
+// buildLimits — ساخت JSON limits از ماژول‌ها، زیرمجموعه‌ها و max_users
+func buildLimits(modules, features []string, maxUsers int) ([]byte, error) {
 	if modules == nil {
 		modules = []string{}
 	}
+	if features == nil {
+		features = []string{}
+	}
 	limits := map[string]any{
 		"modules":   modules,
+		"features":  features,
 		"max_users": maxUsers,
 	}
 	return json.Marshal(limits)
@@ -156,7 +187,7 @@ func (uc *CatalogUseCase) CreatePlan(ctx context.Context, in PlanInput) (*domain
 		return nil, apperror.New("CODE_TAKEN", "پلنی با این کد قبلاً وجود دارد", 409)
 	}
 
-	limits, err := buildLimits(in.Modules, in.MaxUsers)
+	limits, err := buildLimits(in.Modules, in.Features, in.MaxUsers)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -194,7 +225,7 @@ func (uc *CatalogUseCase) UpdatePlan(ctx context.Context, id uuid.UUID, in PlanI
 		return nil, apperror.New("INVALID_DISCOUNT", "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد", 400)
 	}
 
-	limits, err := buildLimits(in.Modules, in.MaxUsers)
+	limits, err := buildLimits(in.Modules, in.Features, in.MaxUsers)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -226,4 +257,161 @@ func (uc *CatalogUseCase) DeletePlan(ctx context.Context, id uuid.UUID) error {
 			"این پلن مشترک دارد و قابل حذف نیست. می‌توانید آن را غیرفعال کنید.", 409)
 	}
 	return uc.plans.Delete(ctx, id)
+}
+
+// ── Module Features & Tenant Overrides (000059) ──────────────────
+
+// normalizeModuleCode — نگاشت کدهای ناهمگون پلن به کد canonical جدول modules.
+// پلن‌های قدیمی از کدهای متنی ("accounting") و جدیدها از کد کوتاه ("ACC") استفاده می‌کنند.
+func normalizeModuleCode(code string) string {
+	c := strings.ToLower(strings.TrimSpace(code))
+	switch c {
+	case "acc", "accounting":
+		return "ACC"
+	case "sal", "sales":
+		return "SAL"
+	case "inv", "inventory":
+		return "INV"
+	case "pur", "purchases", "purchase":
+		return "PURCHASES"
+	case "csh", "cash", "treasury":
+		return "TREASURY"
+	case "prd", "production", "manufacturing":
+		return "PRD"
+	case "pay", "payroll":
+		return "PAY"
+	case "fa", "fixed_assets", "fixedassets":
+		return "FA"
+	default:
+		return strings.ToUpper(c)
+	}
+}
+
+func (uc *CatalogUseCase) ListFeatures(ctx context.Context) ([]*domain.ModuleFeature, error) {
+	return uc.catalog.ListFeatures(ctx)
+}
+
+func (uc *CatalogUseCase) ListTenantOverrides(ctx context.Context, tenantID uuid.UUID) ([]*domain.TenantModuleOverride, error) {
+	return uc.catalog.ListTenantOverrides(ctx, tenantID)
+}
+
+// SetOverride — روشن/خاموش کردن یک ماژول یا زیرمجموعه برای یک شرکت
+func (uc *CatalogUseCase) SetOverride(ctx context.Context, o *domain.TenantModuleOverride) error {
+	o.ModuleCode = strings.TrimSpace(o.ModuleCode)
+	if o.ModuleCode == "" {
+		return apperror.New("INVALID_MODULE", "کد ماژول الزامی است", 400)
+	}
+	return uc.catalog.UpsertOverride(ctx, o)
+}
+
+// ClearOverride — حذف override و بازگشت به رفتار پلن
+func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID, moduleCode, featureCode string) error {
+	return uc.catalog.DeleteOverride(ctx, tenantID, strings.TrimSpace(moduleCode), strings.TrimSpace(featureCode))
+}
+
+// EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
+// منطق:
+//   پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
+//   سپس override های شرکت اعمال می‌شوند (بالاترین اولویت): می‌توانند روشن یا خاموش کنند.
+//   زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override خاموششان کند.
+func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UUID) ([]*domain.EffectiveModule, error) {
+	modules, err := uc.catalog.ListModules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	features, err := uc.catalog.ListFeatures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	overrides, err := uc.catalog.ListTenantOverrides(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	planModulesRaw, err := uc.catalog.TenantPlanModules(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	planFeaturesRaw, err := uc.catalog.TenantPlanFeatures(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	// مجموعه‌ی ماژول‌های پلن (نرمال‌شده)
+	planSet := map[string]bool{}
+	for _, m := range planModulesRaw {
+		planSet[normalizeModuleCode(m)] = true
+	}
+	planEmpty := len(planSet) == 0 // trial یا بدون پلن → همه روشن
+
+	// مجموعه‌ی زیرمجموعه‌های شامل پلن. خالی = پلن محدودیت زیرمجموعه ندارد.
+	planFeatureSet := map[string]bool{}
+	for _, f := range planFeaturesRaw {
+		planFeatureSet[f] = true
+	}
+	planFeaturesEmpty := len(planFeatureSet) == 0
+
+	// override ها به‌تفکیک: کلید "MODULE" برای ماژول، "MODULE|FEATURE" برای زیرمجموعه
+	moduleOverride := map[string]bool{}
+	featureOverride := map[string]bool{}
+	for _, o := range overrides {
+		if o.FeatureCode == "" {
+			moduleOverride[o.ModuleCode] = o.IsEnabled
+		} else {
+			featureOverride[o.FeatureCode] = o.IsEnabled
+		}
+	}
+
+	// گروه‌بندی زیرمجموعه‌ها per ماژول
+	featByModule := map[string][]*domain.ModuleFeature{}
+	for _, f := range features {
+		if !f.IsActive {
+			continue // زیرمجموعه‌ی سراسری خاموش
+		}
+		featByModule[f.ModuleCode] = append(featByModule[f.ModuleCode], f)
+	}
+
+	out := make([]*domain.EffectiveModule, 0, len(modules))
+	for _, m := range modules {
+		if !m.IsActive {
+			continue // ماژول سراسری خاموش
+		}
+		// تصمیم ماژول
+		enabled := planEmpty || planSet[m.Code]
+		source := "plan"
+		if planEmpty {
+			source = "plan" // trial = دسترسی کامل
+		}
+		if ov, ok := moduleOverride[m.Code]; ok {
+			enabled = ov
+			source = "override"
+		} else if !enabled {
+			source = "default_off"
+		}
+
+		em := &domain.EffectiveModule{
+			Code: m.Code, Name: m.Name, Enabled: enabled, Source: source,
+			Features: []domain.EffectiveFeature{},
+		}
+		// زیرمجموعه‌ها فقط وقتی معنا دارند که ماژول روشن باشد
+		for _, f := range featByModule[m.Code] {
+			// پایه: زیرمجموعه با ماژول روشن است، مگر پلن محدودیت زیرمجموعه داشته باشد.
+			// اگر پلن لیست features دارد (غیرخالی) و این زیرمجموعه در آن نیست → خاموش.
+			fEnabled := enabled
+			if enabled && !planEmpty && !planFeaturesEmpty && !planFeatureSet[f.FeatureCode] {
+				fEnabled = false
+			}
+			fSource := "plan"
+			if ov, ok := featureOverride[f.FeatureCode]; ok {
+				fEnabled = ov && enabled // حتی override نمی‌تواند زیرمجموعه را وقتی ماژول خاموش است روشن کند
+				fSource = "override"
+			} else if !fEnabled {
+				fSource = "default_off"
+			}
+			em.Features = append(em.Features, domain.EffectiveFeature{
+				FeatureCode: f.FeatureCode, Name: f.Name, Enabled: fEnabled, Source: fSource,
+			})
+		}
+		out = append(out, em)
+	}
+	return out, nil
 }

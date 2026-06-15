@@ -180,7 +180,7 @@ func (r *docRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("CANNOT_DELETE",
-			"document not found or cannot be deleted (only draft is deletable)", 400)
+			"سند یافت نشد یا قابل حذف نیست (فقط پیش‌نویس قابل حذف است)", 400)
 	}
 	return nil
 }
@@ -190,7 +190,7 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 	d, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("DOCUMENT_NOT_FOUND", "document not found", 404)
+			return nil, apperror.New("DOCUMENT_NOT_FOUND", "سند یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -317,14 +317,14 @@ func (r *docRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, stat
 		query = `UPDATE sales_documents SET status = 'voided', voided_at = NOW(), voided_by = $1, updated_at = NOW()
 			WHERE id = $2 AND tenant_id = $3 AND status = 'confirmed'`
 	default:
-		return apperror.New("INVALID_STATUS", "invalid status transition", 400)
+		return apperror.New("INVALID_STATUS", "تغییر وضعیت نامعتبر است", 400)
 	}
 	cmd, err := r.db.Exec(ctx, query, byUser, id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("CANNOT_TRANSITION", "document not found or in invalid state for this transition", 400)
+		return apperror.New("CANNOT_TRANSITION", "سند یافت نشد یا در وضعیت مجاز برای این تغییر نیست", 400)
 	}
 	return nil
 }

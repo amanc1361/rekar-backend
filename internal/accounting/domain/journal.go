@@ -142,15 +142,15 @@ func (e *JournalEntry) IsEditable() bool {
 // ── Errors مخصوص دامنه ─────────────────────────────────────────
 
 var (
-	ErrJournalNotBalanced       = errors.New("journal entry is not balanced")
-	ErrJournalLocked            = errors.New("journal entry is locked")
-	ErrJournalNotEditable       = errors.New("journal entry is not editable in current status")
-	ErrInvalidStatusTransition  = errors.New("invalid status transition")
-	ErrAccountNotPostable       = errors.New("account is not postable (only leaf accounts allowed)")
+	ErrJournalNotBalanced       = errors.New("سند حسابداری متوازن نیست")
+	ErrJournalLocked            = errors.New("سند حسابداری قفل شده است")
+	ErrJournalNotEditable       = errors.New("سند در وضعیت فعلی قابل ویرایش نیست")
+	ErrInvalidStatusTransition  = errors.New("تغییر وضعیت نامعتبر است")
+	ErrAccountNotPostable       = errors.New("این حساب قابل ثبت سند نیست (فقط حساب‌های انتهایی مجاز هستند)")
 	ErrMissingRequiredDimension = errors.New("missing required dimension on line")
-	ErrInvalidDimensionType     = errors.New("dimension type not allowed for this account")
-	ErrInvalidLine              = errors.New("invalid journal line")
-	ErrPeriodLocked             = errors.New("period is locked")
+	ErrInvalidDimensionType     = errors.New("نوع تفصیلی برای این حساب مجاز نیست")
+	ErrInvalidLine              = errors.New("ردیف سند نامعتبر است")
+	ErrPeriodLocked             = errors.New("این دوره قفل شده است")
 )
 
 // ── Inputs ────────────────────────────────────────────────────────

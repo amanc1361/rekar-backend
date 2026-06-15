@@ -28,11 +28,11 @@ func (uc *CRUDUseCase) Create(
 ) (*domain.EntryTemplate, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "template name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام قالب الزامی است", 400)
 	}
 	if len(in.TemplateData) < 2 {
 		return nil, apperror.New("INVALID_TEMPLATE",
-			"template must have at least 2 lines", 400)
+			"قالب باید حداقل ۲ ردیف داشته باشد", 400)
 	}
 
 	// validate: همه side ها باید 'debit' یا 'credit' باشند

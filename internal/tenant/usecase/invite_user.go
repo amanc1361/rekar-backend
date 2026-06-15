@@ -40,7 +40,7 @@ func (uc *InviteUserUseCase) Execute(ctx context.Context, tenantID, inviterID uu
 	// حداقل یکی از phone یا email باید باشد
 	if in.Phone == "" && in.Email == "" {
 		return nil, apperror.New("INVALID_INVITE",
-			"either phone or email is required", 400)
+			"ارسال شماره موبایل یا ایمیل الزامی است", 400)
 	}
 
 	// بررسی عضویت inviter

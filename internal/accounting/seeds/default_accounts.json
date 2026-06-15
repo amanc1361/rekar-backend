@@ -1,2411 +1,2615 @@
 [
-  {
-    "code": "1",
-    "name": "دارایی‌ها",
-    "parent": "",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1",
-    "level": 0,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "10",
-    "name": "دارایی‌های جاری",
-    "parent": "1",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/10",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "101",
-    "name": "موجودی نقد و بانک",
-    "parent": "10",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/10/101",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1011",
-    "name": "صندوق ریال",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/101/1011",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1012",
-    "name": "صندوق ارز",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/101/1012",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1013",
-    "name": "بانک‌ها — حساب جاری ریال",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "1/10/101/1013",
-    "level": 3
-  },
-  {
-    "code": "1014",
-    "name": "بانک‌ها — حساب جاری ارز",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "1/10/101/1014",
-    "level": 3
-  },
-  {
-    "code": "1015",
-    "name": "بانک‌ها — سپرده کوتاه‌مدت",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "1/10/101/1015",
-    "level": 3
-  },
-  {
-    "code": "1016",
-    "name": "تنخواه‌گردان",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "1/10/101/1016",
-    "level": 3
-  },
-  {
-    "code": "1017",
-    "name": "وجوه در راه",
-    "parent": "101",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/101/1017",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "102",
-    "name": "حساب‌های دریافتنی",
-    "parent": "10",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/10/102",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1021",
-    "name": "بدهکاران تجاری",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "1/10/102/1021",
-    "level": 3
-  },
-  {
-    "code": "1022",
-    "name": "اسناد دریافتنی — چک‌های دریافتی",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "1/10/102/1022",
-    "level": 3
-  },
-  {
-    "code": "1023",
-    "name": "چک‌های در جریان وصول",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "1/10/102/1023",
-    "level": 3
-  },
-  {
-    "code": "1024",
-    "name": "چک‌های برگشتی",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "1/10/102/1024",
-    "level": 3
-  },
-  {
-    "code": "1025",
-    "name": "بدهکاران غیرتجاری",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/102/1025",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1026",
-    "name": "ذخیره مطالبات مشکوک‌الوصول",
-    "parent": "102",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/10/102/1026",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1027",
-    "name": "پیش‌پرداخت خرید کالا و خدمات",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "supplier"
-    ],
-    "path": "1/10/102/1027",
-    "level": 3
-  },
-  {
-    "code": "1028",
-    "name": "پیش‌پرداخت اجاره",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/102/1028",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1029",
-    "name": "پیش‌پرداخت بیمه",
-    "parent": "102",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/102/1029",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "103",
-    "name": "موجودی کالا",
-    "parent": "10",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/10/103",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1031",
-    "name": "موجودی کالای آماده فروش",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1031",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1032",
-    "name": "موجودی مواد اولیه",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1032",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1033",
-    "name": "موجودی کالای در جریان ساخت",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1033",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1034",
-    "name": "موجودی کالای ساخته‌شده",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1034",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1035",
-    "name": "موجودی ملزومات",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1035",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1036",
-    "name": "موجودی قطعات یدکی",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1036",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1037",
-    "name": "موجودی ضایعات",
-    "parent": "103",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/103/1037",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1038",
-    "name": "ذخیره کاهش ارزش موجودی",
-    "parent": "103",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/10/103/1038",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "104",
-    "name": "سایر دارایی‌های جاری",
-    "parent": "10",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/10/104",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1041",
-    "name": "سپرده‌های کوتاه‌مدت",
-    "parent": "104",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/104/1041",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1042",
-    "name": "اوراق بهادار جاری",
-    "parent": "104",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/104/1042",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1043",
-    "name": "ودایع و تضمینات",
-    "parent": "104",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/10/104/1043",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "11",
-    "name": "دارایی‌های غیرجاری",
-    "parent": "1",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/11",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "111",
-    "name": "دارایی‌های ثابت مشهود",
-    "parent": "11",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/11/111",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1111",
-    "name": "زمین",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1111",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1112",
-    "name": "ساختمان",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1112",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1113",
-    "name": "تأسیسات",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1113",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1114",
-    "name": "ماشین‌آلات و تجهیزات تولیدی",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1114",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1115",
-    "name": "اثاثیه و منصوبات اداری",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1115",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1116",
-    "name": "وسایل نقلیه",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1116",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1117",
-    "name": "ابزار و قالب",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1117",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1118",
-    "name": "تجهیزات کامپیوتری",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1118",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1119",
-    "name": "دارایی‌های در جریان تکمیل",
-    "parent": "111",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/111/1119",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "112",
-    "name": "استهلاک انباشته",
-    "parent": "11",
-    "type": "contra_asset",
-    "nature": "credit",
-    "path": "1/11/112",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1122",
-    "name": "استهلاک انباشته ساختمان",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1122",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1123",
-    "name": "استهلاک انباشته تأسیسات",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1123",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1124",
-    "name": "استهلاک انباشته ماشین‌آلات",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1124",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1125",
-    "name": "استهلاک انباشته اثاثیه",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1125",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1126",
-    "name": "استهلاک انباشته وسایل نقلیه",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1126",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1127",
-    "name": "استهلاک انباشته ابزار و قالب",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1127",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1128",
-    "name": "استهلاک انباشته تجهیزات کامپیوتری",
-    "parent": "112",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/112/1128",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "113",
-    "name": "دارایی‌های نامشهود",
-    "parent": "11",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/11/113",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1131",
-    "name": "نرم‌افزار",
-    "parent": "113",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/113/1131",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1132",
-    "name": "حق امتیاز",
-    "parent": "113",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/113/1132",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1133",
-    "name": "علامت تجاری و مارک",
-    "parent": "113",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/113/1133",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1134",
-    "name": "حق اختراع",
-    "parent": "113",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/113/1134",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1135",
-    "name": "سرقفلی",
-    "parent": "113",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/113/1135",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1136",
-    "name": "استهلاک انباشته دارایی‌های نامشهود",
-    "parent": "113",
-    "type": "contra_asset",
-    "nature": "credit",
-    "postable": true,
-    "path": "1/11/113/1136",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "114",
-    "name": "سرمایه‌گذاری‌های بلندمدت",
-    "parent": "11",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/11/114",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1141",
-    "name": "سرمایه‌گذاری در سهام شرکت‌ها",
-    "parent": "114",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/114/1141",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1142",
-    "name": "سپرده‌های بلندمدت بانکی",
-    "parent": "114",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/114/1142",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1143",
-    "name": "اوراق مشارکت بلندمدت",
-    "parent": "114",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/114/1143",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "115",
-    "name": "سایر دارایی‌های غیرجاری",
-    "parent": "11",
-    "type": "asset",
-    "nature": "debit",
-    "path": "1/11/115",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "1151",
-    "name": "ودایع و تضمینات بلندمدت",
-    "parent": "115",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/115/1151",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "1152",
-    "name": "حساب‌های دریافتنی بلندمدت",
-    "parent": "115",
-    "type": "asset",
-    "nature": "debit",
-    "postable": true,
-    "path": "1/11/115/1152",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2",
-    "name": "بدهی‌ها",
-    "parent": "",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2",
-    "level": 0,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "20",
-    "name": "بدهی‌های جاری",
-    "parent": "2",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "201",
-    "name": "حساب‌های پرداختنی",
-    "parent": "20",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20/201",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2011",
-    "name": "بستانکاران تجاری",
-    "parent": "201",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "supplier"
-    ],
-    "path": "2/20/201/2011",
-    "level": 3
-  },
-  {
-    "code": "2012",
-    "name": "اسناد پرداختنی — چک‌های پرداختی",
-    "parent": "201",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "supplier"
-    ],
-    "path": "2/20/201/2012",
-    "level": 3
-  },
-  {
-    "code": "2013",
-    "name": "بستانکاران غیرتجاری",
-    "parent": "201",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/201/2013",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2014",
-    "name": "پیش‌دریافت از مشتریان",
-    "parent": "201",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "2/20/201/2014",
-    "level": 3
-  },
-  {
-    "code": "2015",
-    "name": "هزینه‌های پرداختنی",
-    "parent": "201",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/201/2015",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "202",
-    "name": "مالیات و بیمه پرداختنی",
-    "parent": "20",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20/202",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2021",
-    "name": "مالیات بر ارزش افزوده",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2021",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2022",
-    "name": "مالیات بر درآمد",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2022",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2023",
-    "name": "مالیات حقوق و دستمزد",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2023",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2024",
-    "name": "مالیات تکلیفی",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2024",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2025",
-    "name": "بیمه تأمین اجتماعی پرداختنی",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2025",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2026",
-    "name": "عوارض شهرداری",
-    "parent": "202",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/202/2026",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "203",
-    "name": "حقوق و دستمزد پرداختنی",
-    "parent": "20",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20/203",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2031",
-    "name": "حقوق پرسنل پرداختنی",
-    "parent": "203",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "2/20/203/2031",
-    "level": 3
-  },
-  {
-    "code": "2032",
-    "name": "اضافه‌کار پرداختنی",
-    "parent": "203",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "2/20/203/2032",
-    "level": 3
-  },
-  {
-    "code": "2033",
-    "name": "پاداش پرداختنی",
-    "parent": "203",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "2/20/203/2033",
-    "level": 3
-  },
-  {
-    "code": "2034",
-    "name": "عیدی و سنوات پرداختنی",
-    "parent": "203",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "2/20/203/2034",
-    "level": 3
-  },
-  {
-    "code": "204",
-    "name": "تسهیلات مالی دریافتی کوتاه‌مدت",
-    "parent": "20",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20/204",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2041",
-    "name": "تسهیلات بانکی کوتاه‌مدت",
-    "parent": "204",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "2/20/204/2041",
-    "level": 3
-  },
-  {
-    "code": "2042",
-    "name": "اضافه برداشت بانکی",
-    "parent": "204",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "2/20/204/2042",
-    "level": 3
-  },
-  {
-    "code": "205",
-    "name": "ذخایر",
-    "parent": "20",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/20/205",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2051",
-    "name": "ذخیره مزایای پایان خدمت",
-    "parent": "205",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/205/2051",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "2052",
-    "name": "ذخیره گارانتی",
-    "parent": "205",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/20/205/2052",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "21",
-    "name": "بدهی‌های غیرجاری",
-    "parent": "2",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/21",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "211",
-    "name": "تسهیلات مالی بلندمدت",
-    "parent": "21",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/21/211",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2111",
-    "name": "تسهیلات بانکی بلندمدت",
-    "parent": "211",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "2/21/211/2111",
-    "level": 3
-  },
-  {
-    "code": "2112",
-    "name": "اوراق مشارکت",
-    "parent": "211",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/21/211/2112",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "212",
-    "name": "ذخایر بلندمدت",
-    "parent": "21",
-    "type": "liability",
-    "nature": "credit",
-    "path": "2/21/212",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "2121",
-    "name": "ذخیره مزایای پایان خدمت بلندمدت",
-    "parent": "212",
-    "type": "liability",
-    "nature": "credit",
-    "postable": true,
-    "path": "2/21/212/2121",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "3",
-    "name": "حقوق صاحبان سهام",
-    "parent": "",
-    "type": "equity",
-    "nature": "credit",
-    "path": "3",
-    "level": 0,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "301",
-    "name": "سرمایه",
-    "parent": "3",
-    "type": "equity",
-    "nature": "credit",
-    "path": "3/301",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "3011",
-    "name": "سرمایه ثبت‌شده",
-    "parent": "301",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "shareholder"
-    ],
-    "path": "3/301/3011",
-    "level": 2
-  },
-  {
-    "code": "3012",
-    "name": "سرمایه پرداخت‌نشده",
-    "parent": "301",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/301/3012",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "3013",
-    "name": "افزایش سرمایه در جریان",
-    "parent": "301",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/301/3013",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "302",
-    "name": "اندوخته‌ها",
-    "parent": "3",
-    "type": "equity",
-    "nature": "credit",
-    "path": "3/302",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "3021",
-    "name": "اندوخته قانونی",
-    "parent": "302",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/302/3021",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "3022",
-    "name": "اندوخته احتیاطی",
-    "parent": "302",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/302/3022",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "3023",
-    "name": "اندوخته توسعه و تکمیل",
-    "parent": "302",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/302/3023",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "303",
-    "name": "سود و زیان انباشته",
-    "parent": "3",
-    "type": "equity",
-    "nature": "credit",
-    "path": "3/303",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "3031",
-    "name": "سود (زیان) انباشته",
-    "parent": "303",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/303/3031",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "3032",
-    "name": "سود (زیان) دوره جاری",
-    "parent": "303",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/303/3032",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "3033",
-    "name": "تعدیلات سنواتی",
-    "parent": "303",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/303/3033",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "304",
-    "name": "خلاصه سود و زیان",
-    "parent": "3",
-    "type": "equity",
-    "nature": "credit",
-    "path": "3/304",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "3041",
-    "name": "خلاصه عملکرد سال",
-    "parent": "304",
-    "type": "equity",
-    "nature": "credit",
-    "postable": true,
-    "path": "3/304/3041",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "4",
-    "name": "درآمدها",
-    "parent": "",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4",
-    "level": 0,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "40",
-    "name": "درآمدهای عملیاتی",
-    "parent": "4",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/40",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "401",
-    "name": "فروش کالا",
-    "parent": "40",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/40/401",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "4011",
-    "name": "فروش کالا داخلی",
-    "parent": "401",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/401/4011",
-    "level": 3
-  },
-  {
-    "code": "4012",
-    "name": "فروش کالا صادراتی",
-    "parent": "401",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/401/4012",
-    "level": 3
-  },
-  {
-    "code": "4013",
-    "name": "فروش محصولات تولیدی",
-    "parent": "401",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/401/4013",
-    "level": 3
-  },
-  {
-    "code": "4014",
-    "name": "فروش ضایعات",
-    "parent": "401",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/40/401/4014",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "402",
-    "name": "فروش خدمات",
-    "parent": "40",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/40/402",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "4021",
-    "name": "درآمد خدمات",
-    "parent": "402",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/402/4021",
-    "level": 3
-  },
-  {
-    "code": "4022",
-    "name": "درآمد پیمانکاری",
-    "parent": "402",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer",
-      "project"
-    ],
-    "path": "4/40/402/4022",
-    "level": 3
-  },
-  {
-    "code": "4023",
-    "name": "درآمد اجاره",
-    "parent": "402",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/402/4023",
-    "level": 3
-  },
-  {
-    "code": "403",
-    "name": "کاهنده‌های فروش",
-    "parent": "40",
-    "type": "contra_revenue",
-    "nature": "debit",
-    "path": "4/40/403",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "4031",
-    "name": "برگشت از فروش",
-    "parent": "403",
-    "type": "contra_revenue",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/403/4031",
-    "level": 3
-  },
-  {
-    "code": "4032",
-    "name": "تخفیفات فروش",
-    "parent": "403",
-    "type": "contra_revenue",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "customer"
-    ],
-    "path": "4/40/403/4032",
-    "level": 3
-  },
-  {
-    "code": "4033",
-    "name": "ارسال و حمل (کاهنده فروش)",
-    "parent": "403",
-    "type": "contra_revenue",
-    "nature": "debit",
-    "postable": true,
-    "path": "4/40/403/4033",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "41",
-    "name": "درآمدهای غیرعملیاتی",
-    "parent": "4",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/41",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "411",
-    "name": "درآمد سرمایه‌گذاری",
-    "parent": "41",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/41/411",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "4111",
-    "name": "سود سپرده بانکی",
-    "parent": "411",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "4/41/411/4111",
-    "level": 3
-  },
-  {
-    "code": "4112",
-    "name": "سود سهام دریافتی",
-    "parent": "411",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/411/4112",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "4113",
-    "name": "سود اوراق مشارکت",
-    "parent": "411",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/411/4113",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "412",
-    "name": "درآمدهای متفرقه",
-    "parent": "41",
-    "type": "revenue",
-    "nature": "credit",
-    "path": "4/41/412",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "4121",
-    "name": "درآمد فروش دارایی‌های ثابت",
-    "parent": "412",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/412/4121",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "4122",
-    "name": "تفاوت تسعیر ارز (سود)",
-    "parent": "412",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/412/4122",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "4123",
-    "name": "سود و کارمزد دریافتی",
-    "parent": "412",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/412/4123",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "4124",
-    "name": "درآمد جریمه",
-    "parent": "412",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/412/4124",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "4125",
-    "name": "سایر درآمدهای متفرقه",
-    "parent": "412",
-    "type": "revenue",
-    "nature": "credit",
-    "postable": true,
-    "path": "4/41/412/4125",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5",
-    "name": "هزینه‌ها",
-    "parent": "",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5",
-    "level": 0,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "50",
-    "name": "بهای تمام‌شده فروش",
-    "parent": "5",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/50",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "501",
-    "name": "بهای تمام‌شده کالای فروش‌رفته",
-    "parent": "50",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/50/501",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5011",
-    "name": "بهای تمام‌شده کالای فروش‌رفته داخلی",
-    "parent": "501",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/50/501/5011",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5012",
-    "name": "بهای تمام‌شده کالای فروش‌رفته صادراتی",
-    "parent": "501",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/50/501/5012",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5013",
-    "name": "بهای تمام‌شده محصولات تولیدی",
-    "parent": "501",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/50/501/5013",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5014",
-    "name": "بهای تمام‌شده خدمات ارائه‌شده",
-    "parent": "501",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "project"
-    ],
-    "path": "5/50/501/5014",
-    "level": 3
-  },
-  {
-    "code": "51",
-    "name": "هزینه‌های اداری و عمومی",
-    "parent": "5",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "511",
-    "name": "حقوق و دستمزد",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/511",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5111",
-    "name": "حقوق پایه",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/51/511/5111",
-    "level": 3
-  },
-  {
-    "code": "5112",
-    "name": "اضافه‌کار",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/51/511/5112",
-    "level": 3
-  },
-  {
-    "code": "5113",
-    "name": "پاداش",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/51/511/5113",
-    "level": 3
-  },
-  {
-    "code": "5114",
-    "name": "عیدی و سنوات",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/51/511/5114",
-    "level": 3
-  },
-  {
-    "code": "5115",
-    "name": "حق بیمه سهم کارفرما",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/511/5115",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5116",
-    "name": "هزینه آموزش پرسنل",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/511/5116",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5117",
-    "name": "هزینه رفاه پرسنل",
-    "parent": "511",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/511/5117",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "512",
-    "name": "هزینه‌های اداری",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/512",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5121",
-    "name": "هزینه اجاره",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5121",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5122",
-    "name": "هزینه آب، برق و گاز",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5122",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5123",
-    "name": "هزینه تلفن و اینترنت",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5123",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5124",
-    "name": "هزینه نوشت‌افزار",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5124",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5125",
-    "name": "هزینه پذیرایی",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5125",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5126",
-    "name": "هزینه نظافت",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5126",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5127",
-    "name": "هزینه نگهبانی",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5127",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5128",
-    "name": "هزینه سوخت",
-    "parent": "512",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/512/5128",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "513",
-    "name": "هزینه‌های نگهداری و تعمیرات",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/513",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5131",
-    "name": "تعمیرات ساختمان",
-    "parent": "513",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/513/5131",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5132",
-    "name": "تعمیرات ماشین‌آلات",
-    "parent": "513",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/513/5132",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5133",
-    "name": "تعمیرات وسایل نقلیه",
-    "parent": "513",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/513/5133",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5134",
-    "name": "تعمیرات تجهیزات کامپیوتری",
-    "parent": "513",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/513/5134",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5135",
-    "name": "هزینه نگهداری نرم‌افزار",
-    "parent": "513",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/513/5135",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "514",
-    "name": "هزینه استهلاک",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/514",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5142",
-    "name": "استهلاک ساختمان",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5142",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5143",
-    "name": "استهلاک تأسیسات",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5143",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5144",
-    "name": "استهلاک ماشین‌آلات",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5144",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5145",
-    "name": "استهلاک اثاثیه",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5145",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5146",
-    "name": "استهلاک وسایل نقلیه",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5146",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5147",
-    "name": "استهلاک ابزار و قالب",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5147",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5148",
-    "name": "استهلاک تجهیزات کامپیوتری",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5148",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5149",
-    "name": "استهلاک دارایی‌های نامشهود",
-    "parent": "514",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/514/5149",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "515",
-    "name": "هزینه بیمه و مالیات",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/515",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5151",
-    "name": "هزینه بیمه (آتش‌سوزی، باربری، ...)",
-    "parent": "515",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/515/5151",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5152",
-    "name": "هزینه عوارض",
-    "parent": "515",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/515/5152",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5153",
-    "name": "هزینه‌های قانونی",
-    "parent": "515",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/515/5153",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "516",
-    "name": "هزینه حق‌الزحمه و کارمزد",
-    "parent": "51",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/51/516",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5161",
-    "name": "حق‌الزحمه حسابرسی",
-    "parent": "516",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/516/5161",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5162",
-    "name": "حق‌الزحمه مشاوره مالیاتی",
-    "parent": "516",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/516/5162",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5163",
-    "name": "حق‌الزحمه مشاوره حقوقی",
-    "parent": "516",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/516/5163",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5164",
-    "name": "حق‌الزحمه مشاور فنی",
-    "parent": "516",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/51/516/5164",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5165",
-    "name": "کارمزد بانکی",
-    "parent": "516",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "5/51/516/5165",
-    "level": 3
-  },
-  {
-    "code": "52",
-    "name": "هزینه‌های فروش و توزیع",
-    "parent": "5",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/52",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "521",
-    "name": "تبلیغات و بازاریابی",
-    "parent": "52",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/52/521",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5211",
-    "name": "هزینه تبلیغات",
-    "parent": "521",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/521/5211",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5212",
-    "name": "هزینه بازاریابی",
-    "parent": "521",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/521/5212",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5213",
-    "name": "هزینه نمایشگاه",
-    "parent": "521",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/521/5213",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "522",
-    "name": "حمل و توزیع",
-    "parent": "52",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/52/522",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5221",
-    "name": "هزینه حمل کالا",
-    "parent": "522",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/522/5221",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5222",
-    "name": "هزینه گمرک",
-    "parent": "522",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/522/5222",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "5223",
-    "name": "هزینه بسته‌بندی",
-    "parent": "522",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/522/5223",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "523",
-    "name": "حقوق و کمیسیون فروش",
-    "parent": "52",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/52/523",
-    "level": 2,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "5231",
-    "name": "حقوق پرسنل فروش",
-    "parent": "523",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/52/523/5231",
-    "level": 3
-  },
-  {
-    "code": "5232",
-    "name": "کمیسیون فروش",
-    "parent": "523",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "employee"
-    ],
-    "path": "5/52/523/5232",
-    "level": 3
-  },
-  {
-    "code": "5233",
-    "name": "هزینه ایاب و ذهاب فروش",
-    "parent": "523",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/52/523/5233",
-    "level": 3,
-    "required_dims": []
-  },
-  {
-    "code": "53",
-    "name": "هزینه‌های مالی",
-    "parent": "5",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/53",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "531",
-    "name": "هزینه بهره و کارمزد تسهیلات",
-    "parent": "53",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "required_dims": [
-      "bank_account"
-    ],
-    "path": "5/53/531",
-    "level": 2
-  },
-  {
-    "code": "532",
-    "name": "تفاوت تسعیر ارز (زیان)",
-    "parent": "53",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/53/532",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "533",
-    "name": "هزینه جریمه",
-    "parent": "53",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/53/533",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "534",
-    "name": "هزینه دیرکرد",
-    "parent": "53",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/53/534",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "54",
-    "name": "هزینه‌های متفرقه",
-    "parent": "5",
-    "type": "expense",
-    "nature": "debit",
-    "path": "5/54",
-    "level": 1,
-    "postable": false,
-    "required_dims": []
-  },
-  {
-    "code": "541",
-    "name": "هزینه مطالبات سوخت‌شده",
-    "parent": "54",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/54/541",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "542",
-    "name": "زیان فروش دارایی‌های ثابت",
-    "parent": "54",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/54/542",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "543",
-    "name": "هزینه کسری انبار",
-    "parent": "54",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/54/543",
-    "level": 2,
-    "required_dims": []
-  },
-  {
-    "code": "544",
-    "name": "سایر هزینه‌های متفرقه",
-    "parent": "54",
-    "type": "expense",
-    "nature": "debit",
-    "postable": true,
-    "path": "5/54/544",
-    "level": 2,
-    "required_dims": []
-  }
+ {
+  "code": "1",
+  "name": "دارایی‌ها",
+  "parent": "",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "10",
+  "name": "دارایی‌های جاری",
+  "parent": "1",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "101",
+  "name": "موجودی نقد و بانک",
+  "parent": "10",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/101",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1011",
+  "name": "صندوق ریال",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/101/1011",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1012",
+  "name": "صندوق ارز",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/101/1012",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1013",
+  "name": "بانک‌ها — حساب جاری ریال",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "1/10/101/1013",
+  "level": 3
+ },
+ {
+  "code": "1014",
+  "name": "بانک‌ها — حساب جاری ارز",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "1/10/101/1014",
+  "level": 3
+ },
+ {
+  "code": "1015",
+  "name": "بانک‌ها — سپرده کوتاه‌مدت",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "1/10/101/1015",
+  "level": 3
+ },
+ {
+  "code": "1016",
+  "name": "تنخواه‌گردان",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "1/10/101/1016",
+  "level": 3
+ },
+ {
+  "code": "1017",
+  "name": "وجوه در راه",
+  "parent": "101",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/101/1017",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "102",
+  "name": "حساب‌های دریافتنی",
+  "parent": "10",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/102",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1021",
+  "name": "بدهکاران تجاری",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "1/10/102/1021",
+  "level": 3
+ },
+ {
+  "code": "1022",
+  "name": "اسناد دریافتنی — چک‌های دریافتی",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "1/10/102/1022",
+  "level": 3
+ },
+ {
+  "code": "1023",
+  "name": "چک‌های در جریان وصول",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "1/10/102/1023",
+  "level": 3
+ },
+ {
+  "code": "1024",
+  "name": "چک‌های برگشتی",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "1/10/102/1024",
+  "level": 3
+ },
+ {
+  "code": "1025",
+  "name": "بدهکاران غیرتجاری",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/102/1025",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1026",
+  "name": "ذخیره مطالبات مشکوک‌الوصول",
+  "parent": "102",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/10/102/1026",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1027",
+  "name": "پیش‌پرداخت خرید کالا و خدمات",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "supplier"
+  ],
+  "path": "1/10/102/1027",
+  "level": 3
+ },
+ {
+  "code": "1028",
+  "name": "پیش‌پرداخت اجاره",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/102/1028",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1029",
+  "name": "پیش‌پرداخت بیمه",
+  "parent": "102",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/102/1029",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "103",
+  "name": "موجودی کالا",
+  "parent": "10",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/103",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1031",
+  "name": "موجودی کالای آماده فروش",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1031",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1032",
+  "name": "موجودی مواد اولیه",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1032",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1033",
+  "name": "موجودی کالای در جریان ساخت",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1033",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1034",
+  "name": "موجودی کالای ساخته‌شده",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1034",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1035",
+  "name": "موجودی ملزومات",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1035",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1036",
+  "name": "موجودی قطعات یدکی",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1036",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1037",
+  "name": "موجودی ضایعات",
+  "parent": "103",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/103/1037",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1038",
+  "name": "ذخیره کاهش ارزش موجودی",
+  "parent": "103",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/10/103/1038",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "104",
+  "name": "سایر دارایی‌های جاری",
+  "parent": "10",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/104",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1041",
+  "name": "سپرده‌های کوتاه‌مدت",
+  "parent": "104",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/104/1041",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1042",
+  "name": "اوراق بهادار جاری",
+  "parent": "104",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/104/1042",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1043",
+  "name": "ودایع و تضمینات",
+  "parent": "104",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/10/104/1043",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "11",
+  "name": "دارایی‌های غیرجاری",
+  "parent": "1",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/11",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "111",
+  "name": "دارایی‌های ثابت مشهود",
+  "parent": "11",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/11/111",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1111",
+  "name": "زمین",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1111",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1112",
+  "name": "ساختمان",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1112",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1113",
+  "name": "تأسیسات",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1113",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1114",
+  "name": "ماشین‌آلات و تجهیزات تولیدی",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1114",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1115",
+  "name": "اثاثیه و منصوبات اداری",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1115",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1116",
+  "name": "وسایل نقلیه",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1116",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1117",
+  "name": "ابزار و قالب",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1117",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1118",
+  "name": "تجهیزات کامپیوتری",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1118",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1119",
+  "name": "دارایی‌های در جریان تکمیل",
+  "parent": "111",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/111/1119",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "112",
+  "name": "استهلاک انباشته",
+  "parent": "11",
+  "type": "contra_asset",
+  "nature": "credit",
+  "path": "1/11/112",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1122",
+  "name": "استهلاک انباشته ساختمان",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1122",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1123",
+  "name": "استهلاک انباشته تأسیسات",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1123",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1124",
+  "name": "استهلاک انباشته ماشین‌آلات",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1124",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1125",
+  "name": "استهلاک انباشته اثاثیه",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1125",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1126",
+  "name": "استهلاک انباشته وسایل نقلیه",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1126",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1127",
+  "name": "استهلاک انباشته ابزار و قالب",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1127",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1128",
+  "name": "استهلاک انباشته تجهیزات کامپیوتری",
+  "parent": "112",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/112/1128",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "113",
+  "name": "دارایی‌های نامشهود",
+  "parent": "11",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/11/113",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1131",
+  "name": "نرم‌افزار",
+  "parent": "113",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/113/1131",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1132",
+  "name": "حق امتیاز",
+  "parent": "113",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/113/1132",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1133",
+  "name": "علامت تجاری و مارک",
+  "parent": "113",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/113/1133",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1134",
+  "name": "حق اختراع",
+  "parent": "113",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/113/1134",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1135",
+  "name": "سرقفلی",
+  "parent": "113",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/113/1135",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1136",
+  "name": "استهلاک انباشته دارایی‌های نامشهود",
+  "parent": "113",
+  "type": "contra_asset",
+  "nature": "credit",
+  "postable": true,
+  "path": "1/11/113/1136",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "114",
+  "name": "سرمایه‌گذاری‌های بلندمدت",
+  "parent": "11",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/11/114",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1141",
+  "name": "سرمایه‌گذاری در سهام شرکت‌ها",
+  "parent": "114",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/114/1141",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1142",
+  "name": "سپرده‌های بلندمدت بانکی",
+  "parent": "114",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/114/1142",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1143",
+  "name": "اوراق مشارکت بلندمدت",
+  "parent": "114",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/114/1143",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "115",
+  "name": "سایر دارایی‌های غیرجاری",
+  "parent": "11",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/11/115",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1151",
+  "name": "ودایع و تضمینات بلندمدت",
+  "parent": "115",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/115/1151",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "1152",
+  "name": "حساب‌های دریافتنی بلندمدت",
+  "parent": "115",
+  "type": "asset",
+  "nature": "debit",
+  "postable": true,
+  "path": "1/11/115/1152",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2",
+  "name": "بدهی‌ها",
+  "parent": "",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "20",
+  "name": "بدهی‌های جاری",
+  "parent": "2",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "201",
+  "name": "حساب‌های پرداختنی",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/201",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2011",
+  "name": "بستانکاران تجاری",
+  "parent": "201",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "supplier"
+  ],
+  "path": "2/20/201/2011",
+  "level": 3
+ },
+ {
+  "code": "2012",
+  "name": "اسناد پرداختنی — چک‌های پرداختی",
+  "parent": "201",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "supplier"
+  ],
+  "path": "2/20/201/2012",
+  "level": 3
+ },
+ {
+  "code": "2013",
+  "name": "بستانکاران غیرتجاری",
+  "parent": "201",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/201/2013",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2014",
+  "name": "پیش‌دریافت از مشتریان",
+  "parent": "201",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "2/20/201/2014",
+  "level": 3
+ },
+ {
+  "code": "2015",
+  "name": "هزینه‌های پرداختنی",
+  "parent": "201",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/201/2015",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "202",
+  "name": "مالیات و بیمه پرداختنی",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/202",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2021",
+  "name": "مالیات بر ارزش افزوده",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2021",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2022",
+  "name": "مالیات بر درآمد",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2022",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2023",
+  "name": "مالیات حقوق و دستمزد",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2023",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2024",
+  "name": "مالیات تکلیفی",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2024",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2025",
+  "name": "بیمه تأمین اجتماعی پرداختنی",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2025",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2026",
+  "name": "عوارض شهرداری",
+  "parent": "202",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/202/2026",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "203",
+  "name": "حقوق و دستمزد پرداختنی",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/203",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2031",
+  "name": "حقوق پرسنل پرداختنی",
+  "parent": "203",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "2/20/203/2031",
+  "level": 3
+ },
+ {
+  "code": "2032",
+  "name": "اضافه‌کار پرداختنی",
+  "parent": "203",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "2/20/203/2032",
+  "level": 3
+ },
+ {
+  "code": "2033",
+  "name": "پاداش پرداختنی",
+  "parent": "203",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "2/20/203/2033",
+  "level": 3
+ },
+ {
+  "code": "2034",
+  "name": "عیدی و سنوات پرداختنی",
+  "parent": "203",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "2/20/203/2034",
+  "level": 3
+ },
+ {
+  "code": "204",
+  "name": "تسهیلات مالی دریافتی کوتاه‌مدت",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/204",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2041",
+  "name": "تسهیلات بانکی کوتاه‌مدت",
+  "parent": "204",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "2/20/204/2041",
+  "level": 3
+ },
+ {
+  "code": "2042",
+  "name": "اضافه برداشت بانکی",
+  "parent": "204",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "2/20/204/2042",
+  "level": 3
+ },
+ {
+  "code": "205",
+  "name": "ذخایر",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/205",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2051",
+  "name": "ذخیره مزایای پایان خدمت",
+  "parent": "205",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/205/2051",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "2052",
+  "name": "ذخیره گارانتی",
+  "parent": "205",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/20/205/2052",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "21",
+  "name": "بدهی‌های غیرجاری",
+  "parent": "2",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/21",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "211",
+  "name": "تسهیلات مالی بلندمدت",
+  "parent": "21",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/21/211",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2111",
+  "name": "تسهیلات بانکی بلندمدت",
+  "parent": "211",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "2/21/211/2111",
+  "level": 3
+ },
+ {
+  "code": "2112",
+  "name": "اوراق مشارکت",
+  "parent": "211",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/21/211/2112",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "212",
+  "name": "ذخایر بلندمدت",
+  "parent": "21",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/21/212",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2121",
+  "name": "ذخیره مزایای پایان خدمت بلندمدت",
+  "parent": "212",
+  "type": "liability",
+  "nature": "credit",
+  "postable": true,
+  "path": "2/21/212/2121",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "3",
+  "name": "حقوق صاحبان سهام",
+  "parent": "",
+  "type": "equity",
+  "nature": "credit",
+  "path": "3",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "301",
+  "name": "سرمایه",
+  "parent": "3",
+  "type": "equity",
+  "nature": "credit",
+  "path": "3/301",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "3011",
+  "name": "سرمایه ثبت‌شده",
+  "parent": "301",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "shareholder"
+  ],
+  "path": "3/301/3011",
+  "level": 2
+ },
+ {
+  "code": "3012",
+  "name": "سرمایه پرداخت‌نشده",
+  "parent": "301",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/301/3012",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "3013",
+  "name": "افزایش سرمایه در جریان",
+  "parent": "301",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/301/3013",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "302",
+  "name": "اندوخته‌ها",
+  "parent": "3",
+  "type": "equity",
+  "nature": "credit",
+  "path": "3/302",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "3021",
+  "name": "اندوخته قانونی",
+  "parent": "302",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/302/3021",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "3022",
+  "name": "اندوخته احتیاطی",
+  "parent": "302",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/302/3022",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "3023",
+  "name": "اندوخته توسعه و تکمیل",
+  "parent": "302",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/302/3023",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "303",
+  "name": "سود و زیان انباشته",
+  "parent": "3",
+  "type": "equity",
+  "nature": "credit",
+  "path": "3/303",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "3031",
+  "name": "سود (زیان) انباشته",
+  "parent": "303",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/303/3031",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "3032",
+  "name": "سود (زیان) دوره جاری",
+  "parent": "303",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/303/3032",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "3033",
+  "name": "تعدیلات سنواتی",
+  "parent": "303",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/303/3033",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "304",
+  "name": "خلاصه سود و زیان",
+  "parent": "3",
+  "type": "equity",
+  "nature": "credit",
+  "path": "3/304",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "3041",
+  "name": "خلاصه عملکرد سال",
+  "parent": "304",
+  "type": "equity",
+  "nature": "credit",
+  "postable": true,
+  "path": "3/304/3041",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "4",
+  "name": "درآمدها",
+  "parent": "",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "40",
+  "name": "درآمدهای عملیاتی",
+  "parent": "4",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/40",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "401",
+  "name": "فروش کالا",
+  "parent": "40",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/40/401",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "4011",
+  "name": "فروش کالا داخلی",
+  "parent": "401",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/401/4011",
+  "level": 3
+ },
+ {
+  "code": "4012",
+  "name": "فروش کالا صادراتی",
+  "parent": "401",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/401/4012",
+  "level": 3
+ },
+ {
+  "code": "4013",
+  "name": "فروش محصولات تولیدی",
+  "parent": "401",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/401/4013",
+  "level": 3
+ },
+ {
+  "code": "4014",
+  "name": "فروش ضایعات",
+  "parent": "401",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/40/401/4014",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "402",
+  "name": "فروش خدمات",
+  "parent": "40",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/40/402",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "4021",
+  "name": "درآمد خدمات",
+  "parent": "402",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/402/4021",
+  "level": 3
+ },
+ {
+  "code": "4022",
+  "name": "درآمد پیمانکاری",
+  "parent": "402",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer",
+   "project"
+  ],
+  "path": "4/40/402/4022",
+  "level": 3
+ },
+ {
+  "code": "4023",
+  "name": "درآمد اجاره",
+  "parent": "402",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/402/4023",
+  "level": 3
+ },
+ {
+  "code": "403",
+  "name": "کاهنده‌های فروش",
+  "parent": "40",
+  "type": "contra_revenue",
+  "nature": "debit",
+  "path": "4/40/403",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "4031",
+  "name": "برگشت از فروش",
+  "parent": "403",
+  "type": "contra_revenue",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/403/4031",
+  "level": 3
+ },
+ {
+  "code": "4032",
+  "name": "تخفیفات فروش",
+  "parent": "403",
+  "type": "contra_revenue",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "customer"
+  ],
+  "path": "4/40/403/4032",
+  "level": 3
+ },
+ {
+  "code": "4033",
+  "name": "ارسال و حمل (کاهنده فروش)",
+  "parent": "403",
+  "type": "contra_revenue",
+  "nature": "debit",
+  "postable": true,
+  "path": "4/40/403/4033",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "41",
+  "name": "درآمدهای غیرعملیاتی",
+  "parent": "4",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/41",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "411",
+  "name": "درآمد سرمایه‌گذاری",
+  "parent": "41",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/41/411",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "4111",
+  "name": "سود سپرده بانکی",
+  "parent": "411",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "4/41/411/4111",
+  "level": 3
+ },
+ {
+  "code": "4112",
+  "name": "سود سهام دریافتی",
+  "parent": "411",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/411/4112",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "4113",
+  "name": "سود اوراق مشارکت",
+  "parent": "411",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/411/4113",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "412",
+  "name": "درآمدهای متفرقه",
+  "parent": "41",
+  "type": "revenue",
+  "nature": "credit",
+  "path": "4/41/412",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "4121",
+  "name": "درآمد فروش دارایی‌های ثابت",
+  "parent": "412",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/412/4121",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "4122",
+  "name": "تفاوت تسعیر ارز (سود)",
+  "parent": "412",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/412/4122",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "4123",
+  "name": "سود و کارمزد دریافتی",
+  "parent": "412",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/412/4123",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "4124",
+  "name": "درآمد جریمه",
+  "parent": "412",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/412/4124",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "4125",
+  "name": "سایر درآمدهای متفرقه",
+  "parent": "412",
+  "type": "revenue",
+  "nature": "credit",
+  "postable": true,
+  "path": "4/41/412/4125",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5",
+  "name": "هزینه‌ها",
+  "parent": "",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "50",
+  "name": "بهای تمام‌شده فروش",
+  "parent": "5",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/50",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "501",
+  "name": "بهای تمام‌شده کالای فروش‌رفته",
+  "parent": "50",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/50/501",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5011",
+  "name": "بهای تمام‌شده کالای فروش‌رفته داخلی",
+  "parent": "501",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/50/501/5011",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5012",
+  "name": "بهای تمام‌شده کالای فروش‌رفته صادراتی",
+  "parent": "501",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/50/501/5012",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5013",
+  "name": "بهای تمام‌شده محصولات تولیدی",
+  "parent": "501",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/50/501/5013",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5014",
+  "name": "بهای تمام‌شده خدمات ارائه‌شده",
+  "parent": "501",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "project"
+  ],
+  "path": "5/50/501/5014",
+  "level": 3
+ },
+ {
+  "code": "51",
+  "name": "هزینه‌های اداری و عمومی",
+  "parent": "5",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "511",
+  "name": "حقوق و دستمزد",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/511",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5111",
+  "name": "حقوق پایه",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/51/511/5111",
+  "level": 3
+ },
+ {
+  "code": "5112",
+  "name": "اضافه‌کار",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/51/511/5112",
+  "level": 3
+ },
+ {
+  "code": "5113",
+  "name": "پاداش",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/51/511/5113",
+  "level": 3
+ },
+ {
+  "code": "5114",
+  "name": "عیدی و سنوات",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/51/511/5114",
+  "level": 3
+ },
+ {
+  "code": "5115",
+  "name": "حق بیمه سهم کارفرما",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/511/5115",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5116",
+  "name": "هزینه آموزش پرسنل",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/511/5116",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5117",
+  "name": "هزینه رفاه پرسنل",
+  "parent": "511",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/511/5117",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "512",
+  "name": "هزینه‌های اداری",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/512",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5121",
+  "name": "هزینه اجاره",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5121",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5122",
+  "name": "هزینه آب، برق و گاز",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5122",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5123",
+  "name": "هزینه تلفن و اینترنت",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5123",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5124",
+  "name": "هزینه نوشت‌افزار",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5124",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5125",
+  "name": "هزینه پذیرایی",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5125",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5126",
+  "name": "هزینه نظافت",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5126",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5127",
+  "name": "هزینه نگهبانی",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5127",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5128",
+  "name": "هزینه سوخت",
+  "parent": "512",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/512/5128",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "513",
+  "name": "هزینه‌های نگهداری و تعمیرات",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/513",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5131",
+  "name": "تعمیرات ساختمان",
+  "parent": "513",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/513/5131",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5132",
+  "name": "تعمیرات ماشین‌آلات",
+  "parent": "513",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/513/5132",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5133",
+  "name": "تعمیرات وسایل نقلیه",
+  "parent": "513",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/513/5133",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5134",
+  "name": "تعمیرات تجهیزات کامپیوتری",
+  "parent": "513",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/513/5134",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5135",
+  "name": "هزینه نگهداری نرم‌افزار",
+  "parent": "513",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/513/5135",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "514",
+  "name": "هزینه استهلاک",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/514",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5142",
+  "name": "استهلاک ساختمان",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5142",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5143",
+  "name": "استهلاک تأسیسات",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5143",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5144",
+  "name": "استهلاک ماشین‌آلات",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5144",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5145",
+  "name": "استهلاک اثاثیه",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5145",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5146",
+  "name": "استهلاک وسایل نقلیه",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5146",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5147",
+  "name": "استهلاک ابزار و قالب",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5147",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5148",
+  "name": "استهلاک تجهیزات کامپیوتری",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5148",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5149",
+  "name": "استهلاک دارایی‌های نامشهود",
+  "parent": "514",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/514/5149",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "515",
+  "name": "هزینه بیمه و مالیات",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/515",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5151",
+  "name": "هزینه بیمه (آتش‌سوزی، باربری، ...)",
+  "parent": "515",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/515/5151",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5152",
+  "name": "هزینه عوارض",
+  "parent": "515",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/515/5152",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5153",
+  "name": "هزینه‌های قانونی",
+  "parent": "515",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/515/5153",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "516",
+  "name": "هزینه حق‌الزحمه و کارمزد",
+  "parent": "51",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/51/516",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5161",
+  "name": "حق‌الزحمه حسابرسی",
+  "parent": "516",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/516/5161",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5162",
+  "name": "حق‌الزحمه مشاوره مالیاتی",
+  "parent": "516",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/516/5162",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5163",
+  "name": "حق‌الزحمه مشاوره حقوقی",
+  "parent": "516",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/516/5163",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5164",
+  "name": "حق‌الزحمه مشاور فنی",
+  "parent": "516",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/51/516/5164",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5165",
+  "name": "کارمزد بانکی",
+  "parent": "516",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "5/51/516/5165",
+  "level": 3
+ },
+ {
+  "code": "52",
+  "name": "هزینه‌های فروش و توزیع",
+  "parent": "5",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/52",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "521",
+  "name": "تبلیغات و بازاریابی",
+  "parent": "52",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/52/521",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5211",
+  "name": "هزینه تبلیغات",
+  "parent": "521",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/521/5211",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5212",
+  "name": "هزینه بازاریابی",
+  "parent": "521",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/521/5212",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5213",
+  "name": "هزینه نمایشگاه",
+  "parent": "521",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/521/5213",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "522",
+  "name": "حمل و توزیع",
+  "parent": "52",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/52/522",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5221",
+  "name": "هزینه حمل کالا",
+  "parent": "522",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/522/5221",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5222",
+  "name": "هزینه گمرک",
+  "parent": "522",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/522/5222",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "5223",
+  "name": "هزینه بسته‌بندی",
+  "parent": "522",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/522/5223",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "523",
+  "name": "حقوق و کمیسیون فروش",
+  "parent": "52",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/52/523",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "5231",
+  "name": "حقوق پرسنل فروش",
+  "parent": "523",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/52/523/5231",
+  "level": 3
+ },
+ {
+  "code": "5232",
+  "name": "کمیسیون فروش",
+  "parent": "523",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ],
+  "path": "5/52/523/5232",
+  "level": 3
+ },
+ {
+  "code": "5233",
+  "name": "هزینه ایاب و ذهاب فروش",
+  "parent": "523",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/52/523/5233",
+  "level": 3,
+  "required_dims": []
+ },
+ {
+  "code": "53",
+  "name": "هزینه‌های مالی",
+  "parent": "5",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/53",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "531",
+  "name": "هزینه بهره و کارمزد تسهیلات",
+  "parent": "53",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "required_dims": [
+   "bank_account"
+  ],
+  "path": "5/53/531",
+  "level": 2
+ },
+ {
+  "code": "532",
+  "name": "تفاوت تسعیر ارز (زیان)",
+  "parent": "53",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/53/532",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "533",
+  "name": "هزینه جریمه",
+  "parent": "53",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/53/533",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "534",
+  "name": "هزینه دیرکرد",
+  "parent": "53",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/53/534",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "54",
+  "name": "هزینه‌های متفرقه",
+  "parent": "5",
+  "type": "expense",
+  "nature": "debit",
+  "path": "5/54",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "541",
+  "name": "هزینه مطالبات سوخت‌شده",
+  "parent": "54",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/54/541",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "542",
+  "name": "زیان فروش دارایی‌های ثابت",
+  "parent": "54",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/54/542",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "543",
+  "name": "هزینه کسری انبار",
+  "parent": "54",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/54/543",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "544",
+  "name": "سایر هزینه‌های متفرقه",
+  "parent": "54",
+  "type": "expense",
+  "nature": "debit",
+  "postable": true,
+  "path": "5/54/544",
+  "level": 2,
+  "required_dims": []
+ },
+ {
+  "code": "8",
+  "name": "حساب‌های اختتامیه و افتتاحیه",
+  "parent": "",
+  "type": "equity",
+  "nature": "credit",
+  "path": "8",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "81",
+  "name": "حساب اختتامیه",
+  "parent": "8",
+  "type": "equity",
+  "nature": "credit",
+  "path": "8/81",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "811",
+  "name": "حساب اختتامیه",
+  "parent": "81",
+  "type": "equity",
+  "nature": "credit",
+  "path": "8/81/811",
+  "level": 2,
+  "postable": true,
+  "required_dims": []
+ },
+ {
+  "code": "82",
+  "name": "حساب افتتاحیه",
+  "parent": "8",
+  "type": "equity",
+  "nature": "credit",
+  "path": "8/82",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "821",
+  "name": "حساب افتتاحیه",
+  "parent": "82",
+  "type": "equity",
+  "nature": "credit",
+  "path": "8/82/821",
+  "level": 2,
+  "postable": true,
+  "required_dims": []
+ },
+ {
+  "code": "105",
+  "name": "جاری شرکا و سهامداران",
+  "parent": "10",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/105",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "1051",
+  "name": "جاری شرکا (بدهکار)",
+  "parent": "105",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/105/1051",
+  "level": 3,
+  "postable": true,
+  "required_dims": [
+   "shareholder"
+  ]
+ },
+ {
+  "code": "1052",
+  "name": "وام و مساعده کارکنان",
+  "parent": "105",
+  "type": "asset",
+  "nature": "debit",
+  "path": "1/10/105/1052",
+  "level": 3,
+  "postable": true,
+  "required_dims": [
+   "employee"
+  ]
+ },
+ {
+  "code": "207",
+  "name": "جاری شرکا و سهامداران (بستانکار)",
+  "parent": "20",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/207",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "2071",
+  "name": "جاری شرکا (بستانکار)",
+  "parent": "207",
+  "type": "liability",
+  "nature": "credit",
+  "path": "2/20/207/2071",
+  "level": 3,
+  "postable": true,
+  "required_dims": [
+   "shareholder"
+  ]
+ },
+ {
+  "code": "9",
+  "name": "حساب‌های انتظامی",
+  "parent": "",
+  "type": "memo",
+  "nature": "debit",
+  "path": "9",
+  "level": 0,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "90",
+  "name": "حساب‌های انتظامی و طرف آن",
+  "parent": "9",
+  "type": "memo",
+  "nature": "debit",
+  "path": "9/90",
+  "level": 1,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "901",
+  "name": "حساب‌های انتظامی",
+  "parent": "90",
+  "type": "memo",
+  "nature": "debit",
+  "path": "9/90/901",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "9011",
+  "name": "اسناد تضمینی نزد دیگران",
+  "parent": "901",
+  "type": "memo",
+  "nature": "debit",
+  "path": "9/90/901/9011",
+  "level": 3,
+  "postable": true,
+  "required_dims": []
+ },
+ {
+  "code": "9012",
+  "name": "اسناد تضمینی دیگران نزد ما",
+  "parent": "901",
+  "type": "memo",
+  "nature": "debit",
+  "path": "9/90/901/9012",
+  "level": 3,
+  "postable": true,
+  "required_dims": []
+ },
+ {
+  "code": "902",
+  "name": "طرف حساب‌های انتظامی",
+  "parent": "90",
+  "type": "memo",
+  "nature": "credit",
+  "path": "9/90/902",
+  "level": 2,
+  "postable": false,
+  "required_dims": []
+ },
+ {
+  "code": "9021",
+  "name": "طرف اسناد تضمینی نزد دیگران",
+  "parent": "902",
+  "type": "memo",
+  "nature": "credit",
+  "path": "9/90/902/9021",
+  "level": 3,
+  "postable": true,
+  "required_dims": []
+ },
+ {
+  "code": "9022",
+  "name": "طرف اسناد تضمینی دیگران نزد ما",
+  "parent": "902",
+  "type": "memo",
+  "nature": "credit",
+  "path": "9/90/902/9022",
+  "level": 3,
+  "postable": true,
+  "required_dims": []
+ }
 ]

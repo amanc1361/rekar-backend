@@ -297,7 +297,7 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		Code: req.Code, Name: req.Name, Description: req.Description,
 		DurationDays: req.DurationDays, PriceIRR: req.PriceIRR,
 		DiscountPercent: req.DiscountPercent, IsActive: req.IsActive,
-		Modules: req.Modules, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
+		Modules: req.Modules, Features: req.Features, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -328,7 +328,7 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name, Description: req.Description,
 		DurationDays: req.DurationDays, PriceIRR: req.PriceIRR,
 		DiscountPercent: req.DiscountPercent, IsActive: req.IsActive,
-		Modules: req.Modules, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
+		Modules: req.Modules, Features: req.Features, MaxUsers: req.MaxUsers, DisplayOrder: req.DisplayOrder,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -371,4 +371,239 @@ func (h *Handler) SetUserActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]bool{"is_active": req.IsActive})
+}
+
+// ── Module Features & Tenant Overrides (000059) ──────────────────
+
+// ListFeatures — کاتالوگ زیرمجموعه‌های ماژول‌ها
+func (h *Handler) ListFeatures(w http.ResponseWriter, r *http.Request) {
+	feats, err := h.catalog.ListFeatures(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, feats)
+}
+
+// GetTenantEntitlements — وضعیت نهایی ماژول‌ها/زیرمجموعه‌ها برای یک شرکت (نمای ادمین)
+func (h *Handler) GetTenantEntitlements(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه شرکت نامعتبر", 400))
+		return
+	}
+	eff, err := h.catalog.EffectiveModules(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, eff)
+}
+
+// ListTenantOverrides — override های خام یک شرکت
+func (h *Handler) ListTenantOverrides(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه شرکت نامعتبر", 400))
+		return
+	}
+	ovs, err := h.catalog.ListTenantOverrides(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, ovs)
+}
+
+type setOverrideReq struct {
+	ModuleCode  string `json:"module_code"`
+	FeatureCode string `json:"feature_code"`
+	IsEnabled   bool   `json:"is_enabled"`
+	Note        string `json:"note"`
+}
+
+// SetTenantOverride — روشن/خاموش کردن ماژول یا زیرمجموعه برای یک شرکت
+func (h *Handler) SetTenantOverride(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه شرکت نامعتبر", 400))
+		return
+	}
+	var req setOverrideReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.SetOverride(r.Context(), &domain.TenantModuleOverride{
+		TenantID:    tenantID,
+		ModuleCode:  req.ModuleCode,
+		FeatureCode: req.FeatureCode,
+		IsEnabled:   req.IsEnabled,
+		Note:        req.Note,
+	}); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true})
+}
+
+// DeleteTenantOverride — حذف override (بازگشت به رفتار پلن)
+func (h *Handler) DeleteTenantOverride(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه شرکت نامعتبر", 400))
+		return
+	}
+	moduleCode := r.URL.Query().Get("module_code")
+	featureCode := r.URL.Query().Get("feature_code")
+	if moduleCode == "" {
+		response.Error(w, apperror.New("INVALID_MODULE", "کد ماژول الزامی است", 400))
+		return
+	}
+	if err := h.catalog.ClearOverride(r.Context(), tenantID, moduleCode, featureCode); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true})
+}
+
+// ListTenants — GET /platform-admin/tenants
+func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	perPage, _ := strconv.Atoi(q.Get("per_page"))
+	tenants, total, err := h.uc.ListTenants(r.Context(), q.Get("search"), page, perPage)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"data": tenants, "total": total})
+}
+
+// GetTenantDetail — GET /platform-admin/tenants/{tenantId}/detail
+func (h *Handler) GetTenantDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	detail, err := h.uc.GetTenantDetail(r.Context(), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, detail)
+}
+
+// SetTenantActive — PUT /platform-admin/tenants/{tenantId}/active
+func (h *Handler) SetTenantActive(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	var req struct {
+		IsActive bool `json:"is_active"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
+	}
+	if err := h.uc.SetTenantActive(r.Context(), id, req.IsActive); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"is_active": req.IsActive})
+}
+
+// ManualSubscription — POST /platform-admin/tenants/{tenantId}/subscription
+// فعال‌سازی/تمدید/تغییر پلن دستی (مثلاً وقتی مشتری تلفنی پرداخت کرده)
+func (h *Handler) ManualSubscription(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	var req struct {
+		PlanID       string `json:"plan_id"`
+		DurationDays int    `json:"duration_days"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
+	}
+	planID, err := uuid.Parse(req.PlanID)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_PLAN", "شناسه پلن نامعتبر", 400))
+		return
+	}
+	if err := h.uc.ManualSubscription(r.Context(), tenantID, planID, req.DurationDays); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true})
+}
+
+// CancelSubscription — POST /platform-admin/tenants/{tenantId}/subscription/cancel
+func (h *Handler) CancelSubscription(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := h.uc.CancelSubscription(r.Context(), tenantID, req.Reason); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true})
+}
+
+// ─── کنترل سراسری ماژول‌ها (برای همه‌ی شرکت‌ها) ────────────────────
+
+type setActiveReq struct {
+	IsActive bool `json:"is_active"`
+}
+
+// SetModuleActive — PUT /platform-admin/modules/{code}/active
+// ماژول را برای همه‌ی شرکت‌های ثبت‌شده فعال یا غیرفعال می‌کند.
+func (h *Handler) SetModuleActive(w http.ResponseWriter, r *http.Request) {
+	code := chi.URLParam(r, "code")
+	if code == "" {
+		response.Error(w, apperror.New("INVALID_CODE", "کد ماژول نامعتبر", 400))
+		return
+	}
+	var req setActiveReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.SetModuleActive(r.Context(), code, req.IsActive); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true, "is_active": req.IsActive})
+}
+
+// SetFeatureActive — PUT /platform-admin/features/{id}/active
+// زیرمجموعه را برای همه‌ی شرکت‌های ثبت‌شده فعال یا غیرفعال می‌کند.
+func (h *Handler) SetFeatureActive(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه زیرمجموعه نامعتبر", 400))
+		return
+	}
+	var req setActiveReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.SetFeatureActive(r.Context(), id, req.IsActive); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"ok": true, "is_active": req.IsActive})
 }

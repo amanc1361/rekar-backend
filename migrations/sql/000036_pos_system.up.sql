@@ -244,13 +244,10 @@ COMMENT ON VIEW v_pos_daily_summary IS
 -- ──────────────────────────────────────────────────────────────────
 -- ۸) permissions
 -- ──────────────────────────────────────────────────────────────────
+-- ابتدا module POS را اضافه کن (اگر نیست)
 INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
-  ('POS', 'دستگاه‌های POS', 'مدیریت دستگاه‌های کارتخوان، تراکنش‌ها و تسویه‌ها', 12, TRUE)
-ON CONFLICT (code) DO UPDATE SET
-  name = EXCLUDED.name,
-  description = EXCLUDED.description,
-  sort_order = EXCLUDED.sort_order,
-  is_active = EXCLUDED.is_active;
+  ('POS', 'POS و کارت‌خوان', 'دستگاه‌های POS، تراکنش‌ها و تسویه', 90, TRUE)
+ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO permissions (code, module_code, resource, action, description) VALUES
   ('acc:pos:read',           'POS', 'pos', 'read',     'مشاهده POS'),

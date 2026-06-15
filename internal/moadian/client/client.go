@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	mcrypto "github.com/saas-accounting/backend/internal/moadian/crypto"
 	"github.com/saas-accounting/backend/internal/moadian/domain"
 )
 
@@ -139,11 +140,28 @@ func (c *Client) SubmitInvoice(
 	ctx context.Context, cfg *domain.Config, token string,
 	packet *domain.InvoicePacket,
 ) (*SubmitResponse, []byte, []byte, error) {
+	// در محیط production و در صورت پیکربندی کلیدها، پکت رمز و امضا می‌شود.
+	var dataField any = packet
+	if cfg.Environment == domain.EnvProduction &&
+		cfg.OrgPublicKeyPEM != "" && cfg.PrivateKeyPEM != "" {
+		plaintext, err := json.Marshal(packet)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		envelope, err := mcrypto.EncryptInvoice(
+			plaintext, cfg.OrgPublicKeyPEM, cfg.PrivateKeyPEM, cfg.OrgKeyID,
+		)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("رمزنگاری صورتحساب: %w", err)
+		}
+		dataField = envelope
+	}
+
 	envelope := map[string]any{
 		"uid":        GenerateINO(cfg.MemoryID),
 		"timestamp":  time.Now().UnixMilli(),
 		"packetType": "INVOICE.V01",
-		"data":       packet,
+		"data":       dataField,
 	}
 	reqBytes, err := json.Marshal(envelope)
 	if err != nil {

@@ -46,6 +46,86 @@ type BOMItem struct {
 	// برای نمایش
 	ComponentCode string
 	ComponentName string
+	ComponentType string // نوع کالا (goods/raw_material/semi_finished/...)
+}
+
+// ── BOM چندسطحی (explosion) ──────────────────────────────────────
+
+// ExplodedNode — یک گره در درخت explode شده‌ی BOM
+type ExplodedNode struct {
+	ProductID      uuid.UUID       `json:"product_id"`
+	ProductCode    string          `json:"product_code"`
+	ProductName    string          `json:"product_name"`
+	ProductType    string          `json:"product_type"`
+	Quantity       decimal.Decimal `json:"quantity"`        // مقدار موردنیاز در این سطح (با احتساب ضرایب بالادست)
+	Unit           string          `json:"unit"`
+	WastagePercent decimal.Decimal `json:"wastage_percent"`
+	Level          int             `json:"level"`           // عمق در درخت (۰ = ریشه)
+	IsManufactured bool            `json:"is_manufactured"` // آیا خودش BOM دارد (نیمه‌ساخته)
+	BOMID          *uuid.UUID      `json:"bom_id,omitempty"`
+	Children       []*ExplodedNode `json:"children,omitempty"`
+}
+
+// FlatRequirement — یک ردیف از فهرست تجمیعی مواد خام موردنیاز
+type FlatRequirement struct {
+	ProductID     uuid.UUID       `json:"product_id"`
+	ProductCode   string          `json:"product_code"`
+	ProductName   string          `json:"product_name"`
+	ProductType   string          `json:"product_type"`
+	TotalQuantity decimal.Decimal `json:"total_quantity"` // مجموع موردنیاز در کل درخت
+	Unit          string          `json:"unit"`
+}
+
+// ExplodedBOM — نتیجه‌ی کامل explode یک BOM
+type ExplodedBOM struct {
+	BOMID          uuid.UUID          `json:"bom_id"`
+	ProductID      uuid.UUID          `json:"product_id"`
+	ProductName    string             `json:"product_name"`
+	OutputQuantity decimal.Decimal    `json:"output_quantity"`
+	MaxDepth       int                `json:"max_depth"`
+	Tree           []*ExplodedNode    `json:"tree"`          // درخت چندسطحی
+	RawMaterials   []*FlatRequirement `json:"raw_materials"` // فهرست تجمیعی برگ‌ها (مواد خام)
+}
+
+// ── تحلیل انحراف (planned vs actual) ──────────────────────────────
+
+// MaterialVarianceRow — انحراف یک ماده‌ی مصرفی
+type MaterialVarianceRow struct {
+	ProductID     uuid.UUID       `json:"product_id"`
+	ProductCode   string          `json:"product_code"`
+	ProductName   string          `json:"product_name"`
+	Unit          string          `json:"unit"`
+	StandardQty   decimal.Decimal `json:"standard_qty"`   // مقدار استاندارد (BOM × تعداد برنامه)
+	ActualQty     decimal.Decimal `json:"actual_qty"`     // مقدار واقعی مصرف‌شده
+	QtyVariance   decimal.Decimal `json:"qty_variance"`   // واقعی − استاندارد (مثبت = مصرف بیشتر)
+	StandardCost  decimal.Decimal `json:"standard_cost"`  // بهای استاندارد (مقدار استاندارد × نرخ واقعی)
+	ActualCost    decimal.Decimal `json:"actual_cost"`    // بهای واقعی مصرف
+	CostVariance  decimal.Decimal `json:"cost_variance"`  // واقعی − استاندارد
+}
+
+// ProductionVariance — تحلیل کامل انحراف یک سفارش تولید
+type ProductionVariance struct {
+	OrderID       uuid.UUID `json:"order_id"`
+	OrderNo       string    `json:"order_no"`
+	ProductName   string    `json:"product_name"`
+	Status        string    `json:"status"`
+
+	// انحراف مقدار تولید
+	PlannedQuantity  decimal.Decimal `json:"planned_quantity"`
+	ProducedQuantity decimal.Decimal `json:"produced_quantity"`
+	WastedQuantity   decimal.Decimal `json:"wasted_quantity"`
+	QuantityVariance decimal.Decimal `json:"quantity_variance"` // تولیدشده − برنامه‌ریزی‌شده
+
+	// انحراف مواد (به تفکیک ماده)
+	Materials []*MaterialVarianceRow `json:"materials"`
+
+	// جمع‌بندی هزینه
+	StandardMaterialCost decimal.Decimal `json:"standard_material_cost"` // مجموع بهای استاندارد مواد
+	ActualMaterialCost   decimal.Decimal `json:"actual_material_cost"`   // مجموع بهای واقعی مواد
+	MaterialCostVariance decimal.Decimal `json:"material_cost_variance"`
+	OverheadCost         decimal.Decimal `json:"overhead_cost"`
+	LaborCost            decimal.Decimal `json:"labor_cost"`
+	TotalActualCost      decimal.Decimal `json:"total_actual_cost"`
 }
 
 // ── Production Order ──────────────────────────────────────────────
@@ -58,6 +138,57 @@ const (
 	OrderStatusCompleted  ProductionOrderStatus = "completed"
 	OrderStatusCancelled  ProductionOrderStatus = "cancelled"
 )
+
+// ── روش‌های بهای تمام‌شده ──────────────────────────────────────────
+
+type CostAllocMethod string
+
+const (
+	// AllocByQuantity — تخصیص بر اساس نسبت تعداد تولیدشده به برنامه‌ریزی‌شده
+	AllocByQuantity CostAllocMethod = "by_quantity"
+	// AllocByActualMaterials — تخصیص بر اساس مواد واقعی مصرف‌شده + سربار + دستمزد
+	AllocByActualMaterials CostAllocMethod = "by_actual_materials"
+)
+
+type ScrapCostMethod string
+
+const (
+	// ScrapAbsorb — هزینه‌ی ضایعات روی محصول سالم سرشکن می‌شود
+	ScrapAbsorb ScrapCostMethod = "absorb"
+	// ScrapSeparate — هزینه‌ی ضایعات به حساب ضایعات منتقل می‌شود
+	ScrapSeparate ScrapCostMethod = "separate"
+)
+
+type ProdCostType string
+
+const (
+	CostTypeOverhead ProdCostType = "overhead"
+	CostTypeLabor    ProdCostType = "labor"
+)
+
+// ProductionOrderCost — ردیف هزینه‌ی اضافی (سربار یا دستمزد) روی سفارش
+type ProductionOrderCost struct {
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	ProductionOrderID uuid.UUID
+	CostType          ProdCostType
+	Description       string
+	Amount            decimal.Decimal
+	SourceAccountID   *uuid.UUID
+	CreatedAt         time.Time
+}
+
+// ManufacturingSettings — نرخ‌های پیش‌فرض و حساب‌های تولید
+type ManufacturingSettings struct {
+	TenantID               uuid.UUID
+	DefaultOverheadPercent decimal.Decimal // درصدی از هزینه‌ی مواد
+	DefaultLaborPerUnit    decimal.Decimal // مبلغ ثابت به ازای هر واحد
+	OverheadAccountID      *uuid.UUID
+	LaborAccountID         *uuid.UUID
+	AutoApplyDefaults      bool
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
 
 type ProductionOrder struct {
 	ID                     uuid.UUID
@@ -77,6 +208,11 @@ type ProductionOrder struct {
 	ActualStartDate        *time.Time
 	ActualEndDate          *time.Time
 	TotalMaterialCost      decimal.Decimal
+	OverheadCost           decimal.Decimal
+	LaborCost              decimal.Decimal
+	TotalCost              decimal.Decimal
+	CostAllocMethod        CostAllocMethod
+	ScrapMethod            ScrapCostMethod
 	UnitCost               decimal.Decimal
 	Notes                  string
 	CreatedAt              time.Time
@@ -221,6 +357,8 @@ type CreateProductionOrderInput struct {
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
 	FiscalYearID           *uuid.UUID
+	CostAllocMethod        CostAllocMethod
+	ScrapMethod            ScrapCostMethod
 	Notes                  string
 }
 
@@ -230,7 +368,18 @@ type UpdateProductionOrderInput struct {
 	DestinationWarehouseID *uuid.UUID
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
+	CostAllocMethod        CostAllocMethod
+	ScrapMethod            ScrapCostMethod
 	Notes                  string
+}
+
+// AddProductionCostInput — افزودن ردیف هزینه‌ی سربار/دستمزد به سفارش
+type AddProductionCostInput struct {
+	ProductionOrderID uuid.UUID
+	CostType          ProdCostType
+	Description       string
+	Amount            decimal.Decimal
+	SourceAccountID   *uuid.UUID
 }
 
 // ListFilters
@@ -262,4 +411,67 @@ type ProductionReceiptListFilter struct {
 	Search  string
 	Page    int
 	PerPage int
+}
+
+// ─── تحلیل کفایت مواد (Material Availability) ──────────────────────
+
+// MaterialAvailabilityRow — وضعیت یک ماده‌ی خام در برابر موجودی انبار
+type MaterialAvailabilityRow struct {
+	ProductID     uuid.UUID       `json:"product_id"`
+	ProductCode   string          `json:"product_code"`
+	ProductName   string          `json:"product_name"`
+	Unit          string          `json:"unit"`
+	Required      decimal.Decimal `json:"required"`      // مقدار موردنیاز برای کل سفارش
+	Available     decimal.Decimal `json:"available"`     // موجودی فعلی انبار
+	Shortage      decimal.Decimal `json:"shortage"`      // کمبود (اگر موجودی < نیاز)
+	Sufficient    bool            `json:"sufficient"`    // آیا موجودی کافی است؟
+}
+
+// MaterialAvailability — نتیجه‌ی کامل تحلیل کفایت مواد برای یک BOM + مقدار
+type MaterialAvailability struct {
+	BOMID            uuid.UUID                  `json:"bom_id"`
+	ProductID        uuid.UUID                  `json:"product_id"`
+	ProductName      string                     `json:"product_name"`
+	TargetQuantity   decimal.Decimal            `json:"target_quantity"`   // مقدار درخواستی برای تولید
+	CanProduce       decimal.Decimal            `json:"can_produce"`       // حداکثر مقداری که با موجودی فعلی قابل تولید است
+	AllSufficient    bool                       `json:"all_sufficient"`    // آیا همه‌ی مواد کافی است؟
+	Rows             []*MaterialAvailabilityRow `json:"rows"`
+	WarehouseID      *uuid.UUID                 `json:"warehouse_id"`      // انبار مبدأ (در صورت تعیین)
+}
+
+// ─── داشبورد تولید ─────────────────────────────────────────────────
+
+// ProductionDashboard — نمای کلی وضعیت تولید
+type ProductionDashboard struct {
+	// شمارش سفارش به تفکیک وضعیت
+	DraftOrders      int64 `json:"draft_orders"`
+	InProgressOrders int64 `json:"in_progress_orders"`
+	CompletedOrders  int64 `json:"completed_orders"`
+	CancelledOrders  int64 `json:"cancelled_orders"`
+	TotalOrders      int64 `json:"total_orders"`
+
+	// این ماه
+	CompletedThisMonth int64           `json:"completed_this_month"`
+	ProducedThisMonth  decimal.Decimal `json:"produced_this_month"`
+	WastedThisMonth    decimal.Decimal `json:"wasted_this_month"`
+	CostThisMonth      decimal.Decimal `json:"cost_this_month"`
+
+	// کلی
+	TotalBOMs        int64           `json:"total_boms"`
+	TotalProduced    decimal.Decimal `json:"total_produced"`
+	TotalCost        decimal.Decimal `json:"total_cost"`
+
+	// سفارش‌های در حال انجام (برای نمایش سریع)
+	ActiveOrders []*DashboardOrderRow `json:"active_orders"`
+}
+
+// DashboardOrderRow — یک سفارش در حال انجام برای نمایش در داشبورد
+type DashboardOrderRow struct {
+	ID               uuid.UUID       `json:"id"`
+	OrderNo          string          `json:"order_no"`
+	ProductName      string          `json:"product_name"`
+	PlannedQuantity  decimal.Decimal `json:"planned_quantity"`
+	ProducedQuantity decimal.Decimal `json:"produced_quantity"`
+	Status           string          `json:"status"`
+	PlannedEndDate   *time.Time      `json:"planned_end_date"`
 }

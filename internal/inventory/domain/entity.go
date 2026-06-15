@@ -53,6 +53,7 @@ type Product struct {
 	BaseUnit           string
 	ValuationMethod    ValuationMethod
 	TrackStock         bool
+	TrackingMode       TrackingMode
 	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
@@ -240,6 +241,82 @@ type ValuationLayer struct {
 	CreatedAt         time.Time
 }
 
+// ── Tracking mode ────────────────────────────────────────────────
+
+type TrackingMode string
+
+const (
+	TrackingNone   TrackingMode = "none"
+	TrackingBatch  TrackingMode = "batch"
+	TrackingSerial TrackingMode = "serial"
+)
+
+// ── Batch (بچ/سری ساخت با تاریخ انقضا) ────────────────────────────
+
+type Batch struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	ProductID       uuid.UUID
+	WarehouseID     uuid.UUID
+	BatchNumber     string
+	ManufactureDate *time.Time
+	ExpiryDate      *time.Time
+	Quantity        decimal.Decimal
+	UnitCost        decimal.Decimal
+	IsActive        bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type CreateBatchInput struct {
+	TenantID        uuid.UUID
+	ProductID       uuid.UUID
+	WarehouseID     uuid.UUID
+	BatchNumber     string
+	ManufactureDate *time.Time
+	ExpiryDate      *time.Time
+	Quantity        decimal.Decimal
+	UnitCost        decimal.Decimal
+}
+
+// ── Serial (شماره سریال یکتا) ─────────────────────────────────────
+
+type SerialStatus string
+
+const (
+	SerialInStock   SerialStatus = "in_stock"
+	SerialSold      SerialStatus = "sold"
+	SerialReturned  SerialStatus = "returned"
+	SerialDefective SerialStatus = "defective"
+	SerialReserved  SerialStatus = "reserved"
+)
+
+type Serial struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	ProductID    uuid.UUID
+	WarehouseID  *uuid.UUID
+	SerialNumber string
+	Status       SerialStatus
+	BatchID      *uuid.UUID
+	UnitCost     decimal.Decimal
+	ReceivedAt   time.Time
+	SoldAt       *time.Time
+	Note         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type CreateSerialInput struct {
+	TenantID     uuid.UUID
+	ProductID    uuid.UUID
+	WarehouseID  *uuid.UUID
+	SerialNumber string
+	BatchID      *uuid.UUID
+	UnitCost     decimal.Decimal
+	Note         string
+}
+
 // ── Input types ──────────────────────────────────────────────────
 
 type CreateCategoryInput struct {
@@ -259,6 +336,7 @@ type CreateProductInput struct {
 	BaseUnit           string
 	ValuationMethod    ValuationMethod
 	TrackStock         bool
+	TrackingMode       TrackingMode
 	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
@@ -275,6 +353,7 @@ type UpdateProductInput struct {
 	Name               string
 	Description        string
 	BaseUnit           string
+	TrackingMode       TrackingMode
 	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
@@ -361,3 +440,67 @@ type UpdateInventorySettingsInput struct {
 
 // String — implements Stringer for InvDocType
 func (t InvDocType) String() string { return string(t) }
+
+// ── Stock Count (انبارگردانی) ─────────────────────────────────────
+
+type StockCountStatus string
+
+const (
+	CountDraft     StockCountStatus = "draft"
+	CountCounting  StockCountStatus = "counting"
+	CountCompleted StockCountStatus = "completed"
+	CountCancelled StockCountStatus = "cancelled"
+)
+
+type StockCount struct {
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	WarehouseID        uuid.UUID
+	CountNumber        string
+	CountDate          time.Time
+	Status             StockCountStatus
+	Description        string
+	AdjustmentInDocID  *uuid.UUID
+	AdjustmentOutDocID *uuid.UUID
+	CreatedBy          *uuid.UUID
+	CompletedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Lines              []*StockCountLine // اختیاری — هنگام GetByID پر می‌شود
+}
+
+type StockCountLine struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	CountID          uuid.UUID
+	ProductID        uuid.UUID
+	ProductName      string // join — فقط برای خروجی
+	ProductCode      string // join — فقط برای خروجی
+	SystemQuantity   decimal.Decimal
+	CountedQuantity  *decimal.Decimal
+	UnitCost         decimal.Decimal
+	Note             string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// Variance — اختلاف موجودی شمارش‌شده با سیستم (مثبت = اضافی، منفی = کسری)
+func (l *StockCountLine) Variance() decimal.Decimal {
+	if l.CountedQuantity == nil {
+		return decimal.Zero
+	}
+	return l.CountedQuantity.Sub(l.SystemQuantity)
+}
+
+type CreateStockCountInput struct {
+	TenantID    uuid.UUID
+	WarehouseID uuid.UUID
+	Description string
+	CreatedBy   *uuid.UUID
+}
+
+type CountLineInput struct {
+	ProductID       uuid.UUID
+	CountedQuantity decimal.Decimal
+	Note            string
+}

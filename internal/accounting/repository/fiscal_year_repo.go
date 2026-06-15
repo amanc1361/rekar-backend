@@ -74,7 +74,7 @@ func (r *fiscalYearRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*
 	fy, err := scanFY(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -147,7 +147,7 @@ func (r *fiscalYearRepo) Update(
 	fy, err := scanFY(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -162,7 +162,7 @@ func (r *fiscalYearRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) err
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 404)
+		return apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
 	}
 	return nil
 }

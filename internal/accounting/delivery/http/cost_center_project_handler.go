@@ -225,23 +225,23 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	dimTypeID, err := uuid.Parse(q.Get("dimension_type_id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIM", "invalid dimension_type_id", 400))
+		response.Error(w, apperror.New("INVALID_DIM", "شناسه‌ی نوع تفصیلی نامعتبر است", 400))
 		return
 	}
 
 	from, err := time.Parse("2006-01-02", q.Get("from_date"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	to, err := time.Parse("2006-01-02", q.Get("to_date"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 

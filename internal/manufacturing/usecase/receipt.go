@@ -16,12 +16,20 @@ type ProductionReceiptUseCase struct {
 	receipts domain.ProductionReceiptRepository
 	orders   domain.ProductionOrderRepository
 	issues   domain.MaterialIssueRepository
+	costs    ProductionCostReader
 	posting  ReceiptPostingEngine
+}
+
+// ProductionCostReader — خواندن ردیف‌های سربار/دستمزد سفارش
+type ProductionCostReader interface {
+	ListByOrder(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.ProductionOrderCost, error)
+	SumByType(ctx context.Context, tenantID, orderID uuid.UUID) (overhead, labor decimal.Decimal, err error)
 }
 
 // ReceiptPostingEngine — interface
 type ReceiptPostingEngine interface {
 	PostProductionReceipt(ctx context.Context, r *domain.ProductionReceipt, userID uuid.UUID) (*uuid.UUID, error)
+	ApplyOverheadLabor(ctx context.Context, tenantID uuid.UUID, orderNo string, entryDate time.Time, sourceRef *uuid.UUID, costs []*domain.ProductionOrderCost, userID uuid.UUID) (*uuid.UUID, error)
 }
 
 func NewProductionReceiptUseCase(
@@ -30,6 +38,12 @@ func NewProductionReceiptUseCase(
 	issues domain.MaterialIssueRepository,
 ) *ProductionReceiptUseCase {
 	return &ProductionReceiptUseCase{receipts: receipts, orders: orders, issues: issues}
+}
+
+// WithCosts — تزریق خواننده‌ی هزینه‌های سربار/دستمزد
+func (uc *ProductionReceiptUseCase) WithCosts(costs ProductionCostReader) *ProductionReceiptUseCase {
+	uc.costs = costs
+	return uc
 }
 
 func (uc *ProductionReceiptUseCase) WithPosting(engine ReceiptPostingEngine) *ProductionReceiptUseCase {
@@ -80,32 +94,76 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 		in.ReceiptDate = time.Now()
 	}
 
-	// محاسبه‌ی unit cost: مجموع هزینه‌ی حواله‌های posted تقسیم بر تعداد تولیدشده
-	// نکته: در Session C با cost rollup دقیق جایگزین می‌شود. الان تخمینی است.
+	// ── بهای تمام‌شده‌ی واقعی: مواد + سربار + دستمزد ──────────────────
 	postedIssues, err := uc.issues.ListByOrder(ctx, tenantID, order.ID)
 	if err != nil {
 		return nil, err
 	}
-	totalIssueCost := decimal.Zero
+	totalMaterialCost := decimal.Zero
 	for _, mi := range postedIssues {
 		if mi.Status == domain.IssueStatusPosted {
-			totalIssueCost = totalIssueCost.Add(mi.TotalCost)
+			totalMaterialCost = totalMaterialCost.Add(mi.TotalCost)
 		}
 	}
 
-	// تخصیص نسبتی از هزینه‌ی کل به این رسید
-	// نسبت = quantity این رسید / (planned_qty یا مجموع تولید تا کنون + این)
-	allocBase := order.PlannedQuantity
-	if allocBase.IsZero() || allocBase.IsNegative() {
-		allocBase = in.Quantity
-	}
-	allocatedCost := decimal.Zero
-	unitCost := decimal.Zero
-	if !totalIssueCost.IsZero() && !allocBase.IsZero() {
-		allocatedCost = totalIssueCost.Mul(in.Quantity).Div(allocBase)
-		if !in.Quantity.IsZero() {
-			unitCost = allocatedCost.Div(in.Quantity).Round(4)
+	// سربار و دستمزد سفارش (مجموع ردیف‌های ثبت‌شده)
+	totalOverhead, totalLabor := decimal.Zero, decimal.Zero
+	if uc.costs != nil {
+		oh, lab, e := uc.costs.SumByType(ctx, tenantID, order.ID)
+		if e != nil {
+			return nil, e
 		}
+		totalOverhead, totalLabor = oh, lab
+	}
+
+	// هزینه‌ی کل تبدیل = مواد + سربار + دستمزد
+	totalConversionCost := totalMaterialCost.Add(totalOverhead).Add(totalLabor)
+
+	// مبنای تخصیص: تعداد واحدهای این رسید نسبت به کل واحدهایی که از این سفارش
+	// دریافت می‌شوند. برای جلوگیری از تخصیص بیش از ۱۰۰٪ وقتی تولید واقعی از
+	// برنامه‌ریزی بیشتر می‌شود، مبنا = بیشینه‌ی (برنامه‌ریزی، دریافت‌شده تاکنون + این رسید).
+	receiptUnits := in.Quantity.Add(in.WastedQuantity) // کل واحدهای این رسید
+
+	// مجموع واحدهای دریافت‌شده‌ی قبلی (رسیدهای posted)
+	priorReceipts, err := uc.receipts.ListByOrder(ctx, tenantID, order.ID)
+	if err != nil {
+		return nil, err
+	}
+	receivedSoFar := decimal.Zero
+	for _, pr := range priorReceipts {
+		if pr.Status == domain.ReceiptStatusPosted {
+			receivedSoFar = receivedSoFar.Add(pr.Quantity).Add(pr.WastedQuantity)
+		}
+	}
+
+	allocBase := order.PlannedQuantity
+	totalUnits := receivedSoFar.Add(receiptUnits)
+	if totalUnits.GreaterThan(allocBase) {
+		// تولید واقعی از برنامه بیشتر شده — مبنا را به واقعی تنظیم کن
+		allocBase = totalUnits
+	}
+	if allocBase.IsZero() || allocBase.IsNegative() {
+		allocBase = receiptUnits
+	}
+
+	allocatedTotal := decimal.Zero
+	if !totalConversionCost.IsZero() && !allocBase.IsZero() {
+		allocatedTotal = totalConversionCost.Mul(receiptUnits).Div(allocBase)
+	}
+
+	// تفکیک هزینه‌ی سالم و ضایعات
+	healthyCost := allocatedTotal
+	wastedCost := decimal.Zero
+	if order.ScrapMethod == domain.ScrapSeparate && receiptUnits.IsPositive() && in.WastedQuantity.IsPositive() {
+		// سهم ضایعات بر اساس نسبت تعداد ضایعات
+		wastedCost = allocatedTotal.Mul(in.WastedQuantity).Div(receiptUnits).Round(2)
+		healthyCost = allocatedTotal.Sub(wastedCost)
+	}
+	// در حالت absorb: کل allocatedTotal روی محصول سالم می‌نشیند (healthyCost = allocatedTotal)
+
+	unitCost := decimal.Zero
+	if in.Quantity.IsPositive() {
+		unitCost = healthyCost.Div(in.Quantity).Round(4)
 	}
 
 	rec := &domain.ProductionReceipt{
@@ -117,7 +175,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 		Quantity:          in.Quantity,
 		WastedQuantity:    in.WastedQuantity,
 		UnitCost:          unitCost,
-		TotalCost:         allocatedCost.Round(2),
+		TotalCost:         healthyCost.Round(2),
 		Status:            domain.ReceiptStatusDraft,
 		Notes:             in.Notes,
 	}
@@ -157,6 +215,38 @@ func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID u
 	// صدور سند حسابداری (اگر engine ست شده باشد)
 	var journalEntryID *uuid.UUID
 	if uc.posting != nil {
+		// اگر این اولین رسیدِ posted این سفارش است، سربار/دستمزد را یک‌بار به WIP جذب کن
+		if uc.costs != nil {
+			existing, e := uc.receipts.ListByOrder(ctx, tenantID, rec.ProductionOrderID)
+			if e != nil {
+				return e
+			}
+			alreadyPosted := false
+			for _, r := range existing {
+				if r.ID != rec.ID && r.Status == domain.ReceiptStatusPosted {
+					alreadyPosted = true
+					break
+				}
+			}
+			if !alreadyPosted {
+				costRows, e := uc.costs.ListByOrder(ctx, tenantID, rec.ProductionOrderID)
+				if e != nil {
+					return e
+				}
+				if len(costRows) > 0 {
+					order, e := uc.orders.GetByID(ctx, tenantID, rec.ProductionOrderID)
+					if e != nil {
+						return e
+					}
+					if _, e := uc.posting.ApplyOverheadLabor(
+						ctx, tenantID, order.OrderNo, rec.ReceiptDate, &rec.ProductionOrderID, costRows, userID,
+					); e != nil {
+						return e
+					}
+				}
+			}
+		}
+
 		jeID, err := uc.posting.PostProductionReceipt(ctx, rec, userID)
 		if err != nil {
 			return err
@@ -187,8 +277,24 @@ func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID u
 	if !totalProduced.IsZero() {
 		unitCost = totalCost.Div(totalProduced).Round(4)
 	}
+
+	// ابتدا پیشرفت (تعداد تولید/ضایعات) را به‌روز کن
 	_ = uc.orders.UpdateProgress(ctx, tenantID, rec.ProductionOrderID,
 		totalProduced.String(), totalWasted.String(), totalCost.String(), unitCost.String())
+
+	// سپس تفکیک دقیق بهای تمام‌شده را بنویس (مواد جدا از سربار/دستمزد).
+	// این بعد از UpdateProgress اجرا می‌شود تا total_material_cost درست بماند.
+	if ext, ok := uc.orders.(interface {
+		UpdateCosting(ctx context.Context, tenantID, id uuid.UUID, materialCost, overheadCost, laborCost, totalCost, unitCost string) error
+	}); ok && uc.costs != nil {
+		oh, lab, _ := uc.costs.SumByType(ctx, tenantID, rec.ProductionOrderID)
+		materialPortion := totalCost.Sub(oh).Sub(lab)
+		if materialPortion.IsNegative() {
+			materialPortion = decimal.Zero
+		}
+		_ = ext.UpdateCosting(ctx, tenantID, rec.ProductionOrderID,
+			materialPortion.String(), oh.String(), lab.String(), totalCost.String(), unitCost.String())
+	}
 
 	return nil
 }

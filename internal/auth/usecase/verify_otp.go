@@ -54,7 +54,7 @@ func (uc *VerifyOTPUseCase) Execute(ctx context.Context, in VerifyOTPInput) (*Ve
 	}
 	if record == nil {
 		return nil, apperror.New("OTP_NOT_FOUND",
-			"no active verification code — please request a new one", 400)
+			"کد تأیید فعال موجود نیست — کد جدید درخواست کنید", 400)
 	}
 
 	// مقایسه constant-time
@@ -64,7 +64,7 @@ func (uc *VerifyOTPUseCase) Execute(ctx context.Context, in VerifyOTPInput) (*Ve
 		if incErr != nil {
 			return nil, incErr
 		}
-		return nil, apperror.New("OTP_INVALID", "invalid verification code", 400)
+		return nil, apperror.New("OTP_INVALID", "کد تأیید نامعتبر است", 400)
 	}
 
 	// کد درست بود — حذف OTP

@@ -24,6 +24,10 @@ type Handler struct {
 	issue   *usecase.MaterialIssueUseCase
 	receipt *usecase.ProductionReceiptUseCase
 	reports *usecase.ReportsUseCase
+	costing *usecase.CostingUseCase // اختیاری — بهای تمام‌شده
+	explode *usecase.ExplodeUseCase // اختیاری — BOM چندسطحی
+	variance *usecase.VarianceUseCase // اختیاری — تحلیل انحراف
+	availability *usecase.AvailabilityUseCase // اختیاری — تحلیل کفایت مواد
 }
 
 func NewHandler(
@@ -34,6 +38,26 @@ func NewHandler(
 	reports *usecase.ReportsUseCase,
 ) *Handler {
 	return &Handler{bom: bom, order: order, issue: issue, receipt: receipt, reports: reports}
+}
+
+// SetCostingUseCase — تزریق use case بهای تمام‌شده (سربار/دستمزد/تنظیمات)
+func (h *Handler) SetCostingUseCase(uc *usecase.CostingUseCase) {
+	h.costing = uc
+}
+
+// SetExplodeUseCase — تزریق use case باز کردن چندسطحی BOM
+func (h *Handler) SetExplodeUseCase(uc *usecase.ExplodeUseCase) {
+	h.explode = uc
+}
+
+// SetVarianceUseCase — تزریق use case تحلیل انحراف
+func (h *Handler) SetVarianceUseCase(uc *usecase.VarianceUseCase) {
+	h.variance = uc
+}
+
+// SetAvailabilityUseCase — تزریق use case تحلیل کفایت مواد
+func (h *Handler) SetAvailabilityUseCase(uc *usecase.AvailabilityUseCase) {
+	h.availability = uc
 }
 
 func tenantFromCtx(r *http.Request) (uuid.UUID, error) {
@@ -306,6 +330,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		PlannedStartDate:       req.PlannedStartDate,
 		PlannedEndDate:         req.PlannedEndDate,
 		FiscalYearID:           req.FiscalYearID,
+		CostAllocMethod:        domain.CostAllocMethod(req.CostAllocMethod),
+		ScrapMethod:            domain.ScrapCostMethod(req.ScrapMethod),
 		Notes:                  req.Notes,
 	})
 	if err != nil {
@@ -342,6 +368,8 @@ func (h *Handler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		DestinationWarehouseID: req.DestinationWarehouseID,
 		PlannedStartDate:       req.PlannedStartDate,
 		PlannedEndDate:         req.PlannedEndDate,
+		CostAllocMethod:        domain.CostAllocMethod(req.CostAllocMethod),
+		ScrapMethod:            domain.ScrapCostMethod(req.ScrapMethod),
 		Notes:                  req.Notes,
 	})
 	if err != nil {
@@ -839,4 +867,19 @@ func (h *Handler) ListReceipts(w http.ResponseWriter, r *http.Request) {
 		out = append(out, dto.ToReceiptResponse(it))
 	}
 	response.OK(w, map[string]any{"data": out, "total": total})
+}
+
+// Dashboard — GET /manufacturing/dashboard
+func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenantFromCtx(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	d, err := h.reports.Dashboard(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, d)
 }

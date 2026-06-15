@@ -349,6 +349,18 @@ type ReportRepository interface {
 	// OpeningBalance — مانده ابتدای دوره (مجموع تا قبل از from_date)
 	// از opening_balances + sum(period) قبل از from_date
 	OpeningBalance(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, beforeDate time.Time) (debit, credit decimal.Decimal, err error)
+
+	// AccountsMeta — اطلاعات همه‌ی حساب‌ها (برای تجمیع تراز در سطح کل/معین)
+	// نگاشت code → (name, account_type) برمی‌گرداند
+	AccountsMeta(ctx context.Context, tenantID uuid.UUID) (map[string]AccountMeta, error)
+}
+
+// AccountMeta — اطلاعات پایه‌ی یک حساب برای تجمیع گزارش‌ها
+type AccountMeta struct {
+	Code        string
+	Name        string
+	AccountType AccountType
+	Level       int
 }
 
 // DashboardRepository — کوئری‌های جمع‌بندی برای داشبورد مدیریتی

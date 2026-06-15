@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -21,6 +22,14 @@ type Handler struct {
 	subscriptions *usecase.SubscriptionUseCase
 	payments      *usecase.PaymentUseCase
 	config        *usecase.ConfigUseCase
+	// entitlementsFn — اختیاری: وضعیت نهایی ماژول‌های یک شرکت را برمی‌گرداند.
+	// با تابع تزریق می‌شود تا coupling مستقیم به ماژول platformadmin نباشد.
+	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
+}
+
+// SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
+func (h *Handler) SetEntitlementsProvider(fn func(ctx context.Context, tenantID uuid.UUID) (any, error)) {
+	h.entitlementsFn = fn
 }
 
 func NewHandler(
@@ -322,4 +331,20 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _ := h.config.Get(r.Context())
 	response.OK(w, dto.ZarinpalConfigToResponse(updated))
+}
+
+// GetMyEntitlements — وضعیت نهایی ماژول‌ها/زیرمجموعه‌های همین شرکت (برای فرانت‌اند).
+// فرانت‌اند با این اطلاعات فقط ماژول‌های روشن را نمایش می‌دهد.
+func (h *Handler) GetMyEntitlements(w http.ResponseWriter, r *http.Request) {
+	if h.entitlementsFn == nil {
+		response.Error(w, apperror.New("NOT_AVAILABLE", "سرویس در دسترس نیست", 503))
+		return
+	}
+	tenantID := contextkey.TenantID(r.Context())
+	eff, err := h.entitlementsFn(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, eff)
 }

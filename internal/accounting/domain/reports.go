@@ -16,6 +16,9 @@ type ReportFilter struct {
 	ToDate       *time.Time // اختیاری
 	// شامل draft و temp شدن یا فقط final ها
 	IncludeNonFinal bool
+	// سطح تجمیع تراز: ۰=تفصیلی (همه‌ی حساب‌های قابل‌ثبت، پیش‌فرض)،
+	// ۱=کل، ۲=معین، ۳=تفصیلی. اگر >۰ باشد، مبالغ تا آن سطح تجمیع می‌شوند.
+	Level int
 }
 
 // ── Account Browse — مرور حساب‌ها ─────────────────────────────────
@@ -139,6 +142,8 @@ type TrialBalanceRow struct {
 	AccountCode   string
 	AccountName   string
 	AccountType   AccountType
+	AccountPath   string // مسیر سلسله‌مراتبی (materialized path) مثل 1/10/101/1011
+	AccountLevel  int    // سطح حساب (۰=گروه، ۱=کل، ۲=معین، ۳=تفصیلی)
 	OpeningDebit  decimal.Decimal
 	OpeningCredit decimal.Decimal
 	PeriodDebit   decimal.Decimal
@@ -192,6 +197,10 @@ type PnLItem struct {
 	Level       int
 	Amount      decimal.Decimal
 	Children    []*PnLItem
+	// مقایسه‌ای (در صورت فعال‌بودن مقایسه‌ی دوره‌به‌دوره)
+	CompareAmount   decimal.Decimal // مبلغ دوره‌ی مقایسه
+	Variance        decimal.Decimal // تفاوت = Amount - CompareAmount
+	VariancePercent decimal.Decimal // درصد تغییر نسبت به دوره‌ی مقایسه
 }
 
 // PnLReport
@@ -203,6 +212,13 @@ type PnLReport struct {
 	TotalRevenue decimal.Decimal
 	TotalExpense decimal.Decimal
 	NetIncome    decimal.Decimal // revenue - expense
+	// مقایسه‌ای (در صورت فعال‌بودن)
+	IsComparative       bool
+	CompareFromDate     time.Time
+	CompareToDate       time.Time
+	CompareTotalRevenue decimal.Decimal
+	CompareTotalExpense decimal.Decimal
+	CompareNetIncome    decimal.Decimal
 }
 
 // ════════════════════════════════════════════════════════════════════

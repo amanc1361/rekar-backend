@@ -59,6 +59,8 @@ func (uc *TransactionUseCase) Create(ctx context.Context, in *domain.CreateTreas
 		Amount:                in.Amount,
 		CurrencyCode:          in.CurrencyCode,
 		CounterpartyAccountID: in.CounterpartyAccountID,
+		CounterpartyDimensions: in.CounterpartyDimensions,
+		TreasuryLineDimensions: in.TreasuryLineDimensions,
 		Reference:             in.Reference,
 		Description:           in.Description,
 		ChequeID:              in.ChequeID,
@@ -68,6 +70,11 @@ func (uc *TransactionUseCase) Create(ctx context.Context, in *domain.CreateTreas
 	if err := uc.repo.Create(ctx, tx); err != nil {
 		return nil, err
 	}
+
+	// repo.Create با اسکن مجدد، فیلدهای فقط-حافظه‌ای (مثل ابعاد) را پاک می‌کند؛
+	// آن‌ها را برای posting بازمی‌گردانیم.
+	tx.CounterpartyDimensions = in.CounterpartyDimensions
+	tx.TreasuryLineDimensions = in.TreasuryLineDimensions
 
 	// Post journal entry
 	journalID, err := uc.posting.PostTransaction(ctx, tx, in.CreatedBy)

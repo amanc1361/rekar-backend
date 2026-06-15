@@ -138,12 +138,12 @@ func (h *Handler) ExpandTemplate(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(req.FiscalYearID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	entryDate, err := time.Parse("2006-01-02", req.EntryDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid entry_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند نامعتبر است", 400))
 		return
 	}
 

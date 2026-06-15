@@ -37,12 +37,12 @@ func (h *Handler) CopyJournal(w http.ResponseWriter, r *http.Request) {
 
 	targetFY, err := uuid.Parse(req.TargetFiscalYearID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid target_fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی مقصد نامعتبر است", 400))
 		return
 	}
 	newDate, err := time.Parse("2006-01-02", req.NewEntryDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid new_entry_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند جدید نامعتبر است", 400))
 		return
 	}
 
@@ -84,7 +84,7 @@ func (h *Handler) ReverseJournal(w http.ResponseWriter, r *http.Request) {
 
 	revDate, err := time.Parse("2006-01-02", req.ReversalDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid reversal_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند برگشتی نامعتبر است", 400))
 		return
 	}
 

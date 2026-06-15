@@ -22,7 +22,7 @@ func parseReportFilter(r *http.Request, tenantID uuid.UUID) (domain.ReportFilter
 	fyStr := q.Get("fiscal_year_id")
 	fyID, err := uuid.Parse(fyStr)
 	if err != nil {
-		return domain.ReportFilter{}, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400)
+		return domain.ReportFilter{}, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400)
 	}
 
 	filter := domain.ReportFilter{
@@ -34,14 +34,14 @@ func parseReportFilter(r *http.Request, tenantID uuid.UUID) (domain.ReportFilter
 	if v := q.Get("from_date"); v != "" {
 		t, err := time.Parse("2006-01-02", v)
 		if err != nil {
-			return filter, apperror.New("INVALID_DATE", "invalid from_date", 400)
+			return filter, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400)
 		}
 		filter.FromDate = &t
 	}
 	if v := q.Get("to_date"); v != "" {
 		t, err := time.Parse("2006-01-02", v)
 		if err != nil {
-			return filter, apperror.New("INVALID_DATE", "invalid to_date", 400)
+			return filter, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400)
 		}
 		filter.ToDate = &t
 	}
@@ -55,6 +55,15 @@ func (h *Handler) TrialBalanceReport(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		response.Error(w, err)
 		return
+	}
+	// سطح تجمیع تراز: کل=۱، معین=۲، تفصیلی=۳ (یا خالی/۰ = همه‌ی تفصیلی)
+	switch r.URL.Query().Get("level") {
+	case "1", "kol":
+		filter.Level = 1
+	case "2", "moin":
+		filter.Level = 2
+	case "3", "tafsili":
+		filter.Level = 3
 	}
 	report, err := h.trialBalance.Execute(r.Context(), filter)
 	if err != nil {
@@ -158,17 +167,17 @@ func (h *Handler) BalanceSheetReport(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	asOfStr := q.Get("as_of_date")
 	if asOfStr == "" {
-		response.Error(w, apperror.New("MISSING_DATE", "as_of_date is required", 400))
+		response.Error(w, apperror.New("MISSING_DATE", "تاریخ مرجع الزامی است", 400))
 		return
 	}
 	asOfDate, err := time.Parse("2006-01-02", asOfStr)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid as_of_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ مرجع نامعتبر است", 400))
 		return
 	}
 	includeNonFinal := q.Get("include_non_final") == "true"
@@ -199,25 +208,64 @@ func (h *Handler) ProfitLossReport(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	fromStr, toStr := q.Get("from_date"), q.Get("to_date")
 	if fromStr == "" || toStr == "" {
-		response.Error(w, apperror.New("MISSING_DATE", "from_date and to_date are required", 400))
+		response.Error(w, apperror.New("MISSING_DATE", "تاریخ شروع و پایان الزامی هستند", 400))
 		return
 	}
 	from, err := time.Parse("2006-01-02", fromStr)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	to, err := time.Parse("2006-01-02", toStr)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 	includeNonFinal := q.Get("include_non_final") == "true"
+
+	// حالت مقایسه‌ای: اگر تاریخ‌های دوره‌ی مقایسه ارسال شده باشند
+	cmpFromStr, cmpToStr := q.Get("compare_from_date"), q.Get("compare_to_date")
+	if cmpFromStr != "" && cmpToStr != "" {
+		cmpFrom, err := time.Parse("2006-01-02", cmpFromStr)
+		if err != nil {
+			response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع مقایسه نامعتبر است", 400))
+			return
+		}
+		cmpTo, err := time.Parse("2006-01-02", cmpToStr)
+		if err != nil {
+			response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان مقایسه نامعتبر است", 400))
+			return
+		}
+		// سال مالی مقایسه (اگر ارسال نشده، همان سال مالی جاری)
+		cmpFY := fyID
+		if v := q.Get("compare_fiscal_year_id"); v != "" {
+			if parsed, err := uuid.Parse(v); err == nil {
+				cmpFY = parsed
+			}
+		}
+		report, err := h.profitLoss.ExecuteComparative(
+			r.Context(), tenantID, fyID, from, to, cmpFY, cmpFrom, cmpTo, includeNonFinal)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		if q.Get("format") == "xlsx" {
+			buf, err := h.excelExport.ExportPnL(report)
+			if err != nil {
+				response.Error(w, apperror.ErrInternal.Wrap(err))
+				return
+			}
+			writeExcel(w, "profit-loss.xlsx", buf.Bytes())
+			return
+		}
+		response.OK(w, dto.ToPnLResponse(report))
+		return
+	}
 
 	report, err := h.profitLoss.Execute(r.Context(), tenantID, fyID, from, to, includeNonFinal)
 	if err != nil {
@@ -300,22 +348,22 @@ func (h *Handler) CashFlowReport(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(q.Get("fiscal_year_id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	fromStr, toStr := q.Get("from_date"), q.Get("to_date")
 	if fromStr == "" || toStr == "" {
-		response.Error(w, apperror.New("MISSING_DATE", "from_date and to_date are required", 400))
+		response.Error(w, apperror.New("MISSING_DATE", "تاریخ شروع و پایان الزامی هستند", 400))
 		return
 	}
 	from, err := time.Parse("2006-01-02", fromStr)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	to, err := time.Parse("2006-01-02", toStr)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
 	"github.com/saas-accounting/backend/internal/manufacturing/repository"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
@@ -61,4 +62,9 @@ func (uc *ReportsUseCase) MaterialConsumption(ctx context.Context, tenantID uuid
 
 func (uc *ReportsUseCase) InProgressOrders(ctx context.Context, tenantID uuid.UUID) ([]*repository.InProgressRow, error) {
 	return uc.repo.InProgressOrders(ctx, tenantID)
+}
+
+// Dashboard — نمای کلی وضعیت تولید
+func (uc *ReportsUseCase) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domain.ProductionDashboard, error) {
+	return uc.repo.Dashboard(ctx, tenantID)
 }

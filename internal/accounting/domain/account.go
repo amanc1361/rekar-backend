@@ -17,6 +17,7 @@ const (
 	AccountTypeExpense       AccountType = "expense"
 	AccountTypeContraAsset   AccountType = "contra_asset"
 	AccountTypeContraRevenue AccountType = "contra_revenue"
+	AccountTypeMemo          AccountType = "memo" // حساب انتظامی — خارج از صورت‌های مالی
 )
 
 // AccountNature ماهیت طبیعی حساب

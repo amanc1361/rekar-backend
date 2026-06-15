@@ -27,7 +27,7 @@ func NewDocumentCRUD(
 
 func (uc *DocumentCRUDUseCase) Create(ctx context.Context, in *domain.CreatePurchaseDocInput) (*domain.PurchaseDocument, error) {
 	if len(in.Lines) == 0 {
-		return nil, apperror.New("EMPTY_LINES", "at least one line required", 400)
+		return nil, apperror.New("EMPTY_LINES", "حداقل یک ردیف الزامی است", 400)
 	}
 
 	num, err := uc.docs.NextNumber(ctx, in.TenantID, in.FiscalYearID, in.DocumentType)
@@ -92,10 +92,10 @@ func (uc *DocumentCRUDUseCase) Update(ctx context.Context, id, tenantID uuid.UUI
 		return nil, err
 	}
 	if existing.Status != domain.PurchaseStatusDraft {
-		return nil, apperror.New("NOT_DRAFT", "only draft documents can be edited", 409)
+		return nil, apperror.New("NOT_DRAFT", "فقط اسناد پیش‌نویس قابل ویرایش هستند", 409)
 	}
 	if len(in.Lines) == 0 {
-		return nil, apperror.New("EMPTY_LINES", "at least one line required", 400)
+		return nil, apperror.New("EMPTY_LINES", "حداقل یک ردیف الزامی است", 400)
 	}
 
 	existing.DocumentDate = in.DocumentDate
@@ -140,7 +140,7 @@ func (uc *DocumentCRUDUseCase) Confirm(ctx context.Context, id, tenantID, userID
 		return nil, err
 	}
 	if doc.Status != domain.PurchaseStatusDraft {
-		return nil, apperror.New("NOT_DRAFT", "only draft can be confirmed", 409)
+		return nil, apperror.New("NOT_DRAFT", "فقط اسناد پیش‌نویس قابل تأیید هستند", 409)
 	}
 
 	// Post inventory & accounting
@@ -163,7 +163,7 @@ func (uc *DocumentCRUDUseCase) Void(ctx context.Context, id, tenantID, userID uu
 		return err
 	}
 	if doc.Status != domain.PurchaseStatusConfirmed {
-		return apperror.New("NOT_CONFIRMED", "only confirmed documents can be voided", 409)
+		return apperror.New("NOT_CONFIRMED", "فقط اسناد تأییدشده قابل ابطال هستند", 409)
 	}
 
 	reversalJournalID, err := uc.posting.ReverseDocument(ctx, doc, userID, reason)
@@ -181,10 +181,10 @@ func (uc *DocumentCRUDUseCase) ConvertToInvoice(ctx context.Context, id, tenantI
 		return nil, err
 	}
 	if src.DocumentType != domain.PurchaseDocOrder {
-		return nil, apperror.New("INVALID_CONVERT", "only orders can be converted to invoices", 400)
+		return nil, apperror.New("INVALID_CONVERT", "فقط سفارش‌ها قابل تبدیل به فاکتور هستند", 400)
 	}
 	if src.Status == domain.PurchaseStatusVoided || src.Status == domain.PurchaseStatusInvoiced {
-		return nil, apperror.New("INVALID_CONVERT", "document already processed", 409)
+		return nil, apperror.New("INVALID_CONVERT", "این سند قبلاً پردازش شده است", 409)
 	}
 
 	// Create a new invoice with same lines

@@ -30,6 +30,8 @@ const (
 	CategoryAdjustment Category = "adjustment"
 	CategoryFiscal     Category = "fiscal"
 	CategorySystem     Category = "system"
+	CategorySales      Category = "sales"
+	CategoryInventory  Category = "inventory"
 )
 
 // ── Notification ────────────────────────────────────────────────
@@ -84,6 +86,8 @@ const (
 	RuleUnreconciledBank   RuleType = "unreconciled_bank"
 	RuleOpenEntriesAged    RuleType = "open_entries_aged"
 	RulePendingAdjustments RuleType = "pending_adjustments"
+	RuleInvoiceOverdue     RuleType = "invoice_overdue"
+	RuleLowStock           RuleType = "low_stock"
 )
 
 type Schedule string
@@ -182,4 +186,15 @@ type BudgetOverrunParams struct {
 
 type OpenEntriesAgedParams struct {
 	AgedDays int `json:"aged_days"`
+}
+
+// InvoiceOverdueParams — فاکتورهای فروش که سررسید آن‌ها گذشته و کامل پرداخت نشده‌اند
+type InvoiceOverdueParams struct {
+	GraceDays int `json:"grace_days"` // مهلت پس از سررسید (پیش‌فرض ۰)
+}
+
+// LowStockParams — کالاهایی که موجودی آن‌ها به نقطه‌ی سفارش رسیده است
+type LowStockParams struct {
+	// آستانه از روی reorder_point خود کالا خوانده می‌شود؛ این فقط سقف تعداد اعلان است
+	MaxItems int `json:"max_items"`
 }

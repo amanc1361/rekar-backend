@@ -38,7 +38,7 @@ func (uc *SubsidiaryLedgerUseCase) Execute(
 	dimType, err := uc.dimTypes.GetByID(ctx, filter.TenantID, dimensionTypeID)
 	if err != nil {
 		return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND",
-			"dimension type not found", 400)
+			"نوع تفصیلی یافت نشد", 400)
 	}
 
 	groupsMap, err := uc.reports.SubsidiaryLedgerLines(ctx, filter, accountID, dimensionTypeID)

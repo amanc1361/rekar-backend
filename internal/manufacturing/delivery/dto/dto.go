@@ -56,6 +56,8 @@ type CreateOrderRequest struct {
 	PlannedStartDate       *time.Time      `json:"planned_start_date"`
 	PlannedEndDate         *time.Time      `json:"planned_end_date"`
 	FiscalYearID           *uuid.UUID      `json:"fiscal_year_id"`
+	CostAllocMethod        string          `json:"cost_alloc_method"`
+	ScrapMethod            string          `json:"scrap_method"`
 	Notes                  string          `json:"notes"`
 }
 
@@ -65,6 +67,8 @@ type UpdateOrderRequest struct {
 	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
 	PlannedStartDate       *time.Time      `json:"planned_start_date"`
 	PlannedEndDate         *time.Time      `json:"planned_end_date"`
+	CostAllocMethod        string          `json:"cost_alloc_method"`
+	ScrapMethod            string          `json:"scrap_method"`
 	Notes                  string          `json:"notes"`
 }
 
@@ -155,6 +159,11 @@ type OrderResponse struct {
 	ActualStartDate        *string         `json:"actual_start_date"`
 	ActualEndDate          *string         `json:"actual_end_date"`
 	TotalMaterialCost      decimal.Decimal `json:"total_material_cost"`
+	OverheadCost           decimal.Decimal `json:"overhead_cost"`
+	LaborCost              decimal.Decimal `json:"labor_cost"`
+	TotalCost              decimal.Decimal `json:"total_cost"`
+	CostAllocMethod        string          `json:"cost_alloc_method"`
+	ScrapMethod            string          `json:"scrap_method"`
 	UnitCost               decimal.Decimal `json:"unit_cost"`
 	Notes                  string          `json:"notes"`
 	CreatedAt              string          `json:"created_at"`
@@ -198,6 +207,11 @@ func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
 		ActualStartDate:        datePtrStr(o.ActualStartDate),
 		ActualEndDate:          datePtrStr(o.ActualEndDate),
 		TotalMaterialCost:      o.TotalMaterialCost,
+		OverheadCost:           o.OverheadCost,
+		LaborCost:              o.LaborCost,
+		TotalCost:              o.TotalCost,
+		CostAllocMethod:        string(o.CostAllocMethod),
+		ScrapMethod:            string(o.ScrapMethod),
 		UnitCost:               o.UnitCost,
 		Notes:                  o.Notes,
 		CreatedAt:              o.CreatedAt.Format(time.RFC3339),

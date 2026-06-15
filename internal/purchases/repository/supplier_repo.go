@@ -71,7 +71,7 @@ func (r *supplierRepo) Create(ctx context.Context, in *domain.CreateSupplierInpu
 	s, err := r.scan(row)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperror.New("DUPLICATE_SUPPLIER_CODE", "supplier code already exists", 409)
+			return nil, apperror.New("DUPLICATE_SUPPLIER_CODE", "کد تأمین‌کننده تکراری است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -85,7 +85,7 @@ func (r *supplierRepo) GetByID(ctx context.Context, id, tenantID uuid.UUID) (*do
 	s, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("SUPPLIER_NOT_FOUND", "supplier not found", 404)
+			return nil, apperror.New("SUPPLIER_NOT_FOUND", "تأمین‌کننده یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -190,7 +190,7 @@ func (r *supplierRepo) Update(ctx context.Context, id, tenantID uuid.UUID, in *d
 	s, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("SUPPLIER_NOT_FOUND", "supplier not found", 404)
+			return nil, apperror.New("SUPPLIER_NOT_FOUND", "تأمین‌کننده یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -206,7 +206,7 @@ func (r *supplierRepo) Delete(ctx context.Context, id, tenantID uuid.UUID) error
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if docCount > 0 {
-		return apperror.New("SUPPLIER_HAS_DOCS", "cannot delete supplier with documents", 409)
+		return apperror.New("SUPPLIER_HAS_DOCS", "تأمین‌کننده دارای اسناد است و قابل حذف نیست", 409)
 	}
 
 	res, err := r.db.Exec(ctx, `DELETE FROM suppliers WHERE id = $1 AND tenant_id = $2`, id, tenantID)
@@ -214,7 +214,7 @@ func (r *supplierRepo) Delete(ctx context.Context, id, tenantID uuid.UUID) error
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if res.RowsAffected() == 0 {
-		return apperror.New("SUPPLIER_NOT_FOUND", "supplier not found", 404)
+		return apperror.New("SUPPLIER_NOT_FOUND", "تأمین‌کننده یافت نشد", 404)
 	}
 	return nil
 }
@@ -255,4 +255,23 @@ func (r *supplierRepo) GetBalance(ctx context.Context, id, tenantID uuid.UUID) (
 	}
 
 	return purchaseSum.Sub(paymentSum), nil
+}
+
+// SetFloatingSubID — لینک تأمین‌کننده به تفصیلی شناور (برای ابعاد سند).
+func (r *supplierRepo) SetFloatingSubID(
+	ctx context.Context, tenantID, id, floatingSubID uuid.UUID,
+) error {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE suppliers
+		SET floating_sub_id = $3, updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2`,
+		id, tenantID, floatingSubID,
+	)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return apperror.New("SUPPLIER_NOT_FOUND", "تأمین‌کننده یافت نشد", 404)
+	}
+	return nil
 }

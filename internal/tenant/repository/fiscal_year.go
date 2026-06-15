@@ -23,14 +23,14 @@ func NewFiscalYearRepo(db *pgxpool.Pool) domain.FiscalYearRepository {
 func (r *postgresFiscalYearRepo) Create(ctx context.Context, in *domain.CreateFiscalYearInput) (*domain.FiscalYear, error) {
 	startDate, err := time.Parse("2006-01-02", in.StartDate)
 	if err != nil {
-		return nil, apperror.New("INVALID_DATE", "invalid start_date: use YYYY-MM-DD", 400)
+		return nil, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است (فرمت: YYYY-MM-DD)", 400)
 	}
 	endDate, err := time.Parse("2006-01-02", in.EndDate)
 	if err != nil {
-		return nil, apperror.New("INVALID_DATE", "invalid end_date: use YYYY-MM-DD", 400)
+		return nil, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است (فرمت: YYYY-MM-DD)", 400)
 	}
 	if !endDate.After(startDate) {
-		return nil, apperror.New("INVALID_DATE_RANGE", "end_date must be after start_date", 400)
+		return nil, apperror.New("INVALID_DATE_RANGE", "تاریخ پایان باید بعد از تاریخ شروع باشد", 400)
 	}
 
 	fy := &domain.FiscalYear{}

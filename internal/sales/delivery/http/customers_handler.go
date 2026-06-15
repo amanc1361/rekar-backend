@@ -6,6 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/sales/delivery/dto"
+	"github.com/saas-accounting/backend/internal/sales/usecase/customers"
 	"github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
@@ -184,5 +185,63 @@ func (h *Handler) GetCustomerBalance(w http.ResponseWriter, r *http.Request) {
 		TotalInvoices: totalInv,
 		TotalPaid:     totalPaid,
 		Balance:       balance.String(),
+	})
+}
+
+// CheckCreditLimit GET /sales/customers/{id}/credit-check?amount=...
+// بررسی سقف اعتبار مشتری برای یک مبلغ فاکتور جدید
+func (h *Handler) CheckCreditLimit(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	amount, _ := decimal.NewFromString(r.URL.Query().Get("amount"))
+	result, err := h.documents.CheckCreditLimit(r.Context(), tenantID, id, amount)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{
+		"credit_limit":      result.CreditLimit.String(),
+		"current_balance":   result.CurrentBalance.String(),
+		"new_invoice_total": result.NewInvoiceTotal.String(),
+		"projected_balance": result.ProjectedBalance.String(),
+		"has_limit":         result.HasLimit,
+		"exceeded":          result.Exceeded,
+		"available_credit":  result.AvailableCredit.String(),
+	})
+}
+
+// ── EnsureCustomerSub — تضمین تفصیلی شناور مشتری ──────────────────
+// POST /sales/customers/{id}/ensure-floating-sub
+// برای انتخاب‌گر تفصیلی در سند دستی: اگر مشتری تفصیلی ندارد، می‌سازد.
+
+func (h *Handler) SetEnsureSubUseCase(uc *customers.EnsureSubUseCase) {
+	h.ensureSub = uc
+}
+
+func (h *Handler) EnsureCustomerSub(w http.ResponseWriter, r *http.Request) {
+	if h.ensureSub == nil {
+		response.Error(w, apperror.New("NOT_AVAILABLE", "سرویس در دسترس نیست", 500))
+		return
+	}
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	sub, err := h.ensureSub.Execute(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{
+		"id":                sub.ID,
+		"dimension_type_id": sub.DimensionTypeID,
+		"code":              sub.Code,
+		"name":              sub.Name,
 	})
 }

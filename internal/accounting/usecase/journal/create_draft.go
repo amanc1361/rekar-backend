@@ -39,26 +39,26 @@ func (uc *CreateDraftUseCase) Execute(
 	// چک وجود سال مالی و باز بودن آن
 	fy, err := uc.fiscalYears.GetByID(ctx, in.TenantID, in.FiscalYearID)
 	if err != nil {
-		return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", 400)
+		return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 400)
 	}
 	// سیستم‌سندها (closing/opening) می‌توانند در حالت closing هم ثبت شوند
 	isSystemSource := in.Source == domain.SourceClosing || in.Source == domain.SourceOpening
 	if !fy.IsOpen() {
 		if !isSystemSource {
 			return nil, apperror.New("FISCAL_YEAR_CLOSED",
-				"fiscal year is closed — cannot create new entries", 400)
+				"سال مالی بسته است — امکان ثبت سند جدید نیست", 400)
 		}
 		// اگر حتی برای سیستم‌سند هم سال closed باشد، مجاز نیست
 		if fy.Status == domain.FYClosed || fy.Status == domain.FYArchived {
 			return nil, apperror.New("FISCAL_YEAR_CLOSED",
-				"fiscal year is closed — cannot create new entries even system ones", 400)
+				"سال مالی بسته است — حتی اسناد سیستمی هم قابل ثبت نیستند", 400)
 		}
 	}
 
 	// چک تاریخ در محدوده‌ی سال مالی
 	if in.EntryDate.Before(fy.StartDate) || in.EntryDate.After(fy.EndDate) {
 		return nil, apperror.New("ENTRY_DATE_OUT_OF_RANGE",
-			"entry date is outside the fiscal year range", 400)
+			"تاریخ سند خارج از بازه‌ی سال مالی است", 400)
 	}
 
 	// validate ردیف‌ها

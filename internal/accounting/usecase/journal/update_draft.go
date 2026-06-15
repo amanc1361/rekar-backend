@@ -48,7 +48,7 @@ func (uc *UpdateDraftUseCase) Execute(
 
 	if !existing.IsEditable() {
 		return nil, apperror.New("ENTRY_NOT_EDITABLE",
-			"entry is finalized or voided — create a reversal instead", 400)
+			"این سند نهایی یا ابطال‌شده است — به‌جای آن سند برگشتی صادر کنید", 400)
 	}
 
 	// چک سال مالی
@@ -58,11 +58,11 @@ func (uc *UpdateDraftUseCase) Execute(
 	}
 	if !fy.IsOpen() {
 		return nil, apperror.New("FISCAL_YEAR_CLOSED",
-			"fiscal year is closed", 400)
+			"سال مالی بسته است", 400)
 	}
 	if in.EntryDate.Before(fy.StartDate) || in.EntryDate.After(fy.EndDate) {
 		return nil, apperror.New("ENTRY_DATE_OUT_OF_RANGE",
-			"entry date is outside the fiscal year range", 400)
+			"تاریخ سند خارج از بازه‌ی سال مالی است", 400)
 	}
 
 	// validate

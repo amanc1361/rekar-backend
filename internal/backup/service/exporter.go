@@ -159,8 +159,10 @@ func (e *Exporter) exportTable(
 
 	rows, err := e.db.Query(ctx, query, tenantID)
 	if err != nil {
-		// اگه جدول ستون tenant_id نداشت، برگردانیم خالی
-		if strings.Contains(err.Error(), "column") && strings.Contains(err.Error(), "does not exist") {
+		// اگه جدول ستون tenant_id نداشت یا اصلاً وجود نداشت، خالی برگردانیم
+		msg := err.Error()
+		if strings.Contains(msg, "does not exist") &&
+			(strings.Contains(msg, "column") || strings.Contains(msg, "relation")) {
 			return nil, nil
 		}
 		return nil, err

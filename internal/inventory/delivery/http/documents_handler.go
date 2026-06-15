@@ -95,13 +95,13 @@ func (h *Handler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 
 	docDate, err := time.Parse("2006-01-02", req.DocumentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid document_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند نامعتبر است", 400))
 		return
 	}
 
 	in := buildCreateDocInput(tenantID, userID, &req, docDate)
 	if in == nil {
-		response.Error(w, apperror.New("INVALID_INPUT", "could not parse decimals", 400))
+		response.Error(w, apperror.New("INVALID_INPUT", "تبدیل اعداد اعشاری ممکن نبود", 400))
 		return
 	}
 
@@ -134,13 +134,13 @@ func (h *Handler) UpdateDocument(w http.ResponseWriter, r *http.Request) {
 
 	docDate, err := time.Parse("2006-01-02", req.DocumentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid document_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ سند نامعتبر است", 400))
 		return
 	}
 
 	in := buildCreateDocInput(tenantID, userID, &req, docDate)
 	if in == nil {
-		response.Error(w, apperror.New("INVALID_INPUT", "could not parse decimals", 400))
+		response.Error(w, apperror.New("INVALID_INPUT", "تبدیل اعداد اعشاری ممکن نبود", 400))
 		return
 	}
 

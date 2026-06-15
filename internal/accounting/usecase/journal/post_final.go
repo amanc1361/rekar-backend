@@ -43,7 +43,7 @@ func (uc *PostFinalUseCase) Execute(
 	}
 	if !entry.IsBalanced() {
 		return apperror.New("ENTRY_NOT_BALANCED",
-			"total debit must equal total credit", 400)
+			"جمع بدهکار باید با جمع بستانکار برابر باشد", 400)
 	}
 
 	// PostFinal خودش journal_number را به صورت atomic allocate می‌کند

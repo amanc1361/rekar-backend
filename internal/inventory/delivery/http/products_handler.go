@@ -92,6 +92,7 @@ func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 		BaseUnit:        req.BaseUnit,
 		ValuationMethod: domain.ValuationMethod(req.ValuationMethod),
 		TrackStock:      req.TrackStock,
+		TrackingMode:    domain.TrackingMode(req.TrackingMode),
 		Barcode:         req.Barcode, SKU: req.SKU,
 		InventoryAccountID: req.InventoryAccountID,
 		COGSAccountID:      req.CogsAccountID,
@@ -142,8 +143,9 @@ func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	in := &domain.UpdateProductInput{
 		CategoryID: req.CategoryID, Name: req.Name, Description: req.Description,
-		BaseUnit: req.BaseUnit,
-		Barcode:  req.Barcode, SKU: req.SKU,
+		BaseUnit:     req.BaseUnit,
+		TrackingMode: domain.TrackingMode(req.TrackingMode),
+		Barcode:      req.Barcode, SKU: req.SKU,
 		InventoryAccountID: req.InventoryAccountID,
 		COGSAccountID:      req.CogsAccountID,
 		RevenueAccountID:   req.RevenueAccountID,

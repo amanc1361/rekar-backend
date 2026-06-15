@@ -30,17 +30,17 @@ func (h *Handler) AggregateEntries(w http.ResponseWriter, r *http.Request) {
 
 	fyID, err := uuid.Parse(req.FiscalYearID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_FY", "invalid fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
 	from, err := time.Parse("2006-01-02", req.FromDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid from_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	to, err := time.Parse("2006-01-02", req.ToDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid to_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 

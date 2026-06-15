@@ -124,7 +124,7 @@ func (r *postgresRoleRepo) UpdateRole(
 	}
 	if isSystem {
 		return nil, apperror.New("CANNOT_EDIT_SYSTEM_ROLE",
-			"system roles cannot be edited", 400)
+			"نقش‌های سیستمی قابل ویرایش نیستند", 400)
 	}
 
 	role := &domain.Role{}

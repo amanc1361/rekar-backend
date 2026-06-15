@@ -49,18 +49,18 @@ func (uc *CreateUseCase) Execute(
 	if in.ParentID != nil {
 		parent, err := uc.accounts.GetByID(ctx, in.TenantID, *in.ParentID)
 		if err != nil {
-			return nil, apperror.New("PARENT_NOT_FOUND", "parent account not found", 400)
+			return nil, apperror.New("PARENT_NOT_FOUND", "حساب والد یافت نشد", 400)
 		}
 		// تست همخوانی account_type
 		dummy := &domain.LedgerAccount{AccountType: in.AccountType}
 		if !dummy.CanBeChildOf(parent) {
 			return nil, apperror.New("INVALID_PARENT_TYPE",
-				"child account type does not match parent", 400)
+				"نوع زیرحساب با حساب والد سازگار نیست", 400)
 		}
 		// parent نباید postable باشد (اگر فرزند می‌گیرد)
 		if parent.IsPostable {
 			return nil, apperror.New("PARENT_IS_POSTABLE",
-				"cannot add child to a postable account", 400)
+				"نمی‌توان به یک حساب قابل ثبت زیرحساب اضافه کرد", 400)
 		}
 	}
 

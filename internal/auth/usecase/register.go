@@ -72,7 +72,7 @@ func (uc *RegisterUseCase) Execute(ctx context.Context, in RegisterInput) (*Regi
 		// کاربر قبلاً verify شده → خطا
 		if existing.IsPhoneVerified() {
 			return nil, apperror.New("PHONE_ALREADY_VERIFIED",
-				"this phone number is already registered", 409)
+				"این شماره موبایل قبلاً ثبت شده است", 409)
 		}
 		// در غیر اینصورت اجازه resend می‌دهیم
 		userID = existing.ID.String()
@@ -119,7 +119,7 @@ func (uc *RegisterUseCase) sendNewOTP(ctx context.Context, phone string) error {
 		// اگر SMS fail شد، OTP را پاک کنیم تا کاربر گیر نکند
 		_ = uc.otpStore.DeleteOTP(ctx, domain.OTPNamespaceRegistration, phone)
 		return apperror.New("SMS_DELIVERY_FAILED",
-			"failed to send verification code — please try again", 502).Wrap(err)
+			"ارسال کد تأیید ناموفق بود — لطفاً دوباره تلاش کنید", 502).Wrap(err)
 	}
 
 	if err := uc.otpStore.SetResendCooldown(ctx, domain.OTPNamespaceRegistration, phone, uc.cfg.ResendCooldown); err != nil {

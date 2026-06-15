@@ -17,5 +17,3 @@ DELETE FROM permissions WHERE code IN (
   'notif:read', 'notif:manage',
   'notif:rule:read', 'notif:rule:manage', 'notif:run'
 );
-
-DELETE FROM modules WHERE code = 'NOTIF';

@@ -55,6 +55,16 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 		}
 	}
 
+	// روش‌های پیش‌فرض بهای تمام‌شده
+	allocMethod := in.CostAllocMethod
+	if allocMethod != domain.AllocByQuantity && allocMethod != domain.AllocByActualMaterials {
+		allocMethod = domain.AllocByActualMaterials
+	}
+	scrapMethod := in.ScrapMethod
+	if scrapMethod != domain.ScrapAbsorb && scrapMethod != domain.ScrapSeparate {
+		scrapMethod = domain.ScrapAbsorb
+	}
+
 	o := &domain.ProductionOrder{
 		TenantID:               tenantID,
 		FiscalYearID:           in.FiscalYearID,
@@ -67,6 +77,8 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 		Status:                 domain.OrderStatusDraft,
 		PlannedStartDate:       in.PlannedStartDate,
 		PlannedEndDate:         in.PlannedEndDate,
+		CostAllocMethod:        allocMethod,
+		ScrapMethod:            scrapMethod,
 		Notes:                  in.Notes,
 	}
 
@@ -95,6 +107,12 @@ func (uc *ProductionOrderUseCase) Update(ctx context.Context, tenantID, id uuid.
 	o.PlannedStartDate = in.PlannedStartDate
 	o.PlannedEndDate = in.PlannedEndDate
 	o.Notes = in.Notes
+	if in.CostAllocMethod == domain.AllocByQuantity || in.CostAllocMethod == domain.AllocByActualMaterials {
+		o.CostAllocMethod = in.CostAllocMethod
+	}
+	if in.ScrapMethod == domain.ScrapAbsorb || in.ScrapMethod == domain.ScrapSeparate {
+		o.ScrapMethod = in.ScrapMethod
+	}
 
 	if err := uc.orders.Update(ctx, o); err != nil {
 		return nil, err

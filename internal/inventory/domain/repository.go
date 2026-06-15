@@ -147,3 +147,27 @@ type SettingsRepository interface {
 	Get(ctx context.Context, tenantID uuid.UUID) (*InventorySettings, error)
 	Upsert(ctx context.Context, tenantID uuid.UUID, in *UpdateInventorySettingsInput) (*InventorySettings, error)
 }
+
+// ── BatchRepository — مدیریت بچ/سری ساخت ──────────────────────────
+
+type BatchRepository interface {
+	Create(ctx context.Context, in *CreateBatchInput) (*Batch, error)
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Batch, error)
+	// FindOrCreate — اگر بچ با این شماره در این انبار باشد برمی‌گرداند، وگرنه می‌سازد
+	FindOrCreate(ctx context.Context, in *CreateBatchInput) (*Batch, error)
+	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID) ([]*Batch, error)
+	// AdjustQuantity — مقدار بچ را تغییر می‌دهد (delta مثبت=ورود، منفی=خروج)
+	AdjustQuantity(ctx context.Context, tenantID, batchID uuid.UUID, delta decimal.Decimal) error
+	// ListExpiring — بچ‌های در حال انقضا تا تعداد روز مشخص
+	ListExpiring(ctx context.Context, tenantID uuid.UUID, withinDays int) ([]*Batch, error)
+}
+
+// ── SerialRepository — مدیریت شماره سریال ─────────────────────────
+
+type SerialRepository interface {
+	Create(ctx context.Context, in *CreateSerialInput) (*Serial, error)
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Serial, error)
+	GetByNumber(ctx context.Context, tenantID, productID uuid.UUID, serialNumber string) (*Serial, error)
+	List(ctx context.Context, tenantID, productID uuid.UUID, status *SerialStatus) ([]*Serial, error)
+	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status SerialStatus, warehouseID *uuid.UUID) error
+}

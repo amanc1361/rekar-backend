@@ -27,10 +27,28 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 		// مدیریت ماژول‌ها و پلن‌ها
 		r.Get("/platform-admin/modules", h.ListModules)
+		// کنترل سراسری: فعال/غیرفعال‌کردن ماژول و زیرمجموعه برای همه‌ی شرکت‌ها
+		r.Put("/platform-admin/modules/{code}/active", h.SetModuleActive)
+		r.Put("/platform-admin/features/{id}/active", h.SetFeatureActive)
 		r.Get("/platform-admin/plans", h.ListPlans)
 		r.Get("/platform-admin/plans/{id}", h.GetPlan)
 		r.Post("/platform-admin/plans", h.CreatePlan)
 		r.Put("/platform-admin/plans/{id}", h.UpdatePlan)
 		r.Delete("/platform-admin/plans/{id}", h.DeletePlan)
+
+		// مدیریت شرکت‌ها (Tenants)
+		r.Get("/platform-admin/tenants", h.ListTenants)
+		r.Get("/platform-admin/tenants/{tenantId}/detail", h.GetTenantDetail)
+		r.Put("/platform-admin/tenants/{tenantId}/active", h.SetTenantActive)
+		// مدیریت دستی اشتراک
+		r.Post("/platform-admin/tenants/{tenantId}/subscription", h.ManualSubscription)
+		r.Post("/platform-admin/tenants/{tenantId}/subscription/cancel", h.CancelSubscription)
+
+		// زیرمجموعه‌ها و کنترل نمایش per-tenant (000059)
+		r.Get("/platform-admin/features", h.ListFeatures)
+		r.Get("/platform-admin/tenants/{tenantId}/entitlements", h.GetTenantEntitlements)
+		r.Get("/platform-admin/tenants/{tenantId}/overrides", h.ListTenantOverrides)
+		r.Put("/platform-admin/tenants/{tenantId}/overrides", h.SetTenantOverride)
+		r.Delete("/platform-admin/tenants/{tenantId}/overrides", h.DeleteTenantOverride)
 	})
 }

@@ -19,4 +19,6 @@ type SubmissionRepository interface {
 	GetBySalesDocument(ctx context.Context, salesDocID, tenantID uuid.UUID) (*Submission, error)
 	List(ctx context.Context, tenantID uuid.UUID, status *SubmissionStatus, page, perPage int) ([]*Submission, int64, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status SubmissionStatus, fields map[string]any) error
+	// NextSerial — شماره‌ی ترتیبی بعدی صورتحساب برای این مؤدی (برای ساخت شناسه مالیاتی)
+	NextSerial(ctx context.Context, tenantID uuid.UUID) (int64, error)
 }

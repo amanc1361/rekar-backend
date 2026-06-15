@@ -573,6 +573,10 @@ type PnLItemDTO struct {
 	Level       int           `json:"level"`
 	Amount      string        `json:"amount"`
 	Children    []*PnLItemDTO `json:"children"`
+	// مقایسه‌ای
+	CompareAmount   string `json:"compare_amount,omitempty"`
+	Variance        string `json:"variance,omitempty"`
+	VariancePercent string `json:"variance_percent,omitempty"`
 }
 
 type PnLResponse struct {
@@ -583,10 +587,17 @@ type PnLResponse struct {
 	TotalRevenue string        `json:"total_revenue"`
 	TotalExpense string        `json:"total_expense"`
 	NetIncome    string        `json:"net_income"`
+	// مقایسه‌ای
+	IsComparative       bool   `json:"is_comparative"`
+	CompareFromDate     string `json:"compare_from_date,omitempty"`
+	CompareToDate       string `json:"compare_to_date,omitempty"`
+	CompareTotalRevenue string `json:"compare_total_revenue,omitempty"`
+	CompareTotalExpense string `json:"compare_total_expense,omitempty"`
+	CompareNetIncome    string `json:"compare_net_income,omitempty"`
 }
 
 func ToPnLResponse(r *domain.PnLReport) *PnLResponse {
-	return &PnLResponse{
+	resp := &PnLResponse{
 		FromDate:     r.FromDate.Format("2006-01-02"),
 		ToDate:       r.ToDate.Format("2006-01-02"),
 		Revenues:     convertPnLItems(r.Revenues),
@@ -594,17 +605,33 @@ func ToPnLResponse(r *domain.PnLReport) *PnLResponse {
 		TotalRevenue: r.TotalRevenue.String(),
 		TotalExpense: r.TotalExpense.String(),
 		NetIncome:    r.NetIncome.String(),
+		IsComparative: r.IsComparative,
 	}
+	if r.IsComparative {
+		resp.CompareFromDate = r.CompareFromDate.Format("2006-01-02")
+		resp.CompareToDate = r.CompareToDate.Format("2006-01-02")
+		resp.CompareTotalRevenue = r.CompareTotalRevenue.String()
+		resp.CompareTotalExpense = r.CompareTotalExpense.String()
+		resp.CompareNetIncome = r.CompareNetIncome.String()
+	}
+	return resp
 }
 
 func convertPnLItems(items []*domain.PnLItem) []*PnLItemDTO {
 	result := make([]*PnLItemDTO, 0, len(items))
 	for _, item := range items {
-		result = append(result, &PnLItemDTO{
+		dto := &PnLItemDTO{
 			AccountCode: item.AccountCode, AccountName: item.AccountName,
 			Level: item.Level, Amount: item.Amount.String(),
 			Children: convertPnLItems(item.Children),
-		})
+		}
+		// فیلدهای مقایسه‌ای فقط وقتی پر می‌شوند که مقایسه فعال باشد
+		if !item.CompareAmount.IsZero() || !item.Variance.IsZero() {
+			dto.CompareAmount = item.CompareAmount.String()
+			dto.Variance = item.Variance.String()
+			dto.VariancePercent = item.VariancePercent.String()
+		}
+		result = append(result, dto)
 	}
 	return result
 }

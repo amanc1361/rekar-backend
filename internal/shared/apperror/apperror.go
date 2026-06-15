@@ -39,58 +39,58 @@ func (e *AppError) Wrap(cause error) *AppError {
 
 // ── Auth errors ───────────────────────────────────────────────────
 var (
-	ErrInvalidCredentials = New("INVALID_CREDENTIALS", "invalid email or password", http.StatusUnauthorized)
-	ErrAccountDisabled    = New("ACCOUNT_DISABLED", "account is disabled", http.StatusForbidden)
-	ErrInvalidToken       = New("INVALID_TOKEN", "invalid or expired token", http.StatusUnauthorized)
-	ErrTokenRevoked       = New("TOKEN_REVOKED", "token has been revoked", http.StatusUnauthorized)
-	ErrWrongPassword      = New("WRONG_PASSWORD", "current password is incorrect", http.StatusBadRequest)
+	ErrInvalidCredentials = New("INVALID_CREDENTIALS", "ایمیل یا رمز عبور اشتباه است", http.StatusUnauthorized)
+	ErrAccountDisabled    = New("ACCOUNT_DISABLED", "این حساب غیرفعال شده است", http.StatusForbidden)
+	ErrInvalidToken       = New("INVALID_TOKEN", "توکن نامعتبر یا منقضی شده است", http.StatusUnauthorized)
+	ErrTokenRevoked       = New("TOKEN_REVOKED", "این توکن باطل شده است", http.StatusUnauthorized)
+	ErrWrongPassword      = New("WRONG_PASSWORD", "رمز عبور فعلی نادرست است", http.StatusBadRequest)
 )
 
 // ── User errors ───────────────────────────────────────────────────
 var (
-	ErrUserNotFound = New("USER_NOT_FOUND", "user not found", http.StatusNotFound)
-	ErrEmailExists  = New("EMAIL_EXISTS", "email already registered", http.StatusConflict)
+	ErrUserNotFound = New("USER_NOT_FOUND", "کاربر یافت نشد", http.StatusNotFound)
+	ErrEmailExists  = New("EMAIL_EXISTS", "این ایمیل قبلاً ثبت شده است", http.StatusConflict)
 )
 
 // ── Tenant errors ─────────────────────────────────────────────────
 var (
-	ErrTenantNotFound    = New("TENANT_NOT_FOUND", "tenant not found", http.StatusNotFound)
-	ErrNotTenantMember   = New("NOT_MEMBER", "you are not a member of this organization", http.StatusForbidden)
-	ErrNotTenantOwner    = New("NOT_OWNER", "only the owner can perform this action", http.StatusForbidden)
-	ErrMemberInactive    = New("MEMBER_INACTIVE", "your membership is inactive", http.StatusForbidden)
-	ErrUserAlreadyMember = New("ALREADY_MEMBER", "user is already a member", http.StatusConflict)
+	ErrTenantNotFound    = New("TENANT_NOT_FOUND", "فروشگاه یافت نشد", http.StatusNotFound)
+	ErrNotTenantMember   = New("NOT_MEMBER", "شما عضو این فروشگاه نیستید", http.StatusForbidden)
+	ErrNotTenantOwner    = New("NOT_OWNER", "فقط مالک می‌تواند این کار را انجام دهد", http.StatusForbidden)
+	ErrMemberInactive    = New("MEMBER_INACTIVE", "عضویت شما غیرفعال است", http.StatusForbidden)
+	ErrUserAlreadyMember = New("ALREADY_MEMBER", "این کاربر از قبل عضو است", http.StatusConflict)
 )
 
 // ── Fiscal year errors ────────────────────────────────────────────
 var (
-	ErrFiscalYearNotFound     = New("FISCAL_YEAR_NOT_FOUND", "fiscal year not found", http.StatusNotFound)
-	ErrNoActiveFiscalYear     = New("NO_ACTIVE_FISCAL_YEAR", "no active fiscal year — please create one first", http.StatusBadRequest)
-	ErrFiscalYearNotOpen      = New("FISCAL_YEAR_NOT_OPEN", "fiscal year is not open", http.StatusBadRequest)
-	ErrFiscalYearDateConflict = New("FISCAL_YEAR_DATE_CONFLICT", "fiscal year dates overlap with existing one", http.StatusConflict)
+	ErrFiscalYearNotFound     = New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", http.StatusNotFound)
+	ErrNoActiveFiscalYear     = New("NO_ACTIVE_FISCAL_YEAR", "سال مالی فعالی وجود ندارد — لطفاً ابتدا یک سال مالی ایجاد کنید", http.StatusBadRequest)
+	ErrFiscalYearNotOpen      = New("FISCAL_YEAR_NOT_OPEN", "سال مالی باز نیست", http.StatusBadRequest)
+	ErrFiscalYearDateConflict = New("FISCAL_YEAR_DATE_CONFLICT", "بازه سال مالی با سال مالی موجود تداخل دارد", http.StatusConflict)
 )
 
 // ── RBAC errors ───────────────────────────────────────────────────
 var (
-	ErrRoleNotFound        = New("ROLE_NOT_FOUND", "role not found", http.StatusNotFound)
-	ErrSystemRoleImmutable = New("SYSTEM_ROLE_IMMUTABLE", "system roles cannot be modified or deleted", http.StatusForbidden)
-	ErrRoleAlreadyExists   = New("ROLE_EXISTS", "a role with this name already exists", http.StatusConflict)
-	ErrPermissionNotFound  = New("PERMISSION_NOT_FOUND", "permission not found", http.StatusNotFound)
-	ErrRoleInUse           = New("ROLE_IN_USE", "role is assigned to members and cannot be deleted", http.StatusConflict)
+	ErrRoleNotFound        = New("ROLE_NOT_FOUND", "نقش یافت نشد", http.StatusNotFound)
+	ErrSystemRoleImmutable = New("SYSTEM_ROLE_IMMUTABLE", "نقش‌های سیستمی قابل ویرایش یا حذف نیستند", http.StatusForbidden)
+	ErrRoleAlreadyExists   = New("ROLE_EXISTS", "نقشی با این نام از قبل وجود دارد", http.StatusConflict)
+	ErrPermissionNotFound  = New("PERMISSION_NOT_FOUND", "دسترسی یافت نشد", http.StatusNotFound)
+	ErrRoleInUse           = New("ROLE_IN_USE", "این نقش به اعضا اختصاص داده شده و قابل حذف نیست", http.StatusConflict)
 )
 
 // ── Subscription errors ───────────────────────────────────────────
 var (
-	ErrModuleNotSubscribed = New("MODULE_NOT_SUBSCRIBED", "active subscription required for this module", http.StatusPaymentRequired)
+	ErrModuleNotSubscribed = New("MODULE_NOT_SUBSCRIBED", "برای استفاده از این بخش، اشتراک فعال لازم است", http.StatusPaymentRequired)
 )
 
 // ── General errors ────────────────────────────────────────────────
 var (
-	ErrNotFound    = New("NOT_FOUND", "resource not found", http.StatusNotFound)
-	ErrBadRequest  = New("BAD_REQUEST", "invalid request", http.StatusBadRequest)
-	ErrForbidden   = New("FORBIDDEN", "access denied", http.StatusForbidden)
-	ErrInternal    = New("INTERNAL_ERROR", "internal server error", http.StatusInternalServerError)
-	ErrInvalidJSON = New("INVALID_JSON", "invalid JSON body", http.StatusBadRequest)
-	ErrInvalidID   = New("INVALID_ID", "invalid ID format", http.StatusBadRequest)
+	ErrNotFound    = New("NOT_FOUND", "موردی یافت نشد", http.StatusNotFound)
+	ErrBadRequest  = New("BAD_REQUEST", "درخواست نامعتبر است", http.StatusBadRequest)
+	ErrForbidden   = New("FORBIDDEN", "دسترسی شما به این بخش مجاز نیست", http.StatusForbidden)
+	ErrInternal    = New("INTERNAL_ERROR", "خطای داخلی سرور رخ داد", http.StatusInternalServerError)
+	ErrInvalidJSON = New("INVALID_JSON", "ساختار JSON ارسال‌شده نامعتبر است", http.StatusBadRequest)
+	ErrInvalidID   = New("INVALID_ID", "شناسه ارسال‌شده نامعتبر است", http.StatusBadRequest)
 )
 
 // IsAppError بررسی نوع خطا

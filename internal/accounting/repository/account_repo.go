@@ -66,7 +66,7 @@ func (r *accountRepo) Create(ctx context.Context, in *domain.CreateAccountInput)
 			*in.ParentID, in.TenantID,
 		).Scan(&parentLevel, &parentPath)
 		if err != nil {
-			return nil, apperror.New("PARENT_NOT_FOUND", "parent account not found", 400)
+			return nil, apperror.New("PARENT_NOT_FOUND", "حساب والد یافت نشد", 400)
 		}
 		level = parentLevel + 1
 		path = computeAccountPath(parentPath, in.Code)
@@ -89,7 +89,7 @@ func (r *accountRepo) Create(ctx context.Context, in *domain.CreateAccountInput)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return nil, apperror.New("ACCOUNT_CODE_DUPLICATE",
-				"an account with this code already exists", 409)
+				"حسابی با این کد از قبل وجود دارد", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create account: %w", err))
 	}
@@ -103,7 +103,7 @@ func (r *accountRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 	acc, err := r.scanAccount(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ACCOUNT_NOT_FOUND", "account not found", 404)
+			return nil, apperror.New("ACCOUNT_NOT_FOUND", "حساب یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -117,7 +117,7 @@ func (r *accountRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code st
 	acc, err := r.scanAccount(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ACCOUNT_NOT_FOUND", "account not found", 404)
+			return nil, apperror.New("ACCOUNT_NOT_FOUND", "حساب یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -141,7 +141,7 @@ func (r *accountRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 	acc, err := r.scanAccount(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("ACCOUNT_NOT_FOUND", "account not found", 404)
+			return nil, apperror.New("ACCOUNT_NOT_FOUND", "حساب یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -155,7 +155,7 @@ func (r *accountRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error 
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("ACCOUNT_NOT_FOUND", "account not found", 404)
+		return apperror.New("ACCOUNT_NOT_FOUND", "حساب یافت نشد", 404)
 	}
 	return nil
 }

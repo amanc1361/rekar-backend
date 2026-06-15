@@ -22,7 +22,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateCustomerInpu
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
 	}
 	if in.CustomerType == "" {
 		in.CustomerType = domain.CustomerTypePerson
@@ -33,7 +33,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateCustomerInpu
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateCustomerInput) (*domain.Customer, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
 	}
 	return uc.customers.Update(ctx, tenantID, id, in)
 }
@@ -45,7 +45,7 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	}
 	if hasDocs {
 		return apperror.New("HAS_DOCUMENTS",
-			"customer has sales documents — cannot delete. consider deactivating instead", 400)
+			"این مشتری دارای فاکتور فروش است — به‌جای حذف، غیرفعالش کنید", 400)
 	}
 	return uc.customers.Delete(ctx, tenantID, id)
 }

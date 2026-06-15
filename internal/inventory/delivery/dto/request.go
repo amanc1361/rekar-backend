@@ -13,6 +13,7 @@ type CreateProductRequest struct {
 	BaseUnit           string     `json:"base_unit"`
 	ValuationMethod    string     `json:"valuation_method" validate:"omitempty,oneof=fifo weighted_average moving_average"`
 	TrackStock         bool       `json:"track_stock"`
+	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
 	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`
@@ -31,6 +32,7 @@ type UpdateProductRequest struct {
 	Description        string     `json:"description"`
 	BaseUnit           string     `json:"base_unit"`
 	TrackStock         bool       `json:"track_stock"`
+	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
 	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`

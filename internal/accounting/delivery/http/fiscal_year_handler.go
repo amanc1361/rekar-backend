@@ -31,12 +31,12 @@ func (h *Handler) CreateFiscalYear(w http.ResponseWriter, r *http.Request) {
 
 	startDate, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid start_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	endDate, err := time.Parse("2006-01-02", req.EndDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid end_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 
@@ -119,12 +119,12 @@ func (h *Handler) UpdateFiscalYear(w http.ResponseWriter, r *http.Request) {
 
 	startDate, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid start_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 	endDate, err := time.Parse("2006-01-02", req.EndDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid end_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
 		return
 	}
 

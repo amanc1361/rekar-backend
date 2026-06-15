@@ -43,7 +43,7 @@ func (uc *ForgotPasswordVerifyUseCase) Execute(ctx context.Context, in ForgotPas
 	}
 	if record == nil {
 		return nil, apperror.New("OTP_NOT_FOUND",
-			"no active reset code — please request a new one", 400)
+			"کد بازیابی فعال موجود نیست — کد جدید درخواست کنید", 400)
 	}
 
 	if !secureEquals(record.Code, in.Code) {
@@ -51,7 +51,7 @@ func (uc *ForgotPasswordVerifyUseCase) Execute(ctx context.Context, in ForgotPas
 		if incErr != nil {
 			return nil, incErr
 		}
-		return nil, apperror.New("OTP_INVALID", "invalid reset code", 400)
+		return nil, apperror.New("OTP_INVALID", "کد بازیابی نامعتبر است", 400)
 	}
 
 	if err := uc.otpStore.DeleteOTP(ctx, domain.OTPNamespacePasswordReset, in.Phone); err != nil {

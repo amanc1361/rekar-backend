@@ -31,7 +31,7 @@ func (h *Handler) CreateFloatingSub(w http.ResponseWriter, r *http.Request) {
 
 	dimID, err := uuid.Parse(req.DimensionTypeID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIMENSION_TYPE_ID", "invalid dimension_type_id", 400))
+		response.Error(w, apperror.New("INVALID_DIMENSION_TYPE_ID", "شناسه‌ی نوع تفصیلی نامعتبر است", 400))
 		return
 	}
 

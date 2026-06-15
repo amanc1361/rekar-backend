@@ -74,7 +74,7 @@ func (r *customerRepo) Create(ctx context.Context, in *domain.CreateCustomerInpu
 	c, err := r.scan(row)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperror.New("DUPLICATE_CUSTOMER_CODE", "customer code already exists", 409)
+			return nil, apperror.New("DUPLICATE_CUSTOMER_CODE", "کد مشتری تکراری است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -100,7 +100,7 @@ func (r *customerRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *d
 	c, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CUSTOMER_NOT_FOUND", "customer not found", 404)
+			return nil, apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -113,7 +113,7 @@ func (r *customerRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("CUSTOMER_NOT_FOUND", "customer not found", 404)
+		return apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 	}
 	return nil
 }
@@ -123,7 +123,7 @@ func (r *customerRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*do
 	c, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CUSTOMER_NOT_FOUND", "customer not found", 404)
+			return nil, apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -135,7 +135,7 @@ func (r *customerRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code s
 	c, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CUSTOMER_NOT_FOUND", "customer not found", 404)
+			return nil, apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

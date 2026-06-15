@@ -35,7 +35,7 @@ func (r *postgresUserRepo) Create(ctx context.Context, in *domain.CreateUserInpu
 	if err != nil {
 		// تشخیص duplicate
 		if strings.Contains(err.Error(), "users_phone_key") || strings.Contains(err.Error(), "phone") {
-			return nil, apperror.New("PHONE_EXISTS", "phone number already registered", 409)
+			return nil, apperror.New("PHONE_EXISTS", "این شماره موبایل قبلاً ثبت شده است", 409)
 		}
 		if strings.Contains(err.Error(), "users_email_key") {
 			return nil, apperror.ErrEmailExists

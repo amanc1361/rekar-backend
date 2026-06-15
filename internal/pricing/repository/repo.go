@@ -513,6 +513,18 @@ const couponCols = `
 	c.created_at, c.created_by, c.updated_at
 `
 
+// couponColsNoAlias — برای INSERT/UPDATE ... RETURNING که alias جدول مجاز نیست
+const couponColsNoAlias = `
+	id, tenant_id, code, name, COALESCE(description, ''),
+	discount_type, discount_value,
+	min_invoice_amount, max_discount_amount,
+	valid_from, valid_to,
+	max_usage_total, max_usage_per_customer, current_usage_count,
+	is_active,
+	created_at, created_by, updated_at
+`
+
+
 func scanCoupon(row pgx.Row) (*domain.Coupon, error) {
 	c := &domain.Coupon{}
 	var dtype string
@@ -547,7 +559,7 @@ func (r *repo) CreateCoupon(
 		   max_usage_total, max_usage_per_customer,
 		   is_active, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		RETURNING `+couponCols,
+		RETURNING `+couponColsNoAlias,
 		in.TenantID, in.Code, in.Name, in.Description,
 		string(in.DiscountType), in.DiscountValue,
 		in.MinInvoiceAmount, in.MaxDiscountAmount,

@@ -262,7 +262,7 @@ func (e *PostingEngine) buildReceiptLines(
 		settings.DefaultPurchasePayableAccountID, settings.DefaultCashAccountID)
 	if counterpartyAcc == nil {
 		return nil, apperror.New("MISSING_COUNTERPARTY_ACCOUNT",
-			"no counterparty account: please set counterparty_account_id on document or configure default purchase payable / cash account in inventory settings", 400)
+			"حساب طرف مقابل تنظیم نشده — حساب پرداختنی خرید یا صندوق پیش‌فرض را تعریف کنید", 400)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID:    *counterpartyAcc,
@@ -342,7 +342,7 @@ func (e *PostingEngine) buildAdjustmentInLines(
 
 	if settings.DefaultInventoryGainAccountID == nil {
 		return nil, apperror.New("MISSING_GAIN_ACCOUNT",
-			"please configure default inventory gain account in inventory settings", 400)
+			"لطفاً حساب اضافات انبار را در تنظیمات تعریف کنید", 400)
 	}
 
 	result := make([]accdomain.CreateLineInput, 0, len(totals)+1)
@@ -379,7 +379,7 @@ func (e *PostingEngine) buildAdjustmentOutLines(
 
 	if settings.DefaultInventoryLossAccountID == nil {
 		return nil, apperror.New("MISSING_LOSS_ACCOUNT",
-			"please configure default inventory loss account in inventory settings", 400)
+			"لطفاً حساب کسری انبار را در تنظیمات تعریف کنید", 400)
 	}
 
 	result := make([]accdomain.CreateLineInput, 0, len(totals)+1)
@@ -419,7 +419,7 @@ func (e *PostingEngine) buildReturnInLines(
 		settings.DefaultSalesReceivableAccountID, settings.DefaultCashAccountID)
 	if counterpartyAcc == nil {
 		return nil, apperror.New("MISSING_COUNTERPARTY_ACCOUNT",
-			"no counterparty account for return-in: please configure default sales receivable account", 400)
+			"حساب طرف مقابل برای برگشت از فروش تنظیم نشده است — حساب دریافتنی پیش‌فرض را تعریف کنید", 400)
 	}
 
 	result := make([]accdomain.CreateLineInput, 0, len(totals)+1)
@@ -458,7 +458,7 @@ func (e *PostingEngine) buildReturnOutLines(
 		settings.DefaultPurchasePayableAccountID, settings.DefaultCashAccountID)
 	if counterpartyAcc == nil {
 		return nil, apperror.New("MISSING_COUNTERPARTY_ACCOUNT",
-			"no counterparty account for return-out", 400)
+			"حساب طرف مقابل برای برگشت از خرید تنظیم نشده است", 400)
 	}
 
 	result := make([]accdomain.CreateLineInput, 0, len(totals)+1)
@@ -496,7 +496,7 @@ func (e *PostingEngine) buildOpeningLines(
 	// برای opening، counterparty باید مشخص شده باشد (معمولاً حساب سرمایه)
 	if doc.CounterpartyAccountID == nil {
 		return nil, apperror.New("MISSING_COUNTERPARTY_ACCOUNT",
-			"opening documents require counterparty_account_id (typically equity / capital account)", 400)
+			"اسناد افتتاحیه نیاز به حساب طرف مقابل دارند (معمولاً حقوق صاحبان سهام)", 400)
 	}
 
 	result := make([]accdomain.CreateLineInput, 0, len(totals)+1)

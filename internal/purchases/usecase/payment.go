@@ -26,7 +26,7 @@ func NewPaymentCRUD(
 
 func (uc *PaymentCRUDUseCase) Create(ctx context.Context, in *domain.CreatePurchasePaymentInput) (*domain.PurchasePayment, error) {
 	if in.Amount.LessThanOrEqual(decimal.Zero) {
-		return nil, apperror.New("INVALID_AMOUNT", "amount must be positive", 400)
+		return nil, apperror.New("INVALID_AMOUNT", "مبلغ باید مثبت باشد", 400)
 	}
 
 	num, err := uc.payments.NextNumber(ctx, in.TenantID, in.FiscalYearID)
@@ -60,7 +60,7 @@ func (uc *PaymentCRUDUseCase) Create(ctx context.Context, in *domain.CreatePurch
 			allocSum = allocSum.Add(a.Amount)
 		}
 		if allocSum.GreaterThan(p.Amount) {
-			return nil, apperror.New("ALLOC_EXCEEDS", "allocations exceed payment amount", 400)
+			return nil, apperror.New("ALLOC_EXCEEDS", "تخصیص‌ها از مبلغ پرداخت بیشتر است", 400)
 		}
 		if err := uc.payments.CreateAllocations(ctx, p.ID, in.Allocations); err != nil {
 			return nil, err
@@ -100,7 +100,7 @@ func (uc *PaymentCRUDUseCase) Void(ctx context.Context, id, tenantID, userID uui
 		return err
 	}
 	if p.IsVoided {
-		return apperror.New("ALREADY_VOIDED", "payment already voided", 409)
+		return apperror.New("ALREADY_VOIDED", "این پرداخت قبلاً ابطال شده است", 409)
 	}
 
 	reversalJournalID, err := uc.posting.ReversePayment(ctx, p, userID, reason)

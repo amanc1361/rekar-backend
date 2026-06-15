@@ -169,7 +169,7 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 	rows, err := r.db.Query(ctx, `
 		SELECT bi.id, bi.tenant_id, bi.bom_id, bi.component_product_id, bi.quantity, bi.unit,
 		       bi.wastage_percent, bi.sort_order, COALESCE(bi.notes,''), bi.created_at,
-		       p.code, p.name
+		       p.code, p.name, p.product_type
 		FROM bom_items bi
 		JOIN products p ON p.id = bi.component_product_id
 		WHERE bi.bom_id = $1
@@ -184,7 +184,7 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 		if err := rows.Scan(
 			&it.ID, &it.TenantID, &it.BOMID, &it.ComponentProductID, &it.Quantity, &it.Unit,
 			&it.WastagePercent, &it.SortOrder, &it.Notes, &it.CreatedAt,
-			&it.ComponentCode, &it.ComponentName,
+			&it.ComponentCode, &it.ComponentName, &it.ComponentType,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}

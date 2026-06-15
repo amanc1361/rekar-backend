@@ -23,7 +23,7 @@ func NewSupplierCRUD(r domain.SupplierRepository, s domain.PurchasesSettingsRepo
 
 func (uc *SupplierCRUDUseCase) Create(ctx context.Context, in *domain.CreateSupplierInput) (*domain.Supplier, error) {
 	if strings.TrimSpace(in.Name) == "" {
-		return nil, apperror.New("INVALID_SUPPLIER", "name is required", 400)
+		return nil, apperror.New("INVALID_SUPPLIER", "نام الزامی است", 400)
 	}
 	if in.Code == "" {
 		code, _ := uc.repo.NextCode(ctx, in.TenantID)
@@ -49,7 +49,7 @@ func (uc *SupplierCRUDUseCase) Search(ctx context.Context, tenantID uuid.UUID, q
 
 func (uc *SupplierCRUDUseCase) Update(ctx context.Context, id, tenantID uuid.UUID, in *domain.UpdateSupplierInput) (*domain.Supplier, error) {
 	if strings.TrimSpace(in.Name) == "" {
-		return nil, apperror.New("INVALID_SUPPLIER", "name is required", 400)
+		return nil, apperror.New("INVALID_SUPPLIER", "نام الزامی است", 400)
 	}
 	return uc.repo.Update(ctx, id, tenantID, in)
 }

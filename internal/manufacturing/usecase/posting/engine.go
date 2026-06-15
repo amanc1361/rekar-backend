@@ -17,6 +17,7 @@ package posting
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -33,6 +34,8 @@ const (
 	AccRawMat   = "1032" // موجودی مواد اولیه
 	AccFinished = "1034" // موجودی کالای ساخته‌شده
 	AccScrap    = "1037" // موجودی ضایعات
+	AccOverhead = "1035" // سربار جذب‌شده (پیش‌فرض اگر حساب منبع تعیین نشود)
+	AccLabor    = "1036" // دستمزد مستقیم (پیش‌فرض اگر حساب منبع تعیین نشود)
 )
 
 // FiscalYearFinder — یافتن سال مالی فعال
@@ -48,6 +51,7 @@ type FYRef struct {
 type PostingEngine struct {
 	accounts    accdomain.AccountRepository
 	createDraft *accjournal.CreateDraftUseCase
+	promoteTemp *accjournal.PromoteToTempUseCase
 	postFinal   *accjournal.PostFinalUseCase
 	fyFinder    FiscalYearFinder
 }
@@ -55,15 +59,25 @@ type PostingEngine struct {
 func NewPostingEngine(
 	accounts accdomain.AccountRepository,
 	createDraft *accjournal.CreateDraftUseCase,
+	promoteTemp *accjournal.PromoteToTempUseCase,
 	postFinal *accjournal.PostFinalUseCase,
 	fyFinder FiscalYearFinder,
 ) *PostingEngine {
 	return &PostingEngine{
 		accounts:    accounts,
 		createDraft: createDraft,
+		promoteTemp: promoteTemp,
 		postFinal:   postFinal,
 		fyFinder:    fyFinder,
 	}
+}
+
+// postEntry — توالی صحیح ثبت سند: draft → temp → final
+func (e *PostingEngine) postEntry(ctx context.Context, tenantID, entryID, userID uuid.UUID) error {
+	if err := e.promoteTemp.Execute(ctx, tenantID, entryID, userID); err != nil {
+		return err
+	}
+	return e.postFinal.Execute(ctx, tenantID, entryID, userID)
 }
 
 // resolveAccount — یافتن سرفصل با کد و خطای واضح اگر نباشد
@@ -146,7 +160,7 @@ func (e *PostingEngine) PostMaterialIssue(
 	}
 
 	// قطعی کردن سند
-	if err := e.postFinal.Execute(ctx, m.TenantID, entry.ID, userID); err != nil {
+	if err := e.postEntry(ctx, m.TenantID, entry.ID, userID); err != nil {
 		return nil, err
 	}
 
@@ -234,9 +248,102 @@ func (e *PostingEngine) PostProductionReceipt(
 		return nil, err
 	}
 
-	if err := e.postFinal.Execute(ctx, r.TenantID, entry.ID, userID); err != nil {
+	if err := e.postEntry(ctx, r.TenantID, entry.ID, userID); err != nil {
 		return nil, err
 	}
 
+	return &entry.ID, nil
+}
+
+// ApplyOverheadLabor — سند جذب سربار و دستمزد به کالای در جریان ساخت.
+// برای هر ردیف هزینه: Dr WIP / Cr حساب منبع (یا حساب پیش‌فرض سربار/دستمزد).
+// این سند قبل از رسید نهایی صادر می‌شود تا WIP کل بهای تبدیل را در خود داشته باشد.
+func (e *PostingEngine) ApplyOverheadLabor(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	orderNo string,
+	entryDate time.Time,
+	sourceRef *uuid.UUID,
+	costs []*mfgdomain.ProductionOrderCost,
+	userID uuid.UUID,
+) (*uuid.UUID, error) {
+	if len(costs) == 0 {
+		return nil, nil
+	}
+	fyID, err := e.resolveFY(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	wipID, err := e.resolveAccount(ctx, tenantID, AccWIP)
+	if err != nil {
+		return nil, err
+	}
+
+	desc := fmt.Sprintf("جذب سربار و دستمزد سفارش %s", orderNo)
+	var lines []accdomain.CreateLineInput
+	totalApplied := decimal.Zero
+
+	for _, c := range costs {
+		if c.Amount.IsZero() {
+			continue
+		}
+		// حساب منبع: اگر تعیین شده از آن، وگرنه حساب پیش‌فرض بر اساس نوع
+		var srcID uuid.UUID
+		if c.SourceAccountID != nil {
+			srcID = *c.SourceAccountID
+		} else {
+			code := AccOverhead
+			if c.CostType == mfgdomain.CostTypeLabor {
+				code = AccLabor
+			}
+			srcID, err = e.resolveAccount(ctx, tenantID, code)
+			if err != nil {
+				return nil, err
+			}
+		}
+		label := desc
+		if c.Description != "" {
+			label = desc + " — " + c.Description
+		}
+		// Cr حساب منبع (سربار/دستمزد یا حساب تعیین‌شده مثل حقوق پرداختنی)
+		lines = append(lines, accdomain.CreateLineInput{
+			AccountID:   srcID,
+			Description: label,
+			Debit:       decimal.Zero,
+			Credit:      c.Amount,
+		})
+		totalApplied = totalApplied.Add(c.Amount)
+	}
+
+	if totalApplied.IsZero() {
+		return nil, nil
+	}
+
+	// Dr WIP (جمع کل جذب‌شده)
+	lines = append([]accdomain.CreateLineInput{{
+		AccountID:   wipID,
+		Description: desc,
+		Debit:       totalApplied,
+		Credit:      decimal.Zero,
+	}}, lines...)
+
+	in := &accdomain.CreateJournalInput{
+		TenantID:        tenantID,
+		FiscalYearID:    fyID,
+		EntryDate:       entryDate,
+		Description:     desc,
+		ReferenceNumber: orderNo,
+		Source:          accdomain.SourceAuto,
+		SourceRef:       sourceRef,
+		Lines:           lines,
+	}
+
+	entry, err := e.createDraft.Execute(ctx, in, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.postEntry(ctx, tenantID, entry.ID, userID); err != nil {
+		return nil, err
+	}
 	return &entry.ID, nil
 }

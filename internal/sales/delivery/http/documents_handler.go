@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,7 +21,21 @@ func (h *Handler) ListSalesDocs(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	q := r.URL.Query()
 
-	opts := domain.ListSalesDocOptions{Limit: 100, Offset: 0}
+	opts := domain.ListSalesDocOptions{Limit: 50, Offset: 0}
+	// صفحه‌بندی امن: limit با سقف ۲۰۰ تا پاسخ‌های عظیم در حجم بالا رخ ندهد
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			if n > 200 {
+				n = 200
+			}
+			opts.Limit = n
+		}
+	}
+	if v := q.Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			opts.Offset = n
+		}
+	}
 	if v := q.Get("fiscal_year_id"); v != "" {
 		if id, err := uuid.Parse(v); err == nil {
 			opts.FiscalYearID = &id
@@ -191,7 +206,7 @@ func (h *Handler) VoidSalesDoc(w http.ResponseWriter, r *http.Request) {
 func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest) (*domain.CreateSalesDocInput, error) {
 	docDate, err := time.Parse("2006-01-02", req.DocumentDate)
 	if err != nil {
-		return nil, apperror.New("INVALID_DATE", "invalid document_date", 400)
+		return nil, apperror.New("INVALID_DATE", "تاریخ سند نامعتبر است", 400)
 	}
 	var dueDate *time.Time
 	if req.DueDate != "" {
@@ -205,11 +220,11 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 	for _, l := range req.Lines {
 		qty, err := decimal.NewFromString(l.Quantity)
 		if err != nil {
-			return nil, apperror.New("INVALID_QTY", "invalid quantity", 400)
+			return nil, apperror.New("INVALID_QTY", "تعداد نامعتبر است", 400)
 		}
 		price, err := decimal.NewFromString(l.UnitPrice)
 		if err != nil {
-			return nil, apperror.New("INVALID_PRICE", "invalid unit_price", 400)
+			return nil, apperror.New("INVALID_PRICE", "قیمت واحد نامعتبر است", 400)
 		}
 		discPct := decimal.Zero
 		if l.DiscountPct != "" {

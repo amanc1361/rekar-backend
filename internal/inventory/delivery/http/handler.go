@@ -10,6 +10,8 @@ import (
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stock"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/pkg/storage"
@@ -23,7 +25,19 @@ type Handler struct {
 	stock      *stock.UseCase
 	reports    *reports.UseCase
 	settings   *settings.UseCase
-	storage    storage.Storage // nil-safe: اگر نباشد، آپلود غیرفعال است
+	tracking   *tracking.UseCase // اختیاری — با Setter تزریق می‌شود
+	stockCount *stockcount.UseCase // اختیاری — انبارگردانی
+	storage    storage.Storage   // nil-safe: اگر نباشد، آپلود غیرفعال است
+}
+
+// SetTrackingUseCase — تزریق use case بچ/سریال (پس از ساخت Handler)
+func (h *Handler) SetTrackingUseCase(uc *tracking.UseCase) {
+	h.tracking = uc
+}
+
+// SetStockCountUseCase — تزریق use case انبارگردانی
+func (h *Handler) SetStockCountUseCase(uc *stockcount.UseCase) {
+	h.stockCount = uc
 }
 
 func NewHandler(

@@ -36,7 +36,7 @@ func NewUseCase(
 // Create — ثبت دریافت (به‌صورت confirmed مستقیم) + سند مالی
 func (uc *UseCase) Create(ctx context.Context, in *domain.CreatePaymentInput) (*domain.SalesPayment, error) {
 	if in.Amount.LessThanOrEqual(decimal.Zero) {
-		return nil, apperror.New("INVALID_AMOUNT", "amount must be positive", 400)
+		return nil, apperror.New("INVALID_AMOUNT", "مبلغ باید مثبت باشد", 400)
 	}
 	if _, err := uc.customers.GetByID(ctx, in.TenantID, in.CustomerID); err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func (uc *UseCase) Create(ctx context.Context, in *domain.CreatePaymentInput) (*
 			return nil, err
 		}
 		if sd.CustomerID != in.CustomerID {
-			return nil, apperror.New("CUSTOMER_MISMATCH", "payment customer doesn't match invoice customer", 400)
+			return nil, apperror.New("CUSTOMER_MISMATCH", "مشتری پرداخت با مشتری فاکتور یکسان نیست", 400)
 		}
 	}
 
@@ -88,7 +88,7 @@ func (uc *UseCase) Create(ctx context.Context, in *domain.CreatePaymentInput) (*
 		}
 		if totalAllocated.GreaterThan(in.Amount) {
 			return nil, apperror.New("ALLOCATION_EXCEEDS_AMOUNT",
-				"sum of allocations exceeds payment amount", 400)
+				"مجموع تخصیص‌ها از مبلغ پرداخت بیشتر است", 400)
 		}
 		if err := uc.payments.CreateAllocations(ctx, created.ID, in.Allocations); err != nil {
 			return nil, err
@@ -140,7 +140,7 @@ func (uc *UseCase) Void(ctx context.Context, tenantID, id, userID uuid.UUID, rea
 		return err
 	}
 	if p.Status != domain.SalesStatusConfirmed {
-		return apperror.New("NOT_CONFIRMED", "only confirmed payments can be voided", 400)
+		return apperror.New("NOT_CONFIRMED", "فقط پرداخت‌های تأییدشده قابل ابطال هستند", 400)
 	}
 
 	// 1. معکوس سند حسابداری

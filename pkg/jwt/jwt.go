@@ -14,11 +14,15 @@ type TokenType string
 const (
 	AccessToken  TokenType = "access"
 	RefreshToken TokenType = "refresh"
+	CashierToken TokenType = "cashier"
 )
 
 type Claims struct {
 	UserID    uuid.UUID `json:"uid"`
 	TokenType TokenType `json:"type"`
+	// CashierID و TenantID فقط برای CashierToken استفاده می‌شوند
+	CashierID *uuid.UUID `json:"cid,omitempty"`
+	TenantID  *uuid.UUID `json:"tid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -127,4 +131,34 @@ func (s *Service) GenerateRefresh(userIDStr string) (string, error) {
 	}
 	tok, _, err := s.sign(userID, RefreshToken, s.refreshExpiry)
 	return tok, err
+}
+
+// ─── Cashier Token (Phase A — POS) ─────────────────────────────────
+
+// GenerateCashierToken برای login صندوقدار با PIN.
+// در tokenType=cashier، UserID اختیاری است (می‌تواند uuid.Nil باشد).
+// CashierID و TenantID پر می‌شوند.
+func (s *Service) GenerateCashierToken(
+	cashierID, tenantID uuid.UUID, ttl time.Duration,
+) (string, error) {
+	now := time.Now()
+	exp := now.Add(ttl)
+	claims := &Claims{
+		UserID:    uuid.Nil, // cashier might not have a user
+		TokenType: CashierToken,
+		CashierID: &cashierID,
+		TenantID:  &tenantID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(exp),
+			Issuer:    "saas-accounting",
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(s.secret)
+}
+
+// ValidateCashier
+func (s *Service) ValidateCashier(token string) (*Claims, error) {
+	return s.parse(token, CashierToken)
 }

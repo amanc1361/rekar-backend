@@ -20,10 +20,12 @@ import (
 type Handler struct {
 	config     *usecase.ConfigUseCase
 	submission *usecase.SubmissionUseCase
+	seasonal   *usecase.SeasonalReportUseCase
+	vatReturn  *usecase.VATReturnUseCase
 }
 
-func NewHandler(c *usecase.ConfigUseCase, s *usecase.SubmissionUseCase) *Handler {
-	return &Handler{config: c, submission: s}
+func NewHandler(c *usecase.ConfigUseCase, s *usecase.SubmissionUseCase, sr *usecase.SeasonalReportUseCase, vr *usecase.VATReturnUseCase) *Handler {
+	return &Handler{config: c, submission: s, seasonal: sr, vatReturn: vr}
 }
 
 func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
@@ -60,15 +62,17 @@ func (h *Handler) SaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := &domain.Config{
-		TenantID:      tenantID,
-		EconomicCode:  req.EconomicCode,
-		TaxpayerID:    req.TaxpayerID,
-		MemoryID:      req.MemoryID,
-		ClientID:      req.ClientID,
-		PrivateKeyPEM: req.PrivateKeyPEM,
-		Environment:   env,
-		BaseURL:       req.BaseURL,
-		IsActive:      req.IsActive,
+		TenantID:        tenantID,
+		EconomicCode:    req.EconomicCode,
+		TaxpayerID:      req.TaxpayerID,
+		MemoryID:        req.MemoryID,
+		ClientID:        req.ClientID,
+		PrivateKeyPEM:   req.PrivateKeyPEM,
+		OrgPublicKeyPEM: req.OrgPublicKeyPEM,
+		OrgKeyID:        req.OrgKeyID,
+		Environment:     env,
+		BaseURL:         req.BaseURL,
+		IsActive:        req.IsActive,
 	}
 	if err := h.config.Save(r.Context(), cfg); err != nil {
 		response.Error(w, err)
@@ -183,4 +187,52 @@ func (h *Handler) InquireSubmission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, dto.SubmissionToResponse(s))
+}
+
+// GET /moadian/seasonal-report?year=1404&quarter=2
+// گزارش فصلی خرید و فروش (ماده ۱۶۹ مکرر)
+func (h *Handler) SeasonalReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	year, err := strconv.Atoi(r.URL.Query().Get("year"))
+	if err != nil || year < 1300 || year > 1500 {
+		response.Error(w, apperror.New("INVALID_YEAR", "سال شمسی نامعتبر است", 400))
+		return
+	}
+	quarter, err := strconv.Atoi(r.URL.Query().Get("quarter"))
+	if err != nil || quarter < 1 || quarter > 4 {
+		response.Error(w, apperror.New("INVALID_QUARTER", "فصل باید بین ۱ تا ۴ باشد", 400))
+		return
+	}
+
+	report, err := h.seasonal.Generate(r.Context(), tenantID, year, quarter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, report)
+}
+
+// GET /moadian/vat-return?year=1404&quarter=2
+// اظهارنامه فصلی مالیات بر ارزش افزوده
+func (h *Handler) VATReturn(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	year, err := strconv.Atoi(r.URL.Query().Get("year"))
+	if err != nil || year < 1300 || year > 1500 {
+		response.Error(w, apperror.New("INVALID_YEAR", "سال شمسی نامعتبر است", 400))
+		return
+	}
+	quarter, err := strconv.Atoi(r.URL.Query().Get("quarter"))
+	if err != nil || quarter < 1 || quarter > 4 {
+		response.Error(w, apperror.New("INVALID_QUARTER", "فصل باید بین ۱ تا ۴ باشد", 400))
+		return
+	}
+
+	report, err := h.vatReturn.Generate(r.Context(), tenantID, year, quarter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, report)
 }

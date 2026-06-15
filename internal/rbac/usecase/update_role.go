@@ -32,13 +32,13 @@ func (uc *UpdateRoleUseCase) Execute(
 ) (*domain.Role, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "role name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام نقش الزامی است", 400)
 	}
 	if len(in.Name) > 100 {
-		return nil, apperror.New("INVALID_INPUT", "role name too long", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام نقش بیش از حد طولانی است", 400)
 	}
 	if len(in.Description) > 500 {
-		return nil, apperror.New("INVALID_INPUT", "description too long", 400)
+		return nil, apperror.New("INVALID_INPUT", "توضیحات بیش از حد طولانی است", 400)
 	}
 
 	return uc.roles.UpdateRole(ctx, roleID, tenantID, in.Name, in.Description)

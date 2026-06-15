@@ -23,6 +23,9 @@ type Storage interface {
 	// Delete یک فایل را حذف می‌کند
 	Delete(ctx context.Context, key string) error
 
+	// Open — فایل را برای خواندن باز می‌کند (برای restore/دانلود سمت سرور)
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
+
 	// URL — public URL برای دسترسی به فایل
 	URL(key string) string
 }
@@ -111,6 +114,19 @@ func (s *localStorage) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("delete file: %w", err)
 	}
 	return nil
+}
+
+func (s *localStorage) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	cleanKey := filepath.Clean(key)
+	if strings.HasPrefix(cleanKey, "..") || strings.HasPrefix(cleanKey, "/") {
+		return nil, fmt.Errorf("invalid key")
+	}
+	fullPath := filepath.Join(s.rootDir, cleanKey)
+	f, err := os.Open(fullPath)
+	if err != nil {
+		return nil, fmt.Errorf("open file: %w", err)
+	}
+	return f, nil
 }
 
 func (s *localStorage) URL(key string) string {

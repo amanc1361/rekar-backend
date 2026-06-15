@@ -185,6 +185,21 @@ func (s *s3Storage) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+func (s *s3Storage) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	cleanKey := path.Clean(key)
+	if strings.HasPrefix(cleanKey, "..") || strings.HasPrefix(cleanKey, "/") {
+		return nil, fmt.Errorf("storage: invalid key")
+	}
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(cleanKey),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: s3 get: %w", err)
+	}
+	return out.Body, nil
+}
+
 func (s *s3Storage) URL(key string) string {
 	if key == "" {
 		return ""

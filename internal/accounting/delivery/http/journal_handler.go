@@ -248,18 +248,18 @@ func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*domain.CreateJournalInput, error) {
 	fyID, err := uuid.Parse(req.FiscalYearID)
 	if err != nil {
-		return nil, apperror.New("INVALID_FISCAL_YEAR_ID", "invalid fiscal_year_id", 400)
+		return nil, apperror.New("INVALID_FISCAL_YEAR_ID", "شناسه‌ی سال مالی نامعتبر است", 400)
 	}
 	entryDate, err := time.Parse("2006-01-02", req.EntryDate)
 	if err != nil {
-		return nil, apperror.New("INVALID_DATE", "invalid entry_date format (YYYY-MM-DD)", 400)
+		return nil, apperror.New("INVALID_DATE", "فرمت تاریخ سند نامعتبر است (YYYY-MM-DD)", 400)
 	}
 
 	var sourceRef *uuid.UUID
 	if req.SourceRef != nil && *req.SourceRef != "" {
 		sid, err := uuid.Parse(*req.SourceRef)
 		if err != nil {
-			return nil, apperror.New("INVALID_SOURCE_REF", "invalid source_ref", 400)
+			return nil, apperror.New("INVALID_SOURCE_REF", "مرجع منبع نامعتبر است", 400)
 		}
 		sourceRef = &sid
 	}

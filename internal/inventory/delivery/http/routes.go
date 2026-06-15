@@ -56,5 +56,23 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// Settings
 		r.With(middleware.RequirePermission("inv:settings:read")).Get("/inventory/settings", h.GetSettings)
 		r.With(middleware.RequirePermission("inv:settings:update")).Put("/inventory/settings", h.UpdateSettings)
+
+		// بچ/سری ساخت و انقضا
+		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{productId}/batches", h.ListBatches)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/batches", h.CreateBatch)
+		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/expiring-batches", h.ListExpiringBatches)
+
+		// شماره سریال
+		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{productId}/serials", h.ListSerials)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/serials", h.CreateSerials)
+		r.With(middleware.RequirePermission("inv:stock:update")).Put("/inventory/serials/{id}/status", h.UpdateSerialStatus)
+
+		// انبارگردانی
+		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock-counts", h.ListStockCounts)
+		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock-counts/{id}", h.GetStockCount)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/stock-counts", h.StartStockCount)
+		r.With(middleware.RequirePermission("inv:stock:update")).Put("/inventory/stock-counts/{id}/record", h.RecordStockCount)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/stock-counts/{id}/finalize", h.FinalizeStockCount)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/stock-counts/{id}/cancel", h.CancelStockCount)
 	})
 }

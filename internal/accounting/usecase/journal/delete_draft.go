@@ -38,7 +38,7 @@ func (uc *DeleteDraftUseCase) Execute(
 
 	if existing.Status != domain.StatusDraft {
 		return apperror.New("ENTRY_NOT_DRAFT",
-			"only draft entries can be deleted — use void for others", 400)
+			"فقط اسناد پیش‌نویس قابل حذف هستند — برای بقیه از ابطال استفاده کنید", 400)
 	}
 
 	if err := uc.journals.Delete(ctx, tenantID, entryID); err != nil {

@@ -33,12 +33,12 @@ func (uc *CRUDUseCase) Create(
 ) (*domain.RecurringEntry, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
 	}
 
 	// validate template exists
 	if _, err := uc.templates.GetByID(ctx, in.TenantID, in.TemplateID); err != nil {
-		return nil, apperror.New("TEMPLATE_NOT_FOUND", "template not found", 400)
+		return nil, apperror.New("TEMPLATE_NOT_FOUND", "قالب یافت نشد", 400)
 	}
 
 	// validate frequency-specific fields
@@ -46,12 +46,12 @@ func (uc *CRUDUseCase) Create(
 	case domain.FreqMonthly:
 		if in.DayOfMonth == nil || *in.DayOfMonth < 1 || *in.DayOfMonth > 31 {
 			return nil, apperror.New("INVALID_DAY_OF_MONTH",
-				"day_of_month must be 1-31 for monthly frequency", 400)
+				"روز ماه باید بین ۱ تا ۳۱ باشد (برای دوره‌ی ماهانه)", 400)
 		}
 	case domain.FreqWeekly:
 		if in.DayOfWeek == nil || *in.DayOfWeek < 0 || *in.DayOfWeek > 6 {
 			return nil, apperror.New("INVALID_DAY_OF_WEEK",
-				"day_of_week must be 0-6 for weekly frequency", 400)
+				"روز هفته باید بین ۰ تا ۶ باشد (برای دوره‌ی هفتگی)", 400)
 		}
 	}
 

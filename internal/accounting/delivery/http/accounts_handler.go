@@ -33,7 +33,7 @@ func (h *Handler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	if req.ParentID != nil && *req.ParentID != "" {
 		pid, err := uuid.Parse(*req.ParentID)
 		if err != nil {
-			response.Error(w, apperror.New("INVALID_PARENT_ID", "invalid parent_id", 400))
+			response.Error(w, apperror.New("INVALID_PARENT_ID", "شناسه‌ی والد نامعتبر است", 400))
 			return
 		}
 		parentID = &pid
@@ -153,7 +153,7 @@ func (h *Handler) GetAccount(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_ID", "invalid id", 400))
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر است", 400))
 		return
 	}
 	acc, err := h.getAcc.Execute(r.Context(), tenantID, id)

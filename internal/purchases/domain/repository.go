@@ -16,6 +16,7 @@ type SupplierRepository interface {
 	Delete(ctx context.Context, id, tenantID uuid.UUID) error
 	NextCode(ctx context.Context, tenantID uuid.UUID) (string, error)
 	GetBalance(ctx context.Context, id, tenantID uuid.UUID) (decimal.Decimal, error)
+	SetFloatingSubID(ctx context.Context, tenantID, id, floatingSubID uuid.UUID) error
 }
 
 type PurchaseDocumentRepository interface {

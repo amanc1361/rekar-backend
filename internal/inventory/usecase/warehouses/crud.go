@@ -21,7 +21,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateWarehouseInp
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "code and name are required", 400)
+		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
 	}
 
 	// اگر اولین انبار است، به‌صورت پیش‌فرض default شود
@@ -36,7 +36,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateWarehouseInp
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, name, desc, addr string, isActive bool) (*domain.Warehouse, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, apperror.New("INVALID_INPUT", "name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
 	}
 	return uc.warehouses.Update(ctx, tenantID, id, name, desc, addr, isActive)
 }
@@ -48,7 +48,7 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	}
 	if hasMovements {
 		return apperror.New("HAS_MOVEMENTS",
-			"warehouse has stock movements — cannot delete. consider deactivating instead", 400)
+			"این انبار دارای گردش است — به‌جای حذف، غیرفعالش کنید", 400)
 	}
 	return uc.warehouses.Delete(ctx, tenantID, id)
 }

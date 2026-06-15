@@ -32,12 +32,12 @@ func (h *Handler) CreateRecurring(w http.ResponseWriter, r *http.Request) {
 
 	templateID, err := uuid.Parse(req.TemplateID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_TEMPLATE_ID", "invalid template_id", 400))
+		response.Error(w, apperror.New("INVALID_TEMPLATE_ID", "شناسه‌ی قالب نامعتبر است", 400))
 		return
 	}
 	startDate, err := time.Parse("2006-01-02", req.StartDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid start_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
 		return
 	}
 

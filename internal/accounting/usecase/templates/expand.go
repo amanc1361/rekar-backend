@@ -50,7 +50,7 @@ func (uc *ExpandUseCase) Execute(
 	}
 	if !tmpl.IsActive {
 		return nil, apperror.New("TEMPLATE_INACTIVE",
-			"this template is not active", 400)
+			"این قالب غیرفعال است", 400)
 	}
 
 	// چک: همه‌ی required variables داده شده‌اند

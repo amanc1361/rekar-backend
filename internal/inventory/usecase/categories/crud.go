@@ -20,7 +20,7 @@ func NewCRUDUseCase(categories domain.CategoryRepository) *CRUDUseCase {
 func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateCategoryInput) (*domain.ProductCategory, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "category name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام دسته الزامی است", 400)
 	}
 	return uc.categories.Create(ctx, in)
 }
@@ -28,7 +28,7 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateCategoryInpu
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, name, description string) (*domain.ProductCategory, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, apperror.New("INVALID_INPUT", "category name is required", 400)
+		return nil, apperror.New("INVALID_INPUT", "نام دسته الزامی است", 400)
 	}
 	return uc.categories.Update(ctx, tenantID, id, name, description)
 }
@@ -39,14 +39,14 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 		return err
 	}
 	if hasChildren {
-		return apperror.New("HAS_CHILDREN", "category has subcategories — cannot delete", 400)
+		return apperror.New("HAS_CHILDREN", "این دسته دارای زیردسته است — قابل حذف نیست", 400)
 	}
 	hasProducts, err := uc.categories.HasProducts(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
 	if hasProducts {
-		return apperror.New("HAS_PRODUCTS", "category has products — cannot delete", 400)
+		return apperror.New("HAS_PRODUCTS", "این دسته دارای محصول است — قابل حذف نیست", 400)
 	}
 	return uc.categories.Delete(ctx, tenantID, id)
 }

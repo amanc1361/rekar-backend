@@ -20,6 +20,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.Use(authMW, tenantMW)
 
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription", h.GetMySubscription)
+		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/entitlements", h.GetMyEntitlements)
 		r.With(middleware.RequirePermission("subscription:cancel")).Post("/subscription/cancel", h.CancelSubscription)
 
 		// Payments

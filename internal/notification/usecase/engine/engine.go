@@ -114,6 +114,10 @@ func (e *Engine) executeRule(
 		return e.runOpenEntriesAged(ctx, rule)
 	case domain.RulePendingAdjustments:
 		return e.runPendingAdjustments(ctx, rule)
+	case domain.RuleInvoiceOverdue:
+		return e.runInvoiceOverdue(ctx, rule)
+	case domain.RuleLowStock:
+		return e.runLowStock(ctx, rule)
 	default:
 		return 0, fmt.Errorf("unknown rule_type: %s", rule.RuleType)
 	}
@@ -490,4 +494,159 @@ func (e *Engine) runPendingAdjustments(
 		return 1, nil
 	}
 	return 0, nil
+}
+// ════════════════════════════════════════════════════════════════
+// قوانین تجاری (فروش و انبار)
+// ════════════════════════════════════════════════════════════════
+
+// runInvoiceOverdue — فاکتورهای فروش تأییدشده که سررسید آن‌ها گذشته و کامل پرداخت نشده‌اند
+func (e *Engine) runInvoiceOverdue(
+	ctx context.Context, rule *domain.AlertRule,
+) (int, error) {
+	var params domain.InvoiceOverdueParams
+	if len(rule.Params) > 0 {
+		_ = json.Unmarshal(rule.Params, &params)
+	}
+	if params.GraceDays < 0 {
+		params.GraceDays = 0
+	}
+
+	rows, err := e.db.Query(ctx, `
+		SELECT sd.id, sd.document_number, sd.due_date,
+		       (sd.total_amount - sd.paid_amount) AS remaining,
+		       COALESCE(c.name, '—') AS customer_name,
+		       (CURRENT_DATE - sd.due_date)::INT AS days_overdue
+		FROM sales_documents sd
+		LEFT JOIN customers c ON c.id = sd.customer_id
+		WHERE sd.tenant_id = $1
+		  AND sd.document_type = 'invoice'
+		  AND sd.status = 'confirmed'
+		  AND sd.due_date IS NOT NULL
+		  AND sd.due_date < CURRENT_DATE - make_interval(days => $2::int)
+		  AND sd.paid_amount < sd.total_amount
+		ORDER BY sd.due_date ASC
+		LIMIT 200`,
+		rule.TenantID, params.GraceDays,
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		var (
+			id          uuid.UUID
+			docNum      int
+			dueDate     time.Time
+			remaining   string
+			customer    string
+			daysOverdue int
+		)
+		if err := rows.Scan(&id, &docNum, &dueDate, &remaining, &customer, &daysOverdue); err != nil {
+			continue
+		}
+
+		title := fmt.Sprintf("فاکتور معوق #%d — %d روز گذشته", docNum, daysOverdue)
+		message := fmt.Sprintf("فاکتور فروش #%d برای «%s»، سررسید %s، مانده پرداخت‌نشده: %s ریال",
+			docNum, customer, dueDate.Format("2006-01-02"), remaining)
+
+		// dedup بر اساس فاکتور + هفته (هر ۷ روز یک یادآوری تازه)
+		dedupKey := fmt.Sprintf("invoice_overdue:%s:%d", id.String(), daysOverdue/7)
+
+		_, created, cerr := e.repo.CreateIfNotDeduped(ctx, &domain.CreateNotificationInput{
+			TenantID:    rule.TenantID,
+			Category:    domain.CategorySales,
+			Type:        string(domain.RuleInvoiceOverdue),
+			Severity:    rule.Severity,
+			Title:       title,
+			Message:     message,
+			RelatedType: "sales_document",
+			RelatedID:   &id,
+			ActionURL:   fmt.Sprintf("/sales/documents/%s", id),
+			ActionLabel: "مشاهده فاکتور",
+			Source:      fmt.Sprintf("rule:%s", rule.ID),
+			DedupKey:    dedupKey,
+		}, 20*time.Hour)
+		if cerr != nil {
+			slog.Warn("invoice_overdue create failed", slog.Any("error", cerr))
+			continue
+		}
+		if created {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// runLowStock — کالاهایی که مجموع موجودی آن‌ها به نقطه‌ی سفارش (reorder_point) رسیده یا کمتر است
+func (e *Engine) runLowStock(
+	ctx context.Context, rule *domain.AlertRule,
+) (int, error) {
+	var params domain.LowStockParams
+	if len(rule.Params) > 0 {
+		_ = json.Unmarshal(rule.Params, &params)
+	}
+	maxItems := params.MaxItems
+	if maxItems <= 0 || maxItems > 200 {
+		maxItems = 100
+	}
+
+	rows, err := e.db.Query(ctx, `
+		SELECT p.id, p.code, p.name, p.reorder_point,
+		       COALESCE(SUM(si.quantity), 0) AS on_hand
+		FROM products p
+		LEFT JOIN stock_items si ON si.product_id = p.id AND si.tenant_id = p.tenant_id
+		WHERE p.tenant_id = $1
+		  AND p.reorder_point > 0
+		GROUP BY p.id, p.code, p.name, p.reorder_point
+		HAVING COALESCE(SUM(si.quantity), 0) <= p.reorder_point
+		ORDER BY (COALESCE(SUM(si.quantity), 0) - p.reorder_point) ASC
+		LIMIT $2`,
+		rule.TenantID, maxItems,
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		var (
+			id           uuid.UUID
+			code         string
+			name         string
+			reorderPoint string
+			onHand       string
+		)
+		if err := rows.Scan(&id, &code, &name, &reorderPoint, &onHand); err != nil {
+			continue
+		}
+
+		title := fmt.Sprintf("کم‌موجودی: %s", name)
+		message := fmt.Sprintf("کالای «%s» (کد %s) به نقطه‌ی سفارش رسید. موجودی فعلی: %s، نقطه‌ی سفارش: %s",
+			name, code, onHand, reorderPoint)
+
+		// dedup روزانه بر اساس کالا
+		dedupKey := fmt.Sprintf("low_stock:%s", id.String())
+
+		_, created, _ := e.repo.CreateIfNotDeduped(ctx, &domain.CreateNotificationInput{
+			TenantID:    rule.TenantID,
+			Category:    domain.CategoryInventory,
+			Type:        string(domain.RuleLowStock),
+			Severity:    rule.Severity,
+			Title:       title,
+			Message:     message,
+			RelatedType: "product",
+			RelatedID:   &id,
+			ActionURL:   fmt.Sprintf("/inventory/products/%s", id),
+			ActionLabel: "مشاهده کالا",
+			Source:      fmt.Sprintf("rule:%s", rule.ID),
+			DedupKey:    dedupKey,
+		}, 20*time.Hour)
+		if created {
+			count++
+		}
+	}
+	return count, nil
 }

@@ -77,14 +77,14 @@ func (uc *ReverseEntryUseCase) Execute(
 		active, err := uc.fiscalYears.GetActive(ctx, tenantID)
 		if err != nil || active == nil {
 			return nil, apperror.New("NO_OPEN_FISCAL_YEAR",
-				"source fiscal year is closed and no open year exists", 400)
+				"سال مالی مبدأ بسته است و سال مالی باز موجود نیست", 400)
 		}
 		targetFY = active
 	}
 
 	if in.ReversalDate.Before(targetFY.StartDate) || in.ReversalDate.After(targetFY.EndDate) {
 		return nil, apperror.New("REVERSAL_DATE_OUT_OF_RANGE",
-			"reversal date is outside target fiscal year range", 400)
+			"تاریخ برگشت خارج از بازه‌ی سال مالی مقصد است", 400)
 	}
 
 	// مرحله ۴: ساخت ردیف‌های معکوس (debit ↔ credit)

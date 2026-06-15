@@ -3,14 +3,16 @@ FROM golang:1.25.5-alpine AS builder
 
 WORKDIR /build
 
-ENV GOPROXY=https://package-mirror.liara.ir/repository/go/|direct
-ENV GOSUMDB=off
-
 # نصب dependencies سیستمی
 RUN apk add --no-cache ca-certificates git
 
+# تنظیم Go proxy برای دسترسی به ماژول‌ها از طریق proxy های جایگزین
+# (در محیط‌هایی که proxy.golang.org قابل دسترسی نیست — مثل ایران)
+ENV GOPROXY=https://goproxy.io,https://goproxy.cn,direct
+ENV GOSUMDB=off
+
 # دانلود dependencies
-COPY go.mod go.sum ./
+COPY go.mod go.sum* ./
 RUN go mod download
 
 # کپی سورس و build
@@ -18,7 +20,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
     -o /build/server \
-    .
+    ./cmd/server/main.go
 
 # ─── Runtime stage ──────────────────────────────────────────────────
 FROM alpine:3.20

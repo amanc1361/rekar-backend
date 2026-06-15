@@ -289,10 +289,10 @@ func (uc *CRUDUseCase) usesPhase1Pricing(in *domain.CreateSalesDocInput) bool {
 
 func (uc *CRUDUseCase) validateInput(ctx context.Context, in *domain.CreateSalesDocInput) error {
 	if len(in.Lines) == 0 {
-		return apperror.New("NO_LINES", "document must have at least one line", 400)
+		return apperror.New("NO_LINES", "سند باید حداقل یک ردیف داشته باشد", 400)
 	}
 	if in.CustomerID == uuid.Nil {
-		return apperror.New("MISSING_CUSTOMER", "customer is required", 400)
+		return apperror.New("MISSING_CUSTOMER", "انتخاب مشتری الزامی است", 400)
 	}
 	_, err := uc.customers.GetByID(ctx, in.TenantID, in.CustomerID)
 	if err != nil {
@@ -301,15 +301,15 @@ func (uc *CRUDUseCase) validateInput(ctx context.Context, in *domain.CreateSales
 	// برای فاکتور/برگشت، انبار اجباری
 	if in.DocumentType == domain.SalesDocInvoice || in.DocumentType == domain.SalesDocReturn {
 		if in.WarehouseID == nil {
-			return apperror.New("MISSING_WAREHOUSE", "warehouse is required for invoice/return", 400)
+			return apperror.New("MISSING_WAREHOUSE", "انتخاب انبار برای فاکتور/برگشت الزامی است", 400)
 		}
 	}
 	for _, line := range in.Lines {
 		if line.Quantity.LessThanOrEqual(decimal.Zero) {
-			return apperror.New("INVALID_QUANTITY", "quantity must be positive", 400)
+			return apperror.New("INVALID_QUANTITY", "تعداد باید مثبت باشد", 400)
 		}
 		if line.UnitPrice.LessThan(decimal.Zero) {
-			return apperror.New("INVALID_PRICE", "unit price cannot be negative", 400)
+			return apperror.New("INVALID_PRICE", "قیمت واحد نمی‌تواند منفی باشد", 400)
 		}
 	}
 	return nil
@@ -321,7 +321,7 @@ func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *d
 		return nil, err
 	}
 	if existing.Status != domain.SalesStatusDraft {
-		return nil, apperror.New("NOT_DRAFT", "only draft documents can be edited", 400)
+		return nil, apperror.New("NOT_DRAFT", "فقط اسناد پیش‌نویس قابل ویرایش هستند", 400)
 	}
 	if err := uc.validateInput(ctx, in); err != nil {
 		return nil, err
@@ -376,7 +376,7 @@ func (uc *CRUDUseCase) Confirm(ctx context.Context, tenantID, id, userID uuid.UU
 		return nil, err
 	}
 	if doc.Status != domain.SalesStatusDraft {
-		return nil, apperror.New("NOT_DRAFT", "only draft documents can be confirmed", 400)
+		return nil, apperror.New("NOT_DRAFT", "فقط اسناد پیش‌نویس قابل تأیید هستند", 400)
 	}
 
 	settings, err := uc.settings.Get(ctx, tenantID)
@@ -551,7 +551,7 @@ func (uc *CRUDUseCase) Void(ctx context.Context, tenantID, id, userID uuid.UUID,
 		return err
 	}
 	if doc.Status != domain.SalesStatusConfirmed {
-		return apperror.New("NOT_CONFIRMED", "only confirmed documents can be voided", 400)
+		return apperror.New("NOT_CONFIRMED", "فقط اسناد تأییدشده قابل ابطال هستند", 400)
 	}
 
 	// 1. معکوس کردن سند انبار
@@ -599,6 +599,53 @@ func (uc *CRUDUseCase) GetCustomerBalance(ctx context.Context, tenantID, custome
 	return uc.docs.GetCustomerBalance(ctx, tenantID, customerID)
 }
 
+// CreditCheckResult — نتیجه‌ی بررسی سقف اعتبار مشتری
+type CreditCheckResult struct {
+	CreditLimit    decimal.Decimal `json:"credit_limit"`
+	CurrentBalance decimal.Decimal `json:"current_balance"` // مانده بدهی فعلی مشتری
+	NewInvoiceTotal decimal.Decimal `json:"new_invoice_total"`
+	ProjectedBalance decimal.Decimal `json:"projected_balance"` // مانده پس از این فاکتور
+	HasLimit       bool            `json:"has_limit"`        // آیا سقف تعریف شده؟
+	Exceeded       bool            `json:"exceeded"`         // آیا از سقف عبور می‌کند؟
+	AvailableCredit decimal.Decimal `json:"available_credit"` // اعتبار باقیمانده
+}
+
+// CheckCreditLimit — بررسی می‌کند که آیا فاکتور جدید مشتری را از سقف اعتبارش عبور می‌دهد.
+// غیرمسدودکننده است: نتیجه را برمی‌گرداند تا UI هشدار دهد.
+func (uc *CRUDUseCase) CheckCreditLimit(
+	ctx context.Context, tenantID, customerID uuid.UUID, newInvoiceTotal decimal.Decimal,
+) (*CreditCheckResult, error) {
+	cust, err := uc.customers.GetByID(ctx, tenantID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	totalInv, totalPaid, err := uc.docs.GetCustomerBalance(ctx, tenantID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	inv, _ := decimal.NewFromString(totalInv)
+	paid, _ := decimal.NewFromString(totalPaid)
+	balance := inv.Sub(paid) // مانده بدهی
+
+	projected := balance.Add(newInvoiceTotal)
+	hasLimit := cust.CreditLimit.IsPositive()
+	exceeded := hasLimit && projected.GreaterThan(cust.CreditLimit)
+	available := decimal.Zero
+	if hasLimit {
+		available = cust.CreditLimit.Sub(balance)
+	}
+
+	return &CreditCheckResult{
+		CreditLimit:      cust.CreditLimit,
+		CurrentBalance:   balance,
+		NewInvoiceTotal:  newInvoiceTotal,
+		ProjectedBalance: projected,
+		HasLimit:         hasLimit,
+		Exceeded:         exceeded,
+		AvailableCredit:  available,
+	}, nil
+}
+
 // Phase 3.1: GetDocumentAgents — agents مرتبط با یک سند (split shares)
 func (uc *CRUDUseCase) GetDocumentAgents(
 	ctx context.Context, tenantID, docID uuid.UUID,
@@ -641,10 +688,10 @@ func (uc *CRUDUseCase) ConvertToInvoice(
 		return nil, err
 	}
 	if source.DocumentType != domain.SalesDocQuote && source.DocumentType != domain.SalesDocOrder {
-		return nil, apperror.New("INVALID_SOURCE", "only quote or order can be converted to invoice", 400)
+		return nil, apperror.New("INVALID_SOURCE", "فقط پیش‌فاکتور یا سفارش قابل تبدیل به فاکتور است", 400)
 	}
 	if source.Status == domain.SalesStatusVoided {
-		return nil, apperror.New("VOIDED_SOURCE", "cannot convert voided document", 400)
+		return nil, apperror.New("VOIDED_SOURCE", "سند ابطال‌شده قابل تبدیل نیست", 400)
 	}
 
 	lineInputs := make([]domain.SalesLineInput, 0, len(source.Lines))

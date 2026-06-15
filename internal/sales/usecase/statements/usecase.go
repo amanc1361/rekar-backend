@@ -62,7 +62,7 @@ func (uc *UseCase) Generate(
 		`SELECT code, name FROM customers WHERE id = $1 AND tenant_id = $2`,
 		customerID, tenantID).Scan(&stmt.CustomerCode, &stmt.CustomerName)
 	if err != nil {
-		return nil, apperror.New("CUSTOMER_NOT_FOUND", "customer not found", 404)
+		return nil, apperror.New("CUSTOMER_NOT_FOUND", "مشتری یافت نشد", 404)
 	}
 
 	// محاسبه‌ی مانده ابتدای دوره: همه‌ی فاکتورها و دریافت‌های قبل از from

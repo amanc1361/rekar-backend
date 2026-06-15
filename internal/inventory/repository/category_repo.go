@@ -36,7 +36,7 @@ func (r *categoryRepo) Create(ctx context.Context, in *domain.CreateCategoryInpu
 	if in.ParentID != nil {
 		parent, err := r.GetByID(ctx, in.TenantID, *in.ParentID)
 		if err != nil {
-			return nil, apperror.New("PARENT_NOT_FOUND", "parent category not found", 400)
+			return nil, apperror.New("PARENT_NOT_FOUND", "دسته‌ی والد یافت نشد", 400)
 		}
 		path = parent.Path + "/" + in.Name
 		level = parent.Level + 1
@@ -65,7 +65,7 @@ func (r *categoryRepo) Update(ctx context.Context, tenantID, id uuid.UUID, name,
 	c, err := r.scanCategory(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CATEGORY_NOT_FOUND", "category not found", 404)
+			return nil, apperror.New("CATEGORY_NOT_FOUND", "دسته یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -80,7 +80,7 @@ func (r *categoryRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("CATEGORY_NOT_FOUND", "category not found", 404)
+		return apperror.New("CATEGORY_NOT_FOUND", "دسته یافت نشد", 404)
 	}
 	return nil
 }
@@ -92,7 +92,7 @@ func (r *categoryRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*do
 	c, err := r.scanCategory(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CATEGORY_NOT_FOUND", "category not found", 404)
+			return nil, apperror.New("CATEGORY_NOT_FOUND", "دسته یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

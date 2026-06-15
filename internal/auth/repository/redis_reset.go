@@ -40,12 +40,12 @@ func (s *redisResetStore) CreateResetToken(ctx context.Context, userID uuid.UUID
 // ConsumeResetToken — atomic: GETDEL
 func (s *redisResetStore) ConsumeResetToken(ctx context.Context, token string) (uuid.UUID, error) {
 	if token == "" {
-		return uuid.Nil, apperror.New("INVALID_RESET_TOKEN", "invalid reset token", 400)
+		return uuid.Nil, apperror.New("INVALID_RESET_TOKEN", "توکن بازیابی نامعتبر است", 400)
 	}
 
 	val, err := s.client.GetDel(ctx, resetTokenPrefix+token).Result()
 	if errors.Is(err, redis.Nil) {
-		return uuid.Nil, apperror.New("RESET_TOKEN_EXPIRED", "reset token expired or invalid", 400)
+		return uuid.Nil, apperror.New("RESET_TOKEN_EXPIRED", "توکن بازیابی منقضی شده یا نامعتبر است", 400)
 	}
 	if err != nil {
 		return uuid.Nil, apperror.ErrInternal.Wrap(err)

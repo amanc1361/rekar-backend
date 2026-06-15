@@ -62,22 +62,22 @@ func (uc *CopyEntryUseCase) Execute(
 	}
 	if source.Status == domain.StatusVoided {
 		return nil, apperror.New("CANNOT_COPY_VOIDED",
-			"cannot copy a voided entry", 400)
+			"سند ابطال‌شده قابل کپی نیست", 400)
 	}
 
 	// مرحله ۲: چک سال مالی مقصد
 	targetFY, err := uc.fiscalYears.GetByID(ctx, tenantID, in.TargetFiscalYearID)
 	if err != nil {
 		return nil, apperror.New("FISCAL_YEAR_NOT_FOUND",
-			"target fiscal year not found", 400)
+			"سال مالی مقصد یافت نشد", 400)
 	}
 	if !targetFY.IsOpen() {
 		return nil, apperror.New("FISCAL_YEAR_CLOSED",
-			"target fiscal year is closed", 400)
+			"سال مالی مقصد بسته است", 400)
 	}
 	if in.NewEntryDate.Before(targetFY.StartDate) || in.NewEntryDate.After(targetFY.EndDate) {
 		return nil, apperror.New("ENTRY_DATE_OUT_OF_RANGE",
-			"entry date is outside target fiscal year range", 400)
+			"تاریخ سند خارج از بازه‌ی سال مالی مقصد است", 400)
 	}
 
 	// مرحله ۳: ساخت input برای سند جدید

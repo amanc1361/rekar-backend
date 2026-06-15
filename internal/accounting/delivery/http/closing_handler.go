@@ -88,7 +88,7 @@ func (h *Handler) CreateOpeningEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	nextFYID, err := uuid.Parse(req.NextFiscalYearID)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_ID", "invalid next_fiscal_year_id", 400))
+		response.Error(w, apperror.New("INVALID_ID", "شناسه‌ی سال مالی بعدی نامعتبر است", 400))
 		return
 	}
 

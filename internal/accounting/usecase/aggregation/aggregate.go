@@ -64,7 +64,7 @@ func (uc *AggregateUseCase) Execute(
 	}
 	if !fy.IsOpen() {
 		return nil, apperror.New("FISCAL_YEAR_CLOSED",
-			"cannot aggregate in a closed fiscal year", 400)
+			"در سال مالی بسته نمی‌توان اسناد را ادغام کرد", 400)
 	}
 
 	// مرحله ۲: گرفتن اسناد در دوره
@@ -82,7 +82,7 @@ func (uc *AggregateUseCase) Execute(
 	}
 	if len(entries) == 0 {
 		return nil, apperror.New("NO_ENTRIES_TO_AGGREGATE",
-			"no final entries found in the given period", 400)
+			"سند نهایی در بازه‌ی داده‌شده یافت نشد", 400)
 	}
 
 	// مرحله ۳: فیلتر کردن اسنادی که قبلاً ادغام شده‌اند
@@ -105,7 +105,7 @@ func (uc *AggregateUseCase) Execute(
 
 	if len(candidates) == 0 {
 		return nil, apperror.New("ALL_ENTRIES_ALREADY_AGGREGATED",
-			"all entries in this period are already aggregated", 400)
+			"تمام اسناد این بازه قبلاً ادغام شده‌اند", 400)
 	}
 
 	// مرحله ۴: گرفتن full entries with lines (List فقط headers می‌دهد)
@@ -183,7 +183,7 @@ func (uc *AggregateUseCase) Execute(
 
 	if len(lines) < 2 {
 		return nil, apperror.New("AGGREGATION_RESULT_INVALID",
-			"aggregation produced fewer than 2 lines", 400)
+			"ادغام منجر به کمتر از ۲ ردیف شد", 400)
 	}
 
 	// مرحله ۷: ساخت سند ادغامی (draft)

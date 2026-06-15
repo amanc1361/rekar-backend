@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/saas-accounting/backend/internal/platformadmin/domain"
@@ -26,7 +27,55 @@ func (r *StatsRepo) Dashboard(ctx context.Context) (*domain.DashboardStats, erro
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE created_at >= date_trunc('month', NOW())`).Scan(&s.UsersThisMonth)
 	_ = r.db.QueryRow(ctx, `SELECT COALESCE(SUM(amount_irr),0) FROM subscription_payments WHERE status IN ('paid','verified') AND created_at >= date_trunc('month', NOW())`).Scan(&s.RevenueThisMonth)
 
+	// آمار اشتراک به تفکیک وضعیت
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE status = 'trial'`).Scan(&s.TrialSubscriptions)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE status = 'expired'`).Scan(&s.ExpiredSubscriptions)
+
+	// اشتراک‌های فعال رو به انقضا در ۷ روز آینده
+	_ = r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM subscriptions
+		WHERE status = 'active'
+		  AND current_period_end IS NOT NULL
+		  AND current_period_end BETWEEN NOW() AND NOW() + INTERVAL '7 days'`).Scan(&s.ExpiringSoon)
+
+	// شرکت‌های تازه این ماه
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants WHERE created_at >= date_trunc('month', NOW())`).Scan(&s.TenantsThisMonth)
+
+	// روند درآمد ۶ ماه اخیر برای نمودار
+	s.RevenueTrend = r.revenueTrend(ctx)
+
 	return s, nil
+}
+
+// revenueTrend — مجموع درآمد هر ماه در ۶ ماه گذشته (شامل ماه‌های صفر)
+func (r *StatsRepo) revenueTrend(ctx context.Context) []domain.MonthlyRevenue {
+	rows, err := r.db.Query(ctx, `
+		SELECT to_char(m.month, 'YYYY-MM') AS ym,
+		       COALESCE(SUM(sp.amount_irr), 0) AS revenue
+		FROM generate_series(
+		         date_trunc('month', NOW()) - INTERVAL '5 months',
+		         date_trunc('month', NOW()),
+		         INTERVAL '1 month'
+		     ) AS m(month)
+		LEFT JOIN subscription_payments sp
+		       ON sp.status IN ('paid','verified')
+		      AND date_trunc('month', sp.created_at) = m.month
+		GROUP BY m.month
+		ORDER BY m.month ASC`)
+	if err != nil {
+		return []domain.MonthlyRevenue{}
+	}
+	defer rows.Close()
+
+	out := make([]domain.MonthlyRevenue, 0, 6)
+	for rows.Next() {
+		var mr domain.MonthlyRevenue
+		if err := rows.Scan(&mr.Month, &mr.Revenue); err != nil {
+			continue
+		}
+		out = append(out, mr)
+	}
+	return out
 }
 
 func (r *StatsRepo) ListUsers(ctx context.Context, search string, page, perPage int) ([]*domain.UserListItem, int64, error) {
@@ -107,4 +156,95 @@ func (r *StatsRepo) ListSubscriptions(ctx context.Context, status string, page, 
 		out = append(out, s)
 	}
 	return out, total, nil
+}
+
+// ListTenants — فهرست شرکت‌ها با جستجو + صفحه‌بندی + اطلاعات اشتراک
+func (r *StatsRepo) ListTenants(ctx context.Context, search string, page, perPage int) ([]*domain.TenantListItem, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 100 {
+		perPage = 20
+	}
+	offset := (page - 1) * perPage
+
+	where := `WHERE ($1 = '' OR t.name ILIKE '%'||$1||'%' OR t.subdomain ILIKE '%'||$1||'%' OR u.full_name ILIKE '%'||$1||'%' OR u.phone ILIKE '%'||$1||'%')`
+
+	var total int64
+	_ = r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM tenants t
+		LEFT JOIN users u ON u.id = t.owner_id `+where, search).Scan(&total)
+
+	rows, err := r.db.Query(ctx, `
+		SELECT t.id, t.name, COALESCE(t.subdomain,''),
+		       COALESCE(u.full_name,''), COALESCE(u.phone,''),
+		       t.is_active,
+		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
+		       COALESCE(p.name, 'آزمایشی'),
+		       COALESCE(s.status::text, 'trial'),
+		       s.current_period_end,
+		       t.created_at
+		FROM tenants t
+		LEFT JOIN users u ON u.id = t.owner_id
+		LEFT JOIN subscriptions s ON s.tenant_id = t.id
+		LEFT JOIN subscription_plans p ON p.id = s.plan_id
+		`+where+`
+		ORDER BY t.created_at DESC LIMIT $2 OFFSET $3`, search, perPage, offset)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	var out []*domain.TenantListItem
+	for rows.Next() {
+		t := &domain.TenantListItem{}
+		if err := rows.Scan(&t.ID, &t.Name, &t.Subdomain,
+			&t.OwnerName, &t.OwnerPhone, &t.IsActive, &t.UserCount,
+			&t.PlanName, &t.SubStatus, &t.ExpiresAt, &t.CreatedAt); err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, t)
+	}
+	return out, total, nil
+}
+
+// GetTenantDetail — جزئیات کامل یک شرکت شامل آمار استفاده
+func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*domain.TenantDetail, error) {
+	d := &domain.TenantDetail{}
+	err := r.db.QueryRow(ctx, `
+		SELECT t.id, t.name, COALESCE(t.legal_name,''), COALESCE(t.national_id,''),
+		       COALESCE(t.tax_id,''), COALESCE(t.subdomain,''), t.is_active,
+		       COALESCE(u.full_name,''), COALESCE(u.phone,''), COALESCE(u.email,''),
+		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
+		       COALESCE(p.name, 'آزمایشی'),
+		       COALESCE(s.status::text, 'trial'),
+		       s.current_period_end,
+		       t.created_at
+		FROM tenants t
+		LEFT JOIN users u ON u.id = t.owner_id
+		LEFT JOIN subscriptions s ON s.tenant_id = t.id
+		LEFT JOIN subscription_plans p ON p.id = s.plan_id
+		WHERE t.id = $1`, tenantID).Scan(
+		&d.ID, &d.Name, &d.LegalName, &d.NationalID, &d.TaxID, &d.Subdomain, &d.IsActive,
+		&d.OwnerName, &d.OwnerPhone, &d.OwnerEmail, &d.UserCount,
+		&d.PlanName, &d.SubStatus, &d.ExpiresAt, &d.CreatedAt)
+	if err != nil {
+		return nil, apperror.New("TENANT_NOT_FOUND", "شرکت یافت نشد", 404)
+	}
+
+	// آمار استفاده (هر کدام مستقل تا اگر جدولی نبود مشکلی نباشد)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM sales_documents WHERE tenant_id=$1`, tenantID).Scan(&d.InvoiceCount)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM products WHERE tenant_id=$1`, tenantID).Scan(&d.ProductCount)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM customers WHERE tenant_id=$1`, tenantID).Scan(&d.CustomerCount)
+
+	return d, nil
+}
+
+// SetTenantActive — تعلیق یا فعال‌سازی یک شرکت
+func (r *StatsRepo) SetTenantActive(ctx context.Context, tenantID uuid.UUID, active bool) error {
+	_, err := r.db.Exec(ctx, `UPDATE tenants SET is_active=$2, updated_at=NOW() WHERE id=$1`, tenantID, active)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

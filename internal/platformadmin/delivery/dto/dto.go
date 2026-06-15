@@ -77,6 +77,7 @@ type PlanRequest struct {
 	DiscountPercent float64  `json:"discount_percent" validate:"min=0,max=100"`
 	IsActive        bool     `json:"is_active"`
 	Modules         []string `json:"modules"`
+	Features        []string `json:"features"`
 	MaxUsers        int      `json:"max_users"`
 	DisplayOrder    int      `json:"display_order"`
 }

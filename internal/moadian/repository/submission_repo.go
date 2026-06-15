@@ -26,6 +26,16 @@ func (r *SubmissionRepo) Create(ctx context.Context, s *domain.Submission) error
 	if s.ID == uuid.Nil {
 		s.ID = uuid.New()
 	}
+	// payload های اولیه ممکن است nil باشند (قبل از ارسال پر می‌شوند) —
+	// به‌جای NULL، آبجکت خالی ذخیره می‌کنیم تا قید NOT NULL نشکند.
+	reqPayload := s.RequestPayload
+	if len(reqPayload) == 0 {
+		reqPayload = []byte("{}")
+	}
+	respPayload := s.ResponsePayload
+	if len(respPayload) == 0 {
+		respPayload = []byte("{}")
+	}
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO moadian_submissions (
 			id, tenant_id, sales_document_id, ino, irtaxid, reference_number,
@@ -36,7 +46,7 @@ func (r *SubmissionRepo) Create(ctx context.Context, s *domain.Submission) error
 		          $10, $11, NULLIF($12,''), NULLIF($13,''), $14, $15, $16)`,
 		s.ID, s.TenantID, s.SalesDocumentID, s.INO, s.IRTAXID, s.ReferenceNumber,
 		s.Status, s.InvoiceType, s.InvoiceSubtype,
-		s.RequestPayload, s.ResponsePayload, s.ErrorCode, s.ErrorMessage,
+		reqPayload, respPayload, s.ErrorCode, s.ErrorMessage,
 		s.SubmittedAt, s.ConfirmedAt, s.CreatedBy,
 	)
 	if err != nil {
@@ -156,4 +166,20 @@ func (r *SubmissionRepo) UpdateStatus(
 		return apperror.Wrap(err, "DB_ERROR", "خطا در به‌روزرسانی")
 	}
 	return nil
+}
+
+// NextSerial — شماره‌ی ترتیبی بعدی صورتحساب برای مؤدی.
+// مبنا: تعداد کل submission های قبلی + 1. (برای محیط production بهتر است
+// از یک sequence اختصاصی استفاده شود تا با حذف رکوردها دچار تکرار نشود،
+// ولی برای شروع همین کافی است چون submission ها حذف نمی‌شوند.)
+func (r *SubmissionRepo) NextSerial(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	var n int64
+	err := r.db.QueryRow(ctx,
+		`SELECT COALESCE(COUNT(*), 0) + 1 FROM moadian_submissions WHERE tenant_id = $1`,
+		tenantID,
+	).Scan(&n)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }

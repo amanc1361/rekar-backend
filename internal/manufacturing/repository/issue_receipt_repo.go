@@ -184,11 +184,11 @@ func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID u
 func (r *MaterialIssueRepo) NextIssueNo(ctx context.Context, tenantID uuid.UUID) (string, error) {
 	prefix := "MI-" + time.Now().Format("20060102") + "-"
 	var maxNum int
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(MAX(SUBSTRING(issue_no FROM $2)::int), 0)
+	q := fmt.Sprintf(`
+		SELECT COALESCE(MAX(SUBSTRING(issue_no FROM %d)::int), 0)
 		FROM material_issues
-		WHERE tenant_id = $1 AND issue_no LIKE $3`,
-		tenantID, len(prefix)+1, prefix+"%").Scan(&maxNum)
+		WHERE tenant_id = $1 AND issue_no LIKE $2`, len(prefix)+1)
+	err := r.db.QueryRow(ctx, q, tenantID, prefix+"%").Scan(&maxNum)
 	if err != nil {
 		return "", apperror.ErrInternal.Wrap(err)
 	}
@@ -325,11 +325,11 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 func (r *ProductionReceiptRepo) NextReceiptNo(ctx context.Context, tenantID uuid.UUID) (string, error) {
 	prefix := "PR-" + time.Now().Format("20060102") + "-"
 	var maxNum int
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(MAX(SUBSTRING(receipt_no FROM $2)::int), 0)
+	q := fmt.Sprintf(`
+		SELECT COALESCE(MAX(SUBSTRING(receipt_no FROM %d)::int), 0)
 		FROM production_receipts
-		WHERE tenant_id = $1 AND receipt_no LIKE $3`,
-		tenantID, len(prefix)+1, prefix+"%").Scan(&maxNum)
+		WHERE tenant_id = $1 AND receipt_no LIKE $2`, len(prefix)+1)
+	err := r.db.QueryRow(ctx, q, tenantID, prefix+"%").Scan(&maxNum)
 	if err != nil {
 		return "", apperror.ErrInternal.Wrap(err)
 	}

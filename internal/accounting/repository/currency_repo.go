@@ -46,7 +46,7 @@ func (r *currencyRepo) GetByCode(ctx context.Context, code string) (*domain.Curr
 		code).Scan(&c.Code, &c.Name, &c.Symbol, &c.DecimalPlaces, &c.IsActive)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("CURRENCY_NOT_FOUND", "currency not found", 404)
+			return nil, apperror.New("CURRENCY_NOT_FOUND", "ارز یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

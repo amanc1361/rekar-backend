@@ -187,6 +187,10 @@ type TreasuryTransaction struct {
 	Amount                 decimal.Decimal
 	CurrencyCode           string
 	CounterpartyAccountID  *uuid.UUID
+	// خطوط تفصیلی برای طرف مقابل (در حافظه؛ persist نمی‌شود) — برای posting
+	CounterpartyDimensions []LineDimensionRef
+	// خطوط تفصیلی برای صندوق/بانک (در حافظه؛ persist نمی‌شود) — برای posting
+	TreasuryLineDimensions []LineDimensionRef
 	Reference              string
 	Description            string
 	ChequeID               *uuid.UUID
@@ -206,6 +210,12 @@ type TreasuryTransaction struct {
 	CreatedBy              uuid.UUID
 }
 
+// LineDimensionRef — ارجاع به یک بُعد تفصیلی برای خط سند (مستقل از accounting domain)
+type LineDimensionRef struct {
+	DimensionTypeID uuid.UUID
+	FloatingSubID   uuid.UUID
+}
+
 type CreateTreasuryTxInput struct {
 	TenantID              uuid.UUID
 	FiscalYearID          uuid.UUID
@@ -218,6 +228,10 @@ type CreateTreasuryTxInput struct {
 	Amount                decimal.Decimal
 	CurrencyCode          string
 	CounterpartyAccountID *uuid.UUID
+	// ابعاد تفصیلی برای خط طرف مقابل (مثلاً تفصیلی مشتری روی حساب مطالبات)
+	CounterpartyDimensions []LineDimensionRef
+	// ابعاد تفصیلی برای خط صندوق/بانک (مثلاً تفصیلی بانک روی حساب بانک)
+	TreasuryLineDimensions []LineDimensionRef
 	Reference             string
 	Description           string
 	ChequeID              *uuid.UUID

@@ -9,7 +9,7 @@ type CreateAccountRequest struct {
 	Code               string   `json:"code"             validate:"required,min=1,max=30"`
 	Name               string   `json:"name"             validate:"required,min=1,max=255"`
 	Description        string   `json:"description"      validate:"omitempty,max=2000"`
-	AccountType        string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue"`
+	AccountType        string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue memo"`
 	Nature             string   `json:"nature"           validate:"omitempty,oneof=debit credit"`
 	IsPostable         bool     `json:"is_postable"`
 	RequiredDimensions []string `json:"required_dimensions"`

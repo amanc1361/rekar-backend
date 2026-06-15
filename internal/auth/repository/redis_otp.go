@@ -66,7 +66,7 @@ func (s *redisOTPStore) IncrementAttempts(ctx context.Context, ns domain.OTPName
 	if int(n) >= maxOTPAttempts {
 		_ = s.DeleteOTP(ctx, ns, phone)
 		return int(n), apperror.New("OTP_MAX_ATTEMPTS_EXCEEDED",
-			"too many invalid attempts — please request a new code", 429)
+			"تعداد تلاش‌های نادرست زیاد شد — کد جدید درخواست کنید", 429)
 	}
 	return int(n), nil
 }
@@ -114,7 +114,7 @@ func (s *redisOTPStore) CheckHourlyLimit(ctx context.Context, ns domain.OTPNames
 	}
 	if int(n) > limit {
 		return apperror.New("OTP_HOURLY_LIMIT_EXCEEDED",
-			"hourly OTP limit reached — please try again later", 429)
+			"محدودیت ساعتی ارسال کد به پایان رسیده — کمی بعد دوباره تلاش کنید", 429)
 	}
 	return nil
 }

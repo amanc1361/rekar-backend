@@ -63,7 +63,7 @@ func (r *paymentRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PAYMENT_NOT_FOUND", "payment not found", 404)
+			return nil, apperror.New("PAYMENT_NOT_FOUND", "پرداخت یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -166,7 +166,7 @@ func (r *paymentRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, 
 			return apperror.ErrInternal.Wrap(err)
 		}
 		if cmd.RowsAffected() == 0 {
-			return apperror.New("CANNOT_TRANSITION", "payment not found or in invalid state", 400)
+			return apperror.New("CANNOT_TRANSITION", "پرداخت یافت نشد یا در وضعیت مجاز نیست", 400)
 		}
 	}
 	return nil

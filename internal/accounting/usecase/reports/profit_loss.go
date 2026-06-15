@@ -83,6 +83,70 @@ func (uc *ProfitLossUseCase) Execute(
 	}, nil
 }
 
+// ExecuteComparative — صورت سود و زیان مقایسه‌ای دوره‌به‌دوره.
+// دوره‌ی جاری و دوره‌ی مقایسه را اجرا می‌کند و نتایج را بر اساس کد حساب ادغام می‌کند.
+func (uc *ProfitLossUseCase) ExecuteComparative(
+	ctx context.Context,
+	tenantID, fiscalYearID uuid.UUID,
+	fromDate, toDate time.Time,
+	compareFiscalYearID uuid.UUID,
+	compareFromDate, compareToDate time.Time,
+	includeNonFinal bool,
+) (*domain.PnLReport, error) {
+	// دوره‌ی جاری
+	current, err := uc.Execute(ctx, tenantID, fiscalYearID, fromDate, toDate, includeNonFinal)
+	if err != nil {
+		return nil, err
+	}
+	// دوره‌ی مقایسه (ممکن است سال مالی متفاوتی باشد)
+	compare, err := uc.Execute(ctx, tenantID, compareFiscalYearID, compareFromDate, compareToDate, includeNonFinal)
+	if err != nil {
+		return nil, err
+	}
+
+	// نگاشت کد حساب → مبلغ دوره‌ی مقایسه (برای درآمد و هزینه)
+	compareMap := map[string]decimal.Decimal{}
+	collectPnLAmounts(compare.Revenues, compareMap)
+	collectPnLAmounts(compare.Expenses, compareMap)
+
+	// ادغام مبلغ مقایسه + محاسبه‌ی variance در درختان جاری
+	mergeCompareIntoTree(current.Revenues, compareMap)
+	mergeCompareIntoTree(current.Expenses, compareMap)
+
+	current.IsComparative = true
+	current.CompareFromDate = compareFromDate
+	current.CompareToDate = compareToDate
+	current.CompareTotalRevenue = compare.TotalRevenue
+	current.CompareTotalExpense = compare.TotalExpense
+	current.CompareNetIncome = compare.NetIncome
+	return current, nil
+}
+
+// collectPnLAmounts — مبلغ هر گره را بر اساس کد حساب در نگاشت جمع می‌کند
+func collectPnLAmounts(nodes []*domain.PnLItem, out map[string]decimal.Decimal) {
+	for _, n := range nodes {
+		out[n.AccountCode] = n.Amount
+		if len(n.Children) > 0 {
+			collectPnLAmounts(n.Children, out)
+		}
+	}
+}
+
+// mergeCompareIntoTree — مبلغ دوره‌ی مقایسه را در هر گره قرار می‌دهد و تفاوت/درصد را محاسبه می‌کند
+func mergeCompareIntoTree(nodes []*domain.PnLItem, compareMap map[string]decimal.Decimal) {
+	for _, n := range nodes {
+		cmp := compareMap[n.AccountCode] // اگر نبود، صفر
+		n.CompareAmount = cmp
+		n.Variance = n.Amount.Sub(cmp)
+		if !cmp.IsZero() {
+			n.VariancePercent = n.Variance.Div(cmp.Abs()).Mul(decimal.NewFromInt(100)).Round(2)
+		}
+		if len(n.Children) > 0 {
+			mergeCompareIntoTree(n.Children, compareMap)
+		}
+	}
+}
+
 func filterAccountsByType(accounts []*domain.LedgerAccount, types ...domain.AccountType) []*domain.LedgerAccount {
 	typeSet := make(map[domain.AccountType]bool, len(types))
 	for _, t := range types {

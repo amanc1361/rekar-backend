@@ -93,12 +93,12 @@ func (h *Handler) CreatePayment(w http.ResponseWriter, r *http.Request) {
 
 	payDate, err := time.Parse("2006-01-02", req.PaymentDate)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "invalid payment_date", 400))
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پرداخت نامعتبر است", 400))
 		return
 	}
 	amount, err := decimal.NewFromString(req.Amount)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_AMOUNT", "invalid amount", 400))
+		response.Error(w, apperror.New("INVALID_AMOUNT", "مبلغ نامعتبر است", 400))
 		return
 	}
 

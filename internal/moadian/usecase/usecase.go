@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/moadian/client"
+	mcrypto "github.com/saas-accounting/backend/internal/moadian/crypto"
 	"github.com/saas-accounting/backend/internal/moadian/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
@@ -113,8 +114,18 @@ func (uc *SubmissionUseCase) SubmitSalesDocument(
 	}
 
 	// 4. ساخت packet
-	ino := client.GenerateINO(cfg.MemoryID)
-	packet := uc.buildPacket(cfg, ino, header, lines, buyer)
+	// شناسه‌ی داخلی برای ردیابی
+	ino, err := mcrypto.GenerateINO()
+	if err != nil {
+		ino = client.GenerateINO(cfg.MemoryID) // fallback
+	}
+	// شناسه‌ی یکتای مالیاتی ۲۲ کاراکتری استاندارد (با رقم کنترلی)
+	serial, err := uc.submissionRepo.NextSerial(ctx, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	taxID := mcrypto.GenerateTaxID(cfg.MemoryID, serial, header.DocumentDate)
+	packet := uc.buildPacket(cfg, taxID, header, lines, buyer)
 
 	// 5. ساخت رکورد submission اولیه
 	now := time.Now()

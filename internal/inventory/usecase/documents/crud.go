@@ -116,43 +116,43 @@ func (uc *CRUDUseCase) Create(
 // validateInput — اعتبارسنجی بسته به نوع سند
 func (uc *CRUDUseCase) validateInput(ctx context.Context, in *domain.CreateDocumentInput) error {
 	if len(in.Lines) == 0 {
-		return apperror.New("NO_LINES", "document must have at least one line", 400)
+		return apperror.New("NO_LINES", "سند باید حداقل یک ردیف داشته باشد", 400)
 	}
 
 	switch in.DocumentType {
 	case domain.DocTypeReceipt, domain.DocTypeAdjustmentIn, domain.DocTypeReturnIn, domain.DocTypeOpening:
 		if in.DestinationWarehouseID == nil {
 			return apperror.New("MISSING_DEST_WAREHOUSE",
-				"destination warehouse is required for inbound documents", 400)
+				"انبار مقصد برای اسناد ورودی الزامی است", 400)
 		}
 	case domain.DocTypeIssue, domain.DocTypeAdjustmentOut, domain.DocTypeReturnOut:
 		if in.SourceWarehouseID == nil {
 			return apperror.New("MISSING_SOURCE_WAREHOUSE",
-				"source warehouse is required for outbound documents", 400)
+				"انبار مبدأ برای اسناد خروجی الزامی است", 400)
 		}
 	case domain.DocTypeTransfer:
 		if in.SourceWarehouseID == nil || in.DestinationWarehouseID == nil {
 			return apperror.New("MISSING_WAREHOUSES",
-				"transfer needs both source and destination warehouses", 400)
+				"حواله نیاز به انبار مبدأ و مقصد دارد", 400)
 		}
 		if *in.SourceWarehouseID == *in.DestinationWarehouseID {
 			return apperror.New("SAME_WAREHOUSE",
-				"source and destination cannot be the same", 400)
+				"مبدأ و مقصد نمی‌توانند یکسان باشند", 400)
 		}
 	}
 
 	for _, line := range in.Lines {
 		if line.Quantity.IsZero() || line.Quantity.IsNegative() {
 			return apperror.New("INVALID_QUANTITY",
-				"line quantity must be positive", 400)
+				"تعداد در ردیف باید مثبت باشد", 400)
 		}
 		if isInbound(in.DocumentType) && line.UnitCost.IsZero() {
 			return apperror.New("INVALID_COST",
-				"unit cost is required for inbound lines", 400)
+				"بهای واحد برای ردیف‌های ورودی الزامی است", 400)
 		}
 		_, err := uc.products.GetByID(ctx, in.TenantID, line.ProductID)
 		if err != nil {
-			return apperror.New("PRODUCT_NOT_FOUND", "product not found", 400)
+			return apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 400)
 		}
 	}
 
@@ -176,7 +176,7 @@ func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID, userI
 	}
 	if doc.Status != domain.DocStatusDraft {
 		return apperror.New("CANNOT_DELETE",
-			"only draft documents can be deleted", 400)
+			"فقط اسناد پیش‌نویس قابل حذف هستند", 400)
 	}
 	_ = userID
 	return uc.docs.Delete(ctx, tenantID, id)
@@ -196,7 +196,7 @@ func (uc *CRUDUseCase) Update(
 	}
 	if existing.Status != domain.DocStatusDraft {
 		return nil, apperror.New("NOT_DRAFT",
-			"only draft documents can be edited", 400)
+			"فقط اسناد پیش‌نویس قابل ویرایش هستند", 400)
 	}
 	if err := uc.validateInput(ctx, in); err != nil {
 		return nil, err
@@ -245,7 +245,7 @@ func (uc *CRUDUseCase) Confirm(
 	}
 	if doc.Status != domain.DocStatusDraft {
 		return nil, apperror.New("NOT_DRAFT",
-			"only draft documents can be confirmed", 400)
+			"فقط اسناد پیش‌نویس قابل تأیید هستند", 400)
 	}
 
 	// 1. اعمال حرکات موجودی (per line)
@@ -304,7 +304,7 @@ func (uc *CRUDUseCase) Void(
 	}
 	if doc.Status != domain.DocStatusConfirmed {
 		return apperror.New("NOT_CONFIRMED",
-			"only confirmed documents can be voided", 400)
+			"فقط اسناد تأییدشده قابل ابطال هستند", 400)
 	}
 
 	// 1. معکوس کردن حرکات موجودی (per line)
@@ -529,11 +529,11 @@ func (uc *CRUDUseCase) applyOutbound(
 	stock, err := uc.stock.GetItem(ctx, doc.TenantID, line.ProductID, warehouseID)
 	if err != nil {
 		return apperror.New("INSUFFICIENT_STOCK",
-			"no stock for this product in warehouse", 400)
+			"موجودی این محصول در انبار صفر است", 400)
 	}
 	if stock.Quantity.LessThan(line.Quantity) {
 		return apperror.New("INSUFFICIENT_STOCK",
-			"insufficient stock quantity", 400)
+			"موجودی انبار کافی نیست", 400)
 	}
 
 	// محاسبه قیمت تمام‌شده (و بروزرسانی valuation_layers)

@@ -34,15 +34,15 @@ func (uc *PromoteToTempUseCase) Execute(
 	}
 	if entry.Status != domain.StatusDraft {
 		return apperror.New("INVALID_TRANSITION",
-			"can only promote draft entries to temp", 400)
+			"فقط اسناد پیش‌نویس قابل تبدیل به موقت هستند", 400)
 	}
 	if !entry.IsBalanced() {
 		return apperror.New("ENTRY_NOT_BALANCED",
-			"total debit must equal total credit", 400)
+			"جمع بدهکار باید با جمع بستانکار برابر باشد", 400)
 	}
 	if entry.TotalDebit.IsZero() {
 		return apperror.New("ENTRY_EMPTY",
-			"entry has zero total — add lines first", 400)
+			"جمع سند صفر است — ابتدا ردیف اضافه کنید", 400)
 	}
 
 	if err := uc.journals.PromoteToTemp(ctx, tenantID, entryID, userID); err != nil {

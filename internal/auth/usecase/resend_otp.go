@@ -48,7 +48,7 @@ func (uc *ResendOTPUseCase) Execute(ctx context.Context, in ResendOTPInput) (*Re
 		// برای امنیت، خطای generic می‌دهیم تا نتوانند phone enumeration کنند
 		if errors.Is(err, apperror.ErrUserNotFound) {
 			return nil, apperror.New("OTP_RESEND_FAILED",
-				"unable to send code — please check the phone number", 400)
+				"ارسال کد ممکن نشد — شماره موبایل را بررسی کنید", 400)
 		}
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (uc *ResendOTPUseCase) Execute(ctx context.Context, in ResendOTPInput) (*Re
 	// قبلاً verify شده — نیازی به resend نیست
 	if user.IsPhoneVerified() {
 		return nil, apperror.New("PHONE_ALREADY_VERIFIED",
-			"this phone is already verified", 400)
+			"این شماره موبایل قبلاً تأیید شده است", 400)
 	}
 
 	// cooldown چک
@@ -86,7 +86,7 @@ func (uc *ResendOTPUseCase) Execute(ctx context.Context, in ResendOTPInput) (*Re
 	if err := uc.smsSender.SendOTP(ctx, in.Phone, code); err != nil {
 		_ = uc.otpStore.DeleteOTP(ctx, domain.OTPNamespaceRegistration, in.Phone)
 		return nil, apperror.New("SMS_DELIVERY_FAILED",
-			"failed to send verification code", 502).Wrap(err)
+			"ارسال کد تأیید ناموفق بود", 502).Wrap(err)
 	}
 	if err := uc.otpStore.SetResendCooldown(ctx, domain.OTPNamespaceRegistration, in.Phone, uc.cfg.ResendCooldown); err != nil {
 		return nil, err

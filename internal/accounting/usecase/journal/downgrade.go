@@ -34,7 +34,7 @@ func (uc *DowngradeToDraftUseCase) Execute(
 
 	if entry.Status != domain.StatusTemp {
 		return apperror.New("INVALID_TRANSITION",
-			"can only downgrade temp entries to draft", 400)
+			"فقط اسناد موقت قابل بازگشت به پیش‌نویس هستند", 400)
 	}
 
 	if err := uc.journals.DowngradeToDraft(ctx, tenantID, entryID, userID); err != nil {

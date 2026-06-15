@@ -20,6 +20,7 @@ type Handler struct {
 	settings   *settings.UseCase
 	reports    *reports.UseCase
 	statements *statements.UseCase
+	ensureSub  *customers.EnsureSubUseCase // اختیاری — با Setter تزریق می‌شود
 }
 
 func NewHandler(

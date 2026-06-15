@@ -51,7 +51,7 @@ func (uc *LoginUseCase) Execute(ctx context.Context, in LoginInput) (*LoginOutpu
 	// خطای خاص برمی‌گردانیم تا فرانت بتواند به صفحه verify هدایت کند
 	if !user.IsPhoneVerified() {
 		return nil, apperror.New("PHONE_NOT_VERIFIED",
-			"phone number not verified — please verify with OTP first", 403)
+			"شماره موبایل تأیید نشده است — ابتدا با کد یکبارمصرف تأیید کنید", 403)
 	}
 
 	tokens, err := issueTokens(ctx, user.ID, uc.tokenStore, uc.jwtSvc)

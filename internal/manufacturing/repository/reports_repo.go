@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
@@ -213,4 +214,81 @@ func (r *ReportsRepo) InProgressOrders(ctx context.Context, tenantID uuid.UUID) 
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// ── داشبورد تولید ──────────────────────────────────────────────────
+
+func (r *ReportsRepo) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domain.ProductionDashboard, error) {
+	d := &domain.ProductionDashboard{}
+
+	// شمارش سفارش به تفکیک وضعیت
+	rows, err := r.db.Query(ctx, `
+		SELECT status, COUNT(*)::bigint
+		FROM production_orders
+		WHERE tenant_id = $1
+		GROUP BY status`, tenantID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var status string
+			var cnt int64
+			if err := rows.Scan(&status, &cnt); err != nil {
+				continue
+			}
+			switch status {
+			case "draft":
+				d.DraftOrders = cnt
+			case "in_progress":
+				d.InProgressOrders = cnt
+			case "completed":
+				d.CompletedOrders = cnt
+			case "cancelled":
+				d.CancelledOrders = cnt
+			}
+			d.TotalOrders += cnt
+		}
+	}
+
+	// آمار این ماه (سفارش‌های تکمیل‌شده)
+	_ = r.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*)::bigint,
+			COALESCE(SUM(produced_quantity), 0),
+			COALESCE(SUM(wasted_quantity), 0),
+			COALESCE(SUM(total_cost), 0)
+		FROM production_orders
+		WHERE tenant_id = $1 AND status = 'completed'
+		  AND actual_end_date >= date_trunc('month', NOW())`,
+		tenantID).Scan(&d.CompletedThisMonth, &d.ProducedThisMonth, &d.WastedThisMonth, &d.CostThisMonth)
+
+	// آمار کلی
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*)::bigint FROM bills_of_materials WHERE tenant_id = $1`, tenantID).Scan(&d.TotalBOMs)
+	_ = r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(produced_quantity), 0), COALESCE(SUM(total_cost), 0)
+		FROM production_orders
+		WHERE tenant_id = $1 AND status = 'completed'`,
+		tenantID).Scan(&d.TotalProduced, &d.TotalCost)
+
+	// سفارش‌های در حال انجام (حداکثر ۱۰ تا)
+	activeRows, err := r.db.Query(ctx, `
+		SELECT o.id, o.order_no, COALESCE(p.name, ''),
+		       o.planned_quantity, o.produced_quantity, o.status, o.planned_end_date
+		FROM production_orders o
+		LEFT JOIN products p ON p.id = o.product_id
+		WHERE o.tenant_id = $1 AND o.status = 'in_progress'
+		ORDER BY o.planned_end_date ASC NULLS LAST
+		LIMIT 10`, tenantID)
+	if err == nil {
+		defer activeRows.Close()
+		for activeRows.Next() {
+			row := &domain.DashboardOrderRow{}
+			if err := activeRows.Scan(&row.ID, &row.OrderNo, &row.ProductName,
+				&row.PlannedQuantity, &row.ProducedQuantity, &row.Status, &row.PlannedEndDate); err != nil {
+				continue
+			}
+			d.ActiveOrders = append(d.ActiveOrders, row)
+		}
+	}
+
+	return d, nil
 }

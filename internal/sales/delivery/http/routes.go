@@ -20,6 +20,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("sales:customer:update")).Put("/sales/customers/{id}", h.UpdateCustomer)
 		r.With(middleware.RequirePermission("sales:customer:delete")).Delete("/sales/customers/{id}", h.DeleteCustomer)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/balance", h.GetCustomerBalance)
+		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/credit-check", h.CheckCreditLimit)
+		r.With(middleware.RequirePermission("sales:customer:read")).Post("/sales/customers/{id}/ensure-floating-sub", h.EnsureCustomerSub)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/statement", h.CustomerStatement)
 
 		// ── Documents ───────────────────────────────────────────

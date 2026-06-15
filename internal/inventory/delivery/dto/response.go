@@ -38,6 +38,7 @@ type ProductResponse struct {
 	BaseUnit           string     `json:"base_unit"`
 	ValuationMethod    string     `json:"valuation_method"`
 	TrackStock         bool       `json:"track_stock"`
+	TrackingMode       string     `json:"tracking_mode"`
 	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`
@@ -65,7 +66,7 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 	return &ProductResponse{
 		ID: p.ID, CategoryID: p.CategoryID, Code: p.Code, Name: p.Name, Description: p.Description,
 		ProductType: string(p.ProductType), BaseUnit: p.BaseUnit, ValuationMethod: string(p.ValuationMethod),
-		TrackStock: p.TrackStock, MinStockLevel: p.MinStockLevel.String(),
+		TrackStock: p.TrackStock, TrackingMode: string(p.TrackingMode), MinStockLevel: p.MinStockLevel.String(),
 		MaxStockLevel: maxStock, ReorderPoint: reorder,
 		Barcode: p.Barcode, SKU: p.SKU, ImageURL: p.ImageURL, TaxRate: p.TaxRate.String(),
 		InventoryAccountID: p.InventoryAccountID, COGSAccountID: p.COGSAccountID, RevenueAccountID: p.RevenueAccountID,

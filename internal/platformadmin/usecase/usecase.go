@@ -17,6 +17,41 @@ type AdminUseCase struct {
 	contacts domain.ContactRepository
 	stats    domain.StatsRepository
 	jwtSvc   *jwt.Service
+	// مدیریت دستی اشتراک (با setter تزریق می‌شود)
+	subMgr SubscriptionManager
+}
+
+// SubscriptionManager — عملیات اشتراکی که ادمین به‌صورت دستی انجام می‌دهد.
+// با subscription usecase پیاده‌سازی می‌شود.
+type SubscriptionManager interface {
+	// ActivateFromPayment — فعال‌سازی/تمدید/تغییر پلن (اگر فعال باشد از انقضای فعلی extend می‌شود)
+	ActivateFromPayment(ctx context.Context, tenantID, planID uuid.UUID, durationDays int) (any, error)
+	Cancel(ctx context.Context, tenantID uuid.UUID, reason string) error
+}
+
+// SetSubscriptionManager — تزریق اختیاری مدیریت اشتراک
+func (uc *AdminUseCase) SetSubscriptionManager(m SubscriptionManager) {
+	uc.subMgr = m
+}
+
+// ManualSubscription — فعال‌سازی/تمدید/تغییر پلن دستی توسط ادمین
+func (uc *AdminUseCase) ManualSubscription(ctx context.Context, tenantID, planID uuid.UUID, durationDays int) error {
+	if uc.subMgr == nil {
+		return apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
+	}
+	if durationDays < 1 {
+		return apperror.New("INVALID_DURATION", "مدت اشتراک باید حداقل ۱ روز باشد", 400)
+	}
+	_, err := uc.subMgr.ActivateFromPayment(ctx, tenantID, planID, durationDays)
+	return err
+}
+
+// CancelSubscription — لغو اشتراک یک شرکت توسط ادمین
+func (uc *AdminUseCase) CancelSubscription(ctx context.Context, tenantID uuid.UUID, reason string) error {
+	if uc.subMgr == nil {
+		return apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
+	}
+	return uc.subMgr.Cancel(ctx, tenantID, reason)
 }
 
 func NewAdminUseCase(
@@ -90,6 +125,18 @@ func (uc *AdminUseCase) ListUsers(ctx context.Context, search string, page, perP
 
 func (uc *AdminUseCase) ListSubscriptions(ctx context.Context, status string, page, perPage int) ([]*domain.SubscriptionListItem, int64, error) {
 	return uc.stats.ListSubscriptions(ctx, status, page, perPage)
+}
+
+func (uc *AdminUseCase) ListTenants(ctx context.Context, search string, page, perPage int) ([]*domain.TenantListItem, int64, error) {
+	return uc.stats.ListTenants(ctx, search, page, perPage)
+}
+
+func (uc *AdminUseCase) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*domain.TenantDetail, error) {
+	return uc.stats.GetTenantDetail(ctx, tenantID)
+}
+
+func (uc *AdminUseCase) SetTenantActive(ctx context.Context, tenantID uuid.UUID, active bool) error {
+	return uc.stats.SetTenantActive(ctx, tenantID, active)
 }
 
 // ── Contact Messages ──

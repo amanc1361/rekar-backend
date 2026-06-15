@@ -40,7 +40,7 @@ func (r *dimensionTypeRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 	).Scan(&dt.ID, &dt.TenantID, &dt.Code, &dt.Name, &dt.IsSystem, &dt.SortOrder, &dt.CreatedAt, &dt.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND", "dimension type not found", 404)
+			return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND", "نوع تفصیلی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -55,7 +55,7 @@ func (r *dimensionTypeRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, c
 	).Scan(&dt.ID, &dt.TenantID, &dt.Code, &dt.Name, &dt.IsSystem, &dt.SortOrder, &dt.CreatedAt, &dt.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND", "dimension type not found", 404)
+			return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND", "نوع تفصیلی یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -98,12 +98,12 @@ func (r *dimensionTypeRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) 
 		id, tenantID).Scan(&isSystem)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return apperror.New("DIMENSION_TYPE_NOT_FOUND", "not found", 404)
+			return apperror.New("DIMENSION_TYPE_NOT_FOUND", "موردی یافت نشد", 404)
 		}
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if isSystem {
-		return apperror.New("DIMENSION_TYPE_IS_SYSTEM", "system dimension types cannot be deleted", 400)
+		return apperror.New("DIMENSION_TYPE_IS_SYSTEM", "انواع تفصیلی سیستمی قابل حذف نیستند", 400)
 	}
 	_, err = r.db.Exec(ctx, `DELETE FROM dimension_types WHERE id=$1 AND tenant_id=$2`, id, tenantID)
 	if err != nil {

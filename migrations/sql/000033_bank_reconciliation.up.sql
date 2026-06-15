@@ -1,50 +1,118 @@
 -- ════════════════════════════════════════════════════════════════════
 -- Migration 000033: Bank Reconciliation
--- — تطبیق صورتحساب بانک با خطوط دفتر + دوره‌بندی مغایرت
+-- — تعریف حساب بانکی (اتصال به ledger_account)
+-- — import صورتحساب + تراکنش‌ها
+-- — تطبیق با خطوط دفتر + دوره‌بندی مغایرت
 -- ════════════════════════════════════════════════════════════════════
--- نکته: جداول bank_accounts و bank_statements قبلاً در migration 000015
--- (ماژول خزانه‌داری) ساخته شده‌اند. این migration همان جداول را
--- استفاده (reuse) می‌کند و فقط ستون‌های موردنیاز ماژول حسابداری را
--- به آن‌ها اضافه/تنظیم می‌کند تا هر دو ماژول روی یک مدل مشترک کار کنند.
 
 -- ──────────────────────────────────────────────────────────────────
--- ۱) bank_accounts — تکمیل جدول موجود (000015) برای استفاده‌ی حسابداری
+-- ۱) جدول bank_accounts — تعریف حساب بانکی فیزیکی
 -- ──────────────────────────────────────────────────────────────────
--- ستون opening_date که ماژول حسابداری می‌خواند
-ALTER TABLE bank_accounts
-  ADD COLUMN IF NOT EXISTS opening_date DATE NOT NULL DEFAULT CURRENT_DATE;
+-- توجه: این جدول در migration 015 (treasury) با schema ساده‌تری
+-- ساخته شده. اینجا ابتدا CREATE IF NOT EXISTS برای محیط‌های جدید،
+-- سپس ALTER TABLE ADD COLUMN IF NOT EXISTS برای محیط‌های موجود
+-- که schema قدیمی دارند.
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id          UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    ledger_account_id  UUID NOT NULL REFERENCES ledger_accounts(id) ON DELETE RESTRICT,
 
--- ماژول حسابداری هنگام ساخت حساب، code/name را پر نمی‌کند (آن‌ها از
--- ledger_account گرفته می‌شوند)؛ پس این دو ستون باید nullable شوند.
-ALTER TABLE bank_accounts ALTER COLUMN code DROP NOT NULL;
-ALTER TABLE bank_accounts ALTER COLUMN name DROP NOT NULL;
+    -- اطلاعات بانک
+    bank_name          VARCHAR(100) NOT NULL,            -- "بانک ملت"
+    branch_name        VARCHAR(100),
+    account_number     VARCHAR(50) NOT NULL,             -- شماره حساب
+    iban               VARCHAR(34),                       -- IR000123456...
+    card_number        VARCHAR(20),                       -- ۱۶ رقم — اختیاری
 
--- یکتایی‌هایی که منطق ماژول حسابداری به آن‌ها تکیه می‌کند
-CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_accounts_tenant_account_number
-  ON bank_accounts(tenant_id, account_number);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_accounts_tenant_ledger
-  ON bank_accounts(tenant_id, ledger_account_id)
-  WHERE ledger_account_id IS NOT NULL;
+    -- ارز حساب
+    currency_code      VARCHAR(3) NOT NULL DEFAULT 'IRR',
+
+    -- وضعیت
+    is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+    opening_balance    DECIMAL(20, 4) NOT NULL DEFAULT 0,
+    opening_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+    notes              TEXT,
+
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE(tenant_id, account_number),
+    UNIQUE(tenant_id, ledger_account_id) -- یک ledger ← یک bank account
+);
+
+-- محیط‌های قدیمی (post-015): ستون‌های گمشده را اضافه کن
+ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS opening_date DATE NOT NULL DEFAULT CURRENT_DATE;
+ALTER TABLE bank_accounts ALTER COLUMN opening_balance TYPE DECIMAL(20,4);
+-- ledger_account_id ممکن است در 015 nullable بوده — در 033 NOT NULL لازم است
+-- ولی اگر داده موجود است که null دارد، نمی‌توان NOT NULL کرد. در این حالت silent rely بر app validation.
+
+CREATE INDEX IF NOT EXISTS idx_bank_accounts_tenant ON bank_accounts(tenant_id);
+
+COMMENT ON TABLE bank_accounts IS
+  'حساب‌های بانکی فیزیکی — هر کدام به یک حساب در سرفصل متصل است';
 
 -- ──────────────────────────────────────────────────────────────────
--- ۲) bank_statements — تکمیل جدول موجود (000015)
+-- ۲) جدول bank_statements — هدر صورتحساب
 -- ──────────────────────────────────────────────────────────────────
--- منبع import + نام فایل
-ALTER TABLE bank_statements
-  ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'
-  CHECK (source IN ('manual', 'csv_import', 'api'));
-ALTER TABLE bank_statements
-  ADD COLUMN IF NOT EXISTS source_file_name VARCHAR(255);
+-- توجه: این جدول هم در 015 (treasury) با schema ساده‌تری ساخته شده.
+-- ستون‌های source و status در 015 نبودند و باید با ALTER اضافه شوند.
+CREATE TABLE IF NOT EXISTS bank_statements (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id         UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    bank_account_id   UUID NOT NULL REFERENCES bank_accounts(id) ON DELETE CASCADE,
 
--- وضعیت صورتحساب
-ALTER TABLE bank_statements
-  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open'
-  CHECK (status IN ('open', 'reconciled', 'cancelled'));
+    -- دوره
+    period_start      DATE NOT NULL,
+    period_end        DATE NOT NULL,
 
--- ماژول حسابداری statement_date و created_by را در همه مسیرها پر نمی‌کند
-ALTER TABLE bank_statements ALTER COLUMN statement_date DROP NOT NULL;
-ALTER TABLE bank_statements ALTER COLUMN created_by DROP NOT NULL;
+    -- مانده بانک
+    opening_balance   DECIMAL(20, 4) NOT NULL,
+    closing_balance   DECIMAL(20, 4) NOT NULL,
 
+    -- منبع import
+    source            TEXT NOT NULL DEFAULT 'manual'
+                      CHECK (source IN ('manual', 'csv_import', 'api')),
+    source_file_name  VARCHAR(255),
+
+    -- وضعیت
+    status            TEXT NOT NULL DEFAULT 'open'
+                      CHECK (status IN ('open', 'reconciled', 'cancelled')),
+
+    notes             TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+
+    CHECK (period_end >= period_start)
+);
+
+-- محیط‌های قدیمی (post-015): ستون‌های گمشده را اضافه کن
+ALTER TABLE bank_statements ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE bank_statements ADD COLUMN IF NOT EXISTS source_file_name VARCHAR(255);
+ALTER TABLE bank_statements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';
+
+-- CHECK constraint ها idempotent — حذف اگر هست، سپس اضافه
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'bank_statements_source_check'
+  ) THEN
+    ALTER TABLE bank_statements
+      ADD CONSTRAINT bank_statements_source_check
+      CHECK (source IN ('manual', 'csv_import', 'api'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'bank_statements_status_check'
+  ) THEN
+    ALTER TABLE bank_statements
+      ADD CONSTRAINT bank_statements_status_check
+      CHECK (status IN ('open', 'reconciled', 'cancelled'));
+  END IF;
+END$$;
+
+CREATE INDEX IF NOT EXISTS idx_bank_statements_tenant_acc
+  ON bank_statements(tenant_id, bank_account_id, period_end DESC);
 CREATE INDEX IF NOT EXISTS idx_bank_statements_status
   ON bank_statements(tenant_id, status);
 

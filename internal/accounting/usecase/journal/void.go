@@ -32,10 +32,10 @@ func (uc *VoidUseCase) Execute(
 
 	if entry.Status == domain.StatusFinal {
 		return apperror.New("CANNOT_VOID_FINAL",
-			"final entries cannot be voided — use reversal entry instead", 400)
+			"اسناد نهایی قابل ابطال نیستند — از سند برگشتی استفاده کنید", 400)
 	}
 	if entry.Status == domain.StatusVoided {
-		return apperror.New("ALREADY_VOIDED", "entry is already voided", 400)
+		return apperror.New("ALREADY_VOIDED", "این سند قبلاً ابطال شده است", 400)
 	}
 
 	if err := uc.journals.Void(ctx, tenantID, entryID, userID, reason); err != nil {

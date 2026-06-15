@@ -70,7 +70,7 @@ func (r *recurringRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*d
 	rec, err := scanRecurring(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("RECURRING_NOT_FOUND", "recurring entry not found", 404)
+			return nil, apperror.New("RECURRING_NOT_FOUND", "سند تکرارشونده یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -122,7 +122,7 @@ func (r *recurringRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) erro
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("RECURRING_NOT_FOUND", "recurring entry not found", 404)
+		return apperror.New("RECURRING_NOT_FOUND", "سند تکرارشونده یافت نشد", 404)
 	}
 	return nil
 }

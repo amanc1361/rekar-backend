@@ -51,7 +51,7 @@ func (uc *ForgotPasswordRequestUseCase) Execute(ctx context.Context, in ForgotPa
 	}
 	if remaining > 0 {
 		return nil, apperror.New("RESEND_COOLDOWN_ACTIVE",
-			"please wait before requesting another code", 429)
+			"لطفاً قبل از درخواست کد جدید کمی صبر کنید", 429)
 	}
 
 	user, err := uc.users.GetByPhone(ctx, in.Phone)
@@ -66,7 +66,7 @@ func (uc *ForgotPasswordRequestUseCase) Execute(ctx context.Context, in ForgotPa
 
 	if !user.IsPhoneVerified() {
 		return nil, apperror.New("PHONE_NOT_VERIFIED",
-			"please verify your phone first via registration flow", 403)
+			"ابتدا شماره موبایل خود را از طریق فرایند ثبت‌نام تأیید کنید", 403)
 	}
 
 	code, err := internal_otp.Generate6Digit()
@@ -81,7 +81,7 @@ func (uc *ForgotPasswordRequestUseCase) Execute(ctx context.Context, in ForgotPa
 	if err := uc.smsSender.SendOTP(ctx, in.Phone, code); err != nil {
 		_ = uc.otpStore.DeleteOTP(ctx, domain.OTPNamespacePasswordReset, in.Phone)
 		return nil, apperror.New("SMS_DELIVERY_FAILED",
-			"failed to send reset code — please try again", 502).Wrap(err)
+			"ارسال کد بازیابی ناموفق بود — لطفاً دوباره تلاش کنید", 502).Wrap(err)
 	}
 
 	if err := uc.otpStore.SetResendCooldown(ctx, domain.OTPNamespacePasswordReset, in.Phone, uc.cfg.ResendCooldown); err != nil {

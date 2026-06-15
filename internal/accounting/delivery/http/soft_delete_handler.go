@@ -68,7 +68,7 @@ func (h *Handler) ListDeletedJournals(w http.ResponseWriter, r *http.Request) {
 	if s := q.Get("fy"); s != "" {
 		id, err := uuid.Parse(s)
 		if err != nil {
-			response.Error(w, apperror.New("INVALID_FY", "invalid fy id", 400))
+			response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 			return
 		}
 		fyID = &id

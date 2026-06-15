@@ -142,13 +142,10 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
 -- ──────────────────────────────────────────────────────────────────
 -- ۶) permissions
 -- ──────────────────────────────────────────────────────────────────
+-- ابتدا module NOTIF را اضافه کن (اگر نیست)
 INSERT INTO modules (code, name, description, sort_order, is_active) VALUES
-  ('NOTIF', 'اعلانات', 'اعلان‌ها، قوانین هشدار و تنظیمات اطلاع‌رسانی', 11, TRUE)
-ON CONFLICT (code) DO UPDATE SET
-  name = EXCLUDED.name,
-  description = EXCLUDED.description,
-  sort_order = EXCLUDED.sort_order,
-  is_active = EXCLUDED.is_active;
+  ('NOTIF', 'اعلانات و هشدارها', 'سیستم اعلانات، قوانین هشدار و اطلاع‌رسانی', 80, TRUE)
+ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO permissions (code, module_code, resource, action, description) VALUES
   ('notif:read',         'NOTIF', 'notification',  'read',    'مشاهده اعلانات'),

@@ -22,7 +22,7 @@ func NewProductRepo(db *pgxpool.Pool) domain.ProductRepository {
 const productCols = `
 	id, tenant_id, category_id, code, name, COALESCE(description, ''),
 	product_type, base_unit, valuation_method,
-	track_stock, min_stock_level, max_stock_level, reorder_point,
+	track_stock, COALESCE(tracking_mode, 'none'), min_stock_level, max_stock_level, reorder_point,
 	COALESCE(barcode, ''), COALESCE(sku, ''), COALESCE(image_url, ''), tax_rate,
 	inventory_account_id, cogs_account_id, revenue_account_id,
 	is_active, created_at, updated_at`
@@ -32,7 +32,7 @@ func (r *productRepo) scan(row pgx.Row) (*domain.Product, error) {
 	err := row.Scan(
 		&p.ID, &p.TenantID, &p.CategoryID, &p.Code, &p.Name, &p.Description,
 		&p.ProductType, &p.BaseUnit, &p.ValuationMethod,
-		&p.TrackStock, &p.MinStockLevel, &p.MaxStockLevel, &p.ReorderPoint,
+		&p.TrackStock, &p.TrackingMode, &p.MinStockLevel, &p.MaxStockLevel, &p.ReorderPoint,
 		&p.Barcode, &p.SKU, &p.ImageURL, &p.TaxRate,
 		&p.InventoryAccountID, &p.COGSAccountID, &p.RevenueAccountID,
 		&p.IsActive, &p.CreatedAt, &p.UpdatedAt,
@@ -48,21 +48,21 @@ func (r *productRepo) Create(ctx context.Context, in *domain.CreateProductInput)
 		INSERT INTO products
 		  (tenant_id, category_id, code, name, description,
 		   product_type, base_unit, valuation_method,
-		   track_stock, min_stock_level, max_stock_level, reorder_point,
+		   track_stock, tracking_mode, min_stock_level, max_stock_level, reorder_point,
 		   barcode, sku, tax_rate,
 		   inventory_account_id, cogs_account_id, revenue_account_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		RETURNING `+productCols,
 		in.TenantID, in.CategoryID, in.Code, in.Name, in.Description,
 		in.ProductType, in.BaseUnit, in.ValuationMethod,
-		in.TrackStock, in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
+		in.TrackStock, normalizeTrackingMode(in.TrackingMode), in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
 		nullableStr(in.Barcode), nullableStr(in.SKU), in.TaxRate,
 		in.InventoryAccountID, in.COGSAccountID, in.RevenueAccountID,
 	)
 	p, err := r.scan(row)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperror.New("DUPLICATE_PRODUCT_CODE", "product code already exists", 409)
+			return nil, apperror.New("DUPLICATE_PRODUCT_CODE", "کد محصول تکراری است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -76,18 +76,18 @@ func (r *productRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 		    min_stock_level = $5, max_stock_level = $6, reorder_point = $7,
 		    barcode = $8, sku = $9, tax_rate = $10,
 		    inventory_account_id = $11, cogs_account_id = $12, revenue_account_id = $13,
-		    is_active = $14, updated_at = NOW()
+		    is_active = $14, tracking_mode = $17, updated_at = NOW()
 		WHERE id = $15 AND tenant_id = $16
 		RETURNING `+productCols,
 		in.CategoryID, in.Name, in.Description, in.BaseUnit,
 		in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
 		nullableStr(in.Barcode), nullableStr(in.SKU), in.TaxRate,
 		in.InventoryAccountID, in.COGSAccountID, in.RevenueAccountID,
-		in.IsActive, id, tenantID)
+		in.IsActive, id, tenantID, normalizeTrackingMode(in.TrackingMode))
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PRODUCT_NOT_FOUND", "product not found", 404)
+			return nil, apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -102,7 +102,7 @@ func (r *productRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error 
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("PRODUCT_NOT_FOUND", "product not found", 404)
+		return apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
 	}
 	return nil
 }
@@ -114,7 +114,7 @@ func (r *productRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PRODUCT_NOT_FOUND", "product not found", 404)
+			return nil, apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -128,7 +128,7 @@ func (r *productRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code st
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperror.New("PRODUCT_NOT_FOUND", "product not found", 404)
+			return nil, apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -212,6 +212,15 @@ func (r *productRepo) HasMovements(ctx context.Context, tenantID, id uuid.UUID) 
 		return false, apperror.ErrInternal.Wrap(err)
 	}
 	return exists, nil
+}
+
+func normalizeTrackingMode(m domain.TrackingMode) domain.TrackingMode {
+	switch m {
+	case domain.TrackingBatch, domain.TrackingSerial:
+		return m
+	default:
+		return domain.TrackingNone
+	}
 }
 
 func nullableStr(s string) interface{} {
