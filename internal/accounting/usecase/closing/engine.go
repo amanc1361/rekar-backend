@@ -163,8 +163,17 @@ func (e *Engine) CloseRevenueExpense(
 	}
 
 	if len(lines) == 0 {
-		return nil, apperror.New("NO_TEMP_BALANCES",
-			"هیچ حساب درآمد/هزینه‌ای مانده ندارد", 400)
+		// هیچ حساب درآمد/هزینه‌ای برای بستن نیست — مرحله را انجام‌شده علامت بزن
+		// تا کاربر بتواند به مرحله‌ی بعد (انتقال سود/زیان) برود.
+		if err := e.fiscalYears.MarkRevenueExpenseClosedEmpty(ctx, tenantID, fyID); err != nil {
+			return nil, err
+		}
+		if fy.IsOpen() {
+			if err := e.fiscalYears.UpdateStatus(ctx, tenantID, fyID, accdomain.FYClosing, userID); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil // سند ساخته نشد، ولی مرحله انجام شد
 	}
 
 	// محاسبه‌ی plug — تفاوت می‌ره به Current P/L

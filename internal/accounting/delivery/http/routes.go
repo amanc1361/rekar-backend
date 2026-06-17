@@ -38,6 +38,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:list_deleted")).Get("/accounting/journal/deleted", h.ListDeletedJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal", h.ListJournals)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal", h.CreateJournal)
+		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/bulk-promote", h.BulkPromoteJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}", h.GetJournal)
 		r.With(middleware.RequirePermission("acc:journal:update")).Put("/accounting/journal/{id}", h.UpdateJournal)
 		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/journal/{id}", h.DeleteJournal)
@@ -109,6 +110,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/profit-loss", h.ProfitLossReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/cash-flow", h.CashFlowReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/account-browse", h.AccountBrowseReport)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/account-balance", h.AccountBalance)
 		r.With(middleware.RequirePermission("acc:report:by_dimension")).Get("/accounting/reports/dimensional-pnl", h.DimensionalPnLReport)
 
 		// ── Cost Centers ──────────────────────────────────────────

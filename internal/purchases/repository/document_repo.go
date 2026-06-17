@@ -340,3 +340,32 @@ func (r *docRepo) SubtractPayment(ctx context.Context, id uuid.UUID, amount deci
 	}
 	return nil
 }
+
+// ListOutstandingBySupplier — فاکتورهای باز (total_amount > paid_amount) یک تأمین‌کننده
+func (r *docRepo) ListOutstandingBySupplier(
+	ctx context.Context, tenantID, supplierID uuid.UUID,
+) ([]*domain.OutstandingPurchaseInvoice, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, document_number, document_date, total_amount, paid_amount
+		FROM purchase_documents
+		WHERE tenant_id = $1 AND supplier_id = $2
+		  AND status NOT IN ('voided', 'draft')
+		  AND total_amount > paid_amount
+		ORDER BY document_date ASC, document_number ASC`,
+		tenantID, supplierID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []*domain.OutstandingPurchaseInvoice{}
+	for rows.Next() {
+		var inv domain.OutstandingPurchaseInvoice
+		if err := rows.Scan(&inv.ID, &inv.DocumentNumber, &inv.DocumentDate, &inv.TotalAmount, &inv.PaidAmount); err != nil {
+			return nil, err
+		}
+		inv.Remaining = inv.TotalAmount.Sub(inv.PaidAmount)
+		out = append(out, &inv)
+	}
+	return out, rows.Err()
+}

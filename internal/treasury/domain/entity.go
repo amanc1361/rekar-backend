@@ -187,6 +187,8 @@ type TreasuryTransaction struct {
 	Amount                 decimal.Decimal
 	CurrencyCode           string
 	CounterpartyAccountID  *uuid.UUID
+	// نام حساب طرف مقابل (در حافظه؛ persist نمی‌شود) — برای نمایش در فهرست
+	CounterpartyName string
 	// خطوط تفصیلی برای طرف مقابل (در حافظه؛ persist نمی‌شود) — برای posting
 	CounterpartyDimensions []LineDimensionRef
 	// خطوط تفصیلی برای صندوق/بانک (در حافظه؛ persist نمی‌شود) — برای posting

@@ -22,6 +22,7 @@ func validateLines(
 	dimTypes domain.DimensionTypeRepository,
 	tenantID uuid.UUID,
 	lines []domain.CreateLineInput,
+	skipRequiredDims bool,
 ) error {
 	if len(lines) < 2 {
 		return apperror.New("INVALID_LINES", "سند حسابداری باید حداقل ۲ ردیف داشته باشد", 400)
@@ -80,10 +81,14 @@ func validateLines(
 		}
 
 		// قاعده ۳: required dimensions
-		for _, req := range acc.RequiredDimensions {
-			if !dimCodes[req] {
-				return apperror.New("MISSING_REQUIRED_DIMENSION",
-					lineErr(idx, "missing required dimension: "+req), 400)
+		// سندهای بستن/افتتاحیه از این قاعده معاف‌اند، چون مانده‌ی تجمعی
+		// همه‌ی تفصیلی‌ها را یکجا می‌بندند و نمی‌توانند یک تفصیلی مشخص داشته باشند.
+		if !skipRequiredDims {
+			for _, req := range acc.RequiredDimensions {
+				if !dimCodes[req] {
+					return apperror.New("MISSING_REQUIRED_DIMENSION",
+						lineErr(idx, "missing required dimension: "+req), 400)
+				}
 			}
 		}
 

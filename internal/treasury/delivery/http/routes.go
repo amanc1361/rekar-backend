@@ -11,6 +11,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 	r.Group(func(r chi.Router) {
 		r.Use(authMW, tenantMW)
 
+		// ── Dashboard ───────────────────────────────────────
+		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/dashboard", h.Dashboard)
+
 		// ── Cash Boxes ──────────────────────────────────────
 		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/cash-boxes", h.ListCashBoxes)
 		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/cash-boxes/{id}", h.GetCashBox)

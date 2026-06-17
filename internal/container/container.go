@@ -65,6 +65,7 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
+	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
@@ -85,6 +86,7 @@ import (
 	accountingreports "github.com/saas-accounting/backend/internal/accounting/usecase/reports"
 
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
+	searchpkg "github.com/saas-accounting/backend/internal/search"
 
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
@@ -186,7 +188,10 @@ type Container struct {
 
 	AuthHandler          *authhttp.Handler
 	AccountingHandler    *accountinghttp.Handler
+	AccountingImportHandler *accountinghttp.ImportHandler
 	InventoryHandler     *inventoryhttp.Handler
+	InventoryImportHandler *inventoryhttp.ImportHandler
+	SearchHandler          *searchpkg.Handler
 	SalesHandler         *saleshttp.Handler
 	PurchasesHandler     *purchaseshttp.Handler
 	TreasuryHandler      *treasurydelivery.Handler
@@ -357,6 +362,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	journalCreateDraft := accountingjournal.NewCreateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
 	journalPromoteTemp := accountingjournal.NewPromoteToTempUseCase(journalRepo, auditRepo)
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
+	journalBulkPromote := accountingjournal.NewBulkPromoteUseCase(journalRepo, journalPromoteTemp, journalPostFinal)
 	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
 
 	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
@@ -442,6 +448,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),
 		accountingreports.NewCashFlowUseCase(reportRepo, accountRepo),
 		accountingreports.NewAccountBrowseUseCase(reportRepo, accountRepo),
+		accountingreports.NewAccountBalanceUseCase(reportRepo),
 		accountingreports.NewExcelExporter(),
 		// Cost Centers + Projects
 		accountingproject.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, projectRepo),
@@ -464,6 +471,15 @@ func Build(cfg *config.Config) (*Container, error) {
 		// Cheque
 		accountingcheque.NewCRUDUseCase(chequeRepo, bankRepo, accountRepo, fiscalYearAccRepo,
 			journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		// Bulk promote (تبدیل گروهی وضعیت اسناد)
+		journalBulkPromote,
+	)
+
+	// هندلر ایمپورت سپیدار (مستقل)
+	c.AccountingImportHandler = accountinghttp.NewImportHandler(
+		accountinguc.NewSepidarImportUseCase(accountRepo, floatingSubRepo, dimTypeRepo),
+		journalCreateDraft,
+		accountinguc.NewJournalPromoter(journalPromoteTemp, journalPostFinal),
 	)
 
 	// ── Inventory module ─────────────────────────────────────────
@@ -520,6 +536,16 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.fileStorage = fileStorage
 
 	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
+	importDocsUC := invdocuments.NewCRUDUseCase(
+		docRepo, docLineRepo, movementRepo, stockRepo,
+		productRepo, warehouseRepo, valuationEngine, postingEngine,
+	)
+	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
+		invproducts.NewImportUseCase(productRepo),
+		invproducts.NewOpeningStockUseCase(productRepo, importDocsUC),
+		invproducts.NewWarehouseDocUseCase(productRepo, importDocsUC),
+	)
+	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
@@ -706,10 +732,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	treasTransferUC := treasuryuc.NewTransferUseCase(treasTransferRepo, treasTxRepo, treasPosting)
 	treasStmtUC := treasuryuc.NewStatementUseCase(treasStmtRepo, treasTxRepo)
 	treasSettingsUC := treasuryuc.NewSettingsUseCase(treasSettingsRepo)
+	treasDashboardUC := treasuryuc.NewDashboardUseCase(treasTxRepo, treasCashBoxRepo, treasBankRepo)
 
 	c.TreasuryHandler = treasurydelivery.NewHandler(
 		treasCashBoxUC, treasBankUC, treasChequeBookUC,
 		treasTxUC, treasTransferUC, treasStmtUC, treasSettingsUC,
+		treasDashboardUC,
 	)
 
 	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────

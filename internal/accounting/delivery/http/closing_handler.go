@@ -26,6 +26,11 @@ func (h *Handler) CloseRevenueExpense(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	if entry == nil {
+		// هیچ حساب درآمد/هزینه‌ای برای بستن نبود — مرحله انجام شد بدون ساخت سند
+		response.Created(w, map[string]any{"id": nil, "empty": true, "message": "حساب درآمد/هزینه‌ای برای بستن نبود؛ این مرحله رد شد"})
+		return
+	}
 	response.Created(w, dto.ToJournalResponse(entry))
 }
 

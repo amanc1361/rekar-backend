@@ -364,7 +364,7 @@ func (uc *CRUDUseCase) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain
 	return uc.docs.GetByID(ctx, tenantID, id)
 }
 
-func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListSalesDocOptions) ([]*domain.SalesDocument, error) {
+func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListSalesDocOptions) ([]*domain.SalesDocument, int64, error) {
 	return uc.docs.List(ctx, tenantID, opts)
 }
 

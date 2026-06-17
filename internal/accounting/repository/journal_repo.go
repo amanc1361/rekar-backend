@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -498,9 +499,22 @@ func (r *journalRepo) List(ctx context.Context, tenantID uuid.UUID, filter domai
 		i++
 	}
 	if filter.SearchQuery != "" {
-		where = append(where, fmt.Sprintf("(je.description ILIKE $%d OR je.reference_number ILIKE $%d)", i, i))
-		args = append(args, "%"+filter.SearchQuery+"%")
+		// جستجو در: شرح سند، عطف، شماره سند، و شرح ردیف‌ها
+		q := filter.SearchQuery
+		searchConds := []string{
+			fmt.Sprintf("je.description ILIKE $%d", i),
+			fmt.Sprintf("je.reference_number ILIKE $%d", i),
+			fmt.Sprintf("EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.entry_id=je.id AND jl.description ILIKE $%d)", i),
+		}
+		args = append(args, "%"+q+"%")
 		i++
+		// اگر عبارت جستجو عدد باشد، روی شماره سند هم تطبیق بده
+		if n, err := strconv.Atoi(strings.TrimSpace(q)); err == nil {
+			searchConds = append(searchConds, fmt.Sprintf("je.document_number = $%d", i))
+			args = append(args, n)
+			i++
+		}
+		where = append(where, "("+strings.Join(searchConds, " OR ")+")")
 	}
 	if filter.AccountID != nil {
 		where = append(where, fmt.Sprintf("EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.entry_id=je.id AND jl.account_id=$%d)", i))
@@ -517,8 +531,23 @@ func (r *journalRepo) List(ctx context.Context, tenantID uuid.UUID, filter domai
 	}
 
 	args = append(args, perPage, (page-1)*perPage)
+
+	// مرتب‌سازی امن (whitelist) — پیش‌فرض: شماره سند صعودی (از ۱)
+	sortCol := "je.document_number"
+	if filter.SortBy == "entry_date" {
+		sortCol = "je.entry_date"
+	}
+	sortDir := "ASC"
+	if strings.EqualFold(filter.SortDir, "desc") {
+		sortDir = "DESC"
+	}
+	// مرتب‌سازی ثانویه برای ثبات نتایج
+	secondary := "je.document_number " + sortDir
+	if sortCol == "je.document_number" {
+		secondary = "je.entry_date " + sortDir
+	}
 	q := "SELECT " + entrySelectCols + " FROM journal_entries je WHERE " + whereClause +
-		fmt.Sprintf(" ORDER BY je.entry_date DESC, je.document_number DESC LIMIT $%d OFFSET $%d", i, i+1)
+		fmt.Sprintf(" ORDER BY %s %s, %s LIMIT $%d OFFSET $%d", sortCol, sortDir, secondary, i, i+1)
 
 	rows, err := r.db.Query(ctx, q, args...)
 	if err != nil {

@@ -186,3 +186,20 @@ func (h *Handler) GetPaymentAllocations(w http.ResponseWriter, r *http.Request) 
 	}
 	response.OK(w, out)
 }
+
+// ListOutstandingInvoices — GET /sales/customers/{id}/outstanding-invoices
+// فاکتورهای باز (پرداخت‌نشده) یک مشتری برای تسویه‌ی دریافت
+func (h *Handler) ListOutstandingInvoices(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	customerID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_CUSTOMER", "شناسه مشتری نامعتبر است", 400))
+		return
+	}
+	invoices, err := h.payments.ListOutstandingByCustomer(r.Context(), tenantID, customerID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, invoices)
+}

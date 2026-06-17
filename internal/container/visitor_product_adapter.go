@@ -19,7 +19,7 @@ var _ visitorportalhttp.ProductReader = (*visitorProductAdapter)(nil)
 func (a *visitorProductAdapter) List(
 	ctx context.Context, tenantID uuid.UUID, opts visitorportalhttp.ProductListOptions,
 ) ([]visitorportalhttp.ProductDTO, error) {
-	list, err := a.productsUC.List(ctx, tenantID, invdomain.ListProductOptions{
+	list, _, err := a.productsUC.List(ctx, tenantID, invdomain.ListProductOptions{
 		Search:     opts.Search,
 		ActiveOnly: opts.ActiveOnly,
 	})

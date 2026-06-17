@@ -135,33 +135,44 @@ func (r *productRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code st
 	return p, nil
 }
 
-func (r *productRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListProductOptions) ([]*domain.Product, error) {
-	query := `SELECT ` + productCols + ` FROM products WHERE tenant_id = $1`
+func (r *productRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListProductOptions) ([]*domain.Product, int64, error) {
+	where := ` WHERE tenant_id = $1`
 	args := []any{tenantID}
 	i := 2
 	if opts.CategoryID != nil {
-		query += fmt.Sprintf(" AND category_id = $%d", i)
+		where += fmt.Sprintf(" AND category_id = $%d", i)
 		args = append(args, *opts.CategoryID)
 		i++
 	}
 	if opts.ActiveOnly {
-		query += " AND is_active = TRUE"
+		where += " AND is_active = TRUE"
 	}
 	if opts.ProductType != nil {
-		query += fmt.Sprintf(" AND product_type = $%d", i)
+		where += fmt.Sprintf(" AND product_type = $%d", i)
 		args = append(args, *opts.ProductType)
 		i++
 	}
 	if opts.Search != "" {
-		query += fmt.Sprintf(" AND (name ILIKE $%d OR code ILIKE $%d OR barcode ILIKE $%d)", i, i, i)
+		where += fmt.Sprintf(" AND (name ILIKE $%d OR code ILIKE $%d OR barcode ILIKE $%d)", i, i, i)
 		args = append(args, "%"+opts.Search+"%")
 		i++
 	}
-	query += " ORDER BY code"
+
+	var total int64
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM products"+where, args...).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	query := `SELECT ` + productCols + ` FROM products` + where + " ORDER BY code"
+	if opts.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", i, i+1)
+		args = append(args, opts.Limit, opts.Offset)
+		i += 2
+	}
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
 
@@ -169,11 +180,11 @@ func (r *productRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.
 	for rows.Next() {
 		p, err := r.scan(rows)
 		if err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
+			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
 		products = append(products, p)
 	}
-	return products, nil
+	return products, total, nil
 }
 
 func (r *productRepo) Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*domain.Product, error) {

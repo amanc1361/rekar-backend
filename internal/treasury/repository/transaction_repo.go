@@ -179,7 +179,48 @@ func (r *treasuryTxRepo) List(ctx context.Context, f *domain.ListTreasuryTxFilte
 		}
 		out = append(out, t)
 	}
+
+	// نام حساب طرف مقابل را به‌صورت دسته‌ای resolve کن (یک کوئری)
+	r.fillCounterpartyNames(ctx, f.TenantID, out)
+
 	return out, total, nil
+}
+
+// fillCounterpartyNames — نام حساب طرف مقابل را برای فهرست تراکنش‌ها پر می‌کند
+func (r *treasuryTxRepo) fillCounterpartyNames(ctx context.Context, tenantID uuid.UUID, txs []*domain.TreasuryTransaction) {
+	idSet := map[uuid.UUID]bool{}
+	for _, t := range txs {
+		if t.CounterpartyAccountID != nil {
+			idSet[*t.CounterpartyAccountID] = true
+		}
+	}
+	if len(idSet) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	rows, err := r.db.Query(ctx,
+		`SELECT id, name FROM ledger_accounts WHERE tenant_id=$1 AND id = ANY($2)`,
+		tenantID, ids)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	names := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err == nil {
+			names[id] = name
+		}
+	}
+	for _, t := range txs {
+		if t.CounterpartyAccountID != nil {
+			t.CounterpartyName = names[*t.CounterpartyAccountID]
+		}
+	}
 }
 
 func (r *treasuryTxRepo) NextNumber(ctx context.Context, tenantID, fyID uuid.UUID) (int, error) {
@@ -230,4 +271,69 @@ func (r *treasuryTxRepo) SetJournalEntry(ctx context.Context, id, journalID uuid
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
+}
+
+// MonthlyCashFlow — جمع ورودی/خروجی به‌تفکیک ماه میلادی (آخرین N ماه)
+func (r *treasuryTxRepo) MonthlyCashFlow(
+	ctx context.Context, tenantID, fiscalYearID uuid.UUID, months int,
+) ([]domain.MonthlyCashFlowPoint, error) {
+	if months <= 0 {
+		months = 6
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT
+			EXTRACT(YEAR FROM transaction_date)::int AS y,
+			EXTRACT(MONTH FROM transaction_date)::int AS m,
+			COALESCE(SUM(CASE WHEN direction='in'  THEN amount ELSE 0 END), 0) AS inflow,
+			COALESCE(SUM(CASE WHEN direction='out' THEN amount ELSE 0 END), 0) AS outflow
+		FROM treasury_transactions
+		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND is_voided=false
+		GROUP BY y, m
+		ORDER BY y, m`, tenantID, fiscalYearID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []domain.MonthlyCashFlowPoint{}
+	for rows.Next() {
+		var p domain.MonthlyCashFlowPoint
+		if err := rows.Scan(&p.Year, &p.Month, &p.Inflow, &p.Outflow); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, p)
+	}
+	// فقط آخرین N ماه
+	if len(out) > months {
+		out = out[len(out)-months:]
+	}
+	return out, nil
+}
+
+// MethodBreakdown — جمع مبالغ به‌تفکیک روش پرداخت برای یک جهت
+func (r *treasuryTxRepo) MethodBreakdown(
+	ctx context.Context, tenantID, fiscalYearID uuid.UUID, direction domain.TreasuryDirection,
+) ([]domain.MethodBreakdownPoint, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT method, COALESCE(SUM(amount),0) AS total, COUNT(*) AS cnt
+		FROM treasury_transactions
+		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND direction=$3 AND is_voided=false
+		GROUP BY method
+		ORDER BY total DESC`, tenantID, fiscalYearID, string(direction))
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []domain.MethodBreakdownPoint{}
+	for rows.Next() {
+		var p domain.MethodBreakdownPoint
+		var method string
+		if err := rows.Scan(&method, &p.Amount, &p.Count); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		p.Method = domain.TreasuryMethod(method)
+		out = append(out, p)
+	}
+	return out, nil
 }

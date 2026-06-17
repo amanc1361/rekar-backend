@@ -191,3 +191,8 @@ func (uc *UseCase) GetAllocations(ctx context.Context, tenantID, paymentID uuid.
 func (uc *UseCase) GetAllocationsForDocument(ctx context.Context, tenantID, docID uuid.UUID) ([]*domain.PaymentAllocation, error) {
 	return uc.payments.GetAllocationsForDocument(ctx, tenantID, docID)
 }
+
+// ListOutstandingByCustomer — فاکتورهای باز یک مشتری (برای تسویه‌ی دریافت)
+func (uc *UseCase) ListOutstandingByCustomer(ctx context.Context, tenantID, customerID uuid.UUID) ([]*domain.OutstandingInvoice, error) {
+	return uc.docs.ListOutstandingByCustomer(ctx, tenantID, customerID)
+}

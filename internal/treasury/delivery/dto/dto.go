@@ -204,6 +204,7 @@ type TreasuryTxResponse struct {
 	Amount                string  `json:"amount"`
 	CurrencyCode          string  `json:"currency_code"`
 	CounterpartyAccountID *string `json:"counterparty_account_id,omitempty"`
+	CounterpartyName      string  `json:"counterparty_name,omitempty"`
 	Reference             string  `json:"reference"`
 	Description           string  `json:"description"`
 	ChequeID              *string `json:"cheque_id,omitempty"`
@@ -221,6 +222,7 @@ func TreasuryTxToResponse(t *domain.TreasuryTransaction) *TreasuryTxResponse {
 		Direction: string(t.Direction), Method: string(t.Method),
 		AccountType: string(t.AccountType), Amount: t.Amount.String(), CurrencyCode: t.CurrencyCode,
 		Reference: t.Reference, Description: t.Description,
+		CounterpartyName: t.CounterpartyName,
 		IsReconciled: t.IsReconciled, IsVoided: t.IsVoided, VoidReason: t.VoidReason,
 		CreatedAt: t.CreatedAt.Format(time.RFC3339),
 	}

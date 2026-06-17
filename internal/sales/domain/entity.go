@@ -331,3 +331,13 @@ type AllocationInput struct {
 	SalesDocumentID uuid.UUID
 	Amount          decimal.Decimal
 }
+
+// OutstandingInvoice — فاکتور باز (پرداخت‌نشده یا ناقص) یک مشتری برای تسویه
+type OutstandingInvoice struct {
+	ID             uuid.UUID       `json:"id"`
+	DocumentNumber int             `json:"document_number"`
+	DocumentDate   time.Time       `json:"document_date"`
+	TotalAmount    decimal.Decimal `json:"total_amount"`
+	PaidAmount     decimal.Decimal `json:"paid_amount"`
+	Remaining      decimal.Decimal `json:"remaining"`
+}

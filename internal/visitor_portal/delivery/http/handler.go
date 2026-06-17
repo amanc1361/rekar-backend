@@ -134,7 +134,7 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 		Search: q.Get("q"),
 	}
 	_ = limit // limit handled by repo if needed
-	list, err := h.customers.List(r.Context(), tenantID, opts)
+	list, _, err := h.customers.List(r.Context(), tenantID, opts)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -328,7 +328,7 @@ func (h *Handler) ListMyDocuments(w http.ResponseWriter, r *http.Request) {
 		opts.DocumentType = &dt
 	}
 
-	list, err := h.documents.List(r.Context(), tenantID, opts)
+	list, _, err := h.documents.List(r.Context(), tenantID, opts)
 	if err != nil {
 		response.Error(w, err)
 		return

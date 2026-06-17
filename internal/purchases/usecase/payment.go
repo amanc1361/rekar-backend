@@ -142,3 +142,8 @@ func (uc *SettingsUseCase) Get(ctx context.Context, tenantID uuid.UUID) (*domain
 func (uc *SettingsUseCase) Update(ctx context.Context, s *domain.PurchasesSettings) error {
 	return uc.repo.Upsert(ctx, s)
 }
+
+// ListOutstandingBySupplier — فاکتورهای باز یک تأمین‌کننده (برای تسویه‌ی پرداخت)
+func (uc *PaymentCRUDUseCase) ListOutstandingBySupplier(ctx context.Context, tenantID, supplierID uuid.UUID) ([]*domain.OutstandingPurchaseInvoice, error) {
+	return uc.docs.ListOutstandingBySupplier(ctx, tenantID, supplierID)
+}

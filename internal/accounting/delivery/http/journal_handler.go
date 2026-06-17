@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
@@ -230,6 +231,8 @@ func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 			filter.AccountID = &id
 		}
 	}
+	filter.SortBy = q.Get("sort_by")
+	filter.SortDir = q.Get("sort_dir")
 
 	entries, total, err := h.listJournal.Execute(r.Context(), tenantID, filter, page, perPage)
 	if err != nil {
@@ -335,4 +338,57 @@ func parseDecimal(s string) (decimal.Decimal, error) {
 
 func lineErrMsg(idx int, msg string) string {
 	return "line " + strconv.Itoa(idx+1) + ": " + msg
+}
+
+// BulkPromoteRequest — درخواست تبدیل گروهی وضعیت اسناد
+type BulkPromoteRequest struct {
+	FiscalYearID string  `json:"fiscal_year_id"`
+	Target       string  `json:"target"`      // "temp" یا "final"
+	FromNumber   *int    `json:"from_number"` // از شماره سند (اختیاری)
+	ToNumber     *int    `json:"to_number"`   // تا شماره سند (اختیاری)
+	FromDate     *string `json:"from_date"`   // از تاریخ میلادی YYYY-MM-DD (اختیاری)
+	ToDate       *string `json:"to_date"`     // تا تاریخ میلادی (اختیاری)
+}
+
+// BulkPromoteJournals POST /accounting/journal/bulk-promote
+// تبدیل گروهی اسناد پیش‌نویس به موقت یا نهایی بر اساس بازه‌ی شماره/تاریخ
+func (h *Handler) BulkPromoteJournals(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	var req BulkPromoteRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	fyID, err := uuid.Parse(req.FiscalYearID)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
+		return
+	}
+
+	in := journal.BulkPromoteInput{
+		FiscalYearID: fyID,
+		Target:       domain.JournalStatus(req.Target),
+		FromNumber:   req.FromNumber,
+		ToNumber:     req.ToNumber,
+	}
+	if req.FromDate != nil && *req.FromDate != "" {
+		if t, err := time.Parse("2006-01-02", *req.FromDate); err == nil {
+			in.FromDate = &t
+		}
+	}
+	if req.ToDate != nil && *req.ToDate != "" {
+		if t, err := time.Parse("2006-01-02", *req.ToDate); err == nil {
+			in.ToDate = &t
+		}
+	}
+
+	result, err := h.bulkPromote.Execute(r.Context(), tenantID, userID, in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, result)
 }

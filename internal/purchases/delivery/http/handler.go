@@ -135,7 +135,7 @@ func (h *Handler) ListSuppliers(w http.ResponseWriter, r *http.Request) {
 		f.IsActive = &b
 	}
 
-	items, _, err := h.suppliers.List(r.Context(), f)
+	items, total, err := h.suppliers.List(r.Context(), f)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -144,7 +144,11 @@ func (h *Handler) ListSuppliers(w http.ResponseWriter, r *http.Request) {
 	for i, s := range items {
 		out[i] = dto.ToSupplierResponse(s)
 	}
-	response.OK(w, out)
+	if f.PerPage > 0 {
+		response.OKWithMeta(w, out, response.NewMeta(f.Page, f.PerPage, total))
+	} else {
+		response.OK(w, out)
+	}
 }
 
 func (h *Handler) SearchSuppliers(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +363,7 @@ func (h *Handler) ListPurchaseDocs(w http.ResponseWriter, r *http.Request) {
 		f.PerPage = pp
 	}
 
-	items, _, err := h.documents.List(r.Context(), f)
+	items, total, err := h.documents.List(r.Context(), f)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -368,7 +372,11 @@ func (h *Handler) ListPurchaseDocs(w http.ResponseWriter, r *http.Request) {
 	for i, d := range items {
 		out[i] = dto.ToPurchaseDocResponse(d)
 	}
-	response.OK(w, out)
+	if f.PerPage > 0 {
+		response.OKWithMeta(w, out, response.NewMeta(f.Page, f.PerPage, total))
+	} else {
+		response.OK(w, out)
+	}
 }
 
 func (h *Handler) GetPurchaseDoc(w http.ResponseWriter, r *http.Request) {
@@ -713,4 +721,20 @@ func (h *Handler) EnsureSupplierSub(w http.ResponseWriter, r *http.Request) {
 		"code":              sub.Code,
 		"name":              sub.Name,
 	})
+}
+
+// ListSupplierOutstandingInvoices — GET /purchases/suppliers/{id}/outstanding-invoices
+// فاکتورهای باز (پرداخت‌نشده) یک تأمین‌کننده برای تسویه‌ی پرداخت
+func (h *Handler) ListSupplierOutstandingInvoices(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	invoices, err := h.payments.ListOutstandingBySupplier(r.Context(), contextkey.TenantID(r.Context()), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, invoices)
 }

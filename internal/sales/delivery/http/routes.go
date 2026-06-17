@@ -23,6 +23,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/credit-check", h.CheckCreditLimit)
 		r.With(middleware.RequirePermission("sales:customer:read")).Post("/sales/customers/{id}/ensure-floating-sub", h.EnsureCustomerSub)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/statement", h.CustomerStatement)
+		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/outstanding-invoices", h.ListOutstandingInvoices)
 
 		// ── Documents ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents", h.ListSalesDocs)

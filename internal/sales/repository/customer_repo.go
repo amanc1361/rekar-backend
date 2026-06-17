@@ -142,38 +142,52 @@ func (r *customerRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code s
 	return c, nil
 }
 
-func (r *customerRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListCustomerOptions) ([]*domain.Customer, error) {
-	query := `SELECT ` + customerCols + ` FROM customers WHERE tenant_id = $1`
+func (r *customerRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListCustomerOptions) ([]*domain.Customer, int64, error) {
+	// شرط‌های WHERE مشترک بین COUNT و SELECT
+	where := " WHERE tenant_id = $1"
 	args := []any{tenantID}
 	i := 2
 	if opts.ActiveOnly {
-		query += " AND is_active = TRUE"
+		where += " AND is_active = TRUE"
 	}
 	if opts.CustomerType != nil {
-		query += fmt.Sprintf(" AND customer_type = $%d", i)
+		where += fmt.Sprintf(" AND customer_type = $%d", i)
 		args = append(args, *opts.CustomerType)
 		i++
 	}
 	if opts.Search != "" {
-		query += fmt.Sprintf(" AND (name ILIKE $%d OR code ILIKE $%d OR phone ILIKE $%d OR national_id = $%d)", i, i, i, i)
+		where += fmt.Sprintf(" AND (name ILIKE $%d OR code ILIKE $%d OR phone ILIKE $%d OR national_id = $%d)", i, i, i, i)
 		args = append(args, "%"+opts.Search+"%")
 		i++
 	}
-	query += " ORDER BY name"
+
+	// شمارش کل
+	var total int64
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM customers"+where, args...).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	query := `SELECT ` + customerCols + ` FROM customers` + where + " ORDER BY name"
+	if opts.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", i, i+1)
+		args = append(args, opts.Limit, opts.Offset)
+		i += 2
+	}
+
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
 	result := []*domain.Customer{}
 	for rows.Next() {
 		c, err := r.scan(rows)
 		if err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
+			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
 		result = append(result, c)
 	}
-	return result, nil
+	return result, total, nil
 }
 
 func (r *customerRepo) Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*domain.Customer, error) {

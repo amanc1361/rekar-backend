@@ -29,7 +29,7 @@ type ProductRepository interface {
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Product, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Product, error)
-	List(ctx context.Context, tenantID uuid.UUID, opts ListProductOptions) ([]*Product, error)
+	List(ctx context.Context, tenantID uuid.UUID, opts ListProductOptions) ([]*Product, int64, error)
 	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*Product, error)
 	HasMovements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 }
@@ -39,6 +39,8 @@ type ListProductOptions struct {
 	ActiveOnly  bool
 	ProductType *ProductType
 	Search      string
+	Limit       int
+	Offset      int
 }
 
 // ── WarehouseRepository ──────────────────────────────────────────

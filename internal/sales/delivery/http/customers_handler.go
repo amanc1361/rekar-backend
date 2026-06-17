@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -26,7 +27,18 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 		opts.CustomerType = &ct
 	}
 	opts.Search = r.URL.Query().Get("search")
-	customers, err := h.customers.List(r.Context(), tenantID, opts)
+
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+	if perPage > 0 {
+		opts.Limit = perPage
+		opts.Offset = (page - 1) * perPage
+	}
+
+	customers, total, err := h.customers.List(r.Context(), tenantID, opts)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -35,7 +47,11 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 	for _, c := range customers {
 		out = append(out, dto.ToCustomerResponse(c))
 	}
-	response.OK(w, out)
+	if perPage > 0 {
+		response.OKWithMeta(w, out, response.NewMeta(page, perPage, total))
+	} else {
+		response.OK(w, out)
+	}
 }
 
 func (h *Handler) SearchCustomers(w http.ResponseWriter, r *http.Request) {

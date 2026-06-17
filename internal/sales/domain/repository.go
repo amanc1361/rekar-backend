@@ -17,7 +17,7 @@ type CustomerRepository interface {
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Customer, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Customer, error)
-	List(ctx context.Context, tenantID uuid.UUID, opts ListCustomerOptions) ([]*Customer, error)
+	List(ctx context.Context, tenantID uuid.UUID, opts ListCustomerOptions) ([]*Customer, int64, error)
 	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*Customer, error)
 	HasDocuments(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 	SetFloatingSubID(ctx context.Context, tenantID, id, floatingSubID uuid.UUID) error
@@ -27,6 +27,8 @@ type ListCustomerOptions struct {
 	ActiveOnly   bool
 	CustomerType *CustomerType
 	Search       string
+	Limit        int
+	Offset       int
 }
 
 // ── SalesDocumentRepository ──────────────────────────────────────
@@ -36,7 +38,9 @@ type SalesDocumentRepository interface {
 	Update(ctx context.Context, doc *SalesDocument) error
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*SalesDocument, error)
-	List(ctx context.Context, tenantID uuid.UUID, opts ListSalesDocOptions) ([]*SalesDocument, error)
+	List(ctx context.Context, tenantID uuid.UUID, opts ListSalesDocOptions) ([]*SalesDocument, int64, error)
+	// ListOutstandingByCustomer — فاکتورهای پرداخت‌نشده/ناقص یک مشتری (total > paid)
+	ListOutstandingByCustomer(ctx context.Context, tenantID, customerID uuid.UUID) ([]*OutstandingInvoice, error)
 	NextDocumentNumber(ctx context.Context, tenantID, fiscalYearID uuid.UUID, docType SalesDocType) (int, error)
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status SalesDocStatus, byUser uuid.UUID) error
 	SetJournalEntryID(ctx context.Context, tenantID, id, journalID uuid.UUID) error

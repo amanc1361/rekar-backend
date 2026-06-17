@@ -309,7 +309,28 @@ func (h *Handler) AccountBrowseReport(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, result)
 }
 
-// convertBrowseNode تبدیل
+// AccountBalance — GET /accounting/reports/account-balance?account_id=...&fiscal_year_id=...
+// مانده‌ی یک حساب خاص (برای نمایش بدهی/طلب طرف‌حساب در فرم دریافت/پرداخت)
+func (h *Handler) AccountBalance(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	accountIDStr := r.URL.Query().Get("account_id")
+	accountID, err := uuid.Parse(accountIDStr)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ACCOUNT", "شناسه حساب نامعتبر است", 400))
+		return
+	}
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	res, err := h.accountBalance.Execute(r.Context(), filter, accountID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, res)
+}
 func convertBrowseNode(node *reports.BrowseNode) *dto.AccountBrowseNodeDTO {
 	row := node.AccountBrowseRow
 	d := &dto.AccountBrowseNodeDTO{

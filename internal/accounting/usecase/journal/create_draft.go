@@ -61,8 +61,9 @@ func (uc *CreateDraftUseCase) Execute(
 			"تاریخ سند خارج از بازه‌ی سال مالی است", 400)
 	}
 
-	// validate ردیف‌ها
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, in.TenantID, in.Lines); err != nil {
+	// validate ردیف‌ها — سندهای بستن/افتتاحیه از قاعده‌ی بُعد اجباری معاف‌اند
+	skipDims := in.Source == domain.SourceClosing || in.Source == domain.SourceOpening
+	if err := validateLines(ctx, uc.accounts, uc.dimTypes, in.TenantID, in.Lines, skipDims); err != nil {
 		return nil, err
 	}
 

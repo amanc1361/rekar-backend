@@ -292,3 +292,13 @@ type ListPurchasePaymentsFilter struct {
 	Page         int
 	PerPage      int
 }
+
+// OutstandingPurchaseInvoice — فاکتور خرید باز (پرداخت‌نشده/ناقص) یک تأمین‌کننده برای تسویه
+type OutstandingPurchaseInvoice struct {
+	ID             uuid.UUID       `json:"id"`
+	DocumentNumber int             `json:"document_number"`
+	DocumentDate   time.Time       `json:"document_date"`
+	TotalAmount    decimal.Decimal `json:"total_amount"`
+	PaidAmount     decimal.Decimal `json:"paid_amount"`
+	Remaining      decimal.Decimal `json:"remaining"`
+}

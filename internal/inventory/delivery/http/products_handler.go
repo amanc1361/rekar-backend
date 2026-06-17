@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -31,7 +32,17 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 		opts.ProductType = &t
 	}
 
-	products, err := h.products.List(r.Context(), tenantID, opts)
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	perPage, _ := strconv.Atoi(q.Get("per_page"))
+	if perPage > 0 {
+		opts.Limit = perPage
+		opts.Offset = (page - 1) * perPage
+	}
+
+	products, total, err := h.products.List(r.Context(), tenantID, opts)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -40,7 +51,11 @@ func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
 	for _, p := range products {
 		out = append(out, dto.ToProductResponse(p))
 	}
-	response.OK(w, out)
+	if perPage > 0 {
+		response.OKWithMeta(w, out, response.NewMeta(page, perPage, total))
+	} else {
+		response.OK(w, out)
+	}
 }
 
 func (h *Handler) SearchProducts(w http.ResponseWriter, r *http.Request) {

@@ -211,6 +211,8 @@ type JournalFilter struct {
 	ToDate       *time.Time
 	AccountID    *uuid.UUID // اسنادی که این حساب در آنها استفاده شده
 	SearchQuery  string     // در توضیحات + شماره عطف
+	SortBy       string     // "document_number" یا "entry_date" (پیش‌فرض: document_number)
+	SortDir      string     // "asc" یا "desc" (پیش‌فرض: asc)
 }
 
 // FiscalYearRepository
@@ -226,6 +228,9 @@ type FiscalYearRepository interface {
 
 	// Closing workflow
 	SetClosingRevenueExpenseEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error
+	// MarkRevenueExpenseClosedEmpty وقتی هیچ حساب درآمد/هزینه‌ای برای بستن نیست،
+	// فقط timestamp را ست می‌کند (بدون لینک سند)
+	MarkRevenueExpenseClosedEmpty(ctx context.Context, tenantID, fyID uuid.UUID) error
 	SetClosingProfitLossEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error
 	SetClosingBalanceSheetEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error
 	SetOpeningEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error

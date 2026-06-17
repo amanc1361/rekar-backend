@@ -49,6 +49,7 @@ type Handler struct {
 	deleteDraft    *journal.DeleteDraftUseCase
 	promoteTemp    *journal.PromoteToTempUseCase
 	postFinal      *journal.PostFinalUseCase
+	bulkPromote    *journal.BulkPromoteUseCase
 	downgradeDraft *journal.DowngradeToDraftUseCase
 	voidEntry      *journal.VoidUseCase
 	listJournal    *journal.ListUseCase
@@ -84,6 +85,7 @@ type Handler struct {
 	profitLoss       *reports.ProfitLossUseCase
 	cashFlow         *reports.CashFlowUseCase
 	accountBrowse    *reports.AccountBrowseUseCase
+	accountBalance   *reports.AccountBalanceUseCase
 	excelExport      *reports.ExcelExporter
 	// Cost Centers + Projects
 	projectCRUD    *project.CRUDUseCase
@@ -149,6 +151,7 @@ func NewHandler(
 	profitLoss *reports.ProfitLossUseCase,
 	cashFlow *reports.CashFlowUseCase,
 	accountBrowse *reports.AccountBrowseUseCase,
+	accountBalance *reports.AccountBalanceUseCase,
 	excelExport *reports.ExcelExporter,
 	projectCRUD *project.CRUDUseCase,
 	costCenterCRUD *cost_center.CRUDUseCase,
@@ -162,6 +165,7 @@ func NewHandler(
 	bankCRUD *bank.CRUDUseCase,
 	dashboardSnapshot *dashboard.SnapshotUseCase,
 	chequeCRUD *cheque.CRUDUseCase,
+	bulkPromote *journal.BulkPromoteUseCase,
 ) *Handler {
 	return &Handler{
 		createAcc: createAcc, updateAcc: updateAcc, deleteAcc: deleteAcc,
@@ -170,6 +174,7 @@ func NewHandler(
 		subRepo:     subRepo,
 		createDraft: createDraft, updateDraft: updateDraft, deleteDraft: deleteDraft,
 		promoteTemp: promoteTemp, postFinal: postFinal, downgradeDraft: downgradeDraft,
+		bulkPromote: bulkPromote,
 		voidEntry: voidEntry, listJournal: listJournal, getJournal: getJournal,
 		copyEntry: copyEntry, reverseEntry: reverseEntry,
 		softDelete: softDelete, restoreEntry: restoreEntry, listDeleted: listDeleted,
@@ -184,6 +189,7 @@ func NewHandler(
 		balanceSheet: balanceSheet, profitLoss: profitLoss,
 		cashFlow:      cashFlow,
 		accountBrowse: accountBrowse, excelExport: excelExport,
+		accountBalance: accountBalance,
 		projectCRUD: projectCRUD, costCenterCRUD: costCenterCRUD, dimPnL: dimPnL,
 		adjustingCRUD: adjustingCRUD, adjustingExecute: adjustingExecute, adjustingReverse: adjustingReverse,
 		currencyCRUD: currencyCRUD, fxRevaluation: fxRevaluation,

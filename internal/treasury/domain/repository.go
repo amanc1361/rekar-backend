@@ -45,6 +45,25 @@ type TreasuryTransactionRepository interface {
 	MarkReconciled(ctx context.Context, id uuid.UUID, ref string) error
 	UnmarkReconciled(ctx context.Context, id uuid.UUID) error
 	SetJournalEntry(ctx context.Context, id, journalID uuid.UUID) error
+	// MonthlyCashFlow — جمع ورودی/خروجی به‌تفکیک ماه (برای داشبورد)
+	MonthlyCashFlow(ctx context.Context, tenantID, fiscalYearID uuid.UUID, months int) ([]MonthlyCashFlowPoint, error)
+	// MethodBreakdown — جمع مبالغ به‌تفکیک روش پرداخت
+	MethodBreakdown(ctx context.Context, tenantID, fiscalYearID uuid.UUID, direction TreasuryDirection) ([]MethodBreakdownPoint, error)
+}
+
+// MonthlyCashFlowPoint — یک نقطه‌ی جریان نقدی ماهانه
+type MonthlyCashFlowPoint struct {
+	Year    int             `json:"year"`
+	Month   int             `json:"month"`
+	Inflow  decimal.Decimal `json:"inflow"`
+	Outflow decimal.Decimal `json:"outflow"`
+}
+
+// MethodBreakdownPoint — جمع به‌تفکیک روش
+type MethodBreakdownPoint struct {
+	Method TreasuryMethod  `json:"method"`
+	Amount decimal.Decimal `json:"amount"`
+	Count  int             `json:"count"`
 }
 
 type InternalTransferRepository interface {

@@ -65,7 +65,26 @@ func (h *Handler) ListSalesDocs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	docs, err := h.documents.List(r.Context(), tenantID, opts)
+	// پشتیبانی از page/per_page (علاوه بر limit/offset قدیمی)
+	page := 1
+	usePaging := false
+	if v := q.Get("page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			page = n
+		}
+	}
+	if v := q.Get("per_page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			if n > 200 {
+				n = 200
+			}
+			opts.Limit = n
+			opts.Offset = (page - 1) * n
+			usePaging = true
+		}
+	}
+
+	docs, total, err := h.documents.List(r.Context(), tenantID, opts)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -74,7 +93,11 @@ func (h *Handler) ListSalesDocs(w http.ResponseWriter, r *http.Request) {
 	for _, d := range docs {
 		out = append(out, dto.ToSalesDocResponse(d))
 	}
-	response.OK(w, out)
+	if usePaging {
+		response.OKWithMeta(w, out, response.NewMeta(page, opts.Limit, total))
+	} else {
+		response.OK(w, out)
+	}
 }
 
 func (h *Handler) GetSalesDoc(w http.ResponseWriter, r *http.Request) {

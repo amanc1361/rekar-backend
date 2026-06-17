@@ -17,6 +17,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/search", h.SearchSuppliers)
 		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}", h.GetSupplier)
 		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}/balance", h.GetSupplierBalance)
+		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}/outstanding-invoices", h.ListSupplierOutstandingInvoices)
 		r.With(middleware.RequirePermission("purchases:supplier:read")).Post("/purchases/suppliers/{id}/ensure-floating-sub", h.EnsureSupplierSub)
 		r.With(middleware.RequirePermission("purchases:supplier:create")).Post("/purchases/suppliers", h.CreateSupplier)
 		r.With(middleware.RequirePermission("purchases:supplier:update")).Put("/purchases/suppliers/{id}", h.UpdateSupplier)

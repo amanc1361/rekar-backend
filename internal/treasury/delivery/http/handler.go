@@ -24,6 +24,7 @@ type Handler struct {
 	transfers    *usecase.TransferUseCase
 	statements   *usecase.StatementUseCase
 	settings     *usecase.SettingsUseCase
+	dashboard    *usecase.DashboardUseCase
 }
 
 func NewHandler(
@@ -34,10 +35,12 @@ func NewHandler(
 	tr *usecase.TransferUseCase,
 	st *usecase.StatementUseCase,
 	s *usecase.SettingsUseCase,
+	dash *usecase.DashboardUseCase,
 ) *Handler {
 	return &Handler{
 		cashBoxes: cb, banks: b, chequeBooks: cbook,
 		transactions: tx, transfers: tr, statements: st, settings: s,
+		dashboard: dash,
 	}
 }
 
@@ -750,4 +753,21 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, dto.SettingsToResponse(s))
+}
+
+// Dashboard — GET /treasury/dashboard?fiscal_year_id=...
+// خلاصه و آمار خزانه‌داری: موجودی صندوق/بانک، جریان نقدی ماهانه، تفکیک روش‌ها
+func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	fyID := parseUUIDQuery(r, "fiscal_year_id")
+	if fyID == nil {
+		response.Error(w, apperror.New("MISSING_FY", "سال مالی الزامی است", 400))
+		return
+	}
+	snap, err := h.dashboard.Snapshot(r.Context(), tenantID, *fyID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, snap)
 }

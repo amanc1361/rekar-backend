@@ -227,46 +227,53 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 	return d, nil
 }
 
-func (r *docRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListSalesDocOptions) ([]*domain.SalesDocument, error) {
-	query := `SELECT ` + docCols + ` FROM sales_documents WHERE tenant_id = $1`
+func (r *docRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListSalesDocOptions) ([]*domain.SalesDocument, int64, error) {
+	where := ` WHERE tenant_id = $1`
 	args := []any{tenantID}
 	i := 2
 	if opts.FiscalYearID != nil {
-		query += fmt.Sprintf(" AND fiscal_year_id = $%d", i)
+		where += fmt.Sprintf(" AND fiscal_year_id = $%d", i)
 		args = append(args, *opts.FiscalYearID)
 		i++
 	}
 	if opts.DocumentType != nil {
-		query += fmt.Sprintf(" AND document_type = $%d", i)
+		where += fmt.Sprintf(" AND document_type = $%d", i)
 		args = append(args, *opts.DocumentType)
 		i++
 	}
 	if opts.Status != nil {
-		query += fmt.Sprintf(" AND status = $%d", i)
+		where += fmt.Sprintf(" AND status = $%d", i)
 		args = append(args, *opts.Status)
 		i++
 	}
 	if opts.CustomerID != nil {
-		query += fmt.Sprintf(" AND customer_id = $%d", i)
+		where += fmt.Sprintf(" AND customer_id = $%d", i)
 		args = append(args, *opts.CustomerID)
 		i++
 	}
 	if opts.SalesAgentID != nil {
-		query += fmt.Sprintf(" AND sales_agent_id = $%d", i)
+		where += fmt.Sprintf(" AND sales_agent_id = $%d", i)
 		args = append(args, *opts.SalesAgentID)
 		i++
 	}
 	if opts.FromDate != nil {
-		query += fmt.Sprintf(" AND document_date >= $%d", i)
+		where += fmt.Sprintf(" AND document_date >= $%d", i)
 		args = append(args, *opts.FromDate)
 		i++
 	}
 	if opts.ToDate != nil {
-		query += fmt.Sprintf(" AND document_date <= $%d", i)
+		where += fmt.Sprintf(" AND document_date <= $%d", i)
 		args = append(args, *opts.ToDate)
 		i++
 	}
-	query += " ORDER BY document_date DESC, document_number DESC"
+
+	var total int64
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM sales_documents"+where, args...).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+
+	query := `SELECT ` + docCols + ` FROM sales_documents` + where +
+		" ORDER BY document_date DESC, document_number DESC"
 	if opts.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", i, i+1)
 		args = append(args, opts.Limit, opts.Offset)
@@ -274,18 +281,18 @@ func (r *docRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.List
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
 	result := []*domain.SalesDocument{}
 	for rows.Next() {
 		d, err := r.scan(rows)
 		if err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
+			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
 		result = append(result, d)
 	}
-	return result, nil
+	return result, total, nil
 }
 
 func (r *docRepo) NextDocumentNumber(ctx context.Context, tenantID, fyID uuid.UUID, docType domain.SalesDocType) (int, error) {
@@ -534,4 +541,33 @@ func (r *docRepo) SetSignature(
 		return apperror.New("DOCUMENT_NOT_FOUND", "سند یافت نشد", 404)
 	}
 	return nil
+}
+
+// ListOutstandingByCustomer — فاکتورهای باز (total_amount > paid_amount) یک مشتری
+func (r *docRepo) ListOutstandingByCustomer(
+	ctx context.Context, tenantID, customerID uuid.UUID,
+) ([]*domain.OutstandingInvoice, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, document_number, document_date, total_amount, paid_amount
+		FROM sales_documents
+		WHERE tenant_id = $1 AND customer_id = $2
+		  AND status NOT IN ('voided', 'draft')
+		  AND total_amount > paid_amount
+		ORDER BY document_date ASC, document_number ASC`,
+		tenantID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []*domain.OutstandingInvoice{}
+	for rows.Next() {
+		var inv domain.OutstandingInvoice
+		if err := rows.Scan(&inv.ID, &inv.DocumentNumber, &inv.DocumentDate, &inv.TotalAmount, &inv.PaidAmount); err != nil {
+			return nil, err
+		}
+		inv.Remaining = inv.TotalAmount.Sub(inv.PaidAmount)
+		out = append(out, &inv)
+	}
+	return out, rows.Err()
 }

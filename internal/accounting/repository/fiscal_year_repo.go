@@ -193,6 +193,18 @@ func (r *fiscalYearRepo) SetClosingRevenueExpenseEntry(ctx context.Context, tena
 	return nil
 }
 
+func (r *fiscalYearRepo) MarkRevenueExpenseClosedEmpty(ctx context.Context, tenantID, fyID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE fiscal_years
+		SET revenue_expense_closed_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2`,
+		fyID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
 func (r *fiscalYearRepo) SetClosingProfitLossEntry(ctx context.Context, tenantID, fyID, entryID uuid.UUID) error {
 	_, err := r.db.Exec(ctx, `
 		UPDATE fiscal_years

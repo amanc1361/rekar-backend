@@ -23,6 +23,8 @@ type PurchaseDocumentRepository interface {
 	Create(ctx context.Context, doc *PurchaseDocument) error
 	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*PurchaseDocument, error)
 	List(ctx context.Context, f *ListPurchaseDocsFilter) ([]*PurchaseDocument, int64, error)
+	// ListOutstandingBySupplier — فاکتورهای پرداخت‌نشده/ناقص یک تأمین‌کننده (total > paid)
+	ListOutstandingBySupplier(ctx context.Context, tenantID, supplierID uuid.UUID) ([]*OutstandingPurchaseInvoice, error)
 	Update(ctx context.Context, doc *PurchaseDocument) error
 	Delete(ctx context.Context, id, tenantID uuid.UUID) error
 	NextNumber(ctx context.Context, tenantID, fyID uuid.UUID, docType PurchaseDocType) (int, error)

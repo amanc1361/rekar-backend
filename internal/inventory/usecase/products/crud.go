@@ -64,7 +64,7 @@ func (uc *CRUDUseCase) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain
 	return uc.products.GetByID(ctx, tenantID, id)
 }
 
-func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListProductOptions) ([]*domain.Product, error) {
+func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, opts domain.ListProductOptions) ([]*domain.Product, int64, error) {
 	return uc.products.List(ctx, tenantID, opts)
 }
 
