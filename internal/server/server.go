@@ -22,11 +22,15 @@ type Server struct {
 func New(cfg config.AppConfig, handler http.Handler) *Server {
 	return &Server{
 		httpServer: &http.Server{
-			Addr:         ":" + cfg.Port,
-			Handler:      handler,
-			ReadTimeout:  15 * time.Second,
-			WriteTimeout: 15 * time.Second,
-			IdleTimeout:  60 * time.Second,
+			Addr:    ":" + cfg.Port,
+			Handler: handler,
+			// ReadHeaderTimeout کوتاه برای دفاع در برابر اتصال‌های کند/مخرب،
+			// ولی ReadTimeout و WriteTimeout بلند تا آپلود و پردازش فایل‌های
+			// بزرگ ایمپورت (هزاران سند) قبل از اتمام، قطع نشود و ۵۰۲ ندهد.
+			ReadHeaderTimeout: 15 * time.Second,
+			ReadTimeout:       5 * time.Minute,
+			WriteTimeout:      5 * time.Minute,
+			IdleTimeout:       120 * time.Second,
 		},
 	}
 }
