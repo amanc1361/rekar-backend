@@ -84,6 +84,9 @@ type SalesLineRequest struct {
 	// ── Phase 1 fields ─────────────────────────────────────────
 	ItemDiscountType  string `json:"item_discount_type"  validate:"omitempty,oneof=percentage fixed"`
 	ItemDiscountValue string `json:"item_discount_value" validate:"omitempty"`
+	UnitName         string `json:"unit_name"         validate:"omitempty,max=60"`
+	UnitQuantity     string `json:"unit_quantity"     validate:"omitempty"`
+	ConversionFactor string `json:"conversion_factor" validate:"omitempty"`
 }
 
 type VoidSalesDocRequest struct {

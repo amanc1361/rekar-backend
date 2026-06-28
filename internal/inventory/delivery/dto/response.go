@@ -51,6 +51,26 @@ type ProductResponse struct {
 	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
 	IsActive           bool       `json:"is_active"`
 	CreatedAt          string     `json:"created_at"`
+	Units              []ProductUnitResponse `json:"units"`
+}
+
+// ProductUnitResponse — واحد فرعی کالا
+type ProductUnitResponse struct {
+	ID               string `json:"id"`
+	UnitName         string `json:"unit_name"`
+	ConversionToBase string `json:"conversion_to_base"`
+	Barcode          string `json:"barcode"`
+	IsActive         bool   `json:"is_active"`
+}
+
+func ToProductUnitResponse(u *domain.ProductUnit) ProductUnitResponse {
+	return ProductUnitResponse{
+		ID:               u.ID.String(),
+		UnitName:         u.UnitName,
+		ConversionToBase: u.ConversionToBase.String(),
+		Barcode:          u.Barcode,
+		IsActive:         u.IsActive,
+	}
 }
 
 func ToProductResponse(p *domain.Product) *ProductResponse {
@@ -63,6 +83,10 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 		s := p.ReorderPoint.String()
 		reorder = &s
 	}
+	units := make([]ProductUnitResponse, 0, len(p.Units))
+	for _, u := range p.Units {
+		units = append(units, ToProductUnitResponse(u))
+	}
 	return &ProductResponse{
 		ID: p.ID, CategoryID: p.CategoryID, Code: p.Code, Name: p.Name, Description: p.Description,
 		ProductType: string(p.ProductType), BaseUnit: p.BaseUnit, ValuationMethod: string(p.ValuationMethod),
@@ -72,6 +96,7 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 		InventoryAccountID: p.InventoryAccountID, COGSAccountID: p.COGSAccountID, RevenueAccountID: p.RevenueAccountID,
 		IsActive:  p.IsActive,
 		CreatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		Units:     units,
 	}
 }
 
@@ -231,6 +256,7 @@ type SettingsResponse struct {
 	DefaultInventoryLossAccountID   *string `json:"default_inventory_loss_account_id"`
 	AutoPostJournal                 bool    `json:"auto_post_journal"`
 	RequireCounterparty             bool    `json:"require_counterparty"`
+	AllowNegativeStock              bool    `json:"allow_negative_stock"`
 	UpdatedAt                       string  `json:"updated_at"`
 }
 
@@ -255,6 +281,7 @@ func ToSettingsResponse(s *domain.InventorySettings) *SettingsResponse {
 		DefaultInventoryLossAccountID:   uuidToStr(s.DefaultInventoryLossAccountID),
 		AutoPostJournal:                 s.AutoPostJournal,
 		RequireCounterparty:             s.RequireCounterparty,
+		AllowNegativeStock:              s.AllowNegativeStock,
 		UpdatedAt:                       s.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }

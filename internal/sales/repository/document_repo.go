@@ -91,14 +91,16 @@ func (r *docRepo) Create(ctx context.Context, doc *domain.SalesDocument) (*domai
 			  (document_id, line_no, product_id, quantity, unit_price,
 			   discount_pct, discount_amount, tax_rate, tax_amount,
 			   line_subtotal, line_total, description,
-			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16) RETURNING id`,
+			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount,
+			   unit_name, unit_quantity, conversion_factor)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19) RETURNING id`,
 			created.ID, line.LineNo, line.ProductID,
 			line.Quantity, line.UnitPrice,
 			line.DiscountPct, line.DiscountAmount,
 			line.TaxRate, line.TaxAmount,
 			line.LineSubtotal, line.LineTotal, line.Description,
 			line.BaseUnitPrice, line.ItemDiscountType, line.ItemDiscountValue, line.ItemDiscountAmount,
+			line.UnitName, defaultUnitQty(line.UnitQuantity, line.Quantity), defaultFactor(line.ConversionFactor),
 		).Scan(&lineID)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -155,14 +157,16 @@ func (r *docRepo) Update(ctx context.Context, doc *domain.SalesDocument) error {
 			  (document_id, line_no, product_id, quantity, unit_price,
 			   discount_pct, discount_amount, tax_rate, tax_amount,
 			   line_subtotal, line_total, description,
-			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16)`,
+			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount,
+			   unit_name, unit_quantity, conversion_factor)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19)`,
 			doc.ID, line.LineNo, line.ProductID,
 			line.Quantity, line.UnitPrice,
 			line.DiscountPct, line.DiscountAmount,
 			line.TaxRate, line.TaxAmount,
 			line.LineSubtotal, line.LineTotal, line.Description,
 			line.BaseUnitPrice, line.ItemDiscountType, line.ItemDiscountValue, line.ItemDiscountAmount,
+			line.UnitName, defaultUnitQty(line.UnitQuantity, line.Quantity), defaultFactor(line.ConversionFactor),
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -201,7 +205,8 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 		       discount_pct, discount_amount, tax_rate, tax_amount,
 		       line_subtotal, line_total, COALESCE(description, ''),
 		       COALESCE(base_unit_price, 0), COALESCE(item_discount_type, ''),
-		       COALESCE(item_discount_value, 0), COALESCE(item_discount_amount, 0)
+		       COALESCE(item_discount_value, 0), COALESCE(item_discount_amount, 0),
+		       COALESCE(unit_name, ''), COALESCE(unit_quantity, 0), COALESCE(conversion_factor, 1)
 		FROM sales_document_lines WHERE document_id = $1 ORDER BY line_no`, id)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -218,6 +223,7 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 			&l.LineSubtotal, &l.LineTotal, &l.Description,
 			&l.BaseUnitPrice, &l.ItemDiscountType,
 			&l.ItemDiscountValue, &l.ItemDiscountAmount,
+			&l.UnitName, &l.UnitQuantity, &l.ConversionFactor,
 		)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -570,4 +576,21 @@ func (r *docRepo) ListOutstandingByCustomer(
 		out = append(out, &inv)
 	}
 	return out, rows.Err()
+}
+
+
+// defaultFactor — اگر ضریب صفر/منفی باشد، ۱ برمی‌گرداند.
+func defaultFactor(f decimal.Decimal) decimal.Decimal {
+	if f.LessThanOrEqual(decimal.Zero) {
+		return decimal.NewFromInt(1)
+	}
+	return f
+}
+
+// defaultUnitQty — اگر unit_quantity ست نشده باشد، از quantity پایه استفاده می‌کند.
+func defaultUnitQty(unitQty, baseQty decimal.Decimal) decimal.Decimal {
+	if unitQty.LessThanOrEqual(decimal.Zero) {
+		return baseQty
+	}
+	return unitQty
 }

@@ -135,9 +135,12 @@ func computeDocumentTotals(doc *domain.SalesDocument, in *domain.CreateSalesDocI
 			DiscountAmount: lineTotalDiscount,
 			TaxRate:        lineIn.TaxRate,
 			TaxAmount:      lineTax,
-			LineSubtotal:   ls,
-			LineTotal:      lineTotal,
-			Description:    strings.TrimSpace(lineIn.Description),
+			LineSubtotal:     ls,
+			LineTotal:        lineTotal,
+			Description:      strings.TrimSpace(lineIn.Description),
+			UnitName:         lineIn.UnitName,
+			UnitQuantity:     lineIn.UnitQuantity,
+			ConversionFactor: lineIn.ConversionFactor,
 		})
 
 		taxTotal = taxTotal.Add(lineTax)
@@ -697,13 +700,16 @@ func (uc *CRUDUseCase) ConvertToInvoice(
 	lineInputs := make([]domain.SalesLineInput, 0, len(source.Lines))
 	for _, l := range source.Lines {
 		lineInputs = append(lineInputs, domain.SalesLineInput{
-			ProductID:      l.ProductID,
-			Quantity:       l.Quantity,
-			UnitPrice:      l.UnitPrice,
-			DiscountPct:    l.DiscountPct,
-			DiscountAmount: l.DiscountAmount,
-			TaxRate:        l.TaxRate,
-			Description:    l.Description,
+			ProductID:        l.ProductID,
+			Quantity:         l.Quantity,
+			UnitPrice:        l.UnitPrice,
+			DiscountPct:      l.DiscountPct,
+			DiscountAmount:   l.DiscountAmount,
+			TaxRate:          l.TaxRate,
+			Description:      l.Description,
+			UnitName:         l.UnitName,
+			UnitQuantity:     l.UnitQuantity,
+			ConversionFactor: l.ConversionFactor,
 		})
 	}
 
@@ -802,14 +808,21 @@ func (uc *CRUDUseCase) CreateReturnFromInvoice(
 			return nil, apperror.New("EXCEEDS_RETURNABLE",
 				"مقدار برگشت بیشتر از مقدار قابل برگشت است (مقدار اصلی منهای برگشت‌های قبلی)", 400)
 		}
+		retFactor := origLine.ConversionFactor
+		if retFactor.LessThanOrEqual(decimal.Zero) {
+			retFactor = decimal.NewFromInt(1)
+		}
 		lineInputs = append(lineInputs, domain.SalesLineInput{
-			ProductID:      rl.ProductID,
-			Quantity:       rl.Quantity,
-			UnitPrice:      origLine.UnitPrice,
-			DiscountPct:    origLine.DiscountPct,
-			DiscountAmount: decimal.Zero, // محاسبه مجدد بر اساس quantity جدید
-			TaxRate:        origLine.TaxRate,
-			Description:    origLine.Description,
+			ProductID:        rl.ProductID,
+			Quantity:         rl.Quantity,
+			UnitPrice:        origLine.UnitPrice,
+			DiscountPct:      origLine.DiscountPct,
+			DiscountAmount:   decimal.Zero, // محاسبه مجدد بر اساس quantity جدید
+			TaxRate:          origLine.TaxRate,
+			Description:      origLine.Description,
+			UnitName:         origLine.UnitName,
+			UnitQuantity:     rl.Quantity.Div(retFactor),
+			ConversionFactor: retFactor,
 		})
 	}
 
@@ -851,13 +864,16 @@ func (uc *CRUDUseCase) Duplicate(
 	lineInputs := make([]domain.SalesLineInput, 0, len(source.Lines))
 	for _, l := range source.Lines {
 		lineInputs = append(lineInputs, domain.SalesLineInput{
-			ProductID:      l.ProductID,
-			Quantity:       l.Quantity,
-			UnitPrice:      l.UnitPrice,
-			DiscountPct:    l.DiscountPct,
-			DiscountAmount: l.DiscountAmount,
-			TaxRate:        l.TaxRate,
-			Description:    l.Description,
+			ProductID:        l.ProductID,
+			Quantity:         l.Quantity,
+			UnitPrice:        l.UnitPrice,
+			DiscountPct:      l.DiscountPct,
+			DiscountAmount:   l.DiscountAmount,
+			TaxRate:          l.TaxRate,
+			Description:      l.Description,
+			UnitName:         l.UnitName,
+			UnitQuantity:     l.UnitQuantity,
+			ConversionFactor: l.ConversionFactor,
 		})
 	}
 

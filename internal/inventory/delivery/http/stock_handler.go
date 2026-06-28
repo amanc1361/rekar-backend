@@ -2,11 +2,13 @@ package http
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/inventory/delivery/dto"
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
@@ -66,6 +68,35 @@ func (h *Handler) ProductStock(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
+// GET /inventory/products/{id}/last-purchase-price
+// آخرین قیمت واحد ورودی یک کالا — راهنما هنگام ثبت رسید/خرید.
+func (h *Handler) LastPurchasePrice(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	productID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+
+	res, err := h.stock.LastPurchasePrice(r.Context(), tenantID, productID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	type resp struct {
+		Found    bool    `json:"found"`
+		UnitCost string  `json:"unit_cost"`
+		Date     *string `json:"date"`
+	}
+	out := resp{Found: res.Found, UnitCost: res.UnitCost.String()}
+	if res.Date != nil {
+		d := res.Date.Format("2006-01-02")
+		out.Date = &d
+	}
+	response.OK(w, out)
+}
+
 // GET /inventory/reports/kardex/{productID}?warehouse=...&from=...&to=...
 func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
@@ -101,6 +132,82 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 	out := make([]*dto.StockMovementResponse, 0, len(moves))
 	for _, m := range moves {
 		out = append(out, dto.ToStockMovementResponse(m))
+	}
+	response.OK(w, out)
+}
+
+// GET /inventory/reports/goods-movement?warehouse_id=&from_date=&to_date=&product_ids=id1,id2
+// گزارش گردش کالا — خلاصه‌ی حرکات کالاها در یک بازه (اول دوره، ورود، خروج، پایان دوره).
+func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	var warehouseID *uuid.UUID
+	if v := r.URL.Query().Get("warehouse_id"); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			warehouseID = &id
+		}
+	}
+	var fromDate, toDate *time.Time
+	if v := r.URL.Query().Get("from_date"); v != "" {
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			fromDate = &t
+		}
+	}
+	if v := r.URL.Query().Get("to_date"); v != "" {
+		if t, err := time.Parse("2006-01-02", v); err == nil {
+			toDate = &t
+		}
+	}
+	var productIDs []uuid.UUID
+	if v := r.URL.Query().Get("product_ids"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			if id, err := uuid.Parse(strings.TrimSpace(part)); err == nil {
+				productIDs = append(productIDs, id)
+			}
+		}
+	}
+
+	rows, err := h.reports.GoodsMovement(r.Context(), tenantID, invdomain.GoodsMovementFilter{
+		From:        fromDate,
+		To:          toDate,
+		WarehouseID: warehouseID,
+		ProductIDs:  productIDs,
+	})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	type rowResp struct {
+		ProductID    string `json:"product_id"`
+		ProductCode  string `json:"product_code"`
+		ProductName  string `json:"product_name"`
+		BaseUnit     string `json:"base_unit"`
+		OpeningQty   string `json:"opening_qty"`
+		OpeningValue string `json:"opening_value"`
+		InQty        string `json:"in_qty"`
+		InValue      string `json:"in_value"`
+		OutQty       string `json:"out_qty"`
+		OutValue     string `json:"out_value"`
+		ClosingQty   string `json:"closing_qty"`
+		ClosingValue string `json:"closing_value"`
+	}
+	out := make([]rowResp, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, rowResp{
+			ProductID:    r.ProductID.String(),
+			ProductCode:  r.ProductCode,
+			ProductName:  r.ProductName,
+			BaseUnit:     r.BaseUnit,
+			OpeningQty:   r.OpeningQty.String(),
+			OpeningValue: r.OpeningValue.String(),
+			InQty:        r.InQty.String(),
+			InValue:      r.InValue.String(),
+			OutQty:       r.OutQty.String(),
+			OutValue:     r.OutValue.String(),
+			ClosingQty:   r.ClosingQty.String(),
+			ClosingValue: r.ClosingValue.String(),
+		})
 	}
 	response.OK(w, out)
 }

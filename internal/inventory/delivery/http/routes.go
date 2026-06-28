@@ -28,6 +28,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// Phase 4.2: image upload
 		r.With(middleware.RequirePermission("inv:product:update")).Post("/inventory/products/{id}/image", h.UploadProductImage)
 		r.With(middleware.RequirePermission("inv:product:update")).Delete("/inventory/products/{id}/image", h.DeleteProductImage)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}/units", h.ListProductUnits)
+		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}/units", h.ReplaceProductUnits)
 
 		// Warehouses
 		r.With(middleware.RequirePermission("inv:warehouse:read")).Get("/inventory/warehouses", h.ListWarehouses)
@@ -49,7 +51,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// Stock + Reports
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock", h.ListStock)
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock/products/{id}", h.ProductStock)
+		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{id}/last-purchase-price", h.LastPurchasePrice)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/kardex/{productId}", h.Kardex)
+		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/goods-movement", h.GoodsMovement)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/low-stock", h.LowStock)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/valuation", h.Valuation)
 

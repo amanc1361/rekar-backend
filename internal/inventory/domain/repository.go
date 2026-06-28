@@ -34,6 +34,15 @@ type ProductRepository interface {
 	HasMovements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 }
 
+// ProductUnitRepository — مدیریت واحدهای فرعی کالا
+type ProductUnitRepository interface {
+	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*ProductUnit, error)
+	// ReplaceForProduct — همه‌ی واحدهای فرعی یک کالا را با لیست جدید جایگزین می‌کند (در یک تراکنش)
+	ReplaceForProduct(ctx context.Context, tenantID, productID uuid.UUID, units []ProductUnitInput) error
+	// GetConversion — ضریب تبدیل یک واحد فرعی را برمی‌گرداند (برای اعتبارسنجی سمت سرور)
+	GetConversion(ctx context.Context, tenantID, productID uuid.UUID, unitName string) (decimal.Decimal, bool, error)
+}
+
 type ListProductOptions struct {
 	CategoryID  *uuid.UUID
 	ActiveOnly  bool
@@ -81,6 +90,31 @@ type StockBalanceRow struct {
 	ReorderPoint  *decimal.Decimal
 }
 
+// GoodsMovementRow — یک سطر گزارش گردش کالا (خلاصه‌ی حرکات یک کالا در یک بازه)
+// شامل موجودی اول دوره، مجموع ورودی/خروجی، و موجودی پایان دوره (تعدادی و ریالی).
+type GoodsMovementRow struct {
+	ProductID    uuid.UUID
+	ProductCode  string
+	ProductName  string
+	BaseUnit     string
+	OpeningQty   decimal.Decimal // موجودی ابتدای دوره (قبل از from)
+	OpeningValue decimal.Decimal
+	InQty        decimal.Decimal // مجموع ورودی در بازه
+	InValue      decimal.Decimal
+	OutQty       decimal.Decimal // مجموع خروجی در بازه
+	OutValue     decimal.Decimal
+	ClosingQty   decimal.Decimal // موجودی پایان دوره
+	ClosingValue decimal.Decimal
+}
+
+// GoodsMovementFilter — فیلترهای گزارش گردش کالا
+type GoodsMovementFilter struct {
+	From        *time.Time
+	To          *time.Time
+	WarehouseID *uuid.UUID
+	ProductIDs  []uuid.UUID // اگر خالی باشد، همه‌ی کالاها
+}
+
 // ── DocumentRepository ───────────────────────────────────────────
 
 type DocumentRepository interface {
@@ -120,6 +154,11 @@ type MovementRepository interface {
 	Kardex(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, from, to *time.Time) ([]*StockMovement, error)
 	// DeleteByDocument — حذف همه movement‌های یک سند (برای undo confirm یا حذف سند)
 	DeleteByDocument(ctx context.Context, documentID uuid.UUID) error
+	// LastPurchasePrice — آخرین قیمت واحد ورودی (in/opening) برای یک کالا.
+	// اگر هیچ ورودی نباشد، (decimal.Zero, false, nil) برمی‌گرداند.
+	LastPurchasePrice(ctx context.Context, tenantID, productID uuid.UUID) (decimal.Decimal, *time.Time, bool, error)
+	// GoodsMovementReport — گزارش گردش کالا: خلاصه‌ی حرکات کالاها در یک بازه.
+	GoodsMovementReport(ctx context.Context, tenantID uuid.UUID, filter GoodsMovementFilter) ([]*GoodsMovementRow, error)
 }
 
 // ── ValuationLayerRepository ─────────────────────────────────────

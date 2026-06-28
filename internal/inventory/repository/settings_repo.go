@@ -21,7 +21,7 @@ const settingsCols = `tenant_id,
 	default_inventory_account_id, default_cogs_account_id, default_revenue_account_id,
 	default_purchase_payable_account_id, default_sales_receivable_account_id, default_cash_account_id,
 	default_inventory_gain_account_id, default_inventory_loss_account_id,
-	auto_post_journal, require_counterparty, updated_at`
+	auto_post_journal, require_counterparty, allow_negative_stock, updated_at`
 
 func (r *settingsRepo) scan(row pgx.Row) (*domain.InventorySettings, error) {
 	s := &domain.InventorySettings{}
@@ -30,7 +30,7 @@ func (r *settingsRepo) scan(row pgx.Row) (*domain.InventorySettings, error) {
 		&s.DefaultInventoryAccountID, &s.DefaultCOGSAccountID, &s.DefaultRevenueAccountID,
 		&s.DefaultPurchasePayableAccountID, &s.DefaultSalesReceivableAccountID, &s.DefaultCashAccountID,
 		&s.DefaultInventoryGainAccountID, &s.DefaultInventoryLossAccountID,
-		&s.AutoPostJournal, &s.RequireCounterparty, &s.UpdatedAt,
+		&s.AutoPostJournal, &s.RequireCounterparty, &s.AllowNegativeStock, &s.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -62,8 +62,8 @@ func (r *settingsRepo) Upsert(ctx context.Context, tenantID uuid.UUID, in *domai
 		   default_inventory_account_id, default_cogs_account_id, default_revenue_account_id,
 		   default_purchase_payable_account_id, default_sales_receivable_account_id, default_cash_account_id,
 		   default_inventory_gain_account_id, default_inventory_loss_account_id,
-		   auto_post_journal, require_counterparty)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		   auto_post_journal, require_counterparty, allow_negative_stock)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		  default_inventory_account_id        = EXCLUDED.default_inventory_account_id,
 		  default_cogs_account_id             = EXCLUDED.default_cogs_account_id,
@@ -75,13 +75,14 @@ func (r *settingsRepo) Upsert(ctx context.Context, tenantID uuid.UUID, in *domai
 		  default_inventory_loss_account_id   = EXCLUDED.default_inventory_loss_account_id,
 		  auto_post_journal                   = EXCLUDED.auto_post_journal,
 		  require_counterparty                = EXCLUDED.require_counterparty,
+		  allow_negative_stock                = EXCLUDED.allow_negative_stock,
 		  updated_at                          = NOW()
 		RETURNING `+settingsCols,
 		tenantID,
 		in.DefaultInventoryAccountID, in.DefaultCOGSAccountID, in.DefaultRevenueAccountID,
 		in.DefaultPurchasePayableAccountID, in.DefaultSalesReceivableAccountID, in.DefaultCashAccountID,
 		in.DefaultInventoryGainAccountID, in.DefaultInventoryLossAccountID,
-		in.AutoPostJournal, in.RequireCounterparty,
+		in.AutoPostJournal, in.RequireCounterparty, in.AllowNegativeStock,
 	)
 	s, err := r.scan(row)
 	if err != nil {

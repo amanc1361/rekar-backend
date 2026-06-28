@@ -167,6 +167,10 @@ type SalesDocumentLine struct {
 	ItemDiscountType   string          // "percentage" یا "fixed"
 	ItemDiscountValue  decimal.Decimal // مقدار/درصد تخفیف ردیفی
 	ItemDiscountAmount decimal.Decimal // مبلغ نهایی تخفیف ردیف
+	// ── واحد فرعی (فقط نمایش/چاپ — quantity و unit_price به واحد پایه‌اند) ──
+	UnitName         string
+	UnitQuantity     decimal.Decimal
+	ConversionFactor decimal.Decimal
 }
 
 type CreateSalesDocInput struct {
@@ -229,6 +233,10 @@ type SalesLineInput struct {
 	// ── فیلدهای جدید فاز ۱ ────────────────────────────────────────
 	ItemDiscountType  string          // "percentage" یا "fixed"
 	ItemDiscountValue decimal.Decimal // مقدار/درصد
+	// ── واحد فرعی (اختیاری) ───────────────────────────────────────
+	UnitName         string
+	UnitQuantity     decimal.Decimal
+	ConversionFactor decimal.Decimal
 }
 
 // ── Payment ──────────────────────────────────────────────────────

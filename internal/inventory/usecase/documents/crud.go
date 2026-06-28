@@ -31,6 +31,7 @@ type CRUDUseCase struct {
 	stock      domain.StockRepository
 	products   domain.ProductRepository
 	warehouses domain.WarehouseRepository
+	settings   domain.SettingsRepository
 	valuation  *valuation.Engine
 	posting    *posting.PostingEngine
 }
@@ -42,13 +43,14 @@ func NewCRUDUseCase(
 	stock domain.StockRepository,
 	products domain.ProductRepository,
 	warehouses domain.WarehouseRepository,
+	settings domain.SettingsRepository,
 	val *valuation.Engine,
 	post *posting.PostingEngine,
 ) *CRUDUseCase {
 	return &CRUDUseCase{
 		docs: docs, lines: lines, movements: movements,
 		stock: stock, products: products, warehouses: warehouses,
-		valuation: val, posting: post,
+		settings: settings, valuation: val, posting: post,
 	}
 }
 
@@ -526,18 +528,29 @@ func (uc *CRUDUseCase) applyOutbound(
 	warehouseID uuid.UUID,
 	movType domain.StockMovementType,
 ) error {
+	// آیا اجازه‌ی منفی شدن موجودی فعال است؟
+	allowNegative := false
+	if uc.settings != nil {
+		if s, sErr := uc.settings.Get(ctx, doc.TenantID); sErr == nil && s != nil {
+			allowNegative = s.AllowNegativeStock
+		}
+	}
+
 	stock, err := uc.stock.GetItem(ctx, doc.TenantID, line.ProductID, warehouseID)
 	if err != nil {
-		return apperror.New("INSUFFICIENT_STOCK",
-			"موجودی این محصول در انبار صفر است", 400)
-	}
-	if stock.Quantity.LessThan(line.Quantity) {
+		// موجودی صفر/ناموجود — اگر منفی مجاز نیست، خطا بده
+		if !allowNegative {
+			return apperror.New("INSUFFICIENT_STOCK",
+				"موجودی این محصول در انبار صفر است", 400)
+		}
+	} else if stock.Quantity.LessThan(line.Quantity) && !allowNegative {
 		return apperror.New("INSUFFICIENT_STOCK",
 			"موجودی انبار کافی نیست", 400)
 	}
+	_ = stock
 
 	// محاسبه قیمت تمام‌شده (و بروزرسانی valuation_layers)
-	result, err := uc.valuation.CalculateOutgoingCost(ctx, doc.TenantID, line.ProductID, warehouseID, line.Quantity)
+	result, err := uc.valuation.CalculateOutgoingCost(ctx, doc.TenantID, line.ProductID, warehouseID, line.Quantity, allowNegative)
 	if err != nil {
 		return err
 	}

@@ -116,6 +116,7 @@ func (e *Engine) CalculateOutgoingCost(
 	ctx context.Context,
 	tenantID, productID, warehouseID uuid.UUID,
 	quantity decimal.Decimal,
+	allowNegative bool,
 ) (*OutgoingResult, error) {
 	product, err := e.products.GetByID(ctx, tenantID, productID)
 	if err != nil {
@@ -124,10 +125,21 @@ func (e *Engine) CalculateOutgoingCost(
 
 	current, err := e.stock.GetItem(ctx, tenantID, productID, warehouseID)
 	if err != nil {
-		return nil, err
+		// موجودی ناموجود
+		if !allowNegative {
+			return nil, err
+		}
+		// منفی مجاز است → با موجودی صفر کار کن
+		current = &domain.StockItem{
+			TenantID:    tenantID,
+			ProductID:   productID,
+			WarehouseID: warehouseID,
+			Quantity:    decimal.Zero,
+			AvgCost:     decimal.Zero,
+		}
 	}
 
-	if current.Quantity.LessThan(quantity) {
+	if current.Quantity.LessThan(quantity) && !allowNegative {
 		return nil, apperror.New("INSUFFICIENT_STOCK",
 			"موجودی کافی نیست", 400)
 	}
@@ -135,12 +147,35 @@ func (e *Engine) CalculateOutgoingCost(
 	var totalCost, unitCost decimal.Decimal
 	switch product.ValuationMethod {
 	case domain.ValuationFIFO:
-		totalCost, err = e.layers.ConsumeFIFO(ctx, tenantID, productID, warehouseID, quantity)
-		if err != nil {
-			return nil, err
-		}
-		if !quantity.IsZero() {
-			unitCost = totalCost.Div(quantity).Round(4)
+		// در حالت منفی، ممکن است لایه‌ی کافی نباشد؛ هر چه هست مصرف می‌شود
+		// و باقی‌مانده با avg_cost فعلی قیمت‌گذاری می‌شود.
+		if allowNegative && current.Quantity.LessThan(quantity) {
+			available := current.Quantity
+			if available.IsNegative() {
+				available = decimal.Zero
+			}
+			var consumedCost decimal.Decimal
+			if available.IsPositive() {
+				consumedCost, err = e.layers.ConsumeFIFO(ctx, tenantID, productID, warehouseID, available)
+				if err != nil {
+					return nil, err
+				}
+			}
+			// باقی‌مانده‌ی منفی با avg_cost قیمت‌گذاری می‌شود
+			shortfall := quantity.Sub(available)
+			fallbackCost := current.AvgCost.Mul(shortfall)
+			totalCost = consumedCost.Add(fallbackCost)
+			if !quantity.IsZero() {
+				unitCost = totalCost.Div(quantity).Round(4)
+			}
+		} else {
+			totalCost, err = e.layers.ConsumeFIFO(ctx, tenantID, productID, warehouseID, quantity)
+			if err != nil {
+				return nil, err
+			}
+			if !quantity.IsZero() {
+				unitCost = totalCost.Div(quantity).Round(4)
+			}
 		}
 	default: // weighted_average, moving_average
 		unitCost = current.AvgCost

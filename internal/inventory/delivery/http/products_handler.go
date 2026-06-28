@@ -204,3 +204,69 @@ func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	response.NoContent(w)
 }
+
+// GET /inventory/products/{id}/units — لیست واحدهای فرعی کالا
+func (h *Handler) ListProductUnits(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	units, err := h.products.ListUnits(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]dto.ProductUnitResponse, 0, len(units))
+	for _, u := range units {
+		out = append(out, dto.ToProductUnitResponse(u))
+	}
+	response.OK(w, out)
+}
+
+// PUT /inventory/products/{id}/units — جایگزینی کامل واحدهای فرعی کالا
+func (h *Handler) ReplaceProductUnits(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	var req dto.ReplaceProductUnitsRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	units := make([]domain.ProductUnitInput, 0, len(req.Units))
+	for _, item := range req.Units {
+		conv, convErr := decimal.NewFromString(item.ConversionToBase)
+		if convErr != nil {
+			response.Error(w, apperror.New("INVALID_INPUT", "ضریب تبدیل نامعتبر است", 400))
+			return
+		}
+		units = append(units, domain.ProductUnitInput{
+			UnitName:         item.UnitName,
+			ConversionToBase: conv,
+			Barcode:          item.Barcode,
+		})
+	}
+
+	if err := h.products.ReplaceUnits(r.Context(), tenantID, id, units); err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	// لیست به‌روز را برگردان
+	updated, err := h.products.ListUnits(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out := make([]dto.ProductUnitResponse, 0, len(updated))
+	for _, u := range updated {
+		out = append(out, dto.ToProductUnitResponse(u))
+	}
+	response.OK(w, out)
+}

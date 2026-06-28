@@ -536,9 +536,11 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.fileStorage = fileStorage
 
 	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
+	productUnitRepo := inventoryrepo.NewProductUnitRepo(db)
+	productsUseCase.SetUnitRepo(productUnitRepo)
 	importDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, valuationEngine, postingEngine,
+		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
 		invproducts.NewImportUseCase(productRepo),
@@ -553,7 +555,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		invwarehouses.NewCRUDUseCase(warehouseRepo),
 		invdocuments.NewCRUDUseCase(
 			docRepo, docLineRepo, movementRepo, stockRepo,
-			productRepo, warehouseRepo, valuationEngine, postingEngine,
+			productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 		),
 		invstock.NewUseCase(stockRepo, movementRepo),
 		invreports.NewUseCase(stockRepo, movementRepo),
@@ -570,7 +572,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	stockCountRepo := inventoryrepo.NewStockCountRepo(db)
 	invDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, valuationEngine, postingEngine,
+		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	c.InventoryHandler.SetStockCountUseCase(
 		invstockcount.NewUseCase(stockCountRepo, invDocsUC, invSettingsRepo,
@@ -599,7 +601,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// Inventory integration adapter for sales — wraps inventory doc use case
 	invDocUseCase := invdocuments2.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, valuationEngine, postingEngine,
+		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	invAdapter := &inventoryAdapter{inv: invDocUseCase}
 

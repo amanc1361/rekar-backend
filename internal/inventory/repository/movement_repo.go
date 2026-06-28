@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -124,6 +126,155 @@ func scanMovements(rows rowsScanner) ([]*domain.StockMovement, error) {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		result = append(result, m)
+	}
+	return result, nil
+}
+
+// LastPurchasePrice — آخرین قیمت واحد ورودی برای یک کالا.
+// فقط ورودی‌های واقعی (in / opening) با قیمت مثبت در نظر گرفته می‌شوند؛
+// transfer_in نادیده گرفته می‌شود چون قیمت داخلی است نه قیمت خرید.
+func (r *movementRepo) LastPurchasePrice(
+	ctx context.Context,
+	tenantID, productID uuid.UUID,
+) (decimal.Decimal, *time.Time, bool, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT unit_cost, movement_date
+		FROM stock_movements
+		WHERE tenant_id = $1
+		  AND product_id = $2
+		  AND movement_type IN ('in', 'opening')
+		  AND unit_cost > 0
+		ORDER BY movement_date DESC, created_at DESC
+		LIMIT 1`,
+		tenantID, productID)
+
+	var cost decimal.Decimal
+	var movDate time.Time
+	if err := row.Scan(&cost, &movDate); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return decimal.Zero, nil, false, nil
+		}
+		return decimal.Zero, nil, false, apperror.ErrInternal.Wrap(err)
+	}
+	return cost, &movDate, true, nil
+}
+
+// GoodsMovementReport — گزارش گردش کالا.
+// برای هر کالا: موجودی ابتدای دوره (قبل از from)، مجموع ورود و خروج در بازه،
+// و موجودی پایان دوره — هم تعدادی و هم ریالی.
+//
+// قرارداد علامت‌ها در stock_movements:
+//   quantity: ورود مثبت، خروج منفی
+//   total_cost: همیشه مثبت (مقدار مطلق) → برای تفکیک ورود/خروج از movement_type استفاده می‌شود.
+func (r *movementRepo) GoodsMovementReport(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	filter domain.GoodsMovementFilter,
+) ([]*domain.GoodsMovementRow, error) {
+	// شرط‌های مشترک warehouse و product برای استفاده در هر دو بخش (opening و in-range)
+	args := []any{tenantID}
+	i := 2
+
+	whCond := ""
+	if filter.WarehouseID != nil {
+		whCond = fmt.Sprintf(" AND m.warehouse_id = $%d", i)
+		args = append(args, *filter.WarehouseID)
+		i++
+	}
+
+	prodCond := ""
+	if len(filter.ProductIDs) > 0 {
+		prodCond = fmt.Sprintf(" AND m.product_id = ANY($%d)", i)
+		args = append(args, filter.ProductIDs)
+		i++
+	}
+
+	// from/to — placeholderها بعد از warehouse/product
+	fromIdx, toIdx := 0, 0
+	if filter.From != nil {
+		fromIdx = i
+		args = append(args, *filter.From)
+		i++
+	}
+	if filter.To != nil {
+		toIdx = i
+		args = append(args, *filter.To)
+		i++
+	}
+
+	openingDateCond := ""
+	if fromIdx > 0 {
+		openingDateCond = fmt.Sprintf(" AND m.movement_date < $%d", fromIdx)
+	}
+	rangeFromCond := ""
+	if fromIdx > 0 {
+		rangeFromCond = fmt.Sprintf(" AND m.movement_date >= $%d", fromIdx)
+	}
+	rangeToCond := ""
+	if toIdx > 0 {
+		rangeToCond = fmt.Sprintf(" AND m.movement_date <= $%d", toIdx)
+	}
+
+	inTypes := "('in','opening','transfer_in','adjustment_in')"
+	outTypes := "('out','transfer_out','adjustment_out')"
+
+	query := fmt.Sprintf(`
+		WITH opening AS (
+			SELECT m.product_id,
+			       COALESCE(SUM(m.quantity), 0)   AS qty,
+			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.total_cost
+			                         ELSE -m.total_cost END), 0) AS val
+			FROM stock_movements m
+			WHERE m.tenant_id = $1%[3]s%[4]s%[5]s
+			GROUP BY m.product_id
+		),
+		inrange AS (
+			SELECT m.product_id,
+			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.quantity ELSE 0 END), 0)    AS in_qty,
+			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.total_cost ELSE 0 END), 0)  AS in_val,
+			       COALESCE(SUM(CASE WHEN m.movement_type IN %[2]s THEN -m.quantity ELSE 0 END), 0)   AS out_qty,
+			       COALESCE(SUM(CASE WHEN m.movement_type IN %[2]s THEN m.total_cost ELSE 0 END), 0)  AS out_val
+			FROM stock_movements m
+			WHERE m.tenant_id = $1%[3]s%[4]s%[6]s%[7]s
+			GROUP BY m.product_id
+		),
+		prods AS (
+			SELECT DISTINCT product_id FROM (
+				SELECT product_id FROM opening
+				UNION SELECT product_id FROM inrange
+			) u
+		)
+		SELECT p.id, p.code, p.name, p.base_unit,
+		       COALESCE(o.qty, 0), COALESCE(o.val, 0),
+		       COALESCE(ir.in_qty, 0), COALESCE(ir.in_val, 0),
+		       COALESCE(ir.out_qty, 0), COALESCE(ir.out_val, 0)
+		FROM prods pr
+		JOIN products p ON p.id = pr.product_id
+		LEFT JOIN opening o ON o.product_id = pr.product_id
+		LEFT JOIN inrange ir ON ir.product_id = pr.product_id
+		ORDER BY p.code`,
+		inTypes, outTypes, whCond, prodCond, openingDateCond, rangeFromCond, rangeToCond)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	var result []*domain.GoodsMovementRow
+	for rows.Next() {
+		row := &domain.GoodsMovementRow{}
+		if err := rows.Scan(
+			&row.ProductID, &row.ProductCode, &row.ProductName, &row.BaseUnit,
+			&row.OpeningQty, &row.OpeningValue,
+			&row.InQty, &row.InValue,
+			&row.OutQty, &row.OutValue,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		row.ClosingQty = row.OpeningQty.Add(row.InQty).Sub(row.OutQty)
+		row.ClosingValue = row.OpeningValue.Add(row.InValue).Sub(row.OutValue)
+		result = append(result, row)
 	}
 	return result, nil
 }

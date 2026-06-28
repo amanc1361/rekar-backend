@@ -158,6 +158,9 @@ func (uc *CRUDUseCase) applyPricingAndCalculate(
 			ItemDiscountType:   lineIn.ItemDiscountType,
 			ItemDiscountValue:  lineIn.ItemDiscountValue,
 			ItemDiscountAmount: ir.LineDiscount,
+			UnitName:         lineIn.UnitName,
+			UnitQuantity:     lineIn.UnitQuantity,
+			ConversionFactor: lineIn.ConversionFactor,
 		})
 	}
 

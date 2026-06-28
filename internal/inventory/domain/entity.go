@@ -67,6 +67,29 @@ type Product struct {
 	IsActive           bool
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	Units              []*ProductUnit // واحدهای فرعی (اختیاری — هنگام GetByID پر می‌شود)
+}
+
+// ── Product Unit (واحد فرعی) ─────────────────────────────────────
+
+// ProductUnit — یک واحد فرعی برای کالا، با ضریب تبدیل به واحد پایه.
+// مثال: واحد پایه «عدد»، واحد فرعی «کارتن» با ConversionToBase=12.
+type ProductUnit struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	ProductID        uuid.UUID
+	UnitName         string
+	ConversionToBase decimal.Decimal
+	Barcode          string
+	IsActive         bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type ProductUnitInput struct {
+	UnitName         string
+	ConversionToBase decimal.Decimal
+	Barcode          string
 }
 
 // ── Warehouse ────────────────────────────────────────────────────
@@ -420,6 +443,7 @@ type InventorySettings struct {
 	// Behavior
 	AutoPostJournal     bool
 	RequireCounterparty bool
+	AllowNegativeStock  bool // اگر true، خروج بیش از موجودی مجاز است (موجودی منفی)
 
 	UpdatedAt time.Time
 }
@@ -436,6 +460,7 @@ type UpdateInventorySettingsInput struct {
 	DefaultInventoryLossAccountID   *uuid.UUID
 	AutoPostJournal                 bool
 	RequireCounterparty             bool
+	AllowNegativeStock              bool
 }
 
 // String — implements Stringer for InvDocType

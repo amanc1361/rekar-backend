@@ -28,6 +28,15 @@ func (uc *UseCase) Kardex(
 	return uc.movements.Kardex(ctx, tenantID, productID, warehouseID, from, to)
 }
 
+// GoodsMovement — گزارش گردش کالا (خلاصه‌ی حرکات همه/چند کالا در یک بازه)
+func (uc *UseCase) GoodsMovement(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	filter domain.GoodsMovementFilter,
+) ([]*domain.GoodsMovementRow, error) {
+	return uc.movements.GoodsMovementReport(ctx, tenantID, filter)
+}
+
 // LowStock — کالاهایی که موجودی‌شان زیر min_stock_level است
 func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockBalanceRow, error) {
 	all, err := uc.stock.ListAll(ctx, tenantID, nil)

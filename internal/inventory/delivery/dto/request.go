@@ -114,4 +114,17 @@ type UpdateSettingsRequest struct {
 	DefaultInventoryLossAccountID   string `json:"default_inventory_loss_account_id"   validate:"omitempty,uuid4"`
 	AutoPostJournal                 bool   `json:"auto_post_journal"`
 	RequireCounterparty             bool   `json:"require_counterparty"`
+	AllowNegativeStock              bool   `json:"allow_negative_stock"`
+}
+
+// ── Product Units (واحدهای فرعی) ────────────────────────────────
+
+type ProductUnitItem struct {
+	UnitName         string `json:"unit_name" validate:"required"`
+	ConversionToBase string `json:"conversion_to_base" validate:"required"`
+	Barcode          string `json:"barcode"`
+}
+
+type ReplaceProductUnitsRequest struct {
+	Units []ProductUnitItem `json:"units"`
 }

@@ -266,6 +266,17 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 		if l.ItemDiscountValue != "" {
 			itemDiscValue, _ = decimal.NewFromString(l.ItemDiscountValue)
 		}
+		// واحد فرعی
+		unitQty := decimal.Zero
+		if l.UnitQuantity != "" {
+			unitQty, _ = decimal.NewFromString(l.UnitQuantity)
+		}
+		convFactor := decimal.NewFromInt(1)
+		if l.ConversionFactor != "" {
+			if cf, err := decimal.NewFromString(l.ConversionFactor); err == nil && cf.IsPositive() {
+				convFactor = cf
+			}
+		}
 		lines = append(lines, domain.SalesLineInput{
 			ProductID:         l.ProductID,
 			Quantity:          qty,
@@ -276,6 +287,9 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 			Description:       l.Description,
 			ItemDiscountType:  l.ItemDiscountType,
 			ItemDiscountValue: itemDiscValue,
+			UnitName:          l.UnitName,
+			UnitQuantity:      unitQty,
+			ConversionFactor:  convFactor,
 		})
 	}
 

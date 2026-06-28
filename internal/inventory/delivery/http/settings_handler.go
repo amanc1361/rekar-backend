@@ -36,6 +36,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	in := &domain.UpdateInventorySettingsInput{
 		AutoPostJournal:     req.AutoPostJournal,
 		RequireCounterparty: req.RequireCounterparty,
+		AllowNegativeStock:  req.AllowNegativeStock,
 	}
 	in.DefaultInventoryAccountID = parseUUID(req.DefaultInventoryAccountID)
 	in.DefaultCOGSAccountID = parseUUID(req.DefaultCOGSAccountID)
