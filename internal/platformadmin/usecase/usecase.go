@@ -19,6 +19,8 @@ type AdminUseCase struct {
 	jwtSvc   *jwt.Service
 	// مدیریت دستی اشتراک (با setter تزریق می‌شود)
 	subMgr SubscriptionManager
+	// حذف قطعی داده‌های شرکت (با setter تزریق می‌شود)
+	purge domain.PurgeRepository
 }
 
 // SubscriptionManager — عملیات اشتراکی که ادمین به‌صورت دستی انجام می‌دهد.
@@ -32,6 +34,35 @@ type SubscriptionManager interface {
 // SetSubscriptionManager — تزریق اختیاری مدیریت اشتراک
 func (uc *AdminUseCase) SetSubscriptionManager(m SubscriptionManager) {
 	uc.subMgr = m
+}
+
+// SetPurgeRepo — تزریق اختیاری repo حذف قطعی داده‌ها
+func (uc *AdminUseCase) SetPurgeRepo(p domain.PurgeRepository) {
+	uc.purge = p
+}
+
+// ListTenantFiscalYears — سال‌های مالی یک شرکت (برای انتخاب در حذف بر اساس سال مالی)
+func (uc *AdminUseCase) ListTenantFiscalYears(ctx context.Context, tenantID uuid.UUID) ([]domain.FiscalYearItem, error) {
+	if uc.purge == nil {
+		return nil, apperror.New("NOT_AVAILABLE", "سرویس حذف داده در دسترس نیست", 500)
+	}
+	return uc.purge.ListFiscalYears(ctx, tenantID)
+}
+
+// PurgeTenantData — حذف قطعی داده‌های یک شرکت.
+//   - fiscalYearID != nil → حذف فقط تراکنش‌های آن سال مالی در بخش‌های انتخابی.
+//   - fullReset == true   → reset کامل شرکت (همه‌ی داده‌ها + دیتای پایه + سال‌های مالی).
+//   - در غیر این صورت      → حذف کامل بخش‌های انتخابی (همه‌ی سال‌ها + دیتای پایه‌ی همان بخش‌ها).
+func (uc *AdminUseCase) PurgeTenantData(
+	ctx context.Context, tenantID uuid.UUID, fiscalYearID *uuid.UUID, domains []string, fullReset bool,
+) (*domain.PurgeResult, error) {
+	if uc.purge == nil {
+		return nil, apperror.New("NOT_AVAILABLE", "سرویس حذف داده در دسترس نیست", 500)
+	}
+	if !fullReset && len(domains) == 0 {
+		return nil, apperror.New("NO_DOMAIN", "حداقل یک بخش برای حذف انتخاب کنید", 400)
+	}
+	return uc.purge.Purge(ctx, tenantID, fiscalYearID, domains, fullReset)
 }
 
 // ManualSubscription — فعال‌سازی/تمدید/تغییر پلن دستی توسط ادمین

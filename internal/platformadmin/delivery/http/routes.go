@@ -40,6 +40,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Get("/platform-admin/tenants", h.ListTenants)
 		r.Get("/platform-admin/tenants/{tenantId}/detail", h.GetTenantDetail)
 		r.Put("/platform-admin/tenants/{tenantId}/active", h.SetTenantActive)
+		// حذف قطعی داده‌های شرکت (بر اساس سال مالی یا reset کامل)
+		r.Get("/platform-admin/purge/domains", h.ListPurgeDomains)
+		r.Get("/platform-admin/tenants/{tenantId}/fiscal-years", h.ListTenantFiscalYears)
+		r.Post("/platform-admin/tenants/{tenantId}/purge", h.PurgeTenantData)
 		// مدیریت دستی اشتراک
 		r.Post("/platform-admin/tenants/{tenantId}/subscription", h.ManualSubscription)
 		r.Post("/platform-admin/tenants/{tenantId}/subscription/cancel", h.CancelSubscription)
