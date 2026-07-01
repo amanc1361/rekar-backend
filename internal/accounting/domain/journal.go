@@ -164,7 +164,24 @@ type CreateJournalInput struct {
 	ReferenceNumber string
 	Source          JournalSource
 	SourceRef       *uuid.UUID
-	Lines           []CreateLineInput
+	// ImportBatchID — اگر سند از طریق ایمپورت اکسل ساخته شده، شناسه‌ی دسته‌ی ایمپورت
+	// (برای شناسایی و حذف گروهی یک ایمپورت نصفه/اشتباه)
+	ImportBatchID *uuid.UUID
+	Lines         []CreateLineInput
+}
+
+// ImportBatchSummary — خلاصه‌ی یک دسته‌ی ایمپورت اسناد (گروه‌بندی بر اساس import_batch_id)
+type ImportBatchSummary struct {
+	BatchID           uuid.UUID `json:"batch_id"`
+	FiscalYearID      uuid.UUID `json:"fiscal_year_id"`
+	CreatedAt         time.Time `json:"created_at"`
+	Total             int       `json:"total"`
+	Draft             int       `json:"draft"`
+	Temp              int       `json:"temp"`
+	Final             int       `json:"final"`
+	Voided            int       `json:"voided"`
+	MinDocumentNumber int       `json:"min_document_number"`
+	MaxDocumentNumber int       `json:"max_document_number"`
 }
 
 // CreateLineInput

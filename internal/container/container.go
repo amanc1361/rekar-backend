@@ -477,7 +477,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// هندلر ایمپورت سپیدار (مستقل)
 	c.AccountingImportHandler = accountinghttp.NewImportHandler(
-		accountinguc.NewSepidarImportUseCase(accountRepo, floatingSubRepo, dimTypeRepo),
+		accountinguc.NewSepidarImportUseCase(accountRepo, floatingSubRepo, dimTypeRepo, journalRepo, fiscalYearAccRepo, auditRepo),
 		journalCreateDraft,
 		accountinguc.NewJournalPromoter(journalPromoteTemp, journalPostFinal),
 	)

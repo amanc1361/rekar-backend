@@ -45,6 +45,11 @@ func (h *ImportHandler) RegisterRoutes(
 		// ایمپورت اسناد با نگاشت ستون
 		r.With(middleware.RequirePermission("acc:journal:create")).
 			Post("/accounting/import/vouchers", h.ImportVouchers)
+		// دسته‌های ایمپورت اسناد — لیست و حذف گروهی
+		r.With(middleware.RequirePermission("acc:journal:read")).
+			Get("/accounting/import/batches", h.ListImportBatches)
+		r.With(middleware.RequirePermission("acc:journal:delete")).
+			Delete("/accounting/import/batches/{batchID}", h.DeleteImportBatch)
 		// نوع‌های تفصیلی (برای انتخاب در UI ایمپورت طرف‌حساب)
 		r.With(middleware.RequirePermission("acc:account:read")).
 			Get("/accounting/import/dimension-types", h.ListDimensionTypes)
@@ -333,12 +338,59 @@ func (h *ImportHandler) ImportVouchers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.importUC.ImportVouchers(r.Context(), tenantID, fyID, userID, rows, h.journalCreate, h.journalPromote, targetStatus, dryRun)
+	// مسیر بهینه: پیش‌بارگذاری یک‌باره + درج تکه‌ای + برچسب import_batch_id
+	result, _, err := h.importUC.ImportVouchersBulk(r.Context(), tenantID, fyID, userID, rows, targetStatus, dryRun)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
 	response.OK(w, result)
+}
+
+// ─── دسته‌های ایمپورت (لیست + حذف گروهی) ─────────────────────────
+
+// ListImportBatches — GET /accounting/import/batches?fiscal_year_id=
+// خلاصه‌ی ایمپورت‌های اخیر اسناد را برمی‌گرداند تا کاربر بتواند یک ایمپورت
+// نصفه/اشتباه را پیدا و حذف کند (حتی اگر درخواستِ اولیه timeout خورده باشد).
+func (h *ImportHandler) ListImportBatches(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	var fyPtr *uuid.UUID
+	if fyStr := r.URL.Query().Get("fiscal_year_id"); fyStr != "" {
+		if id, err := uuid.Parse(fyStr); err == nil {
+			fyPtr = &id
+		}
+	}
+
+	batches, err := h.importUC.ListImportBatches(r.Context(), tenantID, fyPtr)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"batches": batches})
+}
+
+// DeleteImportBatch — DELETE /accounting/import/batches/{batchID}
+// سندهای draft/temp این دسته را نرم‌حذف می‌کند (final ها باقی می‌مانند).
+func (h *ImportHandler) DeleteImportBatch(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	batchID, err := uuid.Parse(chi.URLParam(r, "batchID"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_BATCH_ID", "شناسه‌ی دسته‌ی ایمپورت نامعتبر است", 400))
+		return
+	}
+
+	deleted, skippedFinal, err := h.importUC.DeleteImportBatch(r.Context(), tenantID, batchID, userID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{
+		"deleted":       deleted,
+		"skipped_final": skippedFinal,
+	})
 }
 
 func parseVouchersWithMapping(xl *excelize.File, sheet string, m VoucherColumnMapping) ([]usecase.SepidarVoucherRow, error) {

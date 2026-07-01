@@ -200,6 +200,22 @@ type JournalRepository interface {
 	RenumberDocument(ctx context.Context, tx Tx, tenantID, id uuid.UUID, newNumber int) error
 	// ResetSequence به‌روزرسانی sequence به مقدار خاص (پس از فشرده‌سازی)
 	ResetSequence(ctx context.Context, tx Tx, tenantID, fyID uuid.UUID, seqType SequenceType, newNext int) error
+
+	// ── Bulk Import ──────────────────────────────────────────────
+	// BulkCreateVouchers چند سند را در یک transaction می‌سازد: یک بلوکِ پیوسته‌ی
+	// شماره سند را با یک قفل رزرو می‌کند و همه‌ی سرسندها/ردیف‌ها را با pgx.Batch
+	// درج می‌کند. اگر targetStatus برابر temp/final باشد، وضعیت هم در همان
+	// transaction ارتقا می‌یابد (برای final یک بلوک شماره‌ی روزنامه هم رزرو می‌شود).
+	// همه‌ی سندها با import_batch_id مشخص‌شده برچسب می‌خورند.
+	// خروجی: idهای ساخته‌شده به همان ترتیب ورودی.
+	BulkCreateVouchers(ctx context.Context, tenantID, fiscalYearID, batchID uuid.UUID, entries []*CreateJournalInput, targetStatus JournalStatus, createdBy uuid.UUID) ([]uuid.UUID, error)
+
+	// ListImportBatches خلاصه‌ی دسته‌های ایمپورت (گروه‌بندی import_batch_id) را برمی‌گرداند
+	ListImportBatches(ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID) ([]ImportBatchSummary, error)
+
+	// SoftDeleteBatch سندهای draft/temp یک دسته‌ی ایمپورت را نرم‌حذف می‌کند.
+	// سندهای final دست‌نخورده می‌مانند (باید void شوند) و در skippedFinal گزارش می‌شوند.
+	SoftDeleteBatch(ctx context.Context, tenantID, batchID, by uuid.UUID, reason string) (deleted int, skippedFinal int, err error)
 }
 
 // JournalFilter

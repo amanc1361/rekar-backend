@@ -701,6 +701,235 @@ func (r *journalRepo) RenumberDocument(
 	return nil
 }
 
+// reserveBlockTx — یک بلوکِ پیوسته از count شماره را به‌صورت atomic رزرو می‌کند
+// و اولین شماره‌ی بلوک را برمی‌گرداند (start .. start+count-1).
+// با یک SELECT FOR UPDATE به‌جای count قفلِ جداگانه.
+func reserveBlockTx(
+	ctx context.Context, tx pgx.Tx,
+	tenantID, fyID uuid.UUID, seqType domain.SequenceType, count int,
+) (int, error) {
+	if count <= 0 {
+		return 0, nil
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
+		VALUES ($1, $2, $3, 1)
+		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO NOTHING`,
+		tenantID, fyID, seqType)
+	if err != nil {
+		return 0, fmt.Errorf("init sequence: %w", err)
+	}
+	var start int
+	err = tx.QueryRow(ctx, `
+		SELECT next_number FROM journal_sequences
+		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND sequence_type=$3
+		FOR UPDATE`,
+		tenantID, fyID, seqType).Scan(&start)
+	if err != nil {
+		return 0, fmt.Errorf("lock sequence: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE journal_sequences SET next_number=$1, updated_at=NOW()
+		WHERE tenant_id=$2 AND fiscal_year_id=$3 AND sequence_type=$4`,
+		start+count, tenantID, fyID, seqType)
+	if err != nil {
+		return 0, fmt.Errorf("update sequence: %w", err)
+	}
+	return start, nil
+}
+
+// BulkCreateVouchers چند سند را در یک transaction می‌سازد (ایمپورت سریع).
+func (r *journalRepo) BulkCreateVouchers(
+	ctx context.Context,
+	tenantID, fiscalYearID, batchID uuid.UUID,
+	entries []*domain.CreateJournalInput,
+	targetStatus domain.JournalStatus,
+	createdBy uuid.UUID,
+) ([]uuid.UUID, error) {
+	n := len(entries)
+	if n == 0 {
+		return []uuid.UUID{}, nil
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// رزرو بلوکِ شماره سند (یک قفل برای کل دسته)
+	startDoc, err := reserveBlockTx(ctx, tx, tenantID, fiscalYearID, domain.SequenceDocument, n)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// برای final، بلوکِ شماره روزنامه هم رزرو می‌شود
+	status := domain.StatusDraft
+	switch targetStatus {
+	case domain.StatusTemp:
+		status = domain.StatusTemp
+	case domain.StatusFinal:
+		status = domain.StatusFinal
+	}
+	startJournal := 0
+	isFinal := status == domain.StatusFinal
+	if isFinal {
+		startJournal, err = reserveBlockTx(ctx, tx, tenantID, fiscalYearID, domain.SequenceJournal, n)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+	}
+
+	now := time.Now()
+	ids := make([]uuid.UUID, n)
+	batch := &pgx.Batch{}
+
+	for i, in := range entries {
+		entryID := uuid.New()
+		ids[i] = entryID
+		docNum := startDoc + i
+		totalDebit, totalCredit := computeTotals(in.Lines)
+
+		var journalNum *int
+		var postedBy *uuid.UUID
+		var postedAt *time.Time
+		locked := false
+		if isFinal {
+			j := startJournal + i
+			journalNum = &j
+			postedBy = &createdBy
+			postedAt = &now
+			locked = true
+		}
+
+		batch.Queue(`
+			INSERT INTO journal_entries (
+				id, tenant_id, fiscal_year_id, document_number, journal_number,
+				reference_number, entry_date, description, status, source, source_ref,
+				import_batch_id, total_debit, total_credit, created_by,
+				posted_by, posted_at, locked
+			) VALUES (
+				$1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18
+			)`,
+			entryID, tenantID, fiscalYearID, docNum, journalNum,
+			in.ReferenceNumber, in.EntryDate, in.Description, string(status), string(in.Source), in.SourceRef,
+			batchID, totalDebit, totalCredit, createdBy,
+			postedBy, postedAt, locked,
+		)
+
+		for li, l := range in.Lines {
+			lineID := uuid.New()
+			var ccode, fcAmt, exRate any
+			if l.CurrencyCode != "" {
+				ccode = l.CurrencyCode
+				fcAmt = l.FCAmount
+				exRate = l.ExchangeRate
+			}
+			batch.Queue(`
+				INSERT INTO journal_lines (
+					id, entry_id, line_no, account_id, description,
+					debit, credit, currency_code, fc_amount, exchange_rate
+				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+				lineID, entryID, li+1, l.AccountID, l.Description,
+				l.Debit, l.Credit, ccode, fcAmt, exRate,
+			)
+			for _, d := range l.Dimensions {
+				batch.Queue(`
+					INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
+					VALUES ($1,$2,$3)`,
+					lineID, d.DimensionTypeID, d.FloatingSubID)
+			}
+		}
+	}
+
+	br := tx.SendBatch(ctx, batch)
+	total := batch.Len()
+	for i := 0; i < total; i++ {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return nil, apperror.ErrInternal.Wrap(fmt.Errorf("bulk insert: %w", err))
+		}
+	}
+	if err := br.Close(); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return ids, nil
+}
+
+// ListImportBatches خلاصه‌ی دسته‌های ایمپورت را برمی‌گرداند
+func (r *journalRepo) ListImportBatches(
+	ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID,
+) ([]domain.ImportBatchSummary, error) {
+	args := []any{tenantID}
+	where := []string{"tenant_id = $1", "import_batch_id IS NOT NULL", "deleted_at IS NULL"}
+	if fyID != nil {
+		where = append(where, "fiscal_year_id = $2")
+		args = append(args, *fyID)
+	}
+	q := `
+		SELECT import_batch_id, fiscal_year_id, MIN(created_at), COUNT(*),
+		       COUNT(*) FILTER (WHERE status='draft'),
+		       COUNT(*) FILTER (WHERE status='temp'),
+		       COUNT(*) FILTER (WHERE status='final'),
+		       COUNT(*) FILTER (WHERE status='voided'),
+		       COALESCE(MIN(document_number),0), COALESCE(MAX(document_number),0)
+		FROM journal_entries
+		WHERE ` + strings.Join(where, " AND ") + `
+		GROUP BY import_batch_id, fiscal_year_id
+		ORDER BY MIN(created_at) DESC
+		LIMIT 100`
+
+	rows, err := r.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []domain.ImportBatchSummary{}
+	for rows.Next() {
+		var s domain.ImportBatchSummary
+		if err := rows.Scan(
+			&s.BatchID, &s.FiscalYearID, &s.CreatedAt, &s.Total,
+			&s.Draft, &s.Temp, &s.Final, &s.Voided,
+			&s.MinDocumentNumber, &s.MaxDocumentNumber,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// SoftDeleteBatch سندهای draft/temp یک دسته را نرم‌حذف می‌کند؛ final ها دست‌نخورده می‌مانند
+func (r *journalRepo) SoftDeleteBatch(
+	ctx context.Context, tenantID, batchID, by uuid.UUID, reason string,
+) (int, int, error) {
+	cmd, err := r.db.Exec(ctx, `
+		UPDATE journal_entries
+		SET deleted_at = NOW(), deleted_by = $3, delete_reason = $4, updated_at = NOW()
+		WHERE tenant_id = $1 AND import_batch_id = $2
+		  AND deleted_at IS NULL AND status IN ('draft','temp')`,
+		tenantID, batchID, by, reason)
+	if err != nil {
+		return 0, 0, apperror.ErrInternal.Wrap(err)
+	}
+	deleted := int(cmd.RowsAffected())
+
+	var skippedFinal int
+	if err := r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM journal_entries
+		WHERE tenant_id = $1 AND import_batch_id = $2
+		  AND deleted_at IS NULL AND status = 'final'`,
+		tenantID, batchID).Scan(&skippedFinal); err != nil {
+		return deleted, 0, apperror.ErrInternal.Wrap(err)
+	}
+	return deleted, skippedFinal, nil
+}
+
 // ResetSequence — تنظیم مقدار next_number به یک عدد خاص
 func (r *journalRepo) ResetSequence(
 	ctx context.Context, txWrap domain.Tx,

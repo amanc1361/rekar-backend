@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
 // ─── ورودی‌های ایمپورت سپیدار ────────────────────────────────────
@@ -48,17 +49,26 @@ type SepidarImportUseCase struct {
 	accounts      domain.AccountRepository
 	floatingSubs  domain.FloatingSubRepository
 	dimensionType domain.DimensionTypeRepository
+	journals      domain.JournalRepository
+	fiscalYears   domain.FiscalYearRepository
+	audit         domain.AuditLogRepository
 }
 
 func NewSepidarImportUseCase(
 	accounts domain.AccountRepository,
 	floatingSubs domain.FloatingSubRepository,
 	dimensionType domain.DimensionTypeRepository,
+	journals domain.JournalRepository,
+	fiscalYears domain.FiscalYearRepository,
+	audit domain.AuditLogRepository,
 ) *SepidarImportUseCase {
 	return &SepidarImportUseCase{
 		accounts:      accounts,
 		floatingSubs:  floatingSubs,
 		dimensionType: dimensionType,
+		journals:      journals,
+		fiscalYears:   fiscalYears,
+		audit:         audit,
 	}
 }
 
@@ -350,6 +360,9 @@ type VoucherImportResult struct {
 	Skipped       int              `json:"skipped"`
 	Failed        int              `json:"failed"`
 	Errors        []ImportRowError `json:"errors"`
+	// ImportBatchID — شناسه‌ی دسته‌ی ایمپورت (برای حذف گروهی در صورت نیاز).
+	// فقط در حالت واقعی (نه dry-run) و وقتی حداقل یک سند ساخته شده مقدار می‌گیرد.
+	ImportBatchID string `json:"import_batch_id,omitempty"`
 }
 
 // ImportVouchers — ردیف‌های flat سند را بر اساس شماره سند گروه‌بندی
@@ -488,6 +501,241 @@ func (uc *SepidarImportUseCase) ImportVouchers(
 	}
 
 	return result, nil
+}
+
+// voucherImportChunkSize — تعداد سند در هر transaction (commit تکه‌ای).
+// هر تکه atomic است: یا کامل ذخیره می‌شود یا هیچ. اگر وسط کار timeout بخورد،
+// تکه‌های کامل‌شده باقی می‌مانند ولی همه با import_batch_id برچسب خورده‌اند و
+// از طریق «حذف دسته‌ی ایمپورت» یکجا قابل حذف‌اند.
+const voucherImportChunkSize = 200
+
+// ImportVouchersBulk نسخه‌ی بهینه‌ی ایمپورت اسناد:
+//   - سال مالی و همه‌ی حساب‌ها یک‌بار پیش‌بارگذاری می‌شوند (نه per-سند)
+//   - همه‌ی اسناد در حافظه اعتبارسنجی می‌شوند و خطاها جمع‌آوری می‌شوند
+//   - اسناد معتبر در تکه‌های ~۲۰۰تایی با یک قفلِ رزرو بلوک و pgx.Batch درج می‌شوند
+//
+// خروجی دوم، import_batch_id است که روی همه‌ی سندهای ساخته‌شده حک می‌شود.
+func (uc *SepidarImportUseCase) ImportVouchersBulk(
+	ctx context.Context,
+	tenantID, fiscalYearID, userID uuid.UUID,
+	rows []SepidarVoucherRow,
+	targetStatus domain.JournalStatus,
+	dryRun bool,
+) (*VoucherImportResult, uuid.UUID, error) {
+	result := &VoucherImportResult{
+		TotalRows: len(rows),
+		Errors:    []ImportRowError{},
+	}
+
+	// گروه‌بندی ردیف‌ها بر اساس شماره سند (با حفظ ترتیب)
+	order := []string{}
+	groups := map[string][]SepidarVoucherRow{}
+	for _, r := range rows {
+		key := strings.TrimSpace(r.VoucherNumber)
+		if key == "" {
+			continue
+		}
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], r)
+	}
+	result.TotalVouchers = len(order)
+
+	// سال مالی را یک‌بار بخوان و باز بودن آن را چک کن
+	fy, err := uc.fiscalYears.GetByID(ctx, tenantID, fiscalYearID)
+	if err != nil {
+		return nil, uuid.Nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 400)
+	}
+	if !fy.IsOpen() {
+		return nil, uuid.Nil, apperror.New("FISCAL_YEAR_CLOSED",
+			"سال مالی باز نیست — امکان ایمپورت سند وجود ندارد", 400)
+	}
+
+	// همه‌ی حساب‌ها را یک‌بار پیش‌بارگذاری کن: code → account
+	allAccounts, err := uc.accounts.List(ctx, tenantID, domain.AccountFilter{})
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	accByCode := make(map[string]*domain.LedgerAccount, len(allAccounts))
+	for _, a := range allAccounts {
+		accByCode[strings.TrimSpace(a.Code)] = a
+	}
+
+	// آیا برای وضعیت مقصد باید توازن اجباری باشد؟ (temp/final نیاز به توازن دارند)
+	requireBalanced := targetStatus == domain.StatusTemp || targetStatus == domain.StatusFinal
+
+	batchID := uuid.New()
+	validEntries := make([]*domain.CreateJournalInput, 0, len(order))
+
+	for _, vnum := range order {
+		voucherRows := groups[vnum]
+		first := voucherRows[0]
+
+		entryDate, derr := ParseFlexibleDate(first.Date)
+		if derr != nil {
+			result.Failed++
+			result.Errors = append(result.Errors, ImportRowError{
+				Code: vnum, Title: first.Description, Message: "تاریخ نامعتبر: " + first.Date,
+			})
+			continue
+		}
+		if entryDate.Before(fy.StartDate) || entryDate.After(fy.EndDate) {
+			result.Failed++
+			result.Errors = append(result.Errors, ImportRowError{
+				Code: vnum, Title: first.Description, Message: "تاریخ سند خارج از بازه‌ی سال مالی است: " + first.Date,
+			})
+			continue
+		}
+
+		lines := make([]domain.CreateLineInput, 0, len(voucherRows))
+		lineErr := ""
+		totalDebit := decimal.Zero
+		totalCredit := decimal.Zero
+		for _, vr := range voucherRows {
+			code := strings.TrimSpace(vr.AccountCode)
+			acc, ok := accByCode[code]
+			if !ok {
+				lineErr = fmt.Sprintf("حساب با کد %s یافت نشد", code)
+				break
+			}
+			if !acc.IsPostable {
+				lineErr = fmt.Sprintf("حساب %s قابل ثبت سند نیست (باید حساب انتهایی/معین باشد)", code)
+				break
+			}
+			if !acc.IsActive {
+				lineErr = fmt.Sprintf("حساب %s غیرفعال است", code)
+				break
+			}
+			if len(acc.RequiredDimensions) > 0 {
+				lineErr = fmt.Sprintf("حساب %s نیازمند تفصیلی است و از طریق ایمپورت اکسل قابل ثبت نیست", code)
+				break
+			}
+			debit := parseAmount(vr.Debit)
+			credit := parseAmount(vr.Credit)
+			if debit.IsZero() && credit.IsZero() {
+				lineErr = "ردیف بدون مبلغ (هم بدهکار هم بستانکار صفر است)"
+				break
+			}
+			if !debit.IsZero() && !credit.IsZero() {
+				lineErr = "هر ردیف باید فقط بدهکار یا فقط بستانکار باشد"
+				break
+			}
+			totalDebit = totalDebit.Add(debit)
+			totalCredit = totalCredit.Add(credit)
+			lines = append(lines, domain.CreateLineInput{
+				AccountID:   acc.ID,
+				Description: normalizePersian(vr.LineDesc),
+				Debit:       debit,
+				Credit:      credit,
+			})
+		}
+		if lineErr != "" {
+			result.Failed++
+			result.Errors = append(result.Errors, ImportRowError{Code: vnum, Title: first.Description, Message: lineErr})
+			continue
+		}
+		if len(lines) < 2 {
+			result.Failed++
+			result.Errors = append(result.Errors, ImportRowError{
+				Code: vnum, Title: first.Description, Message: "سند باید حداقل ۲ ردیف داشته باشد",
+			})
+			continue
+		}
+		if requireBalanced && !totalDebit.Equal(totalCredit) {
+			result.Failed++
+			result.Errors = append(result.Errors, ImportRowError{
+				Code: vnum, Title: first.Description,
+				Message: fmt.Sprintf("سند متوازن نیست (بدهکار %s ≠ بستانکار %s)", totalDebit.String(), totalCredit.String()),
+			})
+			continue
+		}
+
+		bID := batchID
+		validEntries = append(validEntries, &domain.CreateJournalInput{
+			TenantID:        tenantID,
+			FiscalYearID:    fiscalYearID,
+			EntryDate:       entryDate,
+			Description:     normalizePersian(first.Description),
+			ReferenceNumber: vnum,
+			Source:          domain.SourceManual,
+			ImportBatchID:   &bID,
+			Lines:           lines,
+		})
+	}
+
+	// dry-run: فقط اعتبارسنجی، بدون درج
+	if dryRun {
+		result.Created = len(validEntries)
+		return result, uuid.Nil, nil
+	}
+
+	// درج تکه‌ای (هر تکه atomic)
+	for start := 0; start < len(validEntries); start += voucherImportChunkSize {
+		end := start + voucherImportChunkSize
+		if end > len(validEntries) {
+			end = len(validEntries)
+		}
+		chunk := validEntries[start:end]
+		ids, cerr := uc.journals.BulkCreateVouchers(ctx, tenantID, fiscalYearID, batchID, chunk, targetStatus, userID)
+		if cerr != nil {
+			// این تکه ذخیره نشد — به‌عنوان خطا گزارش کن ولی ادامه بده
+			for _, e := range chunk {
+				result.Failed++
+				result.Errors = append(result.Errors, ImportRowError{
+					Code: e.ReferenceNumber, Title: e.Description, Message: "خطا در ذخیره‌سازی: " + cerr.Error(),
+				})
+			}
+			continue
+		}
+		result.Created += len(ids)
+	}
+
+	if result.Created > 0 {
+		result.ImportBatchID = batchID.String()
+		_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
+			TenantID:   tenantID,
+			EntityType: "journal_import",
+			EntityID:   batchID,
+			Action:     "import",
+			UserID:     userID,
+			After: map[string]any{
+				"created":       result.Created,
+				"failed":        result.Failed,
+				"target_status": string(targetStatus),
+			},
+		})
+	}
+
+	return result, batchID, nil
+}
+
+// ListImportBatches خلاصه‌ی دسته‌های ایمپورت را برمی‌گرداند
+func (uc *SepidarImportUseCase) ListImportBatches(
+	ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID,
+) ([]domain.ImportBatchSummary, error) {
+	return uc.journals.ListImportBatches(ctx, tenantID, fyID)
+}
+
+// DeleteImportBatch سندهای draft/temp یک دسته‌ی ایمپورت را نرم‌حذف می‌کند
+func (uc *SepidarImportUseCase) DeleteImportBatch(
+	ctx context.Context, tenantID, batchID, userID uuid.UUID,
+) (deleted int, skippedFinal int, err error) {
+	deleted, skippedFinal, err = uc.journals.SoftDeleteBatch(ctx, tenantID, batchID, userID, "حذف دسته‌جمعی ایمپورت اسناد")
+	if err != nil {
+		return 0, 0, err
+	}
+	if deleted > 0 {
+		_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
+			TenantID:   tenantID,
+			EntityType: "journal_import",
+			EntityID:   batchID,
+			Action:     "delete_batch",
+			UserID:     userID,
+			After:      map[string]any{"deleted": deleted, "skipped_final": skippedFinal},
+		})
+	}
+	return deleted, skippedFinal, nil
 }
 
 // ─── ایمپورت طرف‌حساب‌ها (تفصیلی شناور: مشتری/تامین‌کننده/...) ─────
