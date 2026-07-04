@@ -311,9 +311,12 @@ func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID,
 
 // EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
 // منطق:
+//   خاموشِ سراسری (modules.is_active=false) بالاترین اولویت را دارد: ماژول با
+//   enabled=false و source="global_off" برگردانده می‌شود و حتی override هم نمی‌تواند روشنش کند.
+//   (حذف‌کردن ماژول از پاسخ ممنوع — فرانت‌اند «نبودن در لیست» را روشن تلقی می‌کند.)
 //   پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
-//   سپس override های شرکت اعمال می‌شوند (بالاترین اولویت): می‌توانند روشن یا خاموش کنند.
-//   زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override خاموششان کند.
+//   سپس override های شرکت اعمال می‌شوند: می‌توانند روشن یا خاموش کنند.
+//   زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override یا خاموشِ سراسری.
 func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UUID) ([]*domain.EffectiveModule, error) {
 	modules, err := uc.catalog.ListModules(ctx)
 	if err != nil {
@@ -361,39 +364,36 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 		}
 	}
 
-	// گروه‌بندی زیرمجموعه‌ها per ماژول
+	// گروه‌بندی زیرمجموعه‌ها per ماژول (شامل خاموش‌های سراسری — در پاسخ با enabled=false می‌آیند)
 	featByModule := map[string][]*domain.ModuleFeature{}
 	for _, f := range features {
-		if !f.IsActive {
-			continue // زیرمجموعه‌ی سراسری خاموش
-		}
 		featByModule[f.ModuleCode] = append(featByModule[f.ModuleCode], f)
 	}
 
 	out := make([]*domain.EffectiveModule, 0, len(modules))
 	for _, m := range modules {
-		if !m.IsActive {
-			continue // ماژول سراسری خاموش
-		}
+		moduleGlobalOff := !m.IsActive
+
 		// تصمیم ماژول
 		enabled := planEmpty || planSet[m.Code]
 		source := "plan"
-		if planEmpty {
-			source = "plan" // trial = دسترسی کامل
-		}
 		if ov, ok := moduleOverride[m.Code]; ok {
 			enabled = ov
 			source = "override"
 		} else if !enabled {
 			source = "default_off"
 		}
+		if moduleGlobalOff {
+			enabled = false
+			source = "global_off"
+		}
 
 		em := &domain.EffectiveModule{
 			Code: m.Code, Name: m.Name, Enabled: enabled, Source: source,
 			Features: []domain.EffectiveFeature{},
 		}
-		// زیرمجموعه‌ها فقط وقتی معنا دارند که ماژول روشن باشد
 		for _, f := range featByModule[m.Code] {
+			fGlobalOff := moduleGlobalOff || !f.IsActive
 			// پایه: زیرمجموعه با ماژول روشن است، مگر پلن محدودیت زیرمجموعه داشته باشد.
 			// اگر پلن لیست features دارد (غیرخالی) و این زیرمجموعه در آن نیست → خاموش.
 			fEnabled := enabled
@@ -406,6 +406,10 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 				fSource = "override"
 			} else if !fEnabled {
 				fSource = "default_off"
+			}
+			if fGlobalOff {
+				fEnabled = false
+				fSource = "global_off"
 			}
 			em.Features = append(em.Features, domain.EffectiveFeature{
 				FeatureCode: f.FeatureCode, Name: f.Name, Enabled: fEnabled, Source: fSource,

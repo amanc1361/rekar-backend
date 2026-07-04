@@ -126,7 +126,7 @@ type EffectiveFeature struct {
 	FeatureCode string `json:"feature_code"`
 	Name        string `json:"name"`
 	Enabled     bool   `json:"enabled"`
-	Source      string `json:"source"` // "plan" | "override" | "default_off"
+	Source      string `json:"source"` // "plan" | "override" | "default_off" | "global_off"
 }
 
 // EffectiveModule — وضعیت نهایی یک ماژول و زیرمجموعه‌هایش برای یک شرکت
@@ -134,7 +134,7 @@ type EffectiveModule struct {
 	Code     string             `json:"code"`
 	Name     string             `json:"name"`
 	Enabled  bool               `json:"enabled"`
-	Source   string             `json:"source"` // "plan" | "override" | "default_off"
+	Source   string             `json:"source"` // "plan" | "override" | "default_off" | "global_off"
 	Features []EffectiveFeature `json:"features"`
 }
 

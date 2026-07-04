@@ -15,11 +15,13 @@ type CatalogRepo struct{ db *pgxpool.Pool }
 
 func NewCatalogRepo(db *pgxpool.Pool) *CatalogRepo { return &CatalogRepo{db: db} }
 
-// ListModules — همه‌ی ماژول‌های قابل فروش
+// ListModules — همه‌ی ماژول‌های قابل فروش.
+// ردیف‌های legacy (SALES, CSH) و ماژول‌های داخلی سیستم با is_sellable=FALSE کنار گذاشته می‌شوند
+// تا پنل ادمین و entitlements فقط با کدهای canonical کار کنند.
 func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT code, name, COALESCE(description,''), sort_order, is_active
-		FROM modules ORDER BY sort_order`)
+		FROM modules WHERE is_sellable ORDER BY sort_order`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
