@@ -81,7 +81,7 @@ func normalizeCode(s string) string {
 //   - سطح (Type) = عمق در درخت + 1، با سقف 3 (کل/معین/تفصیلی).
 //     یعنی ریشه‌ها Type 1، فرزندانشان Type 2، و بقیه Type 3.
 //   - فقط برگ‌ها (حساب‌های بدون فرزند) قابل‌ثبت (تفصیلی، Type 3) می‌شوند.
-func resolveHierarchy(inputs []AutoAccountInput) []SepidarAccountRow {
+func resolveHierarchy(inputs []AutoAccountInput, synthesizeGroups bool) []SepidarAccountRow {
 	// پاک‌سازی و یکتاسازی کدها
 	type item struct {
 		code    string
@@ -109,8 +109,7 @@ func resolveHierarchy(inputs []AutoAccountInput) []SepidarAccountRow {
 	})
 
 	// تشخیص والد هر کد: طولانی‌ترین کدِ دیگری که پیشوندِ این کد باشد
-	parentOf := map[string]string{}     // code → parentCode ("" یعنی ریشه)
-	hasChild := map[string]bool{}       // آیا این کد فرزندی دارد؟
+	parentOf := map[string]string{} // code → parentCode ("" یعنی ریشه)
 	for _, it := range items {
 		best := ""
 		for _, other := range items {
@@ -125,8 +124,31 @@ func resolveHierarchy(inputs []AutoAccountInput) []SepidarAccountRow {
 			}
 		}
 		parentOf[it.code] = best
-		if best != "" {
-			hasChild[best] = true
+	}
+
+	// گروه‌سازیِ خودکار: اگر فایل از سطحِ «کل» (کدِ چندرقمی) شروع شده باشد و
+	// گروهِ یک‌رقمیِ استاندارد نداشته باشد، آن گروه را از رقمِ اولِ کد می‌سازیم و
+	// ریشه را زیرش می‌بریم — تا «کل» به‌جای اینکه خودش گروه شود، زیرِ گروهِ درست
+	// بنشیند. فایل‌هایی که از قبل گروهِ یک‌رقمی دارند تأثیری نمی‌گیرند (ریشه‌ی
+	// یک‌رقمی است) و رقم‌های غیراستاندارد دست‌نخورده می‌مانند.
+	if synthesizeGroups {
+		for _, it := range items {
+			if parentOf[it.code] != "" || len(it.code) < 2 {
+				continue // ریشه‌ی چندرقمی نیست
+			}
+			g := it.code[:1]
+			if codeSet[g] {
+				parentOf[it.code] = g
+				continue
+			}
+			name, ok := standardGroupName(g)
+			if !ok {
+				continue // رقمِ اول جزو گروه‌های استاندارد نیست → دست‌نخورده بماند
+			}
+			items = append(items, item{code: g, title: name, balance: 0})
+			codeSet[g] = true
+			parentOf[g] = ""
+			parentOf[it.code] = g
 		}
 	}
 
@@ -150,29 +172,19 @@ func resolveHierarchy(inputs []AutoAccountInput) []SepidarAccountRow {
 		depth(it.code)
 	}
 
-	// تبدیل به SepidarAccountRow
+	// تبدیل به SepidarAccountRow.
+	// Type = عمق واقعی + ۱ (بدون سقف). این مقدار فقط برای مرتب‌سازیِ «والد قبل
+	// از فرزند» به‌کار می‌رود؛ سطحِ واقعی در DB از زنجیره‌ی والد محاسبه می‌شود و
+	// «قابل ثبت بودن» از برگ‌بودن (در ImportAccounts) تعیین می‌گردد. بنابراین
+	// دیگر سقفِ ۳ و فشرده‌سازیِ سطح‌ها لازم نیست — همان چیزی که کل/معین را در هم
+	// می‌ریخت و باعث «قاطی‌شدن» می‌شد.
 	out := make([]SepidarAccountRow, 0, len(items))
 	for _, it := range items {
-		d := depthOf[it.code]
-		// سطح: ریشه=1، سپس +1 برای هر لایه، سقف 3
-		level := d + 1
-		if level > 3 {
-			level = 3
-		}
-		// اگر فرزند ندارد، حتماً تفصیلی (قابل‌ثبت) — حتی اگر عمق کم باشد،
-		// یک برگ باید قابل‌ثبت باشد. اما برای حفظ ساختار کل/معین/تفصیلی،
-		// برگ‌ها را تفصیلی (3) و غیربرگ‌ها را بر اساس عمق علامت می‌زنیم.
-		if !hasChild[it.code] {
-			level = 3
-		} else if level >= 3 {
-			// یک حساب با فرزند نمی‌تواند تفصیلی باشد → معین
-			level = 2
-		}
 		out = append(out, SepidarAccountRow{
 			Code:           it.code,
 			FullCode:       it.code,
 			Title:          it.title,
-			Type:           level,
+			Type:           depthOf[it.code] + 1,
 			ParentFullCode: parentOf[it.code],
 			BalanceType:    it.balance,
 		})
@@ -180,15 +192,45 @@ func resolveHierarchy(inputs []AutoAccountInput) []SepidarAccountRow {
 	return out
 }
 
+// standardGroupName — نامِ استانداردِ گروهِ حساب بر اساس رقمِ اولِ کد،
+// هم‌راستا با سرفصل‌های پیش‌فرض (default_accounts.json). اگر رقم شناخته‌شده
+// نباشد، ok=false برمی‌گردد و گروه‌سازیِ خودکار برای آن انجام نمی‌شود.
+func standardGroupName(digit string) (string, bool) {
+	switch digit {
+	case "1":
+		return "دارایی‌ها", true
+	case "2":
+		return "بدهی‌ها", true
+	case "3":
+		return "حقوق صاحبان سهام", true
+	case "4":
+		return "درآمدها", true
+	case "5":
+		return "هزینه‌ها", true
+	case "6":
+		return "بهای تمام‌شده", true
+	case "7":
+		return "سایر حساب‌ها", true
+	case "8":
+		return "حساب‌های اختتامیه و افتتاحیه", true
+	case "9":
+		return "حساب‌های انتظامی", true
+	}
+	return "", false
+}
+
 // ImportAccountsAuto — ایمپورت سرفصل‌ها با تشخیص خودکار والد و سطح.
 // کاربر فقط کد و عنوان (و در صورت تمایل ماهیت) می‌دهد؛ سلسله‌مراتب از روی
 // کدها ساخته می‌شود و سپس همان منطق امن ImportAccounts اجرا می‌گردد.
+// synthesizeGroups: در صورت true، گروهِ یک‌رقمیِ استاندارد برای ریشه‌های
+// چندرقمی (مثل خروجی سپیدار که از «کل» شروع می‌شود) خودکار ساخته می‌شود.
 func (uc *SepidarImportUseCase) ImportAccountsAuto(
 	ctx context.Context,
 	tenantID uuid.UUID,
 	inputs []AutoAccountInput,
+	synthesizeGroups bool,
 	dryRun bool,
 ) (*SepidarImportResult, error) {
-	rows := resolveHierarchy(inputs)
+	rows := resolveHierarchy(inputs, synthesizeGroups)
 	return uc.ImportAccounts(ctx, tenantID, rows, dryRun)
 }

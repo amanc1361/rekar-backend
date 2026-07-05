@@ -87,9 +87,26 @@ func (uc *SepidarImportUseCase) ImportAccounts(
 		CodeMapping: map[string]string{},
 	}
 
-	// مرتب‌سازی بر اساس Type (سطح) تا والدها قبل از فرزندان ساخته شوند
+	// نرمال‌سازی کدها (ارقام فارسی/عربی → انگلیسی، حذف فاصله) تا تطبیق والد،
+	// یکتایی و تطبیق بعدیِ اسناد درست کار کند — چه مسیر خودکار و چه دستی.
 	sorted := make([]SepidarAccountRow, len(rows))
 	copy(sorted, rows)
+	for i := range sorted {
+		sorted[i].FullCode = normalizeCode(sorted[i].FullCode)
+		sorted[i].ParentFullCode = normalizeCode(sorted[i].ParentFullCode)
+	}
+
+	// مجموعه‌ی کدهایی که والدِ کسی هستند → غیربرگ.
+	// «قابل ثبت بودن» را از برگ‌بودن تعیین می‌کنیم، نه از شماره‌ی سطح؛ این با
+	// استاندارد سازگار است: هر حسابِ انتهایی (بدون فرزند) قابل ثبت سند است.
+	nonLeaf := map[string]bool{}
+	for _, r := range sorted {
+		if r.ParentFullCode != "" {
+			nonLeaf[r.ParentFullCode] = true
+		}
+	}
+
+	// مرتب‌سازی بر اساس Type (عمق) تا والدها قبل از فرزندان ساخته شوند
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].Type < sorted[j].Type
 	})
@@ -141,7 +158,7 @@ func (uc *SepidarImportUseCase) ImportAccounts(
 		// نگاشت نوع و ماهیت حساب
 		accType := inferAccountType(row.FullCode, row.BalanceType)
 		nature := inferNature(row.BalanceType, accType)
-		isPostable := row.Type == 3 // فقط تفصیلی قابل‌ثبت است
+		isPostable := !nonLeaf[row.FullCode] // حسابِ برگ (بدون فرزند) قابل ثبت است
 
 		if dryRun {
 			result.Created++
@@ -193,7 +210,7 @@ func inferAccountType(fullCode string, balanceType int) domain.AccountType {
 		return domain.AccountTypeEquity
 	case '4':
 		return domain.AccountTypeRevenue
-	case '5', '6':
+	case '5', '6', '7':
 		return domain.AccountTypeExpense
 	case '8':
 		return domain.AccountTypeEquity // حساب‌های اختتامیه/افتتاحیه
@@ -399,7 +416,7 @@ func (uc *SepidarImportUseCase) ImportVouchers(
 	// کش نگاشت کد حساب → account_id
 	codeCache := map[string]uuid.UUID{}
 	resolveAccount := func(code string) (uuid.UUID, error) {
-		code = strings.TrimSpace(code)
+		code = normalizeCode(code)
 		if id, ok := codeCache[code]; ok {
 			return id, nil
 		}
@@ -559,7 +576,7 @@ func (uc *SepidarImportUseCase) ImportVouchersBulk(
 	}
 	accByCode := make(map[string]*domain.LedgerAccount, len(allAccounts))
 	for _, a := range allAccounts {
-		accByCode[strings.TrimSpace(a.Code)] = a
+		accByCode[normalizeCode(a.Code)] = a
 	}
 
 	// آیا برای وضعیت مقصد باید توازن اجباری باشد؟ (temp/final نیاز به توازن دارند)
@@ -593,7 +610,7 @@ func (uc *SepidarImportUseCase) ImportVouchersBulk(
 		totalDebit := decimal.Zero
 		totalCredit := decimal.Zero
 		for _, vr := range voucherRows {
-			code := strings.TrimSpace(vr.AccountCode)
+			code := normalizeCode(vr.AccountCode)
 			acc, ok := accByCode[code]
 			if !ok {
 				lineErr = fmt.Sprintf("حساب با کد %s یافت نشد", code)

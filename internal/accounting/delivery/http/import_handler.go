@@ -175,10 +175,13 @@ func (h *ImportHandler) ImportAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// حالت هوشمند: اگر کاربر ستون «کد والد» و «سطح» را نگاشت نکرده باشد،
-	// والد و سطح به‌صورت خودکار از روی خود کدها تشخیص داده می‌شوند.
+	// حالت هوشمند: اگر کاربر ستون «کد والد» را نگاشت نکرده باشد، والد از روی
+	// ساختارِ خودِ کدها تشخیص داده می‌شود (ستونِ «سطح»، در صورت وجود، برای
+	// سلسله‌مراتب نادیده گرفته می‌شود چون کدها منبعِ حقیقت‌اند).
+	// پیش‌تر اگر فقط ستون «سطح» نگاشت می‌شد ولی «کد والد» نه، مسیر دستی همه‌ی
+	// حساب‌ها را در ریشه می‌ساخت و درخت تخت/قاطی می‌شد.
 	var result *usecase.SepidarImportResult
-	if mapping.ParentFullCode == nil && mapping.Type == nil {
+	if mapping.ParentFullCode == nil {
 		inputs := make([]usecase.AutoAccountInput, 0, len(rows))
 		for _, row := range rows {
 			inputs = append(inputs, usecase.AutoAccountInput{
@@ -187,7 +190,10 @@ func (h *ImportHandler) ImportAccounts(w http.ResponseWriter, r *http.Request) {
 				BalanceType: row.BalanceType,
 			})
 		}
-		result, err = h.importUC.ImportAccountsAuto(r.Context(), tenantID, inputs, dryRun)
+		// گروه‌سازیِ خودکار پیش‌فرض روشن است (مناسبِ خروجیِ سپیدار که از «کل»
+		// شروع می‌شود)؛ با synthesize_groups=false قابل خاموش‌کردن است.
+		synthGroups := r.FormValue("synthesize_groups") != "false"
+		result, err = h.importUC.ImportAccountsAuto(r.Context(), tenantID, inputs, synthGroups, dryRun)
 	} else {
 		result, err = h.importUC.ImportAccounts(r.Context(), tenantID, rows, dryRun)
 	}
