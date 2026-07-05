@@ -208,16 +208,17 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 // ── Fiscal Year ──────────────────────────────────────────────────
 
 type FiscalYearResponse struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	StartDate string    `json:"start_date"`
-	EndDate   string    `json:"end_date"`
-	Status    string    `json:"status"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	StartDate   string    `json:"start_date"`
+	EndDate     string    `json:"end_date"`
+	Status      string    `json:"status"`
 }
 
 func ToFiscalYearResponse(fy *domain.FiscalYear) *FiscalYearResponse {
 	return &FiscalYearResponse{
-		ID: fy.ID, Name: fy.Name,
+		ID: fy.ID, Name: fy.Name, Description: fy.Description,
 		StartDate: fy.StartDate.Format("2006-01-02"),
 		EndDate:   fy.EndDate.Format("2006-01-02"),
 		Status:    string(fy.Status),
@@ -598,13 +599,13 @@ type PnLResponse struct {
 
 func ToPnLResponse(r *domain.PnLReport) *PnLResponse {
 	resp := &PnLResponse{
-		FromDate:     r.FromDate.Format("2006-01-02"),
-		ToDate:       r.ToDate.Format("2006-01-02"),
-		Revenues:     convertPnLItems(r.Revenues),
-		Expenses:     convertPnLItems(r.Expenses),
-		TotalRevenue: r.TotalRevenue.String(),
-		TotalExpense: r.TotalExpense.String(),
-		NetIncome:    r.NetIncome.String(),
+		FromDate:      r.FromDate.Format("2006-01-02"),
+		ToDate:        r.ToDate.Format("2006-01-02"),
+		Revenues:      convertPnLItems(r.Revenues),
+		Expenses:      convertPnLItems(r.Expenses),
+		TotalRevenue:  r.TotalRevenue.String(),
+		TotalExpense:  r.TotalExpense.String(),
+		NetIncome:     r.NetIncome.String(),
 		IsComparative: r.IsComparative,
 	}
 	if r.IsComparative {

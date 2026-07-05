@@ -238,7 +238,7 @@ type FiscalYearRepository interface {
 	GetActive(ctx context.Context, tenantID uuid.UUID) (*FiscalYear, error) // اولین open
 	List(ctx context.Context, tenantID uuid.UUID) ([]*FiscalYear, error)
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status FiscalYearStatus, by uuid.UUID) error
-	Update(ctx context.Context, tenantID, id uuid.UUID, name string, startDate, endDate time.Time) (*FiscalYear, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, name string, startDate, endDate time.Time, description *string) (*FiscalYear, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	HasEntries(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 
