@@ -85,6 +85,80 @@ func (h *Handler) ListRecurrings(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
+// GetRecurring GET /accounting/recurring/:id
+func (h *Handler) GetRecurring(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	rec, err := h.recurringCRUD.Get(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToRecurringResponse(rec))
+}
+
+// UpdateRecurring PUT /accounting/recurring/:id
+func (h *Handler) UpdateRecurring(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+
+	var req dto.CreateRecurringRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	templateID, err := uuid.Parse(req.TemplateID)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_TEMPLATE_ID", "شناسه‌ی قالب نامعتبر است", 400))
+		return
+	}
+	startDate, err := time.Parse("2006-01-02", req.StartDate)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
+		return
+	}
+
+	in := &domain.CreateRecurringInput{
+		TenantID:       tenantID,
+		TemplateID:     templateID,
+		Name:           req.Name,
+		Frequency:      domain.RecurringFrequency(req.Frequency),
+		DayOfMonth:     req.DayOfMonth,
+		DayOfWeek:      req.DayOfWeek,
+		StartDate:      startDate,
+		VariableValues: req.VariableValues,
+	}
+	if req.EndDate != "" {
+		if endDate, err := time.Parse("2006-01-02", req.EndDate); err == nil {
+			in.EndDate = &endDate
+		}
+	}
+	if in.VariableValues == nil {
+		in.VariableValues = map[string]string{}
+	}
+
+	updated, err := h.recurringCRUD.Update(r.Context(), tenantID, id, in, userID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToRecurringResponse(updated))
+}
+
 // DeleteRecurring DELETE /accounting/recurring/:id
 func (h *Handler) DeleteRecurring(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())

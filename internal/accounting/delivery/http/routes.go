@@ -95,8 +95,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Recurring ──────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/recurring", h.ListRecurrings)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/recurring", h.CreateRecurring)
-		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/recurring/{id}", h.DeleteRecurring)
+		// IMPORTANT: /run-due باید قبل از /{id} باشد تا chi آن را به‌عنوان id تفسیر نکند
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/recurring/run-due", h.RunDueRecurrings)
+		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/recurring/{id}", h.GetRecurring)
+		r.With(middleware.RequirePermission("acc:journal:update")).Put("/accounting/recurring/{id}", h.UpdateRecurring)
+		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/recurring/{id}", h.DeleteRecurring)
 
 		// ── Aggregation ────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/aggregations", h.AggregateEntries)
