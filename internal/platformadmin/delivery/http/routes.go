@@ -7,6 +7,8 @@ import (
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	// عمومی — فرم تماس با ما (بدون auth)
 	r.Post("/public/contact", h.SubmitContact)
+	// عمومی — کاتالوگ ماژول‌ها/پلن‌ها و قیمت‌ها برای صفحه‌ی لندینگ (بدون auth)
+	r.Get("/public/catalog", h.PublicCatalog)
 
 	// ورود ادمین (بدون auth)
 	r.Post("/platform-admin/login", h.Login)
@@ -30,6 +32,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// کنترل سراسری: فعال/غیرفعال‌کردن ماژول و زیرمجموعه برای همه‌ی شرکت‌ها
 		r.Put("/platform-admin/modules/{code}/active", h.SetModuleActive)
 		r.Put("/platform-admin/features/{id}/active", h.SetFeatureActive)
+		// قیمت‌گذاری ماژول و زیرماژول (مدل سپیدار)
+		r.Put("/platform-admin/modules/{code}/price", h.SetModulePrice)
+		r.Put("/platform-admin/features/{id}/price", h.SetFeaturePrice)
 		r.Get("/platform-admin/plans", h.ListPlans)
 		r.Get("/platform-admin/plans/{id}", h.GetPlan)
 		r.Post("/platform-admin/plans", h.CreatePlan)

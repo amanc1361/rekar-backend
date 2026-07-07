@@ -37,6 +37,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) htt
 
 			// اعضا
 			r.Post("/members/invite", h.InviteUser)
+			r.Post("/members", h.CreateMember) // ساخت مستقیم کاربر با رمز عبور (مالک)
+			r.Get("/members/seats", h.Seats)   // سقف/مصرف کاربران اشتراک
 			r.Get("/members", h.ListMembers)
 			r.Delete("/members/{memberID}", h.RemoveMember)
 

@@ -65,8 +65,8 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
-	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbank "github.com/saas-accounting/backend/internal/accounting/usecase/bank"
@@ -88,9 +88,9 @@ import (
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 	searchpkg "github.com/saas-accounting/backend/internal/search"
 
+	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
-	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	salescustomers "github.com/saas-accounting/backend/internal/sales/usecase/customers"
 	salesdocuments "github.com/saas-accounting/backend/internal/sales/usecase/documents"
 	salespayments "github.com/saas-accounting/backend/internal/sales/usecase/payments"
@@ -112,13 +112,13 @@ import (
 	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
+	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
+	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
+	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	backupdelivery "github.com/saas-accounting/backend/internal/backup/delivery/http"
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
-	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
-	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
-	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
 	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
 	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
@@ -156,9 +156,9 @@ import (
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
-	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
-	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
+	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
+	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
 	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
@@ -186,24 +186,24 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler          *authhttp.Handler
-	AccountingHandler    *accountinghttp.Handler
+	AuthHandler             *authhttp.Handler
+	AccountingHandler       *accountinghttp.Handler
 	AccountingImportHandler *accountinghttp.ImportHandler
-	InventoryHandler     *inventoryhttp.Handler
-	InventoryImportHandler *inventoryhttp.ImportHandler
-	SearchHandler          *searchpkg.Handler
-	SalesHandler         *saleshttp.Handler
-	PurchasesHandler     *purchaseshttp.Handler
-	TreasuryHandler      *treasurydelivery.Handler
-	MoadianHandler       *moadiandelivery.Handler
-	SubscriptionHandler  *subdelivery.Handler
-	BackupHandler        *backupdelivery.Handler
-	PlatformAdminHandler *platformadminhttp.Handler
-	ManufacturingHandler *mfghttp.Handler
-	PayrollHandler       *payhttp.Handler
-	FixedAssetsHandler   *fahttp.Handler
-	TenantHandler        *tenanthttp.Handler
-	RBACHandler          *rbachttp.Handler
+	InventoryHandler        *inventoryhttp.Handler
+	InventoryImportHandler  *inventoryhttp.ImportHandler
+	SearchHandler           *searchpkg.Handler
+	SalesHandler            *saleshttp.Handler
+	PurchasesHandler        *purchaseshttp.Handler
+	TreasuryHandler         *treasurydelivery.Handler
+	MoadianHandler          *moadiandelivery.Handler
+	SubscriptionHandler     *subdelivery.Handler
+	BackupHandler           *backupdelivery.Handler
+	PlatformAdminHandler    *platformadminhttp.Handler
+	ManufacturingHandler    *mfghttp.Handler
+	PayrollHandler          *payhttp.Handler
+	FixedAssetsHandler      *fahttp.Handler
+	TenantHandler           *tenanthttp.Handler
+	RBACHandler             *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -294,6 +294,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		rbacusecase.NewSetMemberPermissions(memberPermRepo),
 		rbacusecase.NewGetEffectivePermissions(memberPermRepo),
 		rbacusecase.NewGetPermissionMatrix(memberPermRepo),
+		memberRoleRepo, // بررسی تعلق عضو به شرکت (scope guard)
 	)
 
 	// ── Tenant repos (handler ساخته می‌شود بعد از accounting init) ──
@@ -382,6 +383,9 @@ func Build(cfg *config.Config) (*Container, error) {
 		memberRepo, userLookup, invitationRepo, roleInitializer,
 		inviteSender, tenantInfo, frontendURL,
 	)
+	createMemberUC := tenantusecase.NewCreateMemberUseCase(
+		memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer,
+	)
 
 	c.TenantHandler = tenanthttp.NewHandler(
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
@@ -394,9 +398,11 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewCloseFiscalYearUseCase(fiscalYearRepo, memberRepo),
 		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
 		smartInviteUC,
+		createMemberUC,
 		tenantusecase.NewListMembersUseCase(memberRepo),
 		tenantusecase.NewRemoveMemberUseCase(memberRepo),
 		invitationRepo,
+		memberRepo,
 	)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
@@ -1108,6 +1114,23 @@ func (u *userLookupAdapter) GetByPhone(ctx context.Context, phone string) (uuid.
 
 func (u *userLookupAdapter) GetByEmail(ctx context.Context, email string) (uuid.UUID, error) {
 	user, err := u.users.GetByEmail(ctx, email)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return user.ID, nil
+}
+
+// userCreatorAdapter — implementer of tenantusecase.UserCreator
+// ساخت کاربر تاییدشده با رمز عبور (برای ساخت مستقیم کاربر توسط مالک شرکت)
+type userCreatorAdapter struct{ users authdomain.UserRepository }
+
+func (u *userCreatorAdapter) CreateVerifiedUser(ctx context.Context, phone, email, fullName, passwordHash string) (uuid.UUID, error) {
+	user, err := u.users.CreateVerified(ctx, &authdomain.CreateUserInput{
+		Phone:        phone,
+		Email:        email,
+		PasswordHash: passwordHash,
+		FullName:     fullName,
+	})
 	if err != nil {
 		return uuid.Nil, err
 	}

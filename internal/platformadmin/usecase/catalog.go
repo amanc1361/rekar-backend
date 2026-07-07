@@ -28,6 +28,66 @@ func (uc *CatalogUseCase) ListModules(ctx context.Context) ([]*domain.Module, er
 	return uc.catalog.ListModules(ctx)
 }
 
+// ── Public catalog (landing page) ────────────────────────────────
+
+// PublicModule — ماژول به‌همراه زیرماژول‌هایش برای نمایش عمومی در لندینگ
+type PublicModule struct {
+	*domain.Module
+	Features []*domain.ModuleFeature `json:"features"`
+}
+
+// PublicCatalogResult — کاتالوگ عمومی: ماژول‌های قابل‌فروشِ فعال + پلن‌های فعال
+type PublicCatalogResult struct {
+	Modules []*PublicModule    `json:"modules"`
+	Plans   []*domain.PlanItem `json:"plans"`
+}
+
+// PublicCatalog — داده‌ی موردنیاز صفحه‌ی لندینگ (بدون auth):
+// فقط ماژول‌های قابل‌فروشِ فعال به‌همراه زیرماژول‌های فعال، و پلن‌های فعال.
+func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResult, error) {
+	modules, err := uc.catalog.ListModules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	features, err := uc.catalog.ListFeatures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := uc.ListPlans(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	featByModule := map[string][]*domain.ModuleFeature{}
+	for _, f := range features {
+		if !f.IsActive {
+			continue
+		}
+		featByModule[f.ModuleCode] = append(featByModule[f.ModuleCode], f)
+	}
+
+	outModules := make([]*PublicModule, 0, len(modules))
+	for _, m := range modules {
+		if !m.IsActive { // ماژول خاموشِ سراسری در لندینگ نمایش داده نمی‌شود
+			continue
+		}
+		feats := featByModule[m.Code]
+		if feats == nil {
+			feats = []*domain.ModuleFeature{}
+		}
+		outModules = append(outModules, &PublicModule{Module: m, Features: feats})
+	}
+
+	activePlans := make([]*domain.PlanItem, 0, len(plans))
+	for _, p := range plans {
+		if p.IsActive {
+			activePlans = append(activePlans, p)
+		}
+	}
+
+	return &PublicCatalogResult{Modules: outModules, Plans: activePlans}, nil
+}
+
 // ── Users ────────────────────────────────────────────────────────
 
 func (uc *CatalogUseCase) SetUserActive(ctx context.Context, userID uuid.UUID, active bool) error {
@@ -42,6 +102,28 @@ func (uc *CatalogUseCase) SetModuleActive(ctx context.Context, moduleCode string
 // SetFeatureActive — فعال/غیرفعال‌کردن سراسری یک زیرمجموعه برای همه‌ی شرکت‌ها
 func (uc *CatalogUseCase) SetFeatureActive(ctx context.Context, featureID uuid.UUID, active bool) error {
 	return uc.catalog.SetFeatureActive(ctx, featureID, active)
+}
+
+// SetModulePrice — تعیین قیمت و تخفیف یک ماژول (مدل سپیدار)
+func (uc *CatalogUseCase) SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error {
+	if priceIRR < 0 {
+		return apperror.New("INVALID_PRICE", "قیمت نمی‌تواند منفی باشد", 400)
+	}
+	if discountPercent < 0 || discountPercent > 100 {
+		return apperror.New("INVALID_DISCOUNT", "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد", 400)
+	}
+	return uc.catalog.SetModulePrice(ctx, strings.TrimSpace(moduleCode), priceIRR, discountPercent)
+}
+
+// SetFeaturePrice — تعیین قیمت و تخفیف یک زیرماژول
+func (uc *CatalogUseCase) SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error {
+	if priceIRR < 0 {
+		return apperror.New("INVALID_PRICE", "قیمت نمی‌تواند منفی باشد", 400)
+	}
+	if discountPercent < 0 || discountPercent > 100 {
+		return apperror.New("INVALID_DISCOUNT", "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد", 400)
+	}
+	return uc.catalog.SetFeaturePrice(ctx, featureID, priceIRR, discountPercent)
 }
 
 // ── Plans ────────────────────────────────────────────────────────
@@ -311,12 +393,13 @@ func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID,
 
 // EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
 // منطق:
-//   خاموشِ سراسری (modules.is_active=false) بالاترین اولویت را دارد: ماژول با
-//   enabled=false و source="global_off" برگردانده می‌شود و حتی override هم نمی‌تواند روشنش کند.
-//   (حذف‌کردن ماژول از پاسخ ممنوع — فرانت‌اند «نبودن در لیست» را روشن تلقی می‌کند.)
-//   پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
-//   سپس override های شرکت اعمال می‌شوند: می‌توانند روشن یا خاموش کنند.
-//   زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override یا خاموشِ سراسری.
+//
+//	خاموشِ سراسری (modules.is_active=false) بالاترین اولویت را دارد: ماژول با
+//	enabled=false و source="global_off" برگردانده می‌شود و حتی override هم نمی‌تواند روشنش کند.
+//	(حذف‌کردن ماژول از پاسخ ممنوع — فرانت‌اند «نبودن در لیست» را روشن تلقی می‌کند.)
+//	پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
+//	سپس override های شرکت اعمال می‌شوند: می‌توانند روشن یا خاموش کنند.
+//	زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override یا خاموشِ سراسری.
 func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UUID) ([]*domain.EffectiveModule, error) {
 	modules, err := uc.catalog.ListModules(ctx)
 	if err != nil {

@@ -159,12 +159,17 @@ func ToMemberWithUserResponse(m *domain.TenantMemberWithUser) *MemberWithUserRes
 
 // InvitationResponse
 type InvitationResponse struct {
-	ID         uuid.UUID  `json:"id"`
-	TenantID   uuid.UUID  `json:"tenant_id"`
-	Phone      string     `json:"phone,omitempty"`
-	Email      string     `json:"email,omitempty"`
-	FullName   string     `json:"full_name,omitempty"`
-	Channel    string     `json:"channel"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+	Phone    string    `json:"phone,omitempty"`
+	Email    string    `json:"email,omitempty"`
+	FullName string    `json:"full_name,omitempty"`
+	Channel  string    `json:"channel"`
+	// Token و AcceptPath برای این‌که مالک بتواند لینک دعوت را کپی و دستی ارسال کند
+	// (کار می‌کند حتی وقتی SMS/ایمیل واقعی پیکربندی نشده). فرانت‌اند origin خود را
+	// جلوی AcceptPath می‌گذارد تا لینک کامل بسازد.
+	Token      string     `json:"token,omitempty"`
+	AcceptPath string     `json:"accept_path,omitempty"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
@@ -175,7 +180,7 @@ func ToInvitationResponse(i *domain.TenantInvitation) *InvitationResponse {
 	if i == nil {
 		return nil
 	}
-	return &InvitationResponse{
+	resp := &InvitationResponse{
 		ID:         i.ID,
 		TenantID:   i.TenantID,
 		Phone:      i.Phone,
@@ -187,6 +192,12 @@ func ToInvitationResponse(i *domain.TenantInvitation) *InvitationResponse {
 		RevokedAt:  i.RevokedAt,
 		CreatedAt:  i.CreatedAt,
 	}
+	// فقط برای دعوت‌های در انتظار (نه پذیرفته/لغوشده) token را افشا می‌کنیم
+	if i.Token != "" && i.AcceptedAt == nil && i.RevokedAt == nil {
+		resp.Token = i.Token
+		resp.AcceptPath = "/accept-invitation/" + i.Token
+	}
+	return resp
 }
 
 // SmartInviteResponse نتیجه دعوت هوشمند

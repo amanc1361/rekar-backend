@@ -93,22 +93,39 @@ type SubscriptionListItem struct {
 
 // Module — ماژول قابل فروش (از جدول modules)
 type Module struct {
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	SortOrder   int    `json:"sort_order"`
-	IsActive    bool   `json:"is_active"`
+	Code            string  `json:"code"`
+	Name            string  `json:"name"`
+	Description     string  `json:"description"`
+	SortOrder       int     `json:"sort_order"`
+	IsActive        bool    `json:"is_active"`
+	PriceIRR        int64   `json:"price_irr"`        // قیمت پایهٔ ماژول (ریال)
+	DiscountPercent float64 `json:"discount_percent"` // درصد تخفیف
+	FinalPrice      int64   `json:"final_price"`      // قیمت پس از تخفیف (محاسبه‌شده)
 }
 
 // ModuleFeature — زیرمجموعه‌ی یک ماژول (کاتالوگ سراسری)
 type ModuleFeature struct {
-	ID          uuid.UUID `json:"id"`
-	ModuleCode  string    `json:"module_code"`
-	FeatureCode string    `json:"feature_code"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	SortOrder   int       `json:"sort_order"`
-	IsActive    bool      `json:"is_active"`
+	ID              uuid.UUID `json:"id"`
+	ModuleCode      string    `json:"module_code"`
+	FeatureCode     string    `json:"feature_code"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description"`
+	SortOrder       int       `json:"sort_order"`
+	IsActive        bool      `json:"is_active"`
+	PriceIRR        int64     `json:"price_irr"`        // قیمت افزودنی زیرماژول (ریال)
+	DiscountPercent float64   `json:"discount_percent"` // درصد تخفیف
+	FinalPrice      int64     `json:"final_price"`      // قیمت پس از تخفیف (محاسبه‌شده)
+}
+
+// FinalPriceAfterDiscount — قیمت پس از اعمال درصد تخفیف
+func FinalPriceAfterDiscount(price int64, discount float64) int64 {
+	if discount <= 0 {
+		return price
+	}
+	if discount >= 100 {
+		return 0
+	}
+	return int64(float64(price) * (1 - discount/100))
 }
 
 // TenantModuleOverride — بازنویسی نمایش یک ماژول/زیرمجموعه برای یک شرکت خاص
@@ -149,7 +166,7 @@ type PlanItem struct {
 	DiscountPercent float64        `json:"discount_percent"`
 	FinalPrice      int64          `json:"final_price"` // قیمت پس از تخفیف (محاسبه‌شده)
 	IsActive        bool           `json:"is_active"`
-	Modules         []string       `json:"modules"` // کدهای ماژول
+	Modules         []string       `json:"modules"`  // کدهای ماژول
 	Features        []string       `json:"features"` // کدهای زیرمجموعه‌ی شامل پلن (خالی = همه‌ی زیرمجموعه‌های ماژول‌های پلن)
 	MaxUsers        int            `json:"max_users"`
 	Limits          map[string]any `json:"limits"` // سایر محدودیت‌ها
@@ -159,17 +176,17 @@ type PlanItem struct {
 
 // TenantListItem — یک شرکت در فهرست مدیریت شرکت‌ها
 type TenantListItem struct {
-	ID           uuid.UUID  `json:"id"`
-	Name         string     `json:"name"`
-	Subdomain    string     `json:"subdomain"`
-	OwnerName    string     `json:"owner_name"`
-	OwnerPhone   string     `json:"owner_phone"`
-	IsActive     bool       `json:"is_active"`
-	UserCount    int64      `json:"user_count"`
-	PlanName     string     `json:"plan_name"`
-	SubStatus    string     `json:"sub_status"`
-	ExpiresAt    *time.Time `json:"expires_at"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Subdomain  string     `json:"subdomain"`
+	OwnerName  string     `json:"owner_name"`
+	OwnerPhone string     `json:"owner_phone"`
+	IsActive   bool       `json:"is_active"`
+	UserCount  int64      `json:"user_count"`
+	PlanName   string     `json:"plan_name"`
+	SubStatus  string     `json:"sub_status"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // TenantDetail — جزئیات کامل یک شرکت
@@ -190,7 +207,7 @@ type TenantDetail struct {
 	ExpiresAt  *time.Time `json:"expires_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	// آمار استفاده
-	InvoiceCount int64 `json:"invoice_count"`
-	ProductCount int64 `json:"product_count"`
+	InvoiceCount  int64 `json:"invoice_count"`
+	ProductCount  int64 `json:"product_count"`
 	CustomerCount int64 `json:"customer_count"`
 }

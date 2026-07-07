@@ -59,6 +59,7 @@ var (
 	ErrNotTenantOwner    = New("NOT_OWNER", "فقط مالک می‌تواند این کار را انجام دهد", http.StatusForbidden)
 	ErrMemberInactive    = New("MEMBER_INACTIVE", "عضویت شما غیرفعال است", http.StatusForbidden)
 	ErrUserAlreadyMember = New("ALREADY_MEMBER", "این کاربر از قبل عضو است", http.StatusConflict)
+	ErrSeatLimitReached  = New("SEAT_LIMIT_REACHED", "به سقف تعداد کاربران مجاز اشتراک رسیده‌اید. برای افزودن کاربر بیشتر، اشتراک را ارتقا دهید.", http.StatusConflict)
 )
 
 // ── Fiscal year errors ────────────────────────────────────────────

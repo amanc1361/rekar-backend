@@ -40,6 +40,9 @@ type CatalogRepository interface {
 	// فعال/غیرفعال‌کردن سراسری ماژول و زیرمجموعه (برای همه‌ی شرکت‌ها)
 	SetModuleActive(ctx context.Context, moduleCode string, active bool) error
 	SetFeatureActive(ctx context.Context, featureID uuid.UUID, active bool) error
+	// قیمت‌گذاری ماژول و زیرماژول (مدل سپیدار)
+	SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error
+	SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error
 	// زیرمجموعه‌ها و override
 	ListFeatures(ctx context.Context) ([]*ModuleFeature, error)
 	ListTenantOverrides(ctx context.Context, tenantID uuid.UUID) ([]*TenantModuleOverride, error)

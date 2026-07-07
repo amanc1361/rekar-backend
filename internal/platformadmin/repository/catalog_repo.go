@@ -20,7 +20,8 @@ func NewCatalogRepo(db *pgxpool.Pool) *CatalogRepo { return &CatalogRepo{db: db}
 // تا پنل ادمین و entitlements فقط با کدهای canonical کار کنند.
 func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT code, name, COALESCE(description,''), sort_order, is_active
+		SELECT code, name, COALESCE(description,''), sort_order, is_active,
+		       COALESCE(price_irr,0), COALESCE(discount_percent,0)
 		FROM modules WHERE is_sellable ORDER BY sort_order`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -29,12 +30,42 @@ func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error)
 	out := make([]*domain.Module, 0)
 	for rows.Next() {
 		m := &domain.Module{}
-		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive); err != nil {
+		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive,
+			&m.PriceIRR, &m.DiscountPercent); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
+		m.FinalPrice = domain.FinalPriceAfterDiscount(m.PriceIRR, m.DiscountPercent)
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// SetModulePrice — تعیین قیمت و تخفیف سراسری یک ماژول
+func (r *CatalogRepo) SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error {
+	ct, err := r.db.Exec(ctx,
+		`UPDATE modules SET price_irr = $2, discount_percent = $3 WHERE code = $1`,
+		moduleCode, priceIRR, discountPercent)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if ct.RowsAffected() == 0 {
+		return apperror.New("MODULE_NOT_FOUND", "ماژول یافت نشد", 404)
+	}
+	return nil
+}
+
+// SetFeaturePrice — تعیین قیمت و تخفیف سراسری یک زیرماژول
+func (r *CatalogRepo) SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error {
+	ct, err := r.db.Exec(ctx,
+		`UPDATE module_features SET price_irr = $2, discount_percent = $3, updated_at = NOW() WHERE id = $1`,
+		featureID, priceIRR, discountPercent)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if ct.RowsAffected() == 0 {
+		return apperror.New("FEATURE_NOT_FOUND", "زیرماژول یافت نشد", 404)
+	}
+	return nil
 }
 
 // SetUserActive — فعال/غیرفعال کردن یک کاربر
@@ -95,7 +126,8 @@ func (r *CatalogRepo) PlanHasSubscribers(ctx context.Context, planID uuid.UUID) 
 // ListFeatures — همه‌ی زیرمجموعه‌های ماژول‌ها
 func (r *CatalogRepo) ListFeatures(ctx context.Context) ([]*domain.ModuleFeature, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, module_code, feature_code, name, COALESCE(description,''), sort_order, is_active
+		SELECT id, module_code, feature_code, name, COALESCE(description,''), sort_order, is_active,
+		       COALESCE(price_irr,0), COALESCE(discount_percent,0)
 		FROM module_features ORDER BY module_code, sort_order`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -104,9 +136,11 @@ func (r *CatalogRepo) ListFeatures(ctx context.Context) ([]*domain.ModuleFeature
 	out := make([]*domain.ModuleFeature, 0)
 	for rows.Next() {
 		f := &domain.ModuleFeature{}
-		if err := rows.Scan(&f.ID, &f.ModuleCode, &f.FeatureCode, &f.Name, &f.Description, &f.SortOrder, &f.IsActive); err != nil {
+		if err := rows.Scan(&f.ID, &f.ModuleCode, &f.FeatureCode, &f.Name, &f.Description, &f.SortOrder, &f.IsActive,
+			&f.PriceIRR, &f.DiscountPercent); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
+		f.FinalPrice = domain.FinalPriceAfterDiscount(f.PriceIRR, f.DiscountPercent)
 		out = append(out, f)
 	}
 	return out, nil

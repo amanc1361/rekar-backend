@@ -254,6 +254,17 @@ func (h *Handler) ListModules(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, mods)
 }
 
+// PublicCatalog GET /public/catalog — بدون auth، برای صفحه‌ی لندینگ.
+// ماژول‌های قابل‌فروشِ فعال (با قیمت و زیرماژول‌ها) و پلن‌های فعال را برمی‌گرداند.
+func (h *Handler) PublicCatalog(w http.ResponseWriter, r *http.Request) {
+	cat, err := h.catalog.PublicCatalog(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, cat)
+}
+
 // ── Plans ────────────────────────────────────────────────────────
 
 // ListPlans GET /platform-admin/plans
@@ -606,4 +617,49 @@ func (h *Handler) SetFeatureActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]bool{"ok": true, "is_active": req.IsActive})
+}
+
+type setPriceReq struct {
+	PriceIRR        int64   `json:"price_irr"`
+	DiscountPercent float64 `json:"discount_percent"`
+}
+
+// SetModulePrice — PUT /platform-admin/modules/{code}/price
+// قیمت پایه و تخفیف یک ماژول را تعیین می‌کند (مدل سپیدار).
+func (h *Handler) SetModulePrice(w http.ResponseWriter, r *http.Request) {
+	code := chi.URLParam(r, "code")
+	if code == "" {
+		response.Error(w, apperror.New("INVALID_CODE", "کد ماژول نامعتبر", 400))
+		return
+	}
+	var req setPriceReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.SetModulePrice(r.Context(), code, req.PriceIRR, req.DiscountPercent); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"ok": true, "price_irr": req.PriceIRR, "discount_percent": req.DiscountPercent})
+}
+
+// SetFeaturePrice — PUT /platform-admin/features/{id}/price
+// قیمت افزودنی و تخفیف یک زیرماژول را تعیین می‌کند.
+func (h *Handler) SetFeaturePrice(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه زیرماژول نامعتبر", 400))
+		return
+	}
+	var req setPriceReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
+		return
+	}
+	if err := h.catalog.SetFeaturePrice(r.Context(), id, req.PriceIRR, req.DiscountPercent); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"ok": true, "price_irr": req.PriceIRR, "discount_percent": req.DiscountPercent})
 }

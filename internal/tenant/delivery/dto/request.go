@@ -45,3 +45,11 @@ type InviteUserRequest struct {
 	// اگر خالی باشد، خودکار حدس زده می‌شود (sms اگر phone موجود، email اگر email موجود)
 	Channel string `json:"channel,omitempty" validate:"omitempty,oneof=sms email"`
 }
+
+// CreateMemberRequest — ساخت مستقیم کاربر با رمز عبور توسط مالک شرکت
+type CreateMemberRequest struct {
+	Phone    string `json:"phone,omitempty"     validate:"omitempty,iran_mobile"`
+	Email    string `json:"email,omitempty"     validate:"omitempty,email"`
+	FullName string `json:"full_name"           validate:"required,max=150"`
+	Password string `json:"password"            validate:"required,min=8,max=128"`
+}

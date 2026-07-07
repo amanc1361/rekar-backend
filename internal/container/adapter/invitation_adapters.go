@@ -148,3 +148,9 @@ func (a *TenantAdderAdapter) AssignDefaultRole(
 	}
 	return a.roles.AssignDefaultRole(ctx, tenantID, memberID)
 }
+
+func (a *TenantAdderAdapter) SeatUsage(
+	ctx context.Context, tenantID uuid.UUID,
+) (int, int, error) {
+	return a.members.SeatUsage(ctx, tenantID)
+}

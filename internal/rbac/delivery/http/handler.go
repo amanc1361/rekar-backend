@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/rbac/delivery/dto"
+	rbacdomain "github.com/saas-accounting/backend/internal/rbac/domain"
 	"github.com/saas-accounting/backend/internal/rbac/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
@@ -27,6 +28,7 @@ type Handler struct {
 	setMemberPerms    *usecase.SetMemberPermissionsUseCase
 	getEffectivePerms *usecase.GetEffectivePermissionsUseCase
 	getPermMatrix     *usecase.GetPermissionMatrixUseCase
+	memberScope       rbacdomain.MemberRoleRepository // برای بررسی تعلق عضو به شرکت
 }
 
 func NewHandler(
@@ -42,13 +44,29 @@ func NewHandler(
 	setMemberPerms *usecase.SetMemberPermissionsUseCase,
 	getEffectivePerms *usecase.GetEffectivePermissionsUseCase,
 	getPermMatrix *usecase.GetPermissionMatrixUseCase,
+	memberScope rbacdomain.MemberRoleRepository,
 ) *Handler {
 	return &Handler{
 		listRoles: listRoles, createRole: createRole, deleteRole: deleteRole, updateRole: updateRole,
 		getRole: getRole, assignPerms: assignPerms, assignRoles: assignRoles,
 		getMemberRoles: getMemberRoles, listPermissions: listPermissions,
 		setMemberPerms: setMemberPerms, getEffectivePerms: getEffectivePerms, getPermMatrix: getPermMatrix,
+		memberScope: memberScope,
 	}
+}
+
+// requireMemberInTenant — بررسی می‌کند memberID متعلق به شرکت جاری باشد.
+// جلوی دستکاری بین‌شرکتی نقش/دسترسی را می‌گیرد. memberID را از URL و tenantID را از context می‌خواند.
+func (h *Handler) requireMemberInTenant(r *http.Request, memberID uuid.UUID) error {
+	tenantID := contextkey.TenantID(r.Context())
+	ok, err := h.memberScope.MemberInTenant(r.Context(), memberID, tenantID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperror.New("MEMBER_NOT_IN_TENANT", "این عضو متعلق به شرکت شما نیست", http.StatusNotFound)
+	}
+	return nil
 }
 
 // ListRoles GET /api/v1/tenants/{tenantID}/roles
@@ -158,6 +176,10 @@ func (h *Handler) AssignRolesToMember(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	if err := h.requireMemberInTenant(r, memberID); err != nil {
+		response.Error(w, err)
+		return
+	}
 
 	var req dto.AssignRolesRequest
 	if err := decode(r, &req); err != nil {
@@ -182,6 +204,11 @@ func (h *Handler) AssignRolesToMember(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetMemberRoles(w http.ResponseWriter, r *http.Request) {
 	memberID, err := uuidParam(r, "memberID")
 	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if err := h.requireMemberInTenant(r, memberID); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -278,6 +305,10 @@ func (h *Handler) GetMemberPermissions(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	if err := h.requireMemberInTenant(r, memberID); err != nil {
+		response.Error(w, err)
+		return
+	}
 	overrides, err := h.getEffectivePerms.GetOverrides(r.Context(), memberID)
 	if err != nil {
 		response.Error(w, err)
@@ -299,6 +330,11 @@ func (h *Handler) GetMemberPermissions(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SetMemberPermissions(w http.ResponseWriter, r *http.Request) {
 	memberID, err := uuidParam(r, "memberID")
 	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if err := h.requireMemberInTenant(r, memberID); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -328,6 +364,10 @@ func (h *Handler) SetMemberPermissions(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetMemberEffectivePermissions(w http.ResponseWriter, r *http.Request) {
 	memberID, err := uuidParam(r, "memberID")
 	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.requireMemberInTenant(r, memberID); err != nil {
 		response.Error(w, err)
 		return
 	}

@@ -114,6 +114,15 @@ func (uc *SmartInviteUseCase) Execute(
 	if inviter == nil {
 		return nil, apperror.ErrNotTenantMember
 	}
+	// فقط مالک شرکت می‌تواند کاربر دعوت/اضافه کند (هم‌راستا با گیت فرانت‌اند).
+	if !inviter.IsOwner {
+		return nil, apperror.ErrNotTenantOwner
+	}
+
+	// ۲.۵ بررسی سقف تعداد کاربران اشتراک (قبل از افزودن/دعوت)
+	if err := uc.checkSeatAvailable(ctx, tenantID); err != nil {
+		return nil, err
+	}
 
 	// ۳. سعی برای پیداکردن کاربر موجود
 	var targetUserID uuid.UUID
@@ -145,6 +154,19 @@ func (uc *SmartInviteUseCase) Execute(
 
 	// ─── حالت ۲: کاربر جدید → invitation ───
 	return uc.createInvitation(ctx, tenantID, inviterID, in)
+}
+
+// checkSeatAvailable — اگر شرکت به سقف کاربران اشتراک رسیده باشد، خطا برمی‌گرداند.
+// limit<=0 یعنی نامحدود (trial یا پلن بدون محدودیت).
+func (uc *SmartInviteUseCase) checkSeatAvailable(ctx context.Context, tenantID uuid.UUID) error {
+	used, limit, err := uc.members.SeatUsage(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if limit > 0 && used >= limit {
+		return apperror.ErrSeatLimitReached
+	}
+	return nil
 }
 
 // addExistingUser کاربر موجود را به‌عنوان member اضافه می‌کند
