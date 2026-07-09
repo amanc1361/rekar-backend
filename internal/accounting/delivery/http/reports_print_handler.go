@@ -108,7 +108,7 @@ func (h *Handler) FloatingSubLedgerPrint(w http.ResponseWriter, r *http.Request)
   td.c { text-align:center; }
   tr.open td, tr.total td { background:#efefef; font-weight:bold; }
   @media print { .toolbar { display:none; } }
-</style>` + auto + `</head><body>`)
+` + vazirFontFaceCSS + `</style>` + auto + `</head><body>`)
 
 	b.WriteString(`<div class="toolbar"><button onclick="window.print()">چاپ / ذخیره PDF</button><button onclick="window.close()">بستن</button></div>`)
 	b.WriteString(`<div class="rpt-head">`)
@@ -229,7 +229,7 @@ func (p *jlPrinter) writeHead() {
   .col-code{width:8%} .col-acc{width:16%} .col-desc{width:23%} .col-dim{width:12%}
   .col-deb{width:9%} .col-cred{width:9%}
   @media print { .toolbar { display:none; } body { font-size: 9.5px; } }
-</style>
+` + vazirFontFaceCSS + `</style>
 ` + auto + `
 </head>
 <body>

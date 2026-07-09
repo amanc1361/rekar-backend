@@ -112,6 +112,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/floating-sub-ledger/{floatingSubId}/print", h.FloatingSubLedgerPrint)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger", h.JournalLedgerReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger/print", h.JournalLedgerPrint)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger/print.pdf", h.JournalLedgerPrintPDF)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/balance-sheet", h.BalanceSheetReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/profit-loss", h.ProfitLossReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/cash-flow", h.CashFlowReport)
