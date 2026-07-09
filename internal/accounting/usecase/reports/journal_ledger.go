@@ -21,3 +21,12 @@ func (uc *JournalLedgerUseCase) Execute(
 ) ([]*domain.JournalLedgerRow, error) {
 	return uc.reports.JournalLedgerEntries(ctx, filter)
 }
+
+// Stream پیمایش استریمی دفتر روزنامه؛ برای هر سند yield صدا زده می‌شود.
+func (uc *JournalLedgerUseCase) Stream(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	yield func(*domain.JournalLedgerRow) error,
+) error {
+	return uc.reports.JournalLedgerStream(ctx, filter, yield)
+}

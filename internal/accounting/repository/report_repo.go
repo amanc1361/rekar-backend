@@ -400,6 +400,211 @@ func (r *reportRepo) JournalLedgerEntries(
 	return entries, nil
 }
 
+// ── JournalLedgerStream ──────────────────────────────────────────
+
+// JournalLedgerStream یک کوئری واحد JOIN را پیمایش می‌کند و برای هر سندِ کامل
+// yield را صدا می‌زند. چون خروجی بر اساس (تاریخ، شماره سند، شماره ردیف) مرتب است،
+// وقتی entry_id عوض شد، سند قبلی کامل شده و yield می‌شود. حافظه ثابت می‌ماند.
+func (r *reportRepo) JournalLedgerStream(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	yield func(*domain.JournalLedgerRow) error,
+) error {
+	statusCond := statusFilter(filter.IncludeNonFinal)
+	args := []any{filter.TenantID, filter.FiscalYearID}
+	dateFilter := ""
+	i := 3
+	if filter.FromDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date >= $%d", i)
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date <= $%d", i)
+		args = append(args, *filter.ToDate)
+		i++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			je.id, je.document_number, je.journal_number,
+			je.entry_date, je.description, je.status,
+			je.total_debit, je.total_credit,
+			jl.line_no, a.code, a.name, COALESCE(jl.description, ''),
+			jl.debit, jl.credit,
+			COALESCE(
+				STRING_AGG(dt.code || ': ' || fs.name, ', ' ORDER BY dt.sort_order),
+				''
+			) AS dimensions_label
+		FROM journal_entries je
+		JOIN journal_lines jl ON jl.entry_id = je.id
+		JOIN ledger_accounts a ON a.id = jl.account_id
+		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
+		LEFT JOIN dimension_types dt ON dt.id = jld.dimension_type_id
+		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND %s
+		  %s
+		GROUP BY je.id, je.document_number, je.journal_number, je.entry_date,
+			je.description, je.status, je.total_debit, je.total_credit,
+			jl.id, jl.line_no, a.code, a.name, jl.description, jl.debit, jl.credit
+		ORDER BY je.entry_date, je.document_number, jl.line_no`,
+		statusCond, dateFilter)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(fmt.Errorf("stream journal ledger: %w", err))
+	}
+	defer rows.Close()
+
+	var current *domain.JournalLedgerRow
+	for rows.Next() {
+		var entryID uuid.UUID
+		var docNo int
+		var journalNo *int
+		var entryDate time.Time
+		var desc string
+		var status domain.JournalStatus
+		var totalDebit, totalCredit decimal.Decimal
+		ll := &domain.JournalLedgerLine{}
+		if err := rows.Scan(
+			&entryID, &docNo, &journalNo, &entryDate, &desc, &status,
+			&totalDebit, &totalCredit,
+			&ll.LineNo, &ll.AccountCode, &ll.AccountName, &ll.Description,
+			&ll.Debit, &ll.Credit, &ll.DimensionsLabel,
+		); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+
+		if current == nil || current.EntryID != entryID {
+			if current != nil {
+				if err := yield(current); err != nil {
+					return err
+				}
+			}
+			current = &domain.JournalLedgerRow{
+				EntryID:        entryID,
+				DocumentNumber: docNo,
+				JournalNumber:  journalNo,
+				EntryDate:      entryDate,
+				Description:    desc,
+				Status:         status,
+				TotalDebit:     totalDebit,
+				TotalCredit:    totalCredit,
+				Lines:          []*domain.JournalLedgerLine{},
+			}
+		}
+		current.Lines = append(current.Lines, ll)
+	}
+	if err := rows.Err(); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if current != nil {
+		if err := yield(current); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ── FloatingSubLedgerLines ───────────────────────────────────────
+
+// FloatingSubLedgerLines کارت حساب یک تفصیل شناور: همه آرتیکل‌هایی که به این
+// تفصیل اشاره دارند، در همه سرفصل‌ها، با مانده در حال گردش.
+func (r *reportRepo) FloatingSubLedgerLines(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	floatingSubID uuid.UUID,
+) (*domain.FloatingSubLedgerReport, error) {
+	report := &domain.FloatingSubLedgerReport{
+		FloatingSubID: floatingSubID,
+		Rows:          []*domain.FloatingSubLedgerRow{},
+	}
+
+	// مانده ابتدای دوره: مجموع final قبل از from_date (اگر بازه شروع تعیین شده باشد)
+	if filter.FromDate != nil {
+		var d, c decimal.Decimal
+		err := r.db.QueryRow(ctx, `
+			SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
+			FROM journal_line_dimensions jld
+			JOIN journal_lines jl ON jl.id = jld.line_id
+			JOIN journal_entries je ON je.id = jl.entry_id
+			WHERE jld.floating_sub_id = $1
+			  AND je.tenant_id = $2
+			  AND je.fiscal_year_id = $3
+			  AND je.status = 'final'
+			  AND je.deleted_at IS NULL
+			  AND je.entry_date < $4`,
+			floatingSubID, filter.TenantID, filter.FiscalYearID, *filter.FromDate,
+		).Scan(&d, &c)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		report.OpeningBalance = d.Sub(c)
+	}
+
+	statusCond := statusFilter(filter.IncludeNonFinal)
+	args := []any{floatingSubID, filter.TenantID, filter.FiscalYearID}
+	dateFilter := ""
+	i := 4
+	if filter.FromDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date >= $%d", i)
+		args = append(args, *filter.FromDate)
+		i++
+	}
+	if filter.ToDate != nil {
+		dateFilter += fmt.Sprintf(" AND je.entry_date <= $%d", i)
+		args = append(args, *filter.ToDate)
+		i++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			je.id, je.document_number, je.journal_number,
+			je.entry_date, je.description, COALESCE(jl.description, ''),
+			a.code, a.name, jl.debit, jl.credit
+		FROM journal_line_dimensions jld
+		JOIN journal_lines jl ON jl.id = jld.line_id
+		JOIN journal_entries je ON je.id = jl.entry_id
+		JOIN ledger_accounts a ON a.id = jl.account_id
+		WHERE jld.floating_sub_id = $1
+		  AND je.tenant_id = $2
+		  AND je.fiscal_year_id = $3
+		  AND %s
+		  %s
+		ORDER BY je.entry_date, je.document_number, jl.line_no`,
+		statusCond, dateFilter)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query floating sub ledger: %w", err))
+	}
+	defer rows.Close()
+
+	running := report.OpeningBalance
+	for rows.Next() {
+		row := &domain.FloatingSubLedgerRow{}
+		if err := rows.Scan(
+			&row.EntryID, &row.DocumentNumber, &row.JournalNumber,
+			&row.EntryDate, &row.EntryDescription, &row.LineDescription,
+			&row.AccountCode, &row.AccountName, &row.Debit, &row.Credit,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		running = running.Add(row.Debit).Sub(row.Credit)
+		row.RunningBalance = running
+		report.Rows = append(report.Rows, row)
+		report.TotalDebit = report.TotalDebit.Add(row.Debit)
+		report.TotalCredit = report.TotalCredit.Add(row.Credit)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	report.ClosingBalance = running
+	return report, nil
+}
+
 // ── OpeningBalance ───────────────────────────────────────────────
 
 func (r *reportRepo) OpeningBalance(

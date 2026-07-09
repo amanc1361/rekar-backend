@@ -134,6 +134,37 @@ type JournalLedgerLine struct {
 	DimensionsLabel string // 'مشتری: علی، مرکز هزینه: تهران' (denormalized for display)
 }
 
+// ── Floating Sub Ledger — کارت حساب تفصیل شناور ───────────────────
+
+// FloatingSubLedgerRow یک ردیف از کارت حساب یک تفصیل شناور (یک خط سند)
+type FloatingSubLedgerRow struct {
+	EntryID          uuid.UUID
+	DocumentNumber   int
+	JournalNumber    *int
+	EntryDate        time.Time
+	EntryDescription string
+	LineDescription  string
+	AccountCode      string
+	AccountName      string
+	Debit            decimal.Decimal
+	Credit           decimal.Decimal
+	// مانده تجمعی (running balance) — از مانده ابتدای دوره تا این ردیف
+	RunningBalance decimal.Decimal
+}
+
+// FloatingSubLedgerReport گزارش ریز (کارت حساب) یک تفصیل شناور
+type FloatingSubLedgerReport struct {
+	FloatingSubID  uuid.UUID
+	SubCode        string
+	SubName        string
+	DimensionType  string // نام نوع تفصیلی (مثل «مشتری»)
+	OpeningBalance decimal.Decimal
+	Rows           []*FloatingSubLedgerRow
+	TotalDebit     decimal.Decimal
+	TotalCredit    decimal.Decimal
+	ClosingBalance decimal.Decimal
+}
+
 // ── Trial Balance — تراز آزمایشی ──────────────────────────────────
 
 // TrialBalanceRow یک سرفصل قابل-ثبت در تراز آزمایشی

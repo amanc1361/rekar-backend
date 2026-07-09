@@ -518,6 +518,59 @@ func ToSLResponse(r *domain.SubsidiaryLedgerReport) *SLResponse {
 	}
 }
 
+// ── Floating Sub Ledger — کارت حساب تفصیل شناور ──────────────────
+
+type FSLRowDTO struct {
+	EntryID          uuid.UUID `json:"entry_id"`
+	DocumentNumber   int       `json:"document_number"`
+	JournalNumber    *int      `json:"journal_number"`
+	EntryDate        string    `json:"entry_date"`
+	EntryDescription string    `json:"entry_description"`
+	LineDescription  string    `json:"line_description"`
+	AccountCode      string    `json:"account_code"`
+	AccountName      string    `json:"account_name"`
+	Debit            string    `json:"debit"`
+	Credit           string    `json:"credit"`
+	RunningBalance   string    `json:"running_balance"`
+}
+
+type FSLResponse struct {
+	FloatingSubID  uuid.UUID    `json:"floating_sub_id"`
+	SubCode        string       `json:"sub_code"`
+	SubName        string       `json:"sub_name"`
+	DimensionType  string       `json:"dimension_type"`
+	OpeningBalance string       `json:"opening_balance"`
+	Rows           []*FSLRowDTO `json:"rows"`
+	TotalDebit     string       `json:"total_debit"`
+	TotalCredit    string       `json:"total_credit"`
+	ClosingBalance string       `json:"closing_balance"`
+}
+
+func ToFSLResponse(r *domain.FloatingSubLedgerReport) *FSLResponse {
+	rows := make([]*FSLRowDTO, 0, len(r.Rows))
+	for _, row := range r.Rows {
+		rows = append(rows, &FSLRowDTO{
+			EntryID: row.EntryID, DocumentNumber: row.DocumentNumber,
+			JournalNumber:    row.JournalNumber,
+			EntryDate:        row.EntryDate.Format("2006-01-02"),
+			EntryDescription: row.EntryDescription,
+			LineDescription:  row.LineDescription,
+			AccountCode:      row.AccountCode, AccountName: row.AccountName,
+			Debit: row.Debit.String(), Credit: row.Credit.String(),
+			RunningBalance: row.RunningBalance.String(),
+		})
+	}
+	return &FSLResponse{
+		FloatingSubID: r.FloatingSubID, SubCode: r.SubCode, SubName: r.SubName,
+		DimensionType:  r.DimensionType,
+		OpeningBalance: r.OpeningBalance.String(),
+		Rows:           rows,
+		TotalDebit:     r.TotalDebit.String(),
+		TotalCredit:    r.TotalCredit.String(),
+		ClosingBalance: r.ClosingBalance.String(),
+	}
+}
+
 // ── Balance Sheet ────────────────────────────────────────────────
 
 type BSItemDTO struct {

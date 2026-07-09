@@ -449,6 +449,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewTrialBalanceUseCase(reportRepo),
 		accountingreports.NewGeneralLedgerUseCase(reportRepo, accountRepo),
 		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewFloatingSubLedgerUseCase(reportRepo, floatingSubRepo, dimTypeRepo),
 		accountingreports.NewJournalLedgerUseCase(reportRepo),
 		accountingreports.NewBalanceSheetUseCase(reportRepo, accountRepo, fiscalYearAccRepo),
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),

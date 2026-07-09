@@ -367,6 +367,14 @@ type ReportRepository interface {
 	// JournalLedgerEntries — همه اسناد در بازه با ردیف‌هایشان
 	JournalLedgerEntries(ctx context.Context, filter ReportFilter) ([]*JournalLedgerRow, error)
 
+	// JournalLedgerStream — پیمایش استریمی دفتر روزنامه؛ برای هر سند کامل yield صدا زده می‌شود.
+	// حافظه ثابت می‌ماند (فقط یک سند در حافظه) — مناسب چاپ حجم بالا.
+	JournalLedgerStream(ctx context.Context, filter ReportFilter, yield func(*JournalLedgerRow) error) error
+
+	// FloatingSubLedgerLines — کارت حساب یک تفصیل شناور (همه آرتیکل‌های آن تفصیل با مانده در گردش)
+	// گزارش را با Rows/Opening/Totals/Closing برمی‌گرداند؛ متادیتای تفصیل در usecase پر می‌شود.
+	FloatingSubLedgerLines(ctx context.Context, filter ReportFilter, floatingSubID uuid.UUID) (*FloatingSubLedgerReport, error)
+
 	// OpeningBalance — مانده ابتدای دوره (مجموع تا قبل از from_date)
 	// از opening_balances + sum(period) قبل از from_date
 	OpeningBalance(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, beforeDate time.Time) (debit, credit decimal.Decimal, err error)

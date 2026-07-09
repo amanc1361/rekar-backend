@@ -144,6 +144,28 @@ func (h *Handler) SubsidiaryLedgerReport(w http.ResponseWriter, r *http.Request)
 	response.OK(w, dto.ToSLResponse(report))
 }
 
+// FloatingSubLedger GET /accounting/reports/floating-sub-ledger/:floatingSubId
+// کارت حساب یک تفصیل شناور (ریز هر تفصیل) با مانده در حال گردش
+func (h *Handler) FloatingSubLedgerReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	subID, err := uuid.Parse(chi.URLParam(r, "floatingSubId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	report, err := h.floatingSubLedger.Execute(r.Context(), filter, subID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToFSLResponse(report))
+}
+
 // JournalLedger GET /accounting/reports/journal-ledger
 func (h *Handler) JournalLedgerReport(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
