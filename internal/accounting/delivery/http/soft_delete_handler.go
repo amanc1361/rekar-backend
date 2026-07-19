@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
@@ -15,7 +16,8 @@ import (
 // ── Soft Delete ──────────────────────────────────────────────────
 
 type softDeleteRequest struct {
-	Reason string `json:"reason"`
+	Reason   string `json:"reason"`
+	Renumber bool   `json:"renumber"`
 }
 
 // SoftDeleteJournal POST /accounting/journal/{id}/soft-delete
@@ -33,13 +35,15 @@ func (h *Handler) SoftDeleteJournal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 
-	if err := h.softDelete.Execute(r.Context(), journal.SoftDeleteInput{
-		TenantID: tenantID, EntryID: entryID, UserID: userID, Reason: req.Reason,
-	}); err != nil {
+	result, err := h.softDelete.Execute(r.Context(), journal.SoftDeleteInput{
+		TenantID: tenantID, EntryID: entryID, UserID: userID,
+		Reason: req.Reason, Renumber: req.Renumber,
+	})
+	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]any{"deleted": true})
+	response.OK(w, result)
 }
 
 // RestoreJournal POST /accounting/journal/{id}/restore
@@ -126,6 +130,46 @@ func (h *Handler) CompactNumbering(w http.ResponseWriter, r *http.Request) {
 	userID := contextkey.UserID(r.Context())
 
 	result, err := h.compactNums.Execute(r.Context(), tenantID, fyID, userID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, result)
+}
+
+type renumberByDateRequest struct {
+	From string `json:"from"` // YYYY-MM-DD (میلادی)
+	To   string `json:"to"`   // YYYY-MM-DD (میلادی)
+}
+
+// RenumberByDateRange POST /accounting/fiscal-years/{id}/renumber-by-date
+// شماره‌گذاری مجدد اسناد یک بازه‌ی تاریخی بر اساس تاریخ و ساعت،
+// در محدوده‌ی شماره‌های خودشان.
+func (h *Handler) RenumberByDateRange(w http.ResponseWriter, r *http.Request) {
+	fyID, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var req renumberByDateRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	from, err := time.Parse("2006-01-02", req.From)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
+		return
+	}
+	to, err := time.Parse("2006-01-02", req.To)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
+		return
+	}
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	result, err := h.compactNums.ExecuteDateRange(r.Context(), tenantID, fyID, userID, from, to)
 	if err != nil {
 		response.Error(w, err)
 		return

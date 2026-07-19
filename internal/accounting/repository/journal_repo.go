@@ -592,21 +592,72 @@ func (r *journalRepo) SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID
 }
 
 // Restore سند نرم‌حذف‌شده را بازیابی می‌کند
-func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) error {
-	cmd, err := r.db.Exec(ctx, `
+func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) (int, bool, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, false, apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// 1) قفل و خواندن سندِ حذف‌شده
+	var fyID uuid.UUID
+	var docNum int
+	err = tx.QueryRow(ctx, `
+		SELECT fiscal_year_id, document_number
+		FROM journal_entries
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
+		FOR UPDATE`,
+		id, tenantID).Scan(&fyID, &docNum)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, false, apperror.New("ENTRY_NOT_DELETED",
+				"سند یافت نشد یا حذف شده نیست", 404)
+		}
+		return 0, false, apperror.ErrInternal.Wrap(err)
+	}
+
+	// 2) آیا شماره سندِ اصلی توسط سند فعالِ دیگری اشغال شده؟
+	var taken bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM journal_entries
+			WHERE tenant_id = $1 AND fiscal_year_id = $2
+			  AND document_number = $3 AND deleted_at IS NULL
+		)`,
+		tenantID, fyID, docNum).Scan(&taken)
+	if err != nil {
+		return 0, false, apperror.ErrInternal.Wrap(err)
+	}
+
+	newNum := docNum
+	renumbered := false
+	if taken {
+		newNum, err = allocateNextNumberTx(ctx, tx, tenantID, fyID, domain.SequenceDocument)
+		if err != nil {
+			return 0, false, apperror.ErrInternal.Wrap(err)
+		}
+		renumbered = true
+	}
+
+	// 3) بازیابی (با شماره‌ی جدید در صورت تداخل)
+	cmd, err := tx.Exec(ctx, `
 		UPDATE journal_entries
 		SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL,
-		    updated_at = NOW(), updated_by = $3
+		    document_number = $4, updated_at = NOW(), updated_by = $3
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL`,
-		id, tenantID, by)
+		id, tenantID, by, newNum)
 	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
+		return 0, false, apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return apperror.New("ENTRY_NOT_DELETED",
+		return 0, false, apperror.New("ENTRY_NOT_DELETED",
 			"سند یافت نشد یا حذف شده نیست", 404)
 	}
-	return nil
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, false, apperror.ErrInternal.Wrap(err)
+	}
+	return newNum, renumbered, nil
 }
 
 // ListDeleted لیست سندهای نرم‌حذف‌شده را برمی‌گرداند
@@ -677,7 +728,8 @@ func (r *journalRepo) ListDocumentNumbers(
 	return numbers, nil
 }
 
-// RenumberDocument — تغییر شماره document یک سند (فقط draft)
+// RenumberDocument — تغییر شماره document یک سند (پیش‌نویس یا موقت)
+// اسناد دائم (final) و باطل‌شده (voided) قابل شماره‌گذاری مجدد نیستند.
 // در یک transaction باید فراخوانی شود
 func (r *journalRepo) RenumberDocument(
 	ctx context.Context, txWrap domain.Tx, tenantID, id uuid.UUID, newNumber int,
@@ -689,14 +741,14 @@ func (r *journalRepo) RenumberDocument(
 	cmd, err := t.tx.Exec(ctx, `
 		UPDATE journal_entries
 		SET document_number = $3, updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND status = 'draft' AND deleted_at IS NULL`,
+		WHERE id = $1 AND tenant_id = $2 AND status IN ('draft', 'temp') AND deleted_at IS NULL`,
 		id, tenantID, newNumber)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("RENUMBER_NOT_ALLOWED",
-			"تنها سندهای draft قابل شماره‌گذاری مجدد هستند", 400)
+			"تنها سندهای پیش‌نویس و موقت قابل شماره‌گذاری مجدد هستند", 400)
 	}
 	return nil
 }

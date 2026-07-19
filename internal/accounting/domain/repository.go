@@ -189,8 +189,11 @@ type JournalRepository interface {
 	// SoftDelete سند را به‌صورت نرم حذف می‌کند (deleted_at = NOW())
 	// روی سند draft, temp, final, voided قابل اعمال است
 	SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID, reason string) error
-	// Restore سند نرم‌حذف‌شده را بازیابی می‌کند
-	Restore(ctx context.Context, tenantID, id, by uuid.UUID) error
+	// Restore سند نرم‌حذف‌شده را بازیابی می‌کند.
+	// اگر شماره سندِ اصلی توسط سند فعالِ دیگری اشغال شده باشد (به‌دلیل شماره‌گذاری
+	// مجدد پس از حذف)، شماره‌ی تازه‌ای از انتهای دنباله می‌گیرد. مقدار برگشتی:
+	// شماره سند نهایی و اینکه آیا شماره تغییر کرده است یا نه.
+	Restore(ctx context.Context, tenantID, id, by uuid.UUID) (newDocNumber int, renumbered bool, err error)
 	// ListDeleted سندهای نرم‌حذف‌شده را برمی‌گرداند
 	ListDeleted(ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID, page, perPage int) ([]*JournalEntry, int64, error)
 	// ListDocumentNumbers بازگرداندن شماره سندهای موجود در FY (برای detect gaps)

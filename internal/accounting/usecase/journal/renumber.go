@@ -16,11 +16,31 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
+
+// isRenumberable مشخص می‌کند شماره یک سند قابل جابه‌جایی است یا خیر.
+// اسناد پیش‌نویس (draft) و موقت (temp) قابل شماره‌گذاری مجدد هستند؛
+// اسناد دائم (final) و باطل‌شده (voided) شماره‌شان برای یکپارچگی حسابرسی ثابت می‌ماند.
+func isRenumberable(s domain.JournalStatus) bool {
+	return s == domain.StatusDraft || s == domain.StatusTemp
+}
+
+// lessByDateTime ترتیب استاندارد مرتب‌سازی اسناد: تاریخ سند، سپس زمان ثبت (ساعت)،
+// و در نهایت شماره فعلی سند به‌عنوان tie-breakِ پایدار.
+func lessByDateTime(a, b *domain.JournalEntry) bool {
+	if !a.EntryDate.Equal(b.EntryDate) {
+		return a.EntryDate.Before(b.EntryDate)
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.DocumentNumber < b.DocumentNumber
+}
 
 // ── Gap Detection ─────────────────────────────────────────────────
 
@@ -200,20 +220,17 @@ func (uc *CompactNumbersUseCase) Execute(
 		return nil, err
 	}
 
-	// 3) مرتب‌سازی بر اساس entry_date, document_number
+	// 3) مرتب‌سازی بر اساس تاریخ سند، سپس ساعت ثبت
 	sort.SliceStable(allEntries, func(i, j int) bool {
-		if allEntries[i].EntryDate.Equal(allEntries[j].EntryDate) {
-			return allEntries[i].DocumentNumber < allEntries[j].DocumentNumber
-		}
-		return allEntries[i].EntryDate.Before(allEntries[j].EntryDate)
+		return lessByDateTime(allEntries[i], allEntries[j])
 	})
 
 	// 4) محاسبه شماره‌های جدید
 	result := &CompactResult{Changes: []RenumberOp{}}
 	expectedNum := 1
 	for _, e := range allEntries {
-		// سندهای غیر draft شماره‌شان ثابت می‌ماند
-		if e.Status != domain.StatusDraft {
+		// اسناد دائم/باطل شماره‌شان ثابت می‌ماند؛ پیش‌نویس و موقت renumber می‌شوند
+		if !isRenumberable(e.Status) {
 			result.SkippedLocked++
 			// expected‌ را به جلو ببر تا با شماره فعلی این سند هماهنگ باشد
 			if e.DocumentNumber >= expectedNum {
@@ -289,6 +306,133 @@ func (uc *CompactNumbersUseCase) Execute(
 	if gapsBefore != nil && gapsAfter != nil {
 		result.GapsRemoved = gapsBefore.TotalGaps - gapsAfter.TotalGaps
 	}
+
+	return result, nil
+}
+
+// ── Date-Range Renumbering ────────────────────────────────────────
+
+// ExecuteDateRange شماره‌گذاری مجدد اسناد یک بازه‌ی تاریخی را بر اساس
+// «تاریخ و ساعت» انجام می‌دهد، اما بدون جابه‌جا کردن شماره‌ی سایر اسناد.
+//
+// منطق «در رنج شماره‌های خودشان»:
+//   1. اسناد renumber‌شدنی (پیش‌نویس/موقت) که تاریخشان در بازه [from, to] است انتخاب می‌شوند.
+//   2. مجموعه‌ی شماره‌هایی که همین اسناد الان اشغال کرده‌اند به‌عنوان «استخر شماره» برداشته می‌شود.
+//   3. اسناد بر اساس تاریخ سپس ساعتِ ثبت مرتب می‌شوند.
+//   4. شماره‌های استخر (به ترتیب صعودی) به همان ترتیب جدید بازتخصیص می‌شوند.
+//
+// نتیجه: اسنادِ خارج از بازه و اسناد قفل‌شده (دائم/باطل) هیچ تغییری نمی‌کنند و
+// sequence هم دست‌نخورده می‌ماند.
+func (uc *CompactNumbersUseCase) ExecuteDateRange(
+	ctx context.Context,
+	tenantID, fyID, userID uuid.UUID,
+	from, to time.Time,
+) (*CompactResult, error) {
+	if to.Before(from) {
+		return nil, apperror.New("INVALID_RANGE",
+			"تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد", 400)
+	}
+
+	// 1) چک سال مالی
+	fy, err := uc.fiscalYears.GetByID(ctx, tenantID, fyID)
+	if err != nil {
+		return nil, err
+	}
+	if fy.Status == domain.FYClosed || fy.Status == domain.FYArchived {
+		return nil, apperror.New("FY_CLOSED",
+			"شماره‌گذاری مجدد در سال مالی بسته مجاز نیست", 400)
+	}
+
+	// 2) دریافت همه سندها
+	allEntries, _, err := uc.journals.List(ctx, tenantID, domain.JournalFilter{
+		FiscalYearID: &fyID,
+	}, 1, 100000)
+	if err != nil {
+		return nil, err
+	}
+
+	// 3) انتخاب اسنادِ داخل بازه که قابل renumber هستند
+	//    بازه به‌صورت [from, to] روزانه — پایان تا انتهای همان روز شامل می‌شود.
+	toEnd := to.AddDate(0, 0, 1)
+	targets := make([]*domain.JournalEntry, 0)
+	for _, e := range allEntries {
+		if !isRenumberable(e.Status) {
+			continue
+		}
+		if e.EntryDate.Before(from) || !e.EntryDate.Before(toEnd) {
+			continue
+		}
+		targets = append(targets, e)
+	}
+
+	result := &CompactResult{Changes: []RenumberOp{}}
+	if len(targets) < 2 {
+		// کمتر از دو سند → چیزی برای مرتب‌سازی نیست
+		return result, nil
+	}
+
+	// 4) استخر شماره‌ها = شماره‌های فعلی همین اسناد (صعودی)
+	pool := make([]int, len(targets))
+	for i, e := range targets {
+		pool[i] = e.DocumentNumber
+	}
+	sort.Ints(pool)
+
+	// 5) مرتب‌سازی اسناد بر اساس تاریخ سپس ساعت
+	sort.SliceStable(targets, func(i, j int) bool {
+		return lessByDateTime(targets[i], targets[j])
+	})
+
+	// 6) بازتخصیص شماره‌های استخر به ترتیب جدید
+	for i, e := range targets {
+		if e.DocumentNumber != pool[i] {
+			result.Changes = append(result.Changes, RenumberOp{
+				EntryID:   e.ID,
+				OldNumber: e.DocumentNumber,
+				NewNumber: pool[i],
+				EntryDate: e.EntryDate.Format("2006-01-02"),
+			})
+			result.Renumbered++
+		}
+	}
+
+	if result.Renumbered == 0 {
+		return result, nil
+	}
+
+	// 7) اعمال در یک transaction با ترفند شماره‌های منفی موقت (برای عبور از unique constraint)
+	tx, err := uc.txMgr.BeginTx(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx)
+
+	for i, op := range result.Changes {
+		tempNum := -1000000 - i
+		if err := uc.journals.RenumberDocument(ctx, tx, tenantID, op.EntryID, tempNum); err != nil {
+			return nil, err
+		}
+	}
+	for _, op := range result.Changes {
+		if err := uc.journals.RenumberDocument(ctx, tx, tenantID, op.EntryID, op.NewNumber); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+
+	// 8) audit
+	_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
+		TenantID:   tenantID,
+		EntityType: "fiscal_year",
+		EntityID:   fyID,
+		Action:     "renumber_date_range",
+		UserID:     userID,
+		Note: "شماره‌گذاری مجدد بازه‌ی " + from.Format("2006-01-02") + " تا " +
+			to.Format("2006-01-02") + " — " + itoa(result.Renumbered) + " سند جابه‌جا شد",
+	})
 
 	return result, nil
 }

@@ -25,14 +25,16 @@ type SoftDeleteUseCase struct {
 	journals    domain.JournalRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
+	compact     *CompactNumbersUseCase
 }
 
 func NewSoftDeleteUseCase(
 	j domain.JournalRepository,
 	f domain.FiscalYearRepository,
 	a domain.AuditLogRepository,
+	compact *CompactNumbersUseCase,
 ) *SoftDeleteUseCase {
-	return &SoftDeleteUseCase{journals: j, fiscalYears: f, audit: a}
+	return &SoftDeleteUseCase{journals: j, fiscalYears: f, audit: a, compact: compact}
 }
 
 type SoftDeleteInput struct {
@@ -40,44 +42,54 @@ type SoftDeleteInput struct {
 	EntryID  uuid.UUID
 	UserID   uuid.UUID
 	Reason   string
+	// Renumber اگر true باشد، پس از حذف، شماره‌گذاری اسناد سال مالی به‌صورت
+	// پیوسته (بدون گپ) از نو محاسبه می‌شود.
+	Renumber bool
 }
 
-func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) error {
+// SoftDeleteResult نتیجه‌ی حذف نرم — در صورت درخواست renumber، خلاصه‌ی
+// شماره‌گذاری مجدد را نیز شامل می‌شود.
+type SoftDeleteResult struct {
+	Deleted        bool           `json:"deleted"`
+	RenumberResult *CompactResult `json:"renumber_result,omitempty"`
+}
+
+func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) (*SoftDeleteResult, error) {
 	// 1) دلیل اجباری
 	reason := strings.TrimSpace(in.Reason)
 	if len(reason) < 5 {
-		return apperror.New("REASON_REQUIRED",
+		return nil, apperror.New("REASON_REQUIRED",
 			"دلیل حذف باید حداقل ۵ کاراکتر باشد", 400)
 	}
 
 	// 2) دریافت سند
 	entry, err := uc.journals.GetByID(ctx, in.TenantID, in.EntryID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if entry.DeletedAt != nil {
-		return apperror.New("ALREADY_DELETED", "سند قبلاً حذف شده است", 409)
+		return nil, apperror.New("ALREADY_DELETED", "سند قبلاً حذف شده است", 409)
 	}
 
 	// 3) سندهای سیستمی قابل حذف نیستند
 	if entry.Source == domain.SourceClosing || entry.Source == domain.SourceOpening {
-		return apperror.New("SYSTEM_ENTRY_NOT_DELETABLE",
+		return nil, apperror.New("SYSTEM_ENTRY_NOT_DELETABLE",
 			"سندهای سیستمی (اختتامیه/افتتاحیه) قابل حذف نیستند. برای حذف، سال مالی را بازکنید.", 400)
 	}
 
 	// 4) سال مالی نباید بسته/بایگانی باشد
 	fy, err := uc.fiscalYears.GetByID(ctx, in.TenantID, entry.FiscalYearID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if fy.Status == domain.FYClosed || fy.Status == domain.FYArchived {
-		return apperror.New("FY_CLOSED",
+		return nil, apperror.New("FY_CLOSED",
 			"حذف سند در سال مالی بسته یا بایگانی شده مجاز نیست", 400)
 	}
 
 	// 5) soft delete
 	if err := uc.journals.SoftDelete(ctx, in.TenantID, in.EntryID, in.UserID, reason); err != nil {
-		return err
+		return nil, err
 	}
 
 	// 6) audit
@@ -95,5 +107,15 @@ func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) er
 		Note: reason,
 	})
 
-	return nil
+	result := &SoftDeleteResult{Deleted: true}
+
+	// 7) شماره‌گذاری مجدد پس از حذف (اختیاری) — گپِ ناشی از حذف را می‌بندد.
+	//    best-effort: اگر شکست بخورد، حذف معتبر است و کاربر می‌تواند دستی فشرده‌سازی کند.
+	if in.Renumber && uc.compact != nil {
+		if cr, cErr := uc.compact.Execute(ctx, in.TenantID, entry.FiscalYearID, in.UserID); cErr == nil {
+			result.RenumberResult = cr
+		}
+	}
+
+	return result, nil
 }

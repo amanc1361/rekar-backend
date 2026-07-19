@@ -365,6 +365,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
 	journalBulkPromote := accountingjournal.NewBulkPromoteUseCase(journalRepo, journalPromoteTemp, journalPostFinal)
 	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
+	// compaction/renumber — استفاده مشترک بین Handler و SoftDelete (renumber خودکار پس از حذف)
+	journalCompactNums := accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo)
 
 	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
 	seedDefaultUC := accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo)
@@ -430,11 +432,11 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
 		journalReverseEntry,
 		// Soft Delete + Renumber
-		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo, journalCompactNums),
 		accountingjournal.NewRestoreUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewListDeletedUseCase(journalRepo),
 		accountingjournal.NewDetectGapsUseCase(journalRepo),
-		accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo),
+		journalCompactNums,
 		accountingtemplates.NewCRUDUseCase(templateRepo, auditRepo),
 		expandTemplate,
 		accountingrecurring.NewCRUDUseCase(recurringRepo, templateRepo, auditRepo),
