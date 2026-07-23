@@ -17,7 +17,7 @@ BEGIN
 	WHERE c.conrelid = 'journal_entries'::regclass
 	  AND c.contype = 'u'
 	  AND (
-		SELECT array_agg(a.attname ORDER BY a.attname)
+		SELECT array_agg(a.attname::text ORDER BY a.attname::text)
 		FROM unnest(c.conkey) AS k
 		JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k
 	  ) = ARRAY['document_number', 'fiscal_year_id', 'tenant_id'];
