@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
+	"fmt"
 	"bytes"
 
 	"github.com/saas-accounting/backend/internal/manufacturing/repository"
@@ -120,4 +122,41 @@ func subtitleOf(periodLabel string) []string {
 		return nil
 	}
 	return []string{periodLabel}
+}
+
+// ExportOrderVariance — انحراف سفارش تولید (برنامه در برابر واقعی)
+func ExportOrderVariance(v *domain.ProductionVariance) (*bytes.Buffer, error) {
+	t := xlsxreport.Table{
+		SheetName: "انحراف تولید",
+		Title:     "انحراف سفارش تولید " + v.OrderNo,
+		Subtitle: []string{
+			"محصول: " + v.ProductName,
+			fmt.Sprintf("برنامه %s — تولید %s — ضایعات %s",
+				v.PlannedQuantity.String(), v.ProducedQuantity.String(), v.WastedQuantity.String()),
+			"مبنای استاندارد: مصرف موردانتظار برای تولید واقعی",
+		},
+		Columns: []xlsxreport.Column{
+			{Header: "کد ماده", Kind: xlsxreport.KindCenter},
+			{Header: "نام ماده", Kind: xlsxreport.KindText, Width: 30},
+			{Header: "واحد", Kind: xlsxreport.KindCenter, Width: 10},
+			{Header: "مقدار استاندارد", Kind: xlsxreport.KindQty},
+			{Header: "مصرف واقعی", Kind: xlsxreport.KindQty},
+			{Header: "انحراف مقدار", Kind: xlsxreport.KindQty},
+			{Header: "بهای استاندارد", Kind: xlsxreport.KindMoney},
+			{Header: "بهای واقعی", Kind: xlsxreport.KindMoney},
+			{Header: "انحراف بها", Kind: xlsxreport.KindMoney},
+		},
+	}
+	for _, m := range v.Materials {
+		t.Rows = append(t.Rows, []any{
+			m.ProductCode, m.ProductName, m.Unit,
+			m.StandardQty, m.ActualQty, m.QtyVariance,
+			m.StandardCost, m.ActualCost, m.CostVariance,
+		})
+	}
+	t.Totals = []any{
+		"جمع مواد", "", "", nil, nil, nil,
+		v.StandardMaterialCost, v.ActualMaterialCost, v.MaterialCostVariance,
+	}
+	return xlsxreport.Build(t)
 }
