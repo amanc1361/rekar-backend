@@ -14,7 +14,6 @@ import (
 // ReportsUseCase — wrapper روی ReportsRepo با validation تاریخ و پیش‌فرض‌ها
 type ReportsUseCase struct {
 	repo *repository.ReportsRepo
-	variance VarianceProvider // nil-safe — SetVarianceRepo
 }
 
 func NewReportsUseCase(repo *repository.ReportsRepo) *ReportsUseCase {
@@ -68,23 +67,4 @@ func (uc *ReportsUseCase) InProgressOrders(ctx context.Context, tenantID uuid.UU
 // Dashboard — نمای کلی وضعیت تولید
 func (uc *ReportsUseCase) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domain.ProductionDashboard, error) {
 	return uc.repo.Dashboard(ctx, tenantID)
-}
-
-
-// VarianceProvider — محاسبه‌ی انحراف یک سفارش تولید
-type VarianceProvider interface {
-	OrderVariance(ctx context.Context, tenantID, orderID uuid.UUID) (*domain.ProductionVariance, error)
-}
-
-// SetVarianceRepo — تزریق
-func (uc *ReportsUseCase) SetVarianceRepo(v VarianceProvider) { uc.variance = v }
-
-// OrderVariance — انحراف برنامه در برابر واقعی برای یک سفارش تولید
-func (uc *ReportsUseCase) OrderVariance(
-	ctx context.Context, tenantID, orderID uuid.UUID,
-) (*domain.ProductionVariance, error) {
-	if uc.variance == nil {
-		return nil, apperror.New("NOT_AVAILABLE", "گزارش انحراف در دسترس نیست", 503)
-	}
-	return uc.variance.OrderVariance(ctx, tenantID, orderID)
 }

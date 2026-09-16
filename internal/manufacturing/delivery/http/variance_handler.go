@@ -1,6 +1,8 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -30,6 +32,15 @@ func (h *Handler) OrderVariance(w http.ResponseWriter, r *http.Request) {
 	result, err := h.variance.Analyze(r.Context(), tenantID, orderID)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := usecase.ExportOrderVariance(result)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "production-variance.xlsx", buf)
 		return
 	}
 	response.OK(w, result)

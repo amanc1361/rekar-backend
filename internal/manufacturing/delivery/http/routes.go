@@ -52,7 +52,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 
 		// Reports
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/production-cost", h.ReportProductionCost)
-		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{id}/variance", h.ReportOrderVariance)
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/wastage", h.ReportWastage)
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/material-consumption", h.ReportMaterialConsumption)
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/in-progress", h.ReportInProgress)

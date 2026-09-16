@@ -878,7 +878,6 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	mfgReportsRepo := mfgrepo.NewReportsRepo(db)
 	mfgReportsUC := mfguc.NewReportsUseCase(mfgReportsRepo)
-	mfgReportsUC.SetVarianceRepo(mfgrepo.NewVarianceRepo(db)) // گزارش انحراف تولید
 
 	c.ManufacturingHandler = mfghttp.NewHandler(mfgBOMUC, mfgOrderUC, mfgIssueUC, mfgReceiptUC, mfgReportsUC)
 	c.ManufacturingHandler.SetCostingUseCase(mfgCostingUC)

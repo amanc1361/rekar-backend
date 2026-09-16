@@ -924,30 +924,3 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, d)
 }
-
-// ReportOrderVariance — GET /manufacturing/orders/{id}/variance (+ format=xlsx)
-//
-// «برنامه چه بود و واقعاً چه شد؟» — انحراف مقدار تولید و انحراف مصرف مواد.
-func (h *Handler) ReportOrderVariance(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	orderID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidID)
-		return
-	}
-	v, err := h.reports.OrderVariance(r.Context(), tenantID, orderID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if r.URL.Query().Get("format") == "xlsx" {
-		buf, xerr := usecase.ExportOrderVariance(v)
-		if xerr != nil {
-			response.Error(w, apperror.ErrInternal.Wrap(xerr))
-			return
-		}
-		xlsxreport.WriteHTTP(w, "production-variance.xlsx", buf)
-		return
-	}
-	response.OK(w, v)
-}
