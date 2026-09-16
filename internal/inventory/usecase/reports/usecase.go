@@ -12,6 +12,20 @@ import (
 type UseCase struct {
 	stock     domain.StockRepository
 	movements domain.MovementRepository
+	reorder   domain.ReorderRepository // nil-safe — SetReorderRepo
+}
+
+// SetReorderRepo — تزریق repository پیشنهاد سفارش خرید
+func (uc *UseCase) SetReorderRepo(r domain.ReorderRepository) { uc.reorder = r }
+
+// ReorderSuggestions — پیشنهاد سفارش خرید بر اساس سرعت فروش واقعی
+func (uc *UseCase) ReorderSuggestions(
+	ctx context.Context, tenantID uuid.UUID, f domain.ReorderFilter,
+) ([]*domain.ReorderRow, error) {
+	if uc.reorder == nil {
+		return []*domain.ReorderRow{}, nil
+	}
+	return uc.reorder.Suggestions(ctx, tenantID, f)
 }
 
 func NewUseCase(s domain.StockRepository, m domain.MovementRepository) *UseCase {

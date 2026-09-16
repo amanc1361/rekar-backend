@@ -559,6 +559,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
+	invReportsUseCase := invreports.NewUseCase(stockRepo, movementRepo)
+	invReportsUseCase.SetReorderRepo(inventoryrepo.NewReorderRepo(db)) // پیشنهاد سفارش خرید
+
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
 		productsUseCase,
@@ -568,7 +571,7 @@ func Build(cfg *config.Config) (*Container, error) {
 			productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 		),
 		invstock.NewUseCase(stockRepo, movementRepo),
-		invreports.NewUseCase(stockRepo, movementRepo),
+		invReportsUseCase,
 		invsettings.NewUseCase(invSettingsRepo),
 		fileStorage,
 	)

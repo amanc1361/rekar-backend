@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strconv"
 	"github.com/shopspring/decimal"
 	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
@@ -330,4 +331,83 @@ func (h *Handler) Valuation(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	response.OK(w, out)
+}
+
+// ReorderSuggestions — GET /inventory/reports/reorder-suggestions
+//
+// «چه چیزی و چقدر سفارش بدهم؟» بر اساس سرعت فروش واقعی، نه فقط نقطه‌ی سفارش.
+// پارامترها: warehouse_id، lookback_days (پیش‌فرض ۳۰)، coverage_days (پیش‌فرض ۱۴)
+func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	f := invdomain.ReorderFilter{
+		LookbackDays: atoiDefault(r.URL.Query().Get("lookback_days"), 30),
+		CoverageDays: atoiDefault(r.URL.Query().Get("coverage_days"), 14),
+	}
+	if v := r.URL.Query().Get("warehouse_id"); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			f.WarehouseID = &id
+		}
+	}
+
+	rows, err := h.reports.ReorderSuggestions(r.Context(), tenantID, f)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportReorderSuggestions(rows, f.LookbackDays, f.CoverageDays)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "reorder-suggestions.xlsx", buf)
+		return
+	}
+
+	type item struct {
+		ProductID       string  `json:"product_id"`
+		ProductCode     string  `json:"product_code"`
+		ProductName     string  `json:"product_name"`
+		BaseUnit        string  `json:"base_unit"`
+		OnHand          string  `json:"on_hand"`
+		SoldQty         string  `json:"sold_qty"`
+		DailyRate       string  `json:"daily_rate"`
+		DaysLeft        string  `json:"days_left"`
+		SuggestedQty    string  `json:"suggested_qty"`
+		SupplierID      *string `json:"supplier_id"`
+		SupplierName    string  `json:"supplier_name"`
+		LastPrice       string  `json:"last_price"`
+		EstimatedAmount string  `json:"estimated_amount"`
+		Urgency         string  `json:"urgency"`
+	}
+	out := make([]item, 0, len(rows))
+	for _, x := range rows {
+		var sid *string
+		if x.SupplierID != nil {
+			s := x.SupplierID.String()
+			sid = &s
+		}
+		out = append(out, item{
+			ProductID: x.ProductID.String(), ProductCode: x.ProductCode, ProductName: x.ProductName,
+			BaseUnit: x.BaseUnit, OnHand: x.OnHand.String(), SoldQty: x.SoldQty.String(),
+			DailyRate: x.DailyRate.Round(2).String(), DaysLeft: x.DaysLeft.String(),
+			SuggestedQty: x.SuggestedQty.String(), SupplierID: sid, SupplierName: x.SupplierName,
+			LastPrice: x.LastPrice.String(), EstimatedAmount: x.EstimatedAmount.String(),
+			Urgency: x.Urgency,
+		})
+	}
+	response.OK(w, out)
+}
+
+func atoiDefault(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
 }

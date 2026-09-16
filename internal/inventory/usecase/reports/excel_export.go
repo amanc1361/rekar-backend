@@ -271,3 +271,44 @@ func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouse
 	t.Totals = []any{"جمع کل", "", "", tOQ, tOV, tIQ, tIV, tUQ, tUV, tCQ, tCV}
 	return xlsxreport.Build(t)
 }
+
+
+// ExportReorderSuggestions — پیشنهاد سفارش خرید
+func ExportReorderSuggestions(rows []*domain.ReorderRow, lookbackDays, coverageDays int) (*bytes.Buffer, error) {
+	t := xlsxreport.Table{
+		SheetName: "پیشنهاد سفارش",
+		Title:     "پیشنهاد سفارش خرید",
+		Subtitle: []string{
+			fmt.Sprintf("سرعت فروش بر اساس %d روز اخیر — افق پوشش %d روز", lookbackDays, coverageDays),
+			fmt.Sprintf("%d قلم نیازمند سفارش", len(rows)),
+		},
+		Columns: []xlsxreport.Column{
+			{Header: "کد کالا", Kind: xlsxreport.KindCenter},
+			{Header: "نام کالا", Kind: xlsxreport.KindText, Width: 30},
+			{Header: "واحد", Kind: xlsxreport.KindCenter, Width: 10},
+			{Header: "موجودی", Kind: xlsxreport.KindQty},
+			{Header: "فروش دوره", Kind: xlsxreport.KindQty},
+			{Header: "فروش روزانه", Kind: xlsxreport.KindQty},
+			{Header: "روز باقی‌مانده", Kind: xlsxreport.KindQty},
+			{Header: "مقدار پیشنهادی", Kind: xlsxreport.KindQty},
+			{Header: "تأمین‌کننده اخیر", Kind: xlsxreport.KindText},
+			{Header: "آخرین قیمت", Kind: xlsxreport.KindMoney},
+			{Header: "مبلغ تقریبی", Kind: xlsxreport.KindMoney},
+		},
+	}
+	totalAmount := decimal.Zero
+	for _, r := range rows {
+		daysLeft := any(r.DaysLeft)
+		if r.DaysLeft.GreaterThanOrEqual(decimal.NewFromInt(9999)) {
+			daysLeft = "—"
+		}
+		t.Rows = append(t.Rows, []any{
+			r.ProductCode, r.ProductName, r.BaseUnit,
+			r.OnHand, r.SoldQty, r.DailyRate.Round(2), daysLeft,
+			r.SuggestedQty, r.SupplierName, r.LastPrice, r.EstimatedAmount,
+		})
+		totalAmount = totalAmount.Add(r.EstimatedAmount)
+	}
+	t.Totals = []any{"جمع", "", "", nil, nil, nil, nil, nil, "", nil, totalAmount}
+	return xlsxreport.Build(t)
+}
