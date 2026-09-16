@@ -1,6 +1,9 @@
 package http
 
 import (
+	"github.com/shopspring/decimal"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
+	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"net/http"
 	"strings"
 	"time"
@@ -129,6 +132,37 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	// خروجی Excel — با مانده‌ی ابتدای دوره (بدون آن کاردکس بازه‌ای گمراه‌کننده است)
+	if r.URL.Query().Get("format") == "xlsx" {
+		openQty, openVal := decimal.Zero, decimal.Zero
+		if fromDate != nil {
+			if q, v, err := h.reports.KardexOpening(r.Context(), tenantID, productID, warehouseID, fromDate); err == nil {
+				openQty, openVal = q, v
+			}
+		}
+		in := invreports.KardexExcelInput{
+			WarehouseName: r.URL.Query().Get("warehouse_name"),
+			PeriodLabel:   r.URL.Query().Get("period_label"),
+			OpeningQty:    openQty,
+			OpeningValue:  openVal,
+			Movements:     moves,
+		}
+		if p, err := h.products.GetByID(r.Context(), tenantID, productID); err == nil {
+			in.ProductCode, in.ProductName, in.BaseUnit = p.Code, p.Name, p.BaseUnit
+		}
+		in.DateLabels = make([]string, len(moves))
+		for i, m := range moves {
+			in.DateLabels[i] = m.MovementDate.Format("2006-01-02")
+		}
+		buf, err := invreports.ExportKardex(in)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "kardex.xlsx", buf)
+		return
+	}
+
 	out := make([]*dto.StockMovementResponse, 0, len(moves))
 	for _, m := range moves {
 		out = append(out, dto.ToStockMovementResponse(m))
@@ -178,6 +212,17 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportGoodsMovement(rows,
+			r.URL.Query().Get("period_label"), r.URL.Query().Get("warehouse_name"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "goods-movement.xlsx", buf)
+		return
+	}
+
 	type rowResp struct {
 		ProductID    string `json:"product_id"`
 		ProductCode  string `json:"product_code"`
@@ -220,6 +265,16 @@ func (h *Handler) LowStock(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportLowStock(rows, r.URL.Query().Get("warehouse_name"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "low-stock.xlsx", buf)
+		return
+	}
 	out := make([]*dto.StockBalanceResponse, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, dto.ToStockBalanceResponse(row))
@@ -233,6 +288,16 @@ func (h *Handler) Valuation(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.Valuation(r.Context(), tenantID)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportValuationSummary(rows)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "valuation.xlsx", buf)
 		return
 	}
 

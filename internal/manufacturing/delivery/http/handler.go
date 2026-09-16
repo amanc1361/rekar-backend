@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -760,6 +761,16 @@ func (h *Handler) ReportProductionCost(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := usecase.ExportProductionCost(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "production-cost.xlsx", buf)
+		return
+	}
 	response.OK(w, rows)
 }
 
@@ -774,6 +785,16 @@ func (h *Handler) ReportWastage(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.WastageAnalysis(r.Context(), tenantID, from, to)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := usecase.ExportWastage(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "wastage.xlsx", buf)
 		return
 	}
 	response.OK(w, rows)
@@ -792,6 +813,16 @@ func (h *Handler) ReportMaterialConsumption(w http.ResponseWriter, r *http.Reque
 		response.Error(w, err)
 		return
 	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := usecase.ExportMaterialConsumption(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "material-consumption.xlsx", buf)
+		return
+	}
 	response.OK(w, rows)
 }
 
@@ -804,6 +835,16 @@ func (h *Handler) ReportInProgress(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.InProgressOrders(r.Context(), tenantID)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := usecase.ExportInProgress(rows)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "in-progress.xlsx", buf)
 		return
 	}
 	response.OK(w, rows)

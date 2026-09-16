@@ -1,6 +1,9 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
+	"github.com/saas-accounting/backend/internal/sales/usecase/reports"
 	"net/http"
 	"strconv"
 	"time"
@@ -34,6 +37,16 @@ func (h *Handler) SalesByPeriod(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.SalesByPeriod(r.Context(), tenantID, fyID, from, to)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := reports.ExportSalesByPeriod(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "sales-by-period.xlsx", buf)
 		return
 	}
 
@@ -81,6 +94,16 @@ func (h *Handler) TopCustomers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := reports.ExportTopCustomers(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "top-customers.xlsx", buf)
+		return
+	}
+
 	type item struct {
 		CustomerID   string `json:"customer_id"`
 		CustomerCode string `json:"customer_code"`
@@ -123,6 +146,16 @@ func (h *Handler) TopProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := reports.ExportTopProducts(rows, r.URL.Query().Get("period_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "top-products.xlsx", buf)
+		return
+	}
+
 	type item struct {
 		ProductID   string `json:"product_id"`
 		ProductCode string `json:"product_code"`
@@ -152,6 +185,16 @@ func (h *Handler) ReceivablesAging(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.ReceivablesAging(r.Context(), tenantID, asOf)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := reports.ExportReceivablesAging(rows, r.URL.Query().Get("as_of_label"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "receivables-aging.xlsx", buf)
 		return
 	}
 

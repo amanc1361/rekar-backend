@@ -98,3 +98,19 @@ func (uc *UseCase) Valuation(ctx context.Context, tenantID uuid.UUID) ([]*Invent
 	}
 	return result, nil
 }
+
+
+// KardexOpening — مانده‌ی مقدار و ارزش درست قبل از شروع بازه.
+// کاردکس بدون این از صفر شروع می‌شود که از نظر حسابداری اشتباه است.
+func (uc *UseCase) KardexOpening(
+	ctx context.Context, tenantID, productID uuid.UUID,
+	warehouseID *uuid.UUID, before *time.Time,
+) (decimal.Decimal, decimal.Decimal, error) {
+	type openinger interface {
+		OpeningBalanceAt(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, before *time.Time) (decimal.Decimal, decimal.Decimal, error)
+	}
+	if o, ok := uc.movements.(openinger); ok {
+		return o.OpeningBalanceAt(ctx, tenantID, productID, warehouseID, before)
+	}
+	return decimal.Zero, decimal.Zero, nil
+}

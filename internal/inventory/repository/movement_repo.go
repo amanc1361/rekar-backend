@@ -278,3 +278,33 @@ func (r *movementRepo) GoodsMovementReport(
 	}
 	return result, nil
 }
+
+
+// OpeningBalanceAt — مقدار و ارزش موجودی درست قبل از یک تاریخ.
+// کاردکس بدون این، از صفر شروع می‌شود و از نظر حسابداری اشتباه است.
+func (r *movementRepo) OpeningBalanceAt(
+	ctx context.Context, tenantID, productID uuid.UUID,
+	warehouseID *uuid.UUID, before *time.Time,
+) (qty decimal.Decimal, value decimal.Decimal, err error) {
+	if before == nil {
+		return decimal.Zero, decimal.Zero, nil
+	}
+	q := `
+		SELECT COALESCE(SUM(
+			CASE WHEN movement_type IN ('in','transfer_in','adjustment_in','opening')
+			     THEN quantity ELSE -quantity END), 0)::numeric,
+		       COALESCE(SUM(
+			CASE WHEN movement_type IN ('in','transfer_in','adjustment_in','opening')
+			     THEN total_cost ELSE -total_cost END), 0)::numeric
+		FROM stock_movements
+		WHERE tenant_id = $1 AND product_id = $2 AND movement_date < $3`
+	args := []any{tenantID, productID, *before}
+	if warehouseID != nil {
+		q += " AND warehouse_id = $4"
+		args = append(args, *warehouseID)
+	}
+	if err := r.db.QueryRow(ctx, q, args...).Scan(&qty, &value); err != nil {
+		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
+	}
+	return qty, value, nil
+}
