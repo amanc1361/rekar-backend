@@ -18,15 +18,51 @@ func NewUseCase(s domain.StockRepository, m domain.MovementRepository) *UseCase 
 	return &UseCase{stock: s, movements: m}
 }
 
-// Kardex — همه حرکت‌های یک کالا در یک انبار (اختیاری) در یک بازه‌ی زمانی
+// Kardex — همه حرکت‌های یک کالا در یک انبار (اختیاری) در یک بازه‌ی زمانی.
+//
+// نکته‌ی مهم درباره‌ی ستون مانده:
+// balance_after_qty که هنگام ثبت هر حرکت ذخیره می‌شود، مانده‌ی **همان انبار** است.
+// پس وقتی کاردکس بدون فیلتر انبار دیده می‌شود، حرکات چند انبار به ترتیب تاریخ
+// کنار هم می‌آیند ولی مانده‌ی هر سطر مانده‌ی انبار خودش را نشان می‌دهد — که با
+// ترتیب نمایش نمی‌خواند و ستون مانده بی‌معنا می‌شود.
+//
+// راه‌حل: مانده را از روی مانده‌ی ابتدای دوره به‌صورت تجمعی بازمحاسبه می‌کنیم.
+// در حالت تک‌انبار نتیجه دقیقاً همان مقدار ذخیره‌شده است؛ در حالت چندانباری
+// مانده‌ی واقعی کل کالا به دست می‌آید.
 func (uc *UseCase) Kardex(
 	ctx context.Context,
 	tenantID, productID uuid.UUID,
 	warehouseID *uuid.UUID,
 	from, to *time.Time,
 ) ([]*domain.StockMovement, error) {
-	return uc.movements.Kardex(ctx, tenantID, productID, warehouseID, from, to)
+	moves, err := uc.movements.Kardex(ctx, tenantID, productID, warehouseID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	openQty, openVal, err := uc.KardexOpening(ctx, tenantID, productID, warehouseID, from)
+	if err != nil {
+		openQty, openVal = decimal.Zero, decimal.Zero
+	}
+	recalcRunningBalance(moves, openQty, openVal)
+	return moves, nil
 }
+
+// recalcRunningBalance — مانده‌ی تجمعی را روی حرکات بازنویسی می‌کند.
+// ورودی‌ها (in/transfer_in/adjustment_in/opening) اضافه و بقیه کم می‌شوند.
+// مقادیر منفی (حرکات معکوسِ ابطال) علامت خودشان را دارند، پس همان‌طور جمع می‌شوند.
+func recalcRunningBalance(moves []*domain.StockMovement, openQty, openVal decimal.Decimal) {
+	qty, val := openQty, openVal
+	for _, m := range moves {
+		// quantity علامت‌دار ذخیره می‌شود (ورود +، خروج −، معکوس‌ها برعکسِ اصل)،
+		// پس فقط جمع می‌شود. اعمال دوباره‌ی جهت از روی نوع حرکت باعث می‌شد
+		// ابطال یک رسید به‌جای کم‌کردن، موجودی را اضافه کند.
+		qty = qty.Add(m.Quantity)
+		val = val.Add(m.TotalCost)
+		m.BalanceAfterQty = qty
+		m.BalanceAfterValue = val
+	}
+}
+
 
 // GoodsMovement — گزارش گردش کالا (خلاصه‌ی حرکات همه/چند کالا در یک بازه)
 func (uc *UseCase) GoodsMovement(

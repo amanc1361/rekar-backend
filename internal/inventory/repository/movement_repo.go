@@ -290,12 +290,12 @@ func (r *movementRepo) OpeningBalanceAt(
 		return decimal.Zero, decimal.Zero, nil
 	}
 	q := `
-		SELECT COALESCE(SUM(
-			CASE WHEN movement_type IN ('in','transfer_in','adjustment_in','opening')
-			     THEN quantity ELSE -quantity END), 0)::numeric,
-		       COALESCE(SUM(
-			CASE WHEN movement_type IN ('in','transfer_in','adjustment_in','opening')
-			     THEN total_cost ELSE -total_cost END), 0)::numeric
+		-- قرارداد علامت: quantity خودش علامت‌دار ذخیره می‌شود
+		--   ورود عادی: +، خروج عادی: −، معکوس ورود: −، معکوس خروج: +
+		-- پس نوع حرکت فقط برچسب است و نباید دوباره جهت اعمال شود؛
+		-- وگرنه ابطال یک رسید، موجودی را کم نمی‌کند بلکه اضافه می‌کند.
+		SELECT COALESCE(SUM(quantity), 0)::numeric,
+		       COALESCE(SUM(total_cost), 0)::numeric
 		FROM stock_movements
 		WHERE tenant_id = $1 AND product_id = $2 AND movement_date < $3`
 	args := []any{tenantID, productID, *before}

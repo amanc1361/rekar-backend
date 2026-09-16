@@ -35,13 +35,6 @@ func movementLabel(t domain.StockMovementType) string {
 	return string(t)
 }
 
-func isInbound(t domain.StockMovementType) bool {
-	switch t {
-	case domain.MoveIn, domain.MoveTransferIn, domain.MoveAdjustmentIn, domain.MoveOpening:
-		return true
-	}
-	return false
-}
 
 // KardexExcelInput — ورودی خروجی کاردکس
 type KardexExcelInput struct {
@@ -97,15 +90,19 @@ func ExportKardex(in KardexExcelInput) (*bytes.Buffer, error) {
 		if i < len(in.DateLabels) {
 			date = in.DateLabels[i]
 		}
+		// quantity علامت‌دار است: مثبت = افزایش موجودی، منفی = کاهش.
+		// ستون ورود/خروج را از روی علامت تفکیک می‌کنیم (نه از نوع حرکت)،
+		// تا حرکات معکوسِ ابطال در ستون درست بنشینند.
 		var inQty, outQty any
-		if isInbound(m.MovementType) {
+		if m.Quantity.IsNegative() {
+			abs := m.Quantity.Abs()
+			outQty = abs
+			totalOut = totalOut.Add(abs)
+			totalOutVal = totalOutVal.Add(m.TotalCost.Abs())
+		} else {
 			inQty = m.Quantity
 			totalIn = totalIn.Add(m.Quantity)
 			totalInVal = totalInVal.Add(m.TotalCost)
-		} else {
-			outQty = m.Quantity
-			totalOut = totalOut.Add(m.Quantity)
-			totalOutVal = totalOutVal.Add(m.TotalCost)
 		}
 		t.Rows = append(t.Rows, []any{
 			date, movementLabel(m.MovementType), inQty, outQty,
