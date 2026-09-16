@@ -163,11 +163,22 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]*dto.StockMovementResponse, 0, len(moves))
+	// خروجی JSON — همراه مانده‌ی ابتدای دوره تا نمایش و چاپ هم مثل Excel درست باشد
+	lines := make([]*dto.StockMovementResponse, 0, len(moves))
 	for _, m := range moves {
-		out = append(out, dto.ToStockMovementResponse(m))
+		lines = append(lines, dto.ToStockMovementResponse(m))
 	}
-	response.OK(w, out)
+	openQty, openVal := decimal.Zero, decimal.Zero
+	if fromDate != nil {
+		if q, v, oerr := h.reports.KardexOpening(r.Context(), tenantID, productID, warehouseID, fromDate); oerr == nil {
+			openQty, openVal = q, v
+		}
+	}
+	response.OK(w, map[string]any{
+		"opening_qty":   openQty.String(),
+		"opening_value": openVal.String(),
+		"movements":     lines,
+	})
 }
 
 // GET /inventory/reports/goods-movement?warehouse_id=&from_date=&to_date=&product_ids=id1,id2
