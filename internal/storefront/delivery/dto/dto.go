@@ -193,6 +193,12 @@ type CheckoutRequest struct {
 	FiscalYearID *uuid.UUID         `json:"fiscal_year_id,omitempty"`
 	Items        []CheckoutItemDTO  `json:"items"        validate:"required,min=1,dive"`
 	Payments     []CheckoutPayDTO   `json:"payments"     validate:"required,min=1,dive"`
+	// ── فروش آفلاین ──
+	// ClientUUID — شناسه‌ی یکتای تولیدشده در صندوق. ارسال مجدد همین شناسه
+	// فروش تکراری نمی‌سازد؛ سرور همان فروش قبلی را برمی‌گرداند.
+	ClientUUID *uuid.UUID `json:"client_uuid,omitempty"`
+	// OfflineCreatedAt — زمان واقعی فروش در صندوق (ISO 8601)
+	OfflineCreatedAt *time.Time `json:"offline_created_at,omitempty"`
 }
 
 // CheckoutItemDTO یک قلم سبد
@@ -225,6 +231,8 @@ type CheckoutResponse struct {
 	PaidAmount      string    `json:"paid_amount"`
 	ChangeAmount    string    `json:"change_amount"`
 	CreatedAt       time.Time `json:"created_at"`
+	// Duplicate — این فروش قبلاً ثبت شده بود (ارسال مجدد صف آفلاین)
+	Duplicate bool `json:"duplicate,omitempty"`
 }
 
 // ════════════════════════════════════════════════════════════════════

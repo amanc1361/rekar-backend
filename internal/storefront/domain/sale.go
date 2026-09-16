@@ -77,6 +77,13 @@ type Sale struct {
 
 	// payments — populated by repo on read
 	Payments []Payment
+	// ── فروش آفلاین (migration 082) ──
+	// ClientUUID — شناسه‌ی یکتای تولیدشده در صندوق. وقتی صف آفلاین دوباره
+	// ارسال می‌شود، سرور با این شناسه از ثبت تکراری جلوگیری می‌کند.
+	ClientUUID *uuid.UUID
+	// OfflineCreatedAt — زمان واقعی فروش در صندوق (نه زمان رسیدن به سرور)
+	OfflineCreatedAt *time.Time
+	SyncedAt         *time.Time
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -144,6 +151,9 @@ type CheckoutInput struct {
 	// متفرقه
 	Notes      string
 	FiscalYearID uuid.UUID
+	// ── فروش آفلاین ──
+	ClientUUID       *uuid.UUID
+	OfflineCreatedAt *time.Time
 }
 
 // CheckoutResult خروجی checkout
@@ -153,6 +163,9 @@ type CheckoutResult struct {
 	SalesDocumentID uuid.UUID
 	JournalEntryID  uuid.UUID
 	ChangeAmount    decimal.Decimal // پسماند برای مشتری
+	// Duplicate — این فروش قبلاً با همین ClientUUID ثبت شده بود
+	// (ارسال مجدد صف آفلاین). فروش جدیدی ساخته نشده.
+	Duplicate bool
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -173,6 +186,8 @@ type SaleRepository interface {
 	GetSessionTotals(ctx context.Context, sessionID uuid.UUID) (SessionTotals, error)
 
 	Void(ctx context.Context, id, tenantID, voidedBy uuid.UUID, reason string) error
+	// FindByClientUUID — برای idempotency فروش آفلاین
+	FindByClientUUID(ctx context.Context, tenantID, clientUUID uuid.UUID) (*Sale, error)
 }
 
 // SaleFilter

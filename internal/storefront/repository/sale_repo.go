@@ -87,12 +87,13 @@ func (r *saleRepo) CreateInTx(ctx context.Context, tx pgx.Tx, s *domain.Sale) er
 		INSERT INTO pos_sales (
 			tenant_id, sales_document_id, session_id, register_id, cashier_id,
 			status, sale_number, total_amount, paid_amount, change_amount,
-			customer_name, notes
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''))
+			customer_name, notes, client_uuid, offline_created_at, synced_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13, $14, NOW())
 		RETURNING id, created_at`,
 		s.TenantID, s.SalesDocumentID, s.SessionID, s.RegisterID, s.CashierID,
 		s.Status, s.SaleNumber, s.TotalAmount, s.PaidAmount, s.ChangeAmount,
 		s.CustomerName, s.Notes,
+		s.ClientUUID, s.OfflineCreatedAt,
 	)
 	if err := row.Scan(&s.ID, &s.CreatedAt); err != nil {
 		if strings.Contains(err.Error(), "uq_pos_sale_doc") {
@@ -369,4 +370,19 @@ func (r *saleRepo) Void(ctx context.Context, id, tenantID, voidedBy uuid.UUID, r
 			"این فروش قابل ابطال نیست (شاید قبلاً باطل یا برگشت شده)", 409)
 	}
 	return nil
+}
+
+
+// FindByClientUUID — فروش قبلاً ثبت‌شده با همین شناسه‌ی کلاینت.
+// هسته‌ی idempotency: اگر صف آفلاین دوباره ارسال شود، به‌جای ثبت تکراری
+// همان فروش قبلی برگردانده می‌شود.
+func (r *saleRepo) FindByClientUUID(ctx context.Context, tenantID, clientUUID uuid.UUID) (*domain.Sale, error) {
+	var id uuid.UUID
+	err := r.db.QueryRow(ctx,
+		`SELECT id FROM pos_sales WHERE tenant_id = $1 AND client_uuid = $2`,
+		tenantID, clientUUID).Scan(&id)
+	if err != nil {
+		return nil, apperror.ErrNotFound
+	}
+	return r.GetByID(ctx, tenantID, id)
 }

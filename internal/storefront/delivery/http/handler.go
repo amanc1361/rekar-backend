@@ -453,6 +453,8 @@ func (h *Handler) PosCheckout(w http.ResponseWriter, r *http.Request) {
 		RegisterID:   req.RegisterID,
 		CashierID:    cashierID,
 		CustomerID:   req.CustomerID,
+		ClientUUID:       req.ClientUUID,
+		OfflineCreatedAt: req.OfflineCreatedAt,
 		CustomerName: req.CustomerName,
 		Notes:        req.Notes,
 	}
@@ -525,6 +527,7 @@ func (h *Handler) PosCheckout(w http.ResponseWriter, r *http.Request) {
 
 	resp := dto.CheckoutResponse{
 		SaleID:          result.Sale.ID,
+		Duplicate:       result.Duplicate,
 		SalesDocumentID: result.SalesDocumentID,
 		SaleNumber:      result.SaleNumber,
 		TotalAmount:     result.Sale.TotalAmount.StringFixed(0),
