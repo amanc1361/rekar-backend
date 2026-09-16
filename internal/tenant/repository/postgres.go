@@ -212,3 +212,24 @@ func isUniqueViolation(err error) bool {
 	return err != nil && (strings.Contains(err.Error(), "23505") ||
 		strings.Contains(err.Error(), "unique constraint"))
 }
+
+// SetOnboarding — ثبت نوع کسب‌وکار، نمای UI و (اختیاری) اتمام راه‌اندازی
+func (r *postgresTenantRepo) SetOnboarding(ctx context.Context, tenantID uuid.UUID, businessType, uiMode string, completed bool) error {
+	q := `UPDATE tenants SET business_type=$2, ui_mode=$3, updated_at=NOW()`
+	if completed {
+		q += `, onboarding_completed_at=COALESCE(onboarding_completed_at, NOW())`
+	}
+	q += ` WHERE id=$1`
+	if _, err := r.db.Exec(ctx, q, tenantID, businessType, uiMode); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// SetUIMode — سوییچ نمای ساده/کامل
+func (r *postgresTenantRepo) SetUIMode(ctx context.Context, tenantID uuid.UUID, uiMode string) error {
+	if _, err := r.db.Exec(ctx, `UPDATE tenants SET ui_mode=$2, updated_at=NOW() WHERE id=$1`, tenantID, uiMode); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}

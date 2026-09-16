@@ -22,6 +22,8 @@ func (uc *JournalLedgerUseCase) Execute(
 	return uc.reports.JournalLedgerEntries(ctx, filter)
 }
 
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
 // Stream پیمایش استریمی دفتر روزنامه؛ برای هر سند yield صدا زده می‌شود.
 func (uc *JournalLedgerUseCase) Stream(
 	ctx context.Context,

@@ -46,6 +46,8 @@ type InviteUserRequest struct {
 	Channel string `json:"channel,omitempty" validate:"omitempty,oneof=sms email"`
 }
 
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
 // CreateMemberRequest — ساخت مستقیم کاربر با رمز عبور توسط مالک شرکت
 type CreateMemberRequest struct {
 	Phone    string `json:"phone,omitempty"     validate:"omitempty,iran_mobile"`

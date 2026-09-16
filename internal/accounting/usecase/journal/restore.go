@@ -49,25 +49,19 @@ func (uc *RestoreUseCase) Execute(
 			"بازیابی سند در سال مالی بسته/بایگانی مجاز نیست. ابتدا سال مالی را بازکنید.", 400)
 	}
 
-	// 3) restore — در صورت اشغال‌بودن شماره‌ی اصلی، شماره‌ی تازه گرفته می‌شود
-	newNum, renumbered, err := uc.journals.Restore(ctx, tenantID, entryID, userID)
-	if err != nil {
+	// 3) restore
+	if err := uc.journals.Restore(ctx, tenantID, entryID, userID); err != nil {
 		return err
 	}
 
 	// 4) audit
-	note := "سند بازیابی شد"
-	if renumbered {
-		note = "سند بازیابی شد — شماره سند از " + itoa(entry.DocumentNumber) +
-			" به " + itoa(newNum) + " تغییر کرد (شماره‌ی قبلی اشغال شده بود)"
-	}
 	_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
 		TenantID:   tenantID,
 		EntityType: "journal_entry",
 		EntityID:   entryID,
 		Action:     "restore",
 		UserID:     userID,
-		Note:       note,
+		Note:       "سند بازیابی شد",
 	})
 
 	return nil

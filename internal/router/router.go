@@ -131,6 +131,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			r.Use(enforcedTenantMW)
 			c.StorefrontHandler.ManageRoutes(r)
 			c.OnlineHandler.AdminRoutes(r)
+			c.StagesHandler.Routes(r) // مراحل کار + پیامک
 
 			// Phase E: مدیریت درگاه‌های پرداخت
 			r.Route("/storefront/payment-gateways", func(r chi.Router) {

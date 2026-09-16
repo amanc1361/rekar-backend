@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/onboarding"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -29,12 +30,17 @@ type Handler struct {
 	createFiscalYear *usecase.CreateFiscalYearUseCase
 	listFiscalYears  *usecase.ListFiscalYearsUseCase
 	closeFiscalYear  *usecase.CloseFiscalYearUseCase
-	inviteUser       *usecase.InviteUserUseCase   // legacy: فقط برای کاربر موجود
-	smartInvite      *usecase.SmartInviteUseCase  // جدید: کاربر موجود یا جدید
-	createMember     *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+	inviteUser       *usecase.InviteUserUseCase  // legacy: فقط برای کاربر موجود
+	smartInvite      *usecase.SmartInviteUseCase // جدید: کاربر موجود یا جدید
 	listMembers      *usecase.ListMembersUseCase
 	removeMember     *usecase.RemoveMemberUseCase
+	onboarding       *onboarding.UseCase // تزریق با SetOnboardingUseCase
 	invitations      domain.InvitationRepository
+
+	// ── حفظ‌شده از مخزن ──
+	createMember     *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+
+	// ── حفظ‌شده از مخزن ──
 	memberRepo       domain.MemberRepository // برای گزارش سقف کاربران (seats)
 }
 
@@ -49,23 +55,19 @@ func NewHandler(
 	closeFY *usecase.CloseFiscalYearUseCase,
 	invite *usecase.InviteUserUseCase,
 	smartInv *usecase.SmartInviteUseCase,
-	createMem *usecase.CreateMemberUseCase,
 	listMem *usecase.ListMembersUseCase,
 	removeMem *usecase.RemoveMemberUseCase,
 	invitations domain.InvitationRepository,
-	memberRepo domain.MemberRepository,
 ) *Handler {
 	return &Handler{
 		createTenant: create, getTenant: get, listTenants: list,
 		updateTenant:   updateTenant,
 		updateSettings: updateSettings, createFiscalYear: createFY,
 		listFiscalYears: listFY, closeFiscalYear: closeFY,
-		inviteUser:   invite,
-		smartInvite:  smartInv,
-		createMember: createMem,
-		listMembers:  listMem, removeMember: removeMem,
+		inviteUser:  invite,
+		smartInvite: smartInv,
+		listMembers: listMem, removeMember: removeMem,
 		invitations: invitations,
-		memberRepo:  memberRepo,
 	}
 }
 
@@ -286,70 +288,6 @@ func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 	response.Created(w, dto.SmartInviteResponseFrom(result))
 }
 
-// CreateMember POST /api/v1/tenants/{tenantID}/members
-// ساخت مستقیم کاربر با رمز عبور توسط مالک (بدون نیاز به دعوت‌نامه).
-func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := uuidParam(r, "tenantID")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if h.createMember == nil {
-		response.Error(w, apperror.New("NOT_AVAILABLE", "این قابلیت در دسترس نیست", 501))
-		return
-	}
-
-	var req dto.CreateMemberRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if errs := validator.Validate(&req); errs != nil {
-		response.ValidationError(w, errs)
-		return
-	}
-
-	ownerID := contextkey.UserID(r.Context())
-	if ownerID == uuid.Nil {
-		response.Error(w, apperror.New("UNAUTHORIZED", "دسترسی غیرمجاز — لطفاً مجدداً وارد شوید", 401))
-		return
-	}
-
-	member, err := h.createMember.Execute(r.Context(), tenantID, ownerID, usecase.CreateMemberInput{
-		Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
-		Email:    strings.TrimSpace(req.Email),
-		FullName: strings.TrimSpace(req.FullName),
-		Password: req.Password,
-	})
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.Created(w, dto.ToMemberResponse(member))
-}
-
-// Seats GET /api/v1/tenants/{tenantID}/members/seats
-// تعداد کاربران فعال و سقف مجاز اشتراک را برمی‌گرداند (limit<=0 یعنی نامحدود).
-func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := uuidParam(r, "tenantID")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	used, limit, err := h.memberRepo.SeatUsage(r.Context(), tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	unlimited := limit <= 0
-	response.OK(w, map[string]any{
-		"used":      used,
-		"limit":     limit,
-		"unlimited": unlimited,
-		"available": unlimited || used < limit,
-	})
-}
-
 // ListMembers GET /api/v1/tenants/{tenantID}/members
 func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := uuidParam(r, "tenantID")
@@ -563,4 +501,73 @@ func (h *Handler) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.NoContent(w)
+}
+
+
+var errNotConfigured = apperror.New("NOT_CONFIGURED", "راه‌اندازی خودکار پیکربندی نشده است", 500)
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+// CreateMember POST /api/v1/tenants/{tenantID}/members
+// ساخت مستقیم کاربر با رمز عبور توسط مالک (بدون نیاز به دعوت‌نامه).
+func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if h.createMember == nil {
+		response.Error(w, apperror.New("NOT_AVAILABLE", "این قابلیت در دسترس نیست", 501))
+		return
+	}
+
+	var req dto.CreateMemberRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if errs := validator.Validate(&req); errs != nil {
+		response.ValidationError(w, errs)
+		return
+	}
+
+	ownerID := contextkey.UserID(r.Context())
+	if ownerID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "دسترسی غیرمجاز — لطفاً مجدداً وارد شوید", 401))
+		return
+	}
+
+	member, err := h.createMember.Execute(r.Context(), tenantID, ownerID, usecase.CreateMemberInput{
+		Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
+		Email:    strings.TrimSpace(req.Email),
+		FullName: strings.TrimSpace(req.FullName),
+		Password: req.Password,
+	})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Created(w, dto.ToMemberResponse(member))
+}
+
+// Seats GET /api/v1/tenants/{tenantID}/members/seats
+// تعداد کاربران فعال و سقف مجاز اشتراک را برمی‌گرداند (limit<=0 یعنی نامحدود).
+func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	used, limit, err := h.memberRepo.SeatUsage(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	unlimited := limit <= 0
+	response.OK(w, map[string]any{
+		"used":      used,
+		"limit":     limit,
+		"unlimited": unlimited,
+		"available": unlimited || used < limit,
+	})
 }

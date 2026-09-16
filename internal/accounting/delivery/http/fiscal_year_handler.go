@@ -14,13 +14,6 @@ import (
 	"github.com/saas-accounting/backend/pkg/validator"
 )
 
-func optionalString(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 // CreateFiscalYear POST /accounting/fiscal-years
 func (h *Handler) CreateFiscalYear(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
@@ -49,8 +42,7 @@ func (h *Handler) CreateFiscalYear(w http.ResponseWriter, r *http.Request) {
 
 	created, err := h.fiscalYear.Create(r.Context(), &domain.CreateFiscalYearInput{
 		TenantID: tenantID, Name: req.Name,
-		Description: optionalString(req.Description),
-		StartDate:   startDate, EndDate: endDate,
+		StartDate: startDate, EndDate: endDate,
 	}, userID)
 	if err != nil {
 		response.Error(w, err)
@@ -136,7 +128,7 @@ func (h *Handler) UpdateFiscalYear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := h.fiscalYear.Update(r.Context(), tenantID, id, req.Name, startDate, endDate, optionalString(req.Description), userID)
+	updated, err := h.fiscalYear.Update(r.Context(), tenantID, id, req.Name, startDate, endDate, userID)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -193,4 +185,13 @@ func (h *Handler) ReopenFiscalYear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.NoContent(w)
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

@@ -1,6 +1,8 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/sales/domain"
+	"github.com/saas-accounting/backend/pkg/storage"
 	"encoding/json"
 	"net/http"
 
@@ -21,6 +23,8 @@ type Handler struct {
 	reports    *reports.UseCase
 	statements *statements.UseCase
 	ensureSub  *customers.EnsureSubUseCase // اختیاری — با Setter تزریق می‌شود
+	storage     storage.Storage                      // SetAttachments
+	attachments domain.SalesLineAttachmentRepository // SetAttachments
 }
 
 func NewHandler(

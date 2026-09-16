@@ -99,6 +99,7 @@ type SMSConfig struct {
 	APIKey     string
 	TemplateID int
 	ParamName  string
+	LineNumber string // خط ارسال برای پیام متنی (SMS_LINE_NUMBER)
 }
 
 // OTPConfig تنظیمات OTP
@@ -169,6 +170,7 @@ func Load() (*Config, error) {
 	cfg.SMS.APIKey = env("SMS_API_KEY", "")
 	cfg.SMS.TemplateID = envInt("SMS_TEMPLATE_ID", 0)
 	cfg.SMS.ParamName = env("SMS_PARAM_NAME", "Code")
+	cfg.SMS.LineNumber = env("SMS_LINE_NUMBER", "")
 
 	// OTP
 	cfg.OTP.CodeTTL = envDuration("OTP_CODE_TTL", 2*time.Minute)

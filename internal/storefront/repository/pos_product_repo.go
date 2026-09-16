@@ -31,11 +31,16 @@ SELECT
 	p.id, p.tenant_id, p.code, p.name,
 	COALESCE(p.barcode, ''), COALESCE(p.sku, ''),
 	COALESCE(p.image_url, ''), p.base_unit, p.tax_rate,
-	-- قیمت فروش: فعلاً قیمت ثابتی نداریم. در فاز بعد از price_list می‌آید.
-	-- موقتاً از avg_cost stock_items × 1.3 استفاده می‌کنیم (markup 30%)
-	-- یا 0 اگر اطلاعاتی نیست. در عمل tenant باید قیمت‌ها را در price_list
-	-- تنظیم کند.
-	COALESCE(NULLIF(MAX(s.avg_cost), 0) * 1.3, 0)::numeric(20,2) AS sale_price,
+	-- قیمت فروش — زنجیره‌ی اولویت (همان منطقی که فاکتور فروش استفاده می‌کند):
+	--   ۱) لیست قیمت پیش‌فرض فعال مستأجر (absolute یا فرمول روی بهای تمام‌شده)
+	--   ۲) قیمت پایه‌ی خود کالا (products.base_price — برای کالای ساده و پارامتری)
+	--   ۳) میانگین بهای تمام‌شده × ۱.۳ (حدس آخر، تا صندوق با صفر نماند)
+	COALESCE(
+		NULLIF(MAX(pli.resolved_price), 0),
+		NULLIF(MAX(p.base_price), 0),
+		NULLIF(MAX(s.avg_cost), 0) * 1.3,
+		0
+	)::numeric(20,2) AS sale_price,
 	COALESCE(SUM(s.quantity), 0) AS stock_on_hand,
 	p.track_stock,
 	p.category_id, COALESCE(c.name, '') AS category_name,
@@ -43,6 +48,26 @@ SELECT
 FROM products p
 LEFT JOIN stock_items s ON s.product_id = p.id AND s.tenant_id = p.tenant_id
 LEFT JOIN product_categories c ON c.id = p.category_id
+LEFT JOIN LATERAL (
+	-- قیمت از لیست قیمت پیش‌فرض: absolute یا فرمول (ضریب×بها + آفست)
+	SELECT CASE
+		WHEN i.pricing_method = 'absolute' THEN i.absolute_price
+		ELSE COALESCE(i.formula_multiplier, 1) * COALESCE((
+			SELECT AVG(NULLIF(si.avg_cost, 0)) FROM stock_items si
+			WHERE si.product_id = p.id AND si.tenant_id = p.tenant_id
+		), 0) + COALESCE(i.formula_offset, 0)
+	END AS resolved_price
+	FROM price_list_items i
+	JOIN price_lists pl ON pl.id = i.price_list_id
+	WHERE i.product_id = p.id
+	  AND pl.tenant_id = p.tenant_id
+	  AND pl.is_default = TRUE
+	  AND pl.is_active = TRUE
+	  AND (pl.valid_from IS NULL OR pl.valid_from <= CURRENT_DATE)
+	  AND (pl.valid_to IS NULL OR pl.valid_to >= CURRENT_DATE)
+	ORDER BY i.min_quantity NULLS FIRST
+	LIMIT 1
+) pli ON TRUE
 `
 
 // ─── Scan ───────────────────────────────────────────────────────────
@@ -134,7 +159,7 @@ func (r *posProductRepo) List(
 	q := posProductBaseQuery +
 		` WHERE ` + strings.Join(conds, " AND ") +
 		` GROUP BY p.id, c.name ` + having +
-		` ORDER BY p.name ASC` +
+		orderClause(f.TopSelling) +
 		fmt.Sprintf(` LIMIT $%d OFFSET $%d`, idx, idx+1)
 
 	rows, err := r.db.Query(ctx, q, args...)
@@ -183,4 +208,22 @@ func (r *posProductRepo) LookupByCode(
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return p, nil
+}
+
+
+// orderClause — ترتیب لیست کالای صندوق.
+// پرفروش: بر اساس تعداد فروخته‌شده در ۳۰ روز اخیر (از خطوط فروش POS و فاکتور)،
+// سپس نام. کالای بدون فروش هم می‌آید (LEFT JOIN) تا لیست خالی نشود.
+func orderClause(topSelling bool) string {
+	if !topSelling {
+		return ` ORDER BY p.name ASC`
+	}
+	return ` ORDER BY COALESCE((
+		SELECT SUM(sl.quantity) FROM sales_document_lines sl
+		JOIN sales_documents sd ON sd.id = sl.document_id
+		WHERE sl.product_id = p.id
+		  AND sd.tenant_id = p.tenant_id
+		  AND sd.status = 'confirmed'
+		  AND sd.document_date >= CURRENT_DATE - INTERVAL '30 days'
+	), 0) DESC, p.name ASC`
 }

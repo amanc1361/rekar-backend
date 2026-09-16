@@ -35,8 +35,6 @@ type Invitation struct {
 type TenantAdder interface {
 	AddMember(ctx context.Context, tenantID, userID uuid.UUID) (memberID uuid.UUID, err error)
 	AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error
-	// SeatUsage — تعداد کاربران فعال و سقف اشتراک (limit<=0 یعنی نامحدود)
-	SeatUsage(ctx context.Context, tenantID uuid.UUID) (used int, limit int, err error)
 }
 
 // AcceptInvitationInput
@@ -133,16 +131,6 @@ func (uc *AcceptInvitationUseCase) Execute(
 		existing, err := uc.users.GetByEmail(ctx, inv.Email)
 		if err == nil {
 			user = existing
-		}
-	}
-
-	// ۳ب) بررسی سقف کاربران اشتراک — اگر کاربر جدید است و شرکت پر شده، اجازه نده
-	// (دفاع مضاعف: ممکن است بین ارسال دعوت و پذیرش، صندلی‌ها پر شده باشند)
-	if user == nil {
-		if used, limit, err := uc.tenants.SeatUsage(ctx, inv.TenantID); err != nil {
-			return nil, err
-		} else if limit > 0 && used >= limit {
-			return nil, apperror.ErrSeatLimitReached
 		}
 	}
 

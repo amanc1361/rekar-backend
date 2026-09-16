@@ -1,6 +1,9 @@
 package repository
 
 import (
+	"sort"
+	"encoding/json"
+	"github.com/shopspring/decimal"
 	"context"
 	"errors"
 	"fmt"
@@ -25,10 +28,14 @@ const productCols = `
 	track_stock, COALESCE(tracking_mode, 'none'), min_stock_level, max_stock_level, reorder_point,
 	COALESCE(barcode, ''), COALESCE(sku, ''), COALESCE(image_url, ''), tax_rate,
 	inventory_account_id, cogs_account_id, revenue_account_id,
-	is_active, created_at, updated_at`
+	is_active, created_at, updated_at,
+	COALESCE(pricing_mode,'fixed'), COALESCE(base_price,0), COALESCE(pricing_unit_label,''),
+	parent_product_id, has_variants, COALESCE(variant_attrs::text,''), COALESCE(variant_label,''),
+	COALESCE(production_mode,'none'), COALESCE(mto_quantity_source,'quantity')`
 
 func (r *productRepo) scan(row pgx.Row) (*domain.Product, error) {
 	p := &domain.Product{}
+	var attrsJSON string
 	err := row.Scan(
 		&p.ID, &p.TenantID, &p.CategoryID, &p.Code, &p.Name, &p.Description,
 		&p.ProductType, &p.BaseUnit, &p.ValuationMethod,
@@ -36,9 +43,15 @@ func (r *productRepo) scan(row pgx.Row) (*domain.Product, error) {
 		&p.Barcode, &p.SKU, &p.ImageURL, &p.TaxRate,
 		&p.InventoryAccountID, &p.COGSAccountID, &p.RevenueAccountID,
 		&p.IsActive, &p.CreatedAt, &p.UpdatedAt,
+		&p.PricingMode, &p.BasePrice, &p.PricingUnitLabel,
+		&p.ParentProductID, &p.HasVariants, &attrsJSON, &p.VariantLabel,
+		&p.ProductionMode, &p.MTOQuantitySource,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if attrsJSON != "" {
+		_ = json.Unmarshal([]byte(attrsJSON), &p.VariantAttrs)
 	}
 	return p, nil
 }
@@ -139,6 +152,13 @@ func (r *productRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.
 	where := ` WHERE tenant_id = $1`
 	args := []any{tenantID}
 	i := 2
+	if opts.ParentID != nil {
+		where += fmt.Sprintf(" AND parent_product_id = $%d", i)
+		args = append(args, *opts.ParentID)
+		i++
+	} else if !opts.IncludeVariants {
+		where += " AND parent_product_id IS NULL"
+	}
 	if opts.CategoryID != nil {
 		where += fmt.Sprintf(" AND category_id = $%d", i)
 		args = append(args, *opts.CategoryID)
@@ -193,8 +213,8 @@ func (r *productRepo) Search(ctx context.Context, tenantID uuid.UUID, query stri
 	}
 	rows, err := r.db.Query(ctx, `
 		SELECT `+productCols+` FROM products
-		WHERE tenant_id = $1 AND is_active = TRUE
-		  AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2 OR sku ILIKE $2)
+		WHERE tenant_id = $1 AND is_active = TRUE AND has_variants = FALSE
+		  AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2 OR sku ILIKE $2 OR variant_label ILIKE $2)
 		ORDER BY name
 		LIMIT $3`,
 		tenantID, "%"+query+"%", limit)
@@ -255,6 +275,130 @@ func (r *productRepo) UpdateImageURL(
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
+	}
+	return nil
+}
+
+
+// UpdatePricing — تنظیمات قیمت‌گذاری پارامتری محصول
+func (r *productRepo) UpdatePricing(ctx context.Context, tenantID, id uuid.UUID, mode domain.PricingMode, basePrice decimal.Decimal, unitLabel string) error {
+	_, err := r.db.Exec(ctx, `UPDATE products SET pricing_mode=$1, base_price=$2, pricing_unit_label=$3, updated_at=NOW()
+		WHERE id=$4 AND tenant_id=$5`, string(mode), basePrice, unitLabel, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+
+// ── واریانت ──────────────────────────────────────────────────────
+
+func (r *productRepo) ListVariants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*domain.Product, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+productCols+` FROM products
+		WHERE tenant_id = $1 AND parent_product_id = $2 ORDER BY variant_label, code`, tenantID, parentID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	var out []*domain.Product
+	for rows.Next() {
+		p, err := r.scan(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, p)
+	}
+	if out == nil {
+		out = []*domain.Product{}
+	}
+	return out, nil
+}
+
+// CreateVariant — فرزند از روی مادر: همه‌ی تنظیمات انبار/حسابداری/واحد/مالیات ارث می‌برد.
+func (r *productRepo) CreateVariant(ctx context.Context, parent *domain.Product, spec domain.VariantSpec) (*domain.Product, error) {
+	attrs, _ := json.Marshal(spec.Attrs)
+	// برچسب: مقادیر به ترتیب کلید (پایدار)
+	keys := make([]string, 0, len(spec.Attrs))
+	for k := range spec.Attrs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, spec.Attrs[k])
+	}
+	label := strings.Join(parts, " / ")
+	suffix := spec.CodeSuffix
+	if suffix == "" {
+		suffix = shortHash(label)
+	}
+	code := parent.Code + "-" + suffix
+	name := parent.Name + " — " + label
+
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO products
+		  (tenant_id, category_id, code, name, description, product_type, base_unit, valuation_method,
+		   track_stock, tracking_mode, min_stock_level, max_stock_level, reorder_point,
+		   barcode, sku, image_url, tax_rate, inventory_account_id, cogs_account_id, revenue_account_id, is_active,
+		   pricing_mode, base_price, pricing_unit_label,
+		   parent_product_id, has_variants, variant_attrs, variant_label)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),NULL,$15,$16,$17,$18,$19,$20,
+		        $21,$22,$23,$24,FALSE,$25::jsonb,$26)
+		ON CONFLICT (tenant_id, code) DO UPDATE SET variant_attrs = EXCLUDED.variant_attrs, variant_label = EXCLUDED.variant_label, updated_at = NOW()
+		RETURNING `+productCols,
+		parent.TenantID, parent.CategoryID, code, name, parent.Description, string(parent.ProductType), parent.BaseUnit, string(parent.ValuationMethod),
+		parent.TrackStock, string(parent.TrackingMode), parent.MinStockLevel, parent.MaxStockLevel, parent.ReorderPoint,
+		spec.Barcode, parent.ImageURL, parent.TaxRate, parent.InventoryAccountID, parent.COGSAccountID, parent.RevenueAccountID, spec.IsActive,
+		string(parent.PricingMode), parent.BasePrice, parent.PricingUnitLabel,
+		parent.ID, string(attrs), label,
+	)
+	p, err := r.scan(row)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return p, nil
+}
+
+func (r *productRepo) SetHasVariants(ctx context.Context, tenantID, id uuid.UUID, has bool) error {
+	_, err := r.db.Exec(ctx, `UPDATE products SET has_variants=$1, updated_at=NOW() WHERE id=$2 AND tenant_id=$3`, has, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func (r *productRepo) UpdateVariant(ctx context.Context, tenantID, id uuid.UUID, barcode string, isActive bool) error {
+	_, err := r.db.Exec(ctx, `UPDATE products SET barcode=NULLIF($1,''), is_active=$2, updated_at=NOW()
+		WHERE id=$3 AND tenant_id=$4 AND parent_product_id IS NOT NULL`, barcode, isActive, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// shortHash — پسوند کد کوتاه و پایدار از برچسب (وقتی کاربر پسوند نداده)
+func shortHash(s string) string {
+	h := uint32(2166136261)
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	out := make([]byte, 4)
+	for i := range out {
+		out[i] = alphabet[h%uint32(len(alphabet))]
+		h /= uint32(len(alphabet))
+	}
+	return string(out)
+}
+
+
+// UpdateProductionMode — تنظیم «ساخت بر اساس سفارش»
+func (r *productRepo) UpdateProductionMode(ctx context.Context, tenantID, id uuid.UUID, mode domain.ProductionMode, src domain.MTOQuantitySource) error {
+	_, err := r.db.Exec(ctx, `UPDATE products SET production_mode=$1, mto_quantity_source=$2, updated_at=NOW()
+		WHERE id=$3 AND tenant_id=$4`, string(mode), string(src), id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }

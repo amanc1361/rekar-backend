@@ -77,6 +77,26 @@ func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID, activeOnly 
 	return uc.recurring.List(ctx, tenantID, activeOnly)
 }
 
+// Delete
+func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID) error {
+	if err := uc.recurring.Delete(ctx, tenantID, id); err != nil {
+		return err
+	}
+	_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
+		TenantID:   tenantID,
+		EntityType: "recurring_entry",
+		EntityID:   id,
+		Action:     "delete",
+		UserID:     userID,
+	})
+	return nil
+}
+
+// silence import
+var _ = time.Now
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
 // Get یک سند دوره‌ای
 func (uc *CRUDUseCase) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain.RecurringEntry, error) {
 	return uc.recurring.GetByID(ctx, tenantID, id)
@@ -137,21 +157,3 @@ func (uc *CRUDUseCase) Update(
 
 	return updated, nil
 }
-
-// Delete
-func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID) error {
-	if err := uc.recurring.Delete(ctx, tenantID, id); err != nil {
-		return err
-	}
-	_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
-		TenantID:   tenantID,
-		EntityType: "recurring_entry",
-		EntityID:   id,
-		Action:     "delete",
-		UserID:     userID,
-	})
-	return nil
-}
-
-// silence import
-var _ = time.Now

@@ -205,3 +205,90 @@ func sumTreeRoots(roots []*domain.BalanceSheetItem) decimal.Decimal {
 	}
 	return sum
 }
+
+// ── ترازنامه‌ی مقایسه‌ای ────────────────────────────────────────────
+
+// ExecuteComparative — ترازنامه‌ی جاری + ستون مقایسه (پایان سال مالی قبل).
+// اگر سال قبلی نباشد، همان ترازنامه‌ی ساده برمی‌گردد (بدون ستون مقایسه).
+func (uc *BalanceSheetUseCase) ExecuteComparative(
+	ctx context.Context,
+	tenantID, fiscalYearID uuid.UUID,
+	asOfDate time.Time,
+	includeNonFinal bool,
+) (*domain.BalanceSheetReport, error) {
+	current, err := uc.Execute(ctx, tenantID, fiscalYearID, asOfDate, includeNonFinal)
+	if err != nil {
+		return nil, err
+	}
+
+	// سال مالی قبل: نزدیک‌ترین سالی که قبل از شروع سال جاری تمام شده
+	fy, err := uc.fy.GetByID(ctx, tenantID, fiscalYearID)
+	if err != nil {
+		return current, nil
+	}
+	years, err := uc.fy.List(ctx, tenantID)
+	if err != nil {
+		return current, nil
+	}
+	var prev *domain.FiscalYear
+	for _, y := range years {
+		if y.ID == fy.ID || !y.EndDate.Before(fy.StartDate) {
+			continue
+		}
+		if prev == nil || y.EndDate.After(prev.EndDate) {
+			prev = y
+		}
+	}
+	if prev == nil {
+		return current, nil
+	}
+
+	compare, err := uc.Execute(ctx, tenantID, prev.ID, prev.EndDate, includeNonFinal)
+	if err != nil {
+		// مقایسه اختیاری است — خطای آن نباید گزارش اصلی را بشکند
+		return current, nil
+	}
+
+	cd := prev.EndDate
+	current.CompareDate = &cd
+	current.CompareLabel = "پایان " + prev.Name
+	current.CompareTotalAssets = &compare.TotalAssets
+	current.CompareTotalLiabilities = &compare.TotalLiabilities
+	current.CompareTotalEquity = &compare.TotalEquity
+	current.CompareNetIncome = &compare.NetIncomeOfPeriod
+
+	mergeCompare(current.Assets, indexByCode(compare.Assets))
+	mergeCompare(current.Liabilities, indexByCode(compare.Liabilities))
+	mergeCompare(current.Equity, indexByCode(compare.Equity))
+	return current, nil
+}
+
+func indexByCode(items []*domain.BalanceSheetItem) map[string]decimal.Decimal {
+	m := map[string]decimal.Decimal{}
+	var walk func([]*domain.BalanceSheetItem)
+	walk = func(list []*domain.BalanceSheetItem) {
+		for _, it := range list {
+			m[it.AccountCode] = it.Balance
+			walk(it.Children)
+		}
+	}
+	walk(items)
+	return m
+}
+
+// mergeCompare — مانده‌ی مقایسه، تفاوت و درصد تغییر را روی هر گره می‌گذارد.
+// حساب‌هایی که در دوره‌ی مقایسه نبودند، مقایسه‌شان صفر است (نه nil) تا ستون خالی نماند.
+func mergeCompare(items []*domain.BalanceSheetItem, prevMap map[string]decimal.Decimal) {
+	for _, it := range items {
+		prevBal := prevMap[it.AccountCode] // صفر اگر نبود
+		pb := prevBal
+		it.CompareBalance = &pb
+		v := it.Balance.Sub(prevBal)
+		it.Variance = &v
+		if !prevBal.IsZero() {
+			pct := v.Div(prevBal.Abs()).Mul(decimal.NewFromInt(100)).Round(1)
+			it.VariancePercent = &pct
+		}
+		mergeCompare(it.Children, prevMap)
+	}
+}

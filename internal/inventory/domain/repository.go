@@ -32,6 +32,19 @@ type ProductRepository interface {
 	List(ctx context.Context, tenantID uuid.UUID, opts ListProductOptions) ([]*Product, int64, error)
 	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*Product, error)
 	HasMovements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
+	UpdatePricing(ctx context.Context, tenantID, id uuid.UUID, mode PricingMode, basePrice decimal.Decimal, unitLabel string) error
+	// واریانت
+	ListVariants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*Product, error)
+	CreateVariant(ctx context.Context, parent *Product, spec VariantSpec) (*Product, error)
+	SetHasVariants(ctx context.Context, tenantID, id uuid.UUID, has bool) error
+	UpdateVariant(ctx context.Context, tenantID, id uuid.UUID, barcode string, isActive bool) error
+	UpdateProductionMode(ctx context.Context, tenantID, id uuid.UUID, mode ProductionMode, src MTOQuantitySource) error
+}
+
+// ProductOptionRepository — گزینه‌های محصول پارامتری
+type ProductOptionRepository interface {
+	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*ProductOption, error)
+	ReplaceForProduct(ctx context.Context, tenantID, productID uuid.UUID, options []ProductOptionInput) error
 }
 
 // ProductUnitRepository — مدیریت واحدهای فرعی کالا
@@ -50,6 +63,9 @@ type ListProductOptions struct {
 	Search      string
 	Limit       int
 	Offset      int
+	// واریانت: پیش‌فرض فرزندها در لیست اصلی نیستند (فقط مادرها و محصولات ساده)
+	IncludeVariants bool
+	ParentID        *uuid.UUID // فقط فرزندهای این مادر
 }
 
 // ── WarehouseRepository ──────────────────────────────────────────

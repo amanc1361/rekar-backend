@@ -53,8 +53,11 @@ type POSProductFilter struct {
 	// اگر true، فقط محصولاتی که قابل فروش هستند (track_stock=false یا موجودی>0)
 	SellableOnly bool
 	Search       string // برای جستجو در name/code/barcode/sku
-	Limit        int
-	Offset       int
+	// TopSelling — مرتب‌سازی بر اساس فروش ۳۰ روز اخیر (برای دکمه‌های سریع صندوق:
+	// نان، میوه و کالاهای بدون بارکد که اسکن نمی‌شوند)
+	TopSelling bool
+	Limit      int
+	Offset     int
 }
 
 // POSProductRepository

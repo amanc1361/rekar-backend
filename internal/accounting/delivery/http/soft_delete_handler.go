@@ -1,9 +1,9 @@
 package http
 
 import (
+	"time"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
@@ -16,8 +16,7 @@ import (
 // ── Soft Delete ──────────────────────────────────────────────────
 
 type softDeleteRequest struct {
-	Reason   string `json:"reason"`
-	Renumber bool   `json:"renumber"`
+	Reason string `json:"reason"`
 }
 
 // SoftDeleteJournal POST /accounting/journal/{id}/soft-delete
@@ -35,15 +34,13 @@ func (h *Handler) SoftDeleteJournal(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	userID := contextkey.UserID(r.Context())
 
-	result, err := h.softDelete.Execute(r.Context(), journal.SoftDeleteInput{
-		TenantID: tenantID, EntryID: entryID, UserID: userID,
-		Reason: req.Reason, Renumber: req.Renumber,
-	})
-	if err != nil {
+	if err := h.softDelete.Execute(r.Context(), journal.SoftDeleteInput{
+		TenantID: tenantID, EntryID: entryID, UserID: userID, Reason: req.Reason,
+	}); err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, result)
+	response.OK(w, map[string]any{"deleted": true})
 }
 
 // RestoreJournal POST /accounting/journal/{id}/restore
@@ -137,10 +134,7 @@ func (h *Handler) CompactNumbering(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, result)
 }
 
-type renumberByDateRequest struct {
-	From string `json:"from"` // YYYY-MM-DD (میلادی)
-	To   string `json:"to"`   // YYYY-MM-DD (میلادی)
-}
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
 // RenumberByDateRange POST /accounting/fiscal-years/{id}/renumber-by-date
 // شماره‌گذاری مجدد اسناد یک بازه‌ی تاریخی بر اساس تاریخ و ساعت،
@@ -175,4 +169,9 @@ func (h *Handler) RenumberByDateRange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, result)
+}
+
+type renumberByDateRequest struct {
+	From string `json:"from"` // YYYY-MM-DD (میلادی)
+	To   string `json:"to"`   // YYYY-MM-DD (میلادی)
 }

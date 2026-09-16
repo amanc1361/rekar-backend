@@ -1,6 +1,7 @@
 package dto
 
 import (
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"encoding/json"
 	"time"
 
@@ -588,6 +589,16 @@ type PublicProductResponse struct {
 	TaxRate      string     `json:"tax_rate"`
 	CategoryID   *uuid.UUID `json:"category_id,omitempty"`
 	CategoryName string     `json:"category_name,omitempty"`
+	// واریانت
+	HasVariants  bool                    `json:"has_variants"`
+	VariantLabel string                  `json:"variant_label,omitempty"`
+	VariantAttrs map[string]string       `json:"variant_attrs,omitempty"`
+	Variants     []PublicProductResponse `json:"variants,omitempty"`
+	// محصول پارامتری
+	PricingMode      string `json:"pricing_mode"`
+	BasePrice        string `json:"base_price"`
+	PricingUnitLabel string `json:"pricing_unit_label,omitempty"`
+	Options          any    `json:"options,omitempty"`
 }
 
 func ConvertPublicProduct(p *domain.PublicProduct) PublicProductResponse {
@@ -607,6 +618,21 @@ func ConvertPublicProduct(p *domain.PublicProduct) PublicProductResponse {
 		TaxRate:      p.TaxRate.StringFixed(2),
 		CategoryID:   p.CategoryID,
 		CategoryName: p.CategoryName,
+		PricingMode: p.PricingMode, BasePrice: p.BasePrice.StringFixed(0), PricingUnitLabel: p.PricingUnitLabel,
+		Options: convertPublicOptions(p.Options),
+		HasVariants:  p.HasVariants,
+		VariantLabel: p.VariantLabel,
+		VariantAttrs: p.VariantAttrs,
+		Variants: func() []PublicProductResponse {
+			if len(p.Variants) == 0 {
+				return nil
+			}
+			out := make([]PublicProductResponse, 0, len(p.Variants))
+			for _, v := range p.Variants {
+				out = append(out, ConvertPublicProduct(v))
+			}
+			return out
+		}(),
 	}
 }
 
@@ -629,6 +655,14 @@ type CreateOrderRequest struct {
 type CreateOrderItemDTO struct {
 	ProductID uuid.UUID `json:"product_id" validate:"required"`
 	Quantity  string    `json:"quantity"   validate:"required"`
+	// محصول پارامتری (بنر با ابعاد، افزودنی‌ها)
+	Selections []OrderSelectionDTO `json:"selections,omitempty"`
+}
+
+type OrderSelectionDTO struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Num   string `json:"num"`
 }
 
 type OrderListItemResponse struct {
@@ -738,4 +772,38 @@ type UpdateOrderStatusRequest struct {
 	Reason          string `json:"reason,omitempty"`
 	TrackingCode    string `json:"tracking_code,omitempty"`
 	TrackingCarrier string `json:"tracking_carrier,omitempty"`
+}
+
+
+// convertPublicOptions — گزینه‌های محصول پارامتری برای سایت (بدون فیلدهای داخلی)
+func convertPublicOptions(v any) any {
+	opts, ok := v.([]*invdomain.ProductOption)
+	if !ok || len(opts) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(opts))
+	for _, o := range opts {
+		vals := make([]map[string]any, 0, len(o.Values))
+		for _, x := range o.Values {
+			if !x.IsActive {
+				continue
+			}
+			vals = append(vals, map[string]any{"value": x.Value, "price_delta": x.PriceDelta.StringFixed(0), "delta_mode": string(x.DeltaMode)})
+		}
+		m := map[string]any{
+			"key": o.Key, "label": o.Label, "kind": string(o.Kind), "role": string(o.Role), "is_required": o.IsRequired,
+			"unit_label": o.UnitLabel, "addon_price": o.AddonPrice.StringFixed(0), "addon_price_mode": string(o.AddonPriceMode), "values": vals,
+		}
+		if o.MinValue != nil {
+			m["min_value"] = o.MinValue.String()
+		}
+		if o.MaxValue != nil {
+			m["max_value"] = o.MaxValue.String()
+		}
+		if o.DefaultValue != nil {
+			m["default_value"] = o.DefaultValue.String()
+		}
+		out = append(out, m)
+	}
+	return out
 }

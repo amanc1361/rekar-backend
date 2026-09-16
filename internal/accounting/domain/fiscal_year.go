@@ -18,15 +18,14 @@ const (
 
 // FiscalYear سال مالی
 type FiscalYear struct {
-	ID          uuid.UUID
-	TenantID    uuid.UUID
-	Name        string
-	Description *string
-	StartDate   time.Time
-	EndDate     time.Time
-	Status      FiscalYearStatus
-	ClosedAt    *time.Time
-	ClosedBy    *uuid.UUID
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Name      string
+	StartDate time.Time
+	EndDate   time.Time
+	Status    FiscalYearStatus
+	ClosedAt  *time.Time
+	ClosedBy  *uuid.UUID
 
 	// ── Closing workflow ──
 	ClosingRevenueExpenseEntryID *uuid.UUID // سند بستن حساب‌های موقت (درآمد/هزینه)
@@ -44,6 +43,9 @@ type FiscalYear struct {
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
+
+	// ── حفظ‌شده از مخزن ──
+	Description *string
 }
 
 // IsOpen آیا سال هنوز باز است (می‌توان سند ثبت کرد)
@@ -73,9 +75,11 @@ func (fy *FiscalYear) IsBalanceSheetClosed() bool {
 
 // CreateFiscalYearInput
 type CreateFiscalYearInput struct {
-	TenantID    uuid.UUID
-	Name        string
+	TenantID  uuid.UUID
+	Name      string
+	StartDate time.Time
+	EndDate   time.Time
+
+	// ── حفظ‌شده از مخزن ──
 	Description *string
-	StartDate   time.Time
-	EndDate     time.Time
 }

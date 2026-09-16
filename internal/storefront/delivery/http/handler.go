@@ -29,6 +29,7 @@ type Handler struct {
 	checkout      *checkout.UseCase
 	sales         domain.SaleRepository
 	products      domain.POSProductRepository
+	quickProduct  QuickProductUseCase // SetQuickProduct — تعریف سریع کالا از صندوق
 	receipts      domain.ReceiptRepository
 }
 
@@ -679,6 +680,7 @@ func (h *Handler) PosListProducts(w http.ResponseWriter, r *http.Request) {
 		TenantID:     tenantID,
 		Search:       strings.TrimSpace(q.Get("q")),
 		SellableOnly: q.Get("sellable") == "1" || q.Get("sellable_only") == "true",
+		TopSelling:   q.Get("top") == "1",
 	}
 
 	if v := q.Get("category_id"); v != "" {

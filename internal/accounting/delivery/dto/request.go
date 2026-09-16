@@ -85,10 +85,12 @@ type VoidJournalRequest struct {
 // ── Fiscal Year ──────────────────────────────────────────────────
 
 type CreateFiscalYearRequest struct {
-	Name        string `json:"name"        validate:"required,min=1,max=50"`
+	Name      string `json:"name"       validate:"required,min=1,max=50"`
+	StartDate string `json:"start_date" validate:"required"`
+	EndDate   string `json:"end_date"   validate:"required"`
+
+	// ── حفظ‌شده از مخزن ──
 	Description string `json:"description" validate:"omitempty,max=500"`
-	StartDate   string `json:"start_date"  validate:"required"`
-	EndDate     string `json:"end_date"    validate:"required"`
 }
 
 // ── Helpers ───────────────────────────────────────────────────────

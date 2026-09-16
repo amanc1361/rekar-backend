@@ -51,10 +51,17 @@ func (uc *TrialBalanceUseCase) Execute(
 		report.TotalPeriodCredit = report.TotalPeriodCredit.Add(row.PeriodCredit)
 		report.TotalClosingDebit = report.TotalClosingDebit.Add(row.ClosingDebit)
 		report.TotalClosingCredit = report.TotalClosingCredit.Add(row.ClosingCredit)
+		// مانده‌های خالص
+		report.TotalOpeningBalanceDebit = report.TotalOpeningBalanceDebit.Add(row.OpeningBalanceDebit)
+		report.TotalOpeningBalanceCredit = report.TotalOpeningBalanceCredit.Add(row.OpeningBalanceCredit)
+		report.TotalClosingBalanceDebit = report.TotalClosingBalanceDebit.Add(row.ClosingBalanceDebit)
+		report.TotalClosingBalanceCredit = report.TotalClosingBalanceCredit.Add(row.ClosingBalanceCredit)
 	}
 
 	report.Rows = filtered
-	report.IsBalanced = report.TotalClosingDebit.Equal(report.TotalClosingCredit)
+	// تراز است اگر هم گردش‌ها و هم مانده‌های خالص پایان دوره برابر باشند
+	report.IsBalanced = report.TotalClosingDebit.Equal(report.TotalClosingCredit) &&
+		report.TotalClosingBalanceDebit.Equal(report.TotalClosingBalanceCredit)
 	return report, nil
 }
 
@@ -111,9 +118,11 @@ func (uc *TrialBalanceUseCase) aggregateToLevel(
 		row.ClosingCredit = row.ClosingCredit.Add(r.ClosingCredit)
 	}
 
-	// مرتب‌سازی بر اساس کد
+	// مانده‌ی خالص هر سطح تجمیعی از گردش تجمیعی محاسبه می‌شود
+	// (نه از جمع مانده‌های زیرمجموعه — چون مانده‌های بدهکار/بستانکار همدیگر را خنثی می‌کنند)
 	out := make([]*domain.TrialBalanceRow, 0, len(groups))
 	for _, row := range groups {
+		row.ComputeBalances()
 		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool {

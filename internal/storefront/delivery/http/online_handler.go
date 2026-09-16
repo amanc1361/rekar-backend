@@ -1,6 +1,7 @@
 package http
 
 import (
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 type OnlineHandler struct {
 	settings   domain.StorefrontSettingsRepository
 	products   domain.PublicProductRepository
+	optionRepo invdomain.ProductOptionRepository // SetOptionRepo — محصول پارامتری در سایت
 	orders     domain.CustomerOrderRepository
 	createOrder *order.CreateUseCase
 	shipping    domain.ShippingMethodRepository
@@ -93,6 +95,7 @@ func (h *OnlineHandler) PublicRoutes(r chi.Router) {
 		r.Get("/", h.publicShopInfo)
 		r.Get("/products", h.publicListProducts)
 		r.Get("/products/{id}", h.publicGetProduct)
+		r.Post("/products/{id}/quote", h.publicPriceQuote)
 		r.Post("/orders", h.publicCreateOrder)
 		r.Get("/orders/{order_number}", h.publicGetOrder)
 		r.Get("/shipping-methods", h.publicListShipping)
@@ -178,7 +181,83 @@ func (h *OnlineHandler) publicGetProduct(w http.ResponseWriter, r *http.Request)
 		response.Error(w, err)
 		return
 	}
+	// مادرِ واریانت‌دار: فرزندها برای انتخابگر رنگ/سایز
+	if p.HasVariants {
+		if vs, err := h.products.ListVariants(r.Context(), tenantID, p.ProductID); err == nil {
+			p.Variants = vs
+		}
+	}
+	// محصول پارامتری: گزینه‌ها برای فرم ابعاد/انتخاب در سایت
+	if h.optionRepo != nil && (p.PricingMode != "" && p.PricingMode != "fixed" || true) {
+		if opts, err := h.optionRepo.ListByProduct(r.Context(), tenantID, p.ProductID); err == nil && len(opts) > 0 {
+			p.Options = opts
+		}
+	}
 	response.OK(w, dto.ConvertPublicProduct(p))
+}
+
+// SetOptionRepo — تزریق repository گزینه‌های محصول (محصول پارامتری)
+func (h *OnlineHandler) SetOptionRepo(r invdomain.ProductOptionRepository) { h.optionRepo = r }
+
+// POST /public/shop/{subdomain}/products/{id}/quote — قیمت زنده برای مشتری سایت
+// بدنه: {selections:[{key,value,num}]}
+func (h *OnlineHandler) publicPriceQuote(w http.ResponseWriter, r *http.Request) {
+	subdomain := chi.URLParam(r, "subdomain")
+	_, tenantID, err := h.settings.GetBySubdomain(r.Context(), subdomain)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	p, err := h.products.GetByID(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		Selections []struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+			Num   string `json:"num"`
+		} `json:"selections"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	var opts []*invdomain.ProductOption
+	if h.optionRepo != nil {
+		opts, _ = h.optionRepo.ListByProduct(r.Context(), tenantID, id)
+	}
+	sel := make([]invdomain.OptionSelection, 0, len(body.Selections))
+	for _, s := range body.Selections {
+		n, _ := decimal.NewFromString(s.Num)
+		sel = append(sel, invdomain.OptionSelection{Key: s.Key, Value: s.Value, Num: n})
+	}
+	// قیمت پایه‌ی سایت = قیمت آنلاین (اگر تنظیم شده) وگرنه base_price محصول
+	base := p.BasePrice
+	if p.PricingMode == "" || p.PricingMode == "fixed" {
+		base = p.Price
+	}
+	prod := &invdomain.Product{PricingMode: invdomain.PricingMode(p.PricingMode), BasePrice: base, PricingUnitLabel: p.PricingUnitLabel}
+	bd, err := invdomain.ComputePrice(prod, opts, sel)
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_OPTIONS", err.Error(), 400))
+		return
+	}
+	adj := make([]map[string]string, 0, len(bd.Adjustments))
+	for _, a := range bd.Adjustments {
+		adj = append(adj, map[string]string{"label": a.Label, "amount": a.Amount.StringFixed(0)})
+	}
+	response.OK(w, map[string]any{
+		"mode": string(bd.Mode), "base_units": bd.BaseUnits.String(), "base_price": bd.BasePrice.StringFixed(0),
+		"base_amount": bd.BaseAmount.StringFixed(0), "adjustments": adj,
+		"unit_price": bd.UnitPrice.StringFixed(0), "summary": bd.Summary,
+	})
 }
 
 // ─── POST /public/shop/{subdomain}/orders ──────────────────────────
@@ -227,9 +306,15 @@ func (h *OnlineHandler) publicCreateOrder(w http.ResponseWriter, r *http.Request
 				"تعداد ردیف "+strconv.Itoa(i+1)+" نامعتبر است", 400))
 			return
 		}
+		sels := make([]domain.OrderItemSelection, 0, len(item.Selections))
+		for _, s := range item.Selections {
+			n, _ := decimal.NewFromString(s.Num)
+			sels = append(sels, domain.OrderItemSelection{Key: s.Key, Value: s.Value, Num: n})
+		}
 		in.Items = append(in.Items, domain.OrderItemInput{
-			ProductID: item.ProductID,
-			Quantity:  qty,
+			ProductID:  item.ProductID,
+			Quantity:   qty,
+			Selections: sels,
 		})
 	}
 

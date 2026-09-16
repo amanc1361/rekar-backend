@@ -15,17 +15,23 @@ type TenantRepository interface {
 	UpdateSettings(ctx context.Context, tenantID uuid.UUID, in *UpdateSettingsInput) (*TenantSettings, error)
 	GetActiveModules(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 	ListByUserID(ctx context.Context, userID uuid.UUID) ([]*TenantListItem, error)
+	// SetOnboarding — ثبت نوع کسب‌وکار، نمای UI و زمان اتمام راه‌اندازی
+	SetOnboarding(ctx context.Context, tenantID uuid.UUID, businessType, uiMode string, completed bool) error
+	// SetUIMode — سوییچ نمای ساده/کامل
+	SetUIMode(ctx context.Context, tenantID uuid.UUID, uiMode string) error
 }
 
 // MemberRepository عضویت کاربران در شرکت
 type MemberRepository interface {
 	AddMember(ctx context.Context, tenantID, userID uuid.UUID) (*TenantMember, error)
 	GetMember(ctx context.Context, tenantID, userID uuid.UUID) (*TenantMember, error)
-	// SeatUsage — تعداد کاربران فعال و سقف مجاز اشتراک شرکت (limit<=0 یعنی نامحدود)
-	SeatUsage(ctx context.Context, tenantID uuid.UUID) (used int, limit int, err error)
 	ListMembers(ctx context.Context, tenantID uuid.UUID, page, perPage int) ([]*TenantMemberWithUser, int64, error)
 	RemoveMember(ctx context.Context, tenantID, memberID uuid.UUID) error
 	LoadContextData(ctx context.Context, tenantID, userID uuid.UUID) (*TenantContextData, error)
+
+	// ── حفظ‌شده از مخزن ──
+	// SeatUsage — تعداد کاربران فعال و سقف مجاز اشتراک شرکت (limit<=0 یعنی نامحدود)
+	SeatUsage(ctx context.Context, tenantID uuid.UUID) (used int, limit int, err error)
 }
 
 // FiscalYearRepository سال مالی

@@ -15,6 +15,7 @@
 package order
 
 import (
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"context"
 	"fmt"
 	"strings"
@@ -33,7 +34,11 @@ type CreateUseCase struct {
 	orders   domain.CustomerOrderRepository
 	shipping domain.ShippingMethodRepository // اختیاری — با setter تزریق می‌شود
 	coupons  CouponValidator                 // اختیاری — با setter تزریق می‌شود
+	options  invdomain.ProductOptionRepository // اختیاری — محصول پارامتری (SetOptionRepo)
 }
+
+// SetOptionRepo — تزریق repository گزینه‌ها برای قیمت‌گذاری پارامتری سمت سرور
+func (uc *CreateUseCase) SetOptionRepo(r invdomain.ProductOptionRepository) { uc.options = r }
 
 // CouponValidator — اعتبارسنجی و محاسبه‌ی تخفیف کوپن (adapter به ماژول pricing)
 type CouponValidator interface {
@@ -295,8 +300,37 @@ func (uc *CreateUseCase) buildLines(
 					p.Name, p.Stock.StringFixed(0)),
 				400)
 		}
+		// محصول پارامتری: قیمت واحد از گزینه‌های مشتری سمت سرور محاسبه می‌شود (به قیمت کلاینت اعتماد نمی‌شود)
+		unitPrice := p.Price
+		displayName := p.Name
+		unitLabel := p.BaseUnit
+		if uc.options != nil && (p.PricingMode != "" && p.PricingMode != "fixed" || len(item.Selections) > 0) {
+			opts, oerr := uc.options.ListByProduct(ctx, tenantID, p.ProductID)
+			if oerr == nil && (len(opts) > 0 || p.PricingMode != "fixed") {
+				base := p.BasePrice
+				if p.PricingMode == "" || p.PricingMode == "fixed" {
+					base = p.Price
+				}
+				sel := make([]invdomain.OptionSelection, 0, len(item.Selections))
+				for _, sl := range item.Selections {
+					sel = append(sel, invdomain.OptionSelection{Key: sl.Key, Value: sl.Value, Num: sl.Num})
+				}
+				bd, cerr := invdomain.ComputePrice(&invdomain.Product{PricingMode: invdomain.PricingMode(p.PricingMode), BasePrice: base, PricingUnitLabel: p.PricingUnitLabel}, opts, sel)
+				if cerr != nil {
+					return nil, decimal.Zero, decimal.Zero, apperror.New("INVALID_OPTIONS", fmt.Sprintf("«%s»: %s", p.Name, cerr.Error()), 400)
+				}
+				unitPrice = bd.UnitPrice
+				if bd.Summary != "" {
+					displayName = p.Name + " — " + bd.Summary
+				}
+				if bd.Mode != invdomain.PricingFixed {
+					unitLabel = "عدد"
+				}
+			}
+		}
+
 		// قیمت صفر = محصول قیمت‌گذاری نشده
-		if !p.Price.IsPositive() {
+		if !unitPrice.IsPositive() {
 			return nil, decimal.Zero, decimal.Zero, apperror.New(
 				"NO_PRICE",
 				fmt.Sprintf("«%s» قیمتی ندارد — با فروشگاه تماس بگیرید", p.Name),
@@ -304,18 +338,18 @@ func (uc *CreateUseCase) buildLines(
 		}
 
 		// محاسبه
-		lineSub := item.Quantity.Mul(p.Price)
+		lineSub := item.Quantity.Mul(unitPrice)
 		lineTax := lineSub.Mul(p.TaxRate).Div(decimal.NewFromInt(100)).Round(2)
 		lineTotal := lineSub.Add(lineTax)
 
 		lines = append(lines, domain.CustomerOrderLine{
 			LineNo:         i + 1,
 			ProductID:      p.ProductID,
-			ProductName:    p.Name,
+			ProductName:    displayName,
 			ProductCode:    p.Code,
-			UnitLabel:      p.BaseUnit,
+			UnitLabel:      unitLabel,
 			Quantity:       item.Quantity,
-			UnitPrice:      p.Price,
+			UnitPrice:      unitPrice,
 			DiscountAmount: decimal.Zero,
 			TaxRate:        p.TaxRate,
 			LineTotal:      lineTotal,

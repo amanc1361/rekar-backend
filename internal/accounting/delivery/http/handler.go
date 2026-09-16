@@ -77,17 +77,18 @@ type Handler struct {
 	closingEngine *closing.Engine
 
 	// Phase 3 — Reports
-	trialBalance      *reports.TrialBalanceUseCase
-	generalLedger     *reports.GeneralLedgerUseCase
-	subsidiaryLedger  *reports.SubsidiaryLedgerUseCase
-	floatingSubLedger *reports.FloatingSubLedgerUseCase
-	journalLedger     *reports.JournalLedgerUseCase
-	balanceSheet      *reports.BalanceSheetUseCase
-	profitLoss        *reports.ProfitLossUseCase
-	cashFlow          *reports.CashFlowUseCase
-	accountBrowse     *reports.AccountBrowseUseCase
-	accountBalance    *reports.AccountBalanceUseCase
-	excelExport       *reports.ExcelExporter
+	trialBalance     *reports.TrialBalanceUseCase
+	generalLedger    *reports.GeneralLedgerUseCase
+	subsidiaryLedger *reports.SubsidiaryLedgerUseCase
+	floatingTB       *reports.FloatingTrialBalanceUseCase // SetAdvancedReports
+	aging            *reports.AgingUseCase                // SetAdvancedReports
+	journalLedger    *reports.JournalLedgerUseCase
+	balanceSheet     *reports.BalanceSheetUseCase
+	profitLoss       *reports.ProfitLossUseCase
+	cashFlow         *reports.CashFlowUseCase
+	accountBrowse    *reports.AccountBrowseUseCase
+	accountBalance   *reports.AccountBalanceUseCase
+	excelExport      *reports.ExcelExporter
 	// Cost Centers + Projects
 	projectCRUD    *project.CRUDUseCase
 	costCenterCRUD *cost_center.CRUDUseCase
@@ -107,6 +108,9 @@ type Handler struct {
 	dashboardSnapshot *dashboard.SnapshotUseCase
 	// Cheque
 	chequeCRUD *cheque.CRUDUseCase
+
+	// ── حفظ‌شده از مخزن ──
+	floatingSubLedger *reports.FloatingSubLedgerUseCase
 }
 
 func NewHandler(
@@ -147,7 +151,6 @@ func NewHandler(
 	trialBalance *reports.TrialBalanceUseCase,
 	generalLedger *reports.GeneralLedgerUseCase,
 	subsidiaryLedger *reports.SubsidiaryLedgerUseCase,
-	floatingSubLedger *reports.FloatingSubLedgerUseCase,
 	journalLedger *reports.JournalLedgerUseCase,
 	balanceSheet *reports.BalanceSheetUseCase,
 	profitLoss *reports.ProfitLossUseCase,
@@ -177,7 +180,7 @@ func NewHandler(
 		createDraft: createDraft, updateDraft: updateDraft, deleteDraft: deleteDraft,
 		promoteTemp: promoteTemp, postFinal: postFinal, downgradeDraft: downgradeDraft,
 		bulkPromote: bulkPromote,
-		voidEntry:   voidEntry, listJournal: listJournal, getJournal: getJournal,
+		voidEntry: voidEntry, listJournal: listJournal, getJournal: getJournal,
 		copyEntry: copyEntry, reverseEntry: reverseEntry,
 		softDelete: softDelete, restoreEntry: restoreEntry, listDeleted: listDeleted,
 		detectGaps: detectGaps, compactNums: compactNums,
@@ -187,12 +190,12 @@ func NewHandler(
 		fiscalYear:    fiscalYear,
 		closingEngine: closingEngine,
 		trialBalance:  trialBalance, generalLedger: generalLedger,
-		subsidiaryLedger: subsidiaryLedger, floatingSubLedger: floatingSubLedger, journalLedger: journalLedger,
+		subsidiaryLedger: subsidiaryLedger, journalLedger: journalLedger,
 		balanceSheet: balanceSheet, profitLoss: profitLoss,
 		cashFlow:      cashFlow,
 		accountBrowse: accountBrowse, excelExport: excelExport,
 		accountBalance: accountBalance,
-		projectCRUD:    projectCRUD, costCenterCRUD: costCenterCRUD, dimPnL: dimPnL,
+		projectCRUD: projectCRUD, costCenterCRUD: costCenterCRUD, dimPnL: dimPnL,
 		adjustingCRUD: adjustingCRUD, adjustingExecute: adjustingExecute, adjustingReverse: adjustingReverse,
 		currencyCRUD: currencyCRUD, fxRevaluation: fxRevaluation,
 		budgetCRUD:        budgetCRUD,

@@ -87,6 +87,16 @@ type PublicProduct struct {
 	TaxRate      decimal.Decimal
 	CategoryID   *uuid.UUID
 	CategoryName string
+	// واریانت: مادر HasVariants=true و Variants پر می‌شود (فقط در Get)؛ فرزند VariantLabel/Attrs دارد
+	HasVariants  bool
+	VariantLabel string
+	VariantAttrs map[string]string
+	Variants     []*PublicProduct
+	// محصول پارامتری (بنر با ابعاد، خدمات ساعتی)
+	PricingMode      string
+	BasePrice        decimal.Decimal
+	PricingUnitLabel string
+	Options          any // []*inventorydomain.ProductOption — از طریق handler پر می‌شود (بدون وابستگی مستقیم domain)
 }
 
 type PublicProductFilter struct {
@@ -226,6 +236,14 @@ type CreateOrderInput struct {
 type OrderItemInput struct {
 	ProductID uuid.UUID
 	Quantity  decimal.Decimal
+	// محصول پارامتری: گزینه‌های انتخابی مشتری (قیمت سمت سرور بازمحاسبه می‌شود)
+	Selections []OrderItemSelection
+}
+
+type OrderItemSelection struct {
+	Key   string
+	Value string
+	Num   decimal.Decimal
 }
 
 type OrderListFilter struct {
@@ -251,6 +269,7 @@ type StorefrontSettingsRepository interface {
 type PublicProductRepository interface {
 	List(ctx context.Context, f PublicProductFilter) ([]*PublicProduct, error)
 	GetByID(ctx context.Context, tenantID, productID uuid.UUID) (*PublicProduct, error)
+	ListVariants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*PublicProduct, error)
 }
 
 type CustomerOrderRepository interface {

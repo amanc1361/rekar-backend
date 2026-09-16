@@ -141,6 +141,8 @@ func computeDocumentTotals(doc *domain.SalesDocument, in *domain.CreateSalesDocI
 			UnitName:         lineIn.UnitName,
 			UnitQuantity:     lineIn.UnitQuantity,
 			ConversionFactor: lineIn.ConversionFactor,
+			OptionsSnapshot:  lineIn.OptionsSnapshot,
+			OptionsSummary:   lineIn.OptionsSummary,
 		})
 
 		taxTotal = taxTotal.Add(lineTax)
@@ -164,6 +166,8 @@ type CRUDUseCase struct {
 	inventory  InventoryIntegration
 	pricing    PricingIntegration    // nil-safe — اگر pricing module در دسترس نباشد
 	commission CommissionIntegration // nil-safe — اگر agents module در دسترس نباشد
+	payments   PaymentIntegration    // nil-safe — تسویه‌ی خودکار فاکتور نقدی/کارت
+	mto        MTOIntegration        // nil-safe — سفارش تولید خودکار (ساخت بر اساس سفارش)
 }
 
 func NewCRUDUseCase(
@@ -204,6 +208,8 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateSalesDocInpu
 		DueDate:          in.DueDate,
 		CustomerID:       in.CustomerID,
 		WarehouseID:      in.WarehouseID,
+		SettlementMethod:    in.SettlementMethod,
+		SettlementAccountID: in.SettlementAccountID,
 		Reference:        strings.TrimSpace(in.Reference),
 		Description:      strings.TrimSpace(in.Description),
 		ParentDocumentID: in.ParentDocumentID,
@@ -499,6 +505,45 @@ func (uc *CRUDUseCase) Confirm(ctx context.Context, tenantID, id, userID uuid.UU
 		}
 	}
 
+	// 5. تسویه‌ی خودکار: فاکتور نقدی/کارت/حواله → دریافت به مبلغ کل همان لحظه ثبت می‌شود.
+	// نتیجه برای فروشگاه‌دار: یک کلیک «تأیید» = فاکتور + انبار + سند فروش + دریافت وجه.
+	// (همان کاری که POS در checkout می‌کند؛ حالا فاکتور دستی هم یک‌مرحله‌ای است.)
+	if uc.payments != nil && doc.DocumentType == domain.SalesDocInvoice && doc.SettlementMethod.IsImmediate() {
+		fresh, err := uc.docs.GetByID(ctx, tenantID, id)
+		if err == nil && fresh.AutoPaymentID == nil && fresh.TotalAmount.IsPositive() {
+			cashAcc := fresh.SettlementAccountID
+			if cashAcc == nil {
+				cashAcc = settings.DefaultCashAccountID
+			}
+			pay, perr := uc.payments.Create(ctx, &domain.CreatePaymentInput{
+				TenantID:        tenantID,
+				FiscalYearID:    fresh.FiscalYearID,
+				PaymentDate:     fresh.DocumentDate,
+				CustomerID:      fresh.CustomerID,
+				SalesDocumentID: &fresh.ID,
+				Method:          fresh.SettlementMethod.PaymentMethodFor(),
+				Amount:          fresh.TotalAmount,
+				Description:     "تسویه‌ی خودکار فاکتور " + intToStr(fresh.DocumentNumber),
+				CashAccountID:   cashAcc,
+				CreatedBy:       userID,
+			})
+			if perr != nil {
+				// فاکتور تأیید شده؛ تسویه نشد → خطای شفاف برگردان تا کاربر بداند دریافت ثبت نشده
+				return nil, apperror.New("AUTO_SETTLEMENT_FAILED",
+					"فاکتور تأیید شد ولی ثبت دریافت خودکار ناموفق بود: "+perr.Error()+" — دریافت را دستی ثبت کنید", 400)
+			}
+			_ = uc.docs.SetAutoPayment(ctx, tenantID, id, pay.ID)
+		}
+	}
+
+	// 6. ساخت بر اساس سفارش: ردیف‌های تولیدی → سفارش تولید خودکار
+	// (بنر ۲×۳ → سفارش تولید ۶ مترمربع که ۶.۳ متر رول مصرف می‌کند)
+	if uc.mto != nil {
+		if fresh, err := uc.docs.GetByID(ctx, tenantID, id); err == nil {
+			_ = uc.createProductionOrders(ctx, fresh)
+		}
+	}
+
 	return uc.docs.GetByID(ctx, tenantID, id)
 }
 
@@ -558,6 +603,22 @@ func (uc *CRUDUseCase) Void(ctx context.Context, tenantID, id, userID uuid.UUID,
 	}
 
 	// 1. معکوس کردن سند انبار
+	// سفارش‌های تولید مرتبط را لغو کن (وگرنه تولید کاری می‌شود که فروخته نشده)
+	if uc.mto != nil {
+		if err := uc.mto.CancelForSalesDocument(ctx, tenantID, id, userID, reason); err != nil {
+			return apperror.New("MTO_CANCEL_FAILED",
+				"لغو سفارش تولید مرتبط ناموفق بود: "+err.Error(), 400)
+		}
+	}
+
+	// تسویه‌ی خودکار را هم برگردان (وگرنه صندوق/بانک اشتباه می‌ماند)
+	if uc.payments != nil && doc.AutoPaymentID != nil {
+		if err := uc.payments.Void(ctx, tenantID, *doc.AutoPaymentID, userID, "ابطال فاکتور: "+reason); err != nil {
+			return apperror.New("AUTO_PAYMENT_VOID_FAILED",
+				"ابطال دریافت خودکار ناموفق بود: "+err.Error(), 400)
+		}
+	}
+
 	if uc.inventory != nil && doc.InventoryDocID != nil {
 		if err := uc.inventory.ReverseIssue(ctx, tenantID, *doc.InventoryDocID, userID, reason); err != nil {
 			return apperror.New("INVENTORY_REVERSAL_FAILED",
@@ -710,6 +771,8 @@ func (uc *CRUDUseCase) ConvertToInvoice(
 			UnitName:         l.UnitName,
 			UnitQuantity:     l.UnitQuantity,
 			ConversionFactor: l.ConversionFactor,
+			OptionsSnapshot:  l.OptionsSnapshot,
+			OptionsSummary:   l.OptionsSummary,
 		})
 	}
 
@@ -823,6 +886,8 @@ func (uc *CRUDUseCase) CreateReturnFromInvoice(
 			UnitName:         origLine.UnitName,
 			UnitQuantity:     rl.Quantity.Div(retFactor),
 			ConversionFactor: retFactor,
+			OptionsSnapshot:  origLine.OptionsSnapshot,
+			OptionsSummary:   origLine.OptionsSummary,
 		})
 	}
 
@@ -874,6 +939,8 @@ func (uc *CRUDUseCase) Duplicate(
 			UnitName:         l.UnitName,
 			UnitQuantity:     l.UnitQuantity,
 			ConversionFactor: l.ConversionFactor,
+			OptionsSnapshot:  l.OptionsSnapshot,
+			OptionsSummary:   l.OptionsSummary,
 		})
 	}
 

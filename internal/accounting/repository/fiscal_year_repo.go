@@ -19,7 +19,7 @@ func NewFiscalYearRepo(db *pgxpool.Pool) domain.FiscalYearRepository {
 	return &fiscalYearRepo{db: db}
 }
 
-const fySelectCols = `id, tenant_id, name, description, start_date, end_date, status,
+const fySelectCols = `id, tenant_id, name, start_date, end_date, status,
 	closed_at, closed_by,
 	closing_revenue_expense_entry_id, closing_profit_loss_entry_id,
 	closing_balance_sheet_entry_id, opening_entry_id,
@@ -34,7 +34,7 @@ const fiscalYearSelectCols = fySelectCols
 func scanFY(row pgx.Row) (*domain.FiscalYear, error) {
 	fy := &domain.FiscalYear{}
 	err := row.Scan(
-		&fy.ID, &fy.TenantID, &fy.Name, &fy.Description, &fy.StartDate, &fy.EndDate, &fy.Status,
+		&fy.ID, &fy.TenantID, &fy.Name, &fy.StartDate, &fy.EndDate, &fy.Status,
 		&fy.ClosedAt, &fy.ClosedBy,
 		&fy.ClosingRevenueExpenseEntryID, &fy.ClosingProfitLossEntryID,
 		&fy.ClosingBalanceSheetEntryID, &fy.OpeningEntryID,
@@ -56,10 +56,10 @@ func (r *fiscalYearRepo) scanFY(row pgx.Row) (*domain.FiscalYear, error) {
 
 func (r *fiscalYearRepo) Create(ctx context.Context, in *domain.CreateFiscalYearInput) (*domain.FiscalYear, error) {
 	row := r.db.QueryRow(ctx, `
-		INSERT INTO fiscal_years (tenant_id, name, description, start_date, end_date)
-		VALUES ($1,$2,$3,$4,$5)
+		INSERT INTO fiscal_years (tenant_id, name, start_date, end_date)
+		VALUES ($1,$2,$3,$4)
 		RETURNING `+fySelectCols,
-		in.TenantID, in.Name, in.Description, in.StartDate, in.EndDate)
+		in.TenantID, in.Name, in.StartDate, in.EndDate)
 	fy, err := scanFY(row)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create fiscal year: %w", err))
@@ -136,14 +136,14 @@ func (r *fiscalYearRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUI
 
 func (r *fiscalYearRepo) Update(
 	ctx context.Context, tenantID, id uuid.UUID,
-	name string, startDate, endDate time.Time, description *string,
+	name string, startDate, endDate time.Time,
 ) (*domain.FiscalYear, error) {
 	row := r.db.QueryRow(ctx, `
 		UPDATE fiscal_years
-		SET name = $1, description = $2, start_date = $3, end_date = $4, updated_at = NOW()
-		WHERE id = $5 AND tenant_id = $6
+		SET name = $1, start_date = $2, end_date = $3, updated_at = NOW()
+		WHERE id = $4 AND tenant_id = $5
 		RETURNING `+fySelectCols,
-		name, description, startDate, endDate, id, tenantID)
+		name, startDate, endDate, id, tenantID)
 	fy, err := scanFY(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

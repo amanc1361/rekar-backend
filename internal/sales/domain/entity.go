@@ -134,6 +134,10 @@ type SalesDocument struct {
 	TaxAmount              decimal.Decimal
 	TotalAmount            decimal.Decimal
 	PaidAmount             decimal.Decimal
+	// نحوه‌ی تسویه (migration 069): credit=نسیه، cash/card/transfer=خودکار هنگام تأیید دریافت ثبت می‌شود
+	SettlementMethod    SettlementMethod
+	SettlementAccountID *uuid.UUID // حساب صندوق/بانک برای تسویه‌ی خودکار (nil = پیش‌فرض تنظیمات)
+	AutoPaymentID       *uuid.UUID // پرداختی که Confirm خودکار ساخته (برای void هماهنگ)
 	JournalEntryID         *uuid.UUID
 	InventoryDocID         *uuid.UUID
 	ReversalJournalEntryID *uuid.UUID
@@ -171,6 +175,9 @@ type SalesDocumentLine struct {
 	UnitName         string
 	UnitQuantity     decimal.Decimal
 	ConversionFactor decimal.Decimal
+	// محصول پارامتری: گزینه‌های انتخابی (JSON) و خلاصه‌ی چاپی
+	OptionsSnapshot  string // JSON
+	OptionsSummary   string
 }
 
 type CreateSalesDocInput struct {
@@ -181,6 +188,8 @@ type CreateSalesDocInput struct {
 	DueDate            *time.Time
 	CustomerID         uuid.UUID
 	WarehouseID        *uuid.UUID
+	SettlementMethod    SettlementMethod // خالی = credit
+	SettlementAccountID *uuid.UUID
 	Reference          string
 	Description        string
 	ParentDocumentID   *uuid.UUID
@@ -237,9 +246,38 @@ type SalesLineInput struct {
 	UnitName         string
 	UnitQuantity     decimal.Decimal
 	ConversionFactor decimal.Decimal
+	// محصول پارامتری: گزینه‌های انتخابی (JSON) و خلاصه‌ی چاپی
+	OptionsSnapshot  string // JSON
+	OptionsSummary   string
 }
 
 // ── Payment ──────────────────────────────────────────────────────
+
+// SettlementMethod — نحوه‌ی تسویه‌ی فاکتور (انتخاب کاربر هنگام ثبت)
+type SettlementMethod string
+
+const (
+	SettlementCredit   SettlementMethod = "credit"   // نسیه — فقط بدهکاران/درآمد
+	SettlementCash     SettlementMethod = "cash"     // نقدی → صندوق
+	SettlementCard     SettlementMethod = "card"     // کارتخوان → بانک
+	SettlementTransfer SettlementMethod = "transfer" // حواله/کارت‌به‌کارت → بانک
+)
+
+func (m SettlementMethod) IsImmediate() bool {
+	return m == SettlementCash || m == SettlementCard || m == SettlementTransfer
+}
+
+// PaymentMethodFor — نگاشت به روش پرداخت خزانه
+func (m SettlementMethod) PaymentMethodFor() PaymentMethod {
+	switch m {
+	case SettlementCard:
+		return PaymentMethodCard
+	case SettlementTransfer:
+		return PaymentMethodBankTransfer
+	default:
+		return PaymentMethodCash
+	}
+}
 
 type PaymentMethod string
 
@@ -348,4 +386,19 @@ type OutstandingInvoice struct {
 	TotalAmount    decimal.Decimal `json:"total_amount"`
 	PaidAmount     decimal.Decimal `json:"paid_amount"`
 	Remaining      decimal.Decimal `json:"remaining"`
+}
+
+// ── پیوست خط فاکتور (طرح مشتری برای بنر / مشخصات سفارش تولیدی) ────
+
+type SalesLineAttachment struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	LineID      uuid.UUID
+	FileName    string
+	FileURL     string
+	StorageKey  string
+	ContentType string
+	SizeBytes   int64
+	Note        string
+	CreatedAt   time.Time
 }

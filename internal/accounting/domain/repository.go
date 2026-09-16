@@ -189,11 +189,8 @@ type JournalRepository interface {
 	// SoftDelete سند را به‌صورت نرم حذف می‌کند (deleted_at = NOW())
 	// روی سند draft, temp, final, voided قابل اعمال است
 	SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID, reason string) error
-	// Restore سند نرم‌حذف‌شده را بازیابی می‌کند.
-	// اگر شماره سندِ اصلی توسط سند فعالِ دیگری اشغال شده باشد (به‌دلیل شماره‌گذاری
-	// مجدد پس از حذف)، شماره‌ی تازه‌ای از انتهای دنباله می‌گیرد. مقدار برگشتی:
-	// شماره سند نهایی و اینکه آیا شماره تغییر کرده است یا نه.
-	Restore(ctx context.Context, tenantID, id, by uuid.UUID) (newDocNumber int, renumbered bool, err error)
+	// Restore سند نرم‌حذف‌شده را بازیابی می‌کند
+	Restore(ctx context.Context, tenantID, id, by uuid.UUID) error
 	// ListDeleted سندهای نرم‌حذف‌شده را برمی‌گرداند
 	ListDeleted(ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID, page, perPage int) ([]*JournalEntry, int64, error)
 	// ListDocumentNumbers بازگرداندن شماره سندهای موجود در FY (برای detect gaps)
@@ -204,6 +201,7 @@ type JournalRepository interface {
 	// ResetSequence به‌روزرسانی sequence به مقدار خاص (پس از فشرده‌سازی)
 	ResetSequence(ctx context.Context, tx Tx, tenantID, fyID uuid.UUID, seqType SequenceType, newNext int) error
 
+	// ── حفظ‌شده از مخزن ──
 	// ── Bulk Import ──────────────────────────────────────────────
 	// BulkCreateVouchers چند سند را در یک transaction می‌سازد: یک بلوکِ پیوسته‌ی
 	// شماره سند را با یک قفل رزرو می‌کند و همه‌ی سرسندها/ردیف‌ها را با pgx.Batch
@@ -212,10 +210,10 @@ type JournalRepository interface {
 	// همه‌ی سندها با import_batch_id مشخص‌شده برچسب می‌خورند.
 	// خروجی: idهای ساخته‌شده به همان ترتیب ورودی.
 	BulkCreateVouchers(ctx context.Context, tenantID, fiscalYearID, batchID uuid.UUID, entries []*CreateJournalInput, targetStatus JournalStatus, createdBy uuid.UUID) ([]uuid.UUID, error)
-
 	// ListImportBatches خلاصه‌ی دسته‌های ایمپورت (گروه‌بندی import_batch_id) را برمی‌گرداند
 	ListImportBatches(ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID) ([]ImportBatchSummary, error)
 
+	// ── حفظ‌شده از مخزن ──
 	// SoftDeleteBatch سندهای draft/temp یک دسته‌ی ایمپورت را نرم‌حذف می‌کند.
 	// سندهای final دست‌نخورده می‌مانند (باید void شوند) و در skippedFinal گزارش می‌شوند.
 	SoftDeleteBatch(ctx context.Context, tenantID, batchID, by uuid.UUID, reason string) (deleted int, skippedFinal int, err error)
@@ -241,7 +239,7 @@ type FiscalYearRepository interface {
 	GetActive(ctx context.Context, tenantID uuid.UUID) (*FiscalYear, error) // اولین open
 	List(ctx context.Context, tenantID uuid.UUID) ([]*FiscalYear, error)
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status FiscalYearStatus, by uuid.UUID) error
-	Update(ctx context.Context, tenantID, id uuid.UUID, name string, startDate, endDate time.Time, description *string) (*FiscalYear, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, name string, startDate, endDate time.Time) (*FiscalYear, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	HasEntries(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 
@@ -370,14 +368,6 @@ type ReportRepository interface {
 	// JournalLedgerEntries — همه اسناد در بازه با ردیف‌هایشان
 	JournalLedgerEntries(ctx context.Context, filter ReportFilter) ([]*JournalLedgerRow, error)
 
-	// JournalLedgerStream — پیمایش استریمی دفتر روزنامه؛ برای هر سند کامل yield صدا زده می‌شود.
-	// حافظه ثابت می‌ماند (فقط یک سند در حافظه) — مناسب چاپ حجم بالا.
-	JournalLedgerStream(ctx context.Context, filter ReportFilter, yield func(*JournalLedgerRow) error) error
-
-	// FloatingSubLedgerLines — کارت حساب یک تفصیل شناور (همه آرتیکل‌های آن تفصیل با مانده در گردش)
-	// گزارش را با Rows/Opening/Totals/Closing برمی‌گرداند؛ متادیتای تفصیل در usecase پر می‌شود.
-	FloatingSubLedgerLines(ctx context.Context, filter ReportFilter, floatingSubID uuid.UUID) (*FloatingSubLedgerReport, error)
-
 	// OpeningBalance — مانده ابتدای دوره (مجموع تا قبل از from_date)
 	// از opening_balances + sum(period) قبل از from_date
 	OpeningBalance(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, beforeDate time.Time) (debit, credit decimal.Decimal, err error)
@@ -385,6 +375,20 @@ type ReportRepository interface {
 	// AccountsMeta — اطلاعات همه‌ی حساب‌ها (برای تجمیع تراز در سطح کل/معین)
 	// نگاشت code → (name, account_type) برمی‌گرداند
 	AccountsMeta(ctx context.Context, tenantID uuid.UUID) (map[string]AccountMeta, error)
+	// FloatingTrialBalance — تراز تفصیلی شناور: مانده‌ی هر تفصیلی یک نوع بُعد
+	// (اختیاراً محدود به یک معین). فیلتر شماره سند فقط روی گردش دوره.
+	FloatingTrialBalance(ctx context.Context, filter ReportFilter, dimensionTypeID uuid.UUID, accountID *uuid.UUID) ([]*FloatingTrialBalanceRow, error)
+	// AgingItems — همه‌ی ردیف‌های یک معین به تفکیک تفصیلی تا تاریخ as_of (برای سن مطالبات).
+	// مرتب بر اساس تفصیلی سپس تاریخ.
+	AgingItems(ctx context.Context, tenantID, fiscalYearID, accountID, dimensionTypeID uuid.UUID, asOf time.Time, includeNonFinal bool) ([]*AgingOpenItem, error)
+
+	// ── حفظ‌شده از مخزن ──
+	// JournalLedgerStream — پیمایش استریمی دفتر روزنامه؛ برای هر سند کامل yield صدا زده می‌شود.
+	// حافظه ثابت می‌ماند (فقط یک سند در حافظه) — مناسب چاپ حجم بالا.
+	JournalLedgerStream(ctx context.Context, filter ReportFilter, yield func(*JournalLedgerRow) error) error
+	// FloatingSubLedgerLines — کارت حساب یک تفصیل شناور (همه آرتیکل‌های آن تفصیل با مانده در گردش)
+	// گزارش را با Rows/Opening/Totals/Closing برمی‌گرداند؛ متادیتای تفصیل در usecase پر می‌شود.
+	FloatingSubLedgerLines(ctx context.Context, filter ReportFilter, floatingSubID uuid.UUID) (*FloatingSubLedgerReport, error)
 }
 
 // AccountMeta — اطلاعات پایه‌ی یک حساب برای تجمیع گزارش‌ها

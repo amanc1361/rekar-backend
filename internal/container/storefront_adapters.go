@@ -669,3 +669,17 @@ func (a *storefrontCouponAdapter) ValidateCoupon(
 	}
 	return true, res.CalculatedDiscount, ""
 }
+
+
+// shopNameResolver — نام نمایشی فروشگاه برای قالب پیامک مراحل
+type shopNameResolver struct {
+	settings sfdomain.StorefrontSettingsRepository
+}
+
+func (s *shopNameResolver) ShopName(ctx context.Context, tenantID uuid.UUID) string {
+	st, err := s.settings.GetByTenant(ctx, tenantID)
+	if err != nil || st == nil {
+		return ""
+	}
+	return st.DisplayName
+}

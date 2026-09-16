@@ -290,6 +290,8 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 			UnitName:          l.UnitName,
 			UnitQuantity:      unitQty,
 			ConversionFactor:  convFactor,
+			OptionsSnapshot:   l.OptionsSnapshot,
+			OptionsSummary:    l.OptionsSummary,
 		})
 	}
 
@@ -327,6 +329,8 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 		CouponCode:       req.CouponCode,
 		// Phase 3
 		SalesAgentID:     req.SalesAgentID,
+		SettlementMethod:    domain.SettlementMethod(req.SettlementMethod),
+		SettlementAccountID: req.SettlementAccountID,
 		CommissionShares: buildCommissionShares(req.CommissionShares),
 		Lines:            lines,
 		CreatedBy:        userID,

@@ -76,7 +76,6 @@ func (uc *CRUDUseCase) Update(
 	tenantID, id uuid.UUID,
 	name string,
 	startDate, endDate time.Time,
-	description *string,
 	userID uuid.UUID,
 ) (*domain.FiscalYear, error) {
 	before, err := uc.fiscalYears.GetByID(ctx, tenantID, id)
@@ -110,7 +109,7 @@ func (uc *CRUDUseCase) Update(
 		}
 	}
 
-	updated, err := uc.fiscalYears.Update(ctx, tenantID, id, name, startDate, endDate, description)
+	updated, err := uc.fiscalYears.Update(ctx, tenantID, id, name, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
