@@ -17,6 +17,7 @@ type SMSIRSender struct {
 	apiKey     string
 	templateID int
 	paramName  string // نام پارامتر در template (پیش‌فرض: Code)
+	lineNumber string // خط ارسال برای پیام متنی (send/bulk) — اختیاری
 	httpClient *http.Client
 }
 
@@ -25,6 +26,7 @@ type SMSIRConfig struct {
 	APIKey     string // x-api-key از پنل sms.ir
 	TemplateID int    // شناسه قالب پیامک
 	ParamName  string // نام پارامتر (اگر خالی باشد "Code" استفاده می‌شود)
+	LineNumber string // شماره‌ی خط ارسال (برای پیام متنی آزاد) — اختیاری
 }
 
 func NewSMSIRSender(cfg SMSIRConfig) *SMSIRSender {
@@ -36,8 +38,51 @@ func NewSMSIRSender(cfg SMSIRConfig) *SMSIRSender {
 		apiKey:     cfg.APIKey,
 		templateID: cfg.TemplateID,
 		paramName:  paramName,
+		lineNumber: cfg.LineNumber,
 		httpClient: &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+// SendText — پیام متنی آزاد از خط اختصاصی/خدماتی
+// Endpoint: POST https://api.sms.ir/v1/send/bulk
+func (s *SMSIRSender) SendText(ctx context.Context, mobile, text string) error {
+	if strings.TrimSpace(s.lineNumber) == "" {
+		return fmt.Errorf("sms line number not configured (SMSIR_LINE_NUMBER)")
+	}
+	mobile = normalizeIranMobile(mobile)
+	body := struct {
+		LineNumber  string   `json:"lineNumber"`
+		MessageText string   `json:"messageText"`
+		Mobiles     []string `json:"mobiles"`
+	}{LineNumber: s.lineNumber, MessageText: text, Mobiles: []string{mobile}}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.sms.ir/v1/send/bulk", bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("x-api-key", s.apiKey)
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("call sms.ir: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	var result struct {
+		Status  int    `json:"status"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return fmt.Errorf("parse sms.ir response (status=%d): %s", resp.StatusCode, string(respBody))
+	}
+	if result.Status != 1 {
+		return fmt.Errorf("sms.ir error (status=%d): %s", result.Status, result.Message)
+	}
+	return nil
 }
 
 // SendOTP ارسال OTP از طریق sms.ir

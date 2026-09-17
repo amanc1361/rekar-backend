@@ -128,3 +128,59 @@ type ProductUnitItem struct {
 type ReplaceProductUnitsRequest struct {
 	Units []ProductUnitItem `json:"units"`
 }
+
+// ── محصول پارامتری ───────────────────────────────────────────────
+
+type ProductOptionValueItem struct {
+	Value      string `json:"value"`
+	PriceDelta string `json:"price_delta"`
+	DeltaMode  string `json:"delta_mode"` // fixed | per_base
+}
+
+type ProductOptionItem struct {
+	Key            string                   `json:"key"   validate:"required,max=40"`
+	Label          string                   `json:"label" validate:"required,max=80"`
+	Kind           string                   `json:"kind"  validate:"required,oneof=select number addon"`
+	Role           string                   `json:"role"  validate:"omitempty,oneof=width height length quantity"`
+	IsRequired     bool                     `json:"is_required"`
+	MinValue       *string                  `json:"min_value"`
+	MaxValue       *string                  `json:"max_value"`
+	StepValue      *string                  `json:"step_value"`
+	DefaultValue   *string                  `json:"default_value"`
+	UnitLabel      string                   `json:"unit_label"`
+	AddonPrice     string                   `json:"addon_price"`
+	AddonPriceMode string                   `json:"addon_price_mode"` // fixed | per_base
+	Values         []ProductOptionValueItem `json:"values"`
+}
+
+type ReplaceProductOptionsRequest struct {
+	Options []ProductOptionItem `json:"options"`
+}
+
+type UpdateProductPricingRequest struct {
+	PricingMode      string `json:"pricing_mode" validate:"required,oneof=fixed per_unit per_area per_length"`
+	BasePrice        string `json:"base_price"`
+	PricingUnitLabel string `json:"pricing_unit_label"`
+}
+
+type OptionSelectionItem struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Num   string `json:"num"`
+}
+
+type PriceQuoteRequest struct {
+	Selections []OptionSelectionItem `json:"selections"`
+}
+
+
+// ── واریانت ─────────────────────────────────────────────────────
+
+type GenerateVariantsRequest struct {
+	OptionKeys []string `json:"option_keys"` // خالی = همه‌ی گزینه‌های انتخابی
+}
+
+type UpdateVariantRequest struct {
+	Barcode  string `json:"barcode"`
+	IsActive bool   `json:"is_active"`
+}

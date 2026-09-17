@@ -13,34 +13,15 @@
 package journal
 
 import (
+	"time"
 	"context"
 	"sort"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
-
-// isRenumberable مشخص می‌کند شماره یک سند قابل جابه‌جایی است یا خیر.
-// اسناد پیش‌نویس (draft) و موقت (temp) قابل شماره‌گذاری مجدد هستند؛
-// اسناد دائم (final) و باطل‌شده (voided) شماره‌شان برای یکپارچگی حسابرسی ثابت می‌ماند.
-func isRenumberable(s domain.JournalStatus) bool {
-	return s == domain.StatusDraft || s == domain.StatusTemp
-}
-
-// lessByDateTime ترتیب استاندارد مرتب‌سازی اسناد: تاریخ سند، سپس زمان ثبت (ساعت)،
-// و در نهایت شماره فعلی سند به‌عنوان tie-breakِ پایدار.
-func lessByDateTime(a, b *domain.JournalEntry) bool {
-	if !a.EntryDate.Equal(b.EntryDate) {
-		return a.EntryDate.Before(b.EntryDate)
-	}
-	if !a.CreatedAt.Equal(b.CreatedAt) {
-		return a.CreatedAt.Before(b.CreatedAt)
-	}
-	return a.DocumentNumber < b.DocumentNumber
-}
 
 // ── Gap Detection ─────────────────────────────────────────────────
 
@@ -220,17 +201,20 @@ func (uc *CompactNumbersUseCase) Execute(
 		return nil, err
 	}
 
-	// 3) مرتب‌سازی بر اساس تاریخ سند، سپس ساعت ثبت
+	// 3) مرتب‌سازی بر اساس entry_date, document_number
 	sort.SliceStable(allEntries, func(i, j int) bool {
-		return lessByDateTime(allEntries[i], allEntries[j])
+		if allEntries[i].EntryDate.Equal(allEntries[j].EntryDate) {
+			return allEntries[i].DocumentNumber < allEntries[j].DocumentNumber
+		}
+		return allEntries[i].EntryDate.Before(allEntries[j].EntryDate)
 	})
 
 	// 4) محاسبه شماره‌های جدید
 	result := &CompactResult{Changes: []RenumberOp{}}
 	expectedNum := 1
 	for _, e := range allEntries {
-		// اسناد دائم/باطل شماره‌شان ثابت می‌ماند؛ پیش‌نویس و موقت renumber می‌شوند
-		if !isRenumberable(e.Status) {
+		// سندهای غیر draft شماره‌شان ثابت می‌ماند
+		if e.Status != domain.StatusDraft {
 			result.SkippedLocked++
 			// expected‌ را به جلو ببر تا با شماره فعلی این سند هماهنگ باشد
 			if e.DocumentNumber >= expectedNum {
@@ -310,7 +294,7 @@ func (uc *CompactNumbersUseCase) Execute(
 	return result, nil
 }
 
-// ── Date-Range Renumbering ────────────────────────────────────────
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
 // ExecuteDateRange شماره‌گذاری مجدد اسناد یک بازه‌ی تاریخی را بر اساس
 // «تاریخ و ساعت» انجام می‌دهد، اما بدون جابه‌جا کردن شماره‌ی سایر اسناد.
@@ -435,4 +419,23 @@ func (uc *CompactNumbersUseCase) ExecuteDateRange(
 	})
 
 	return result, nil
+}
+
+// isRenumberable مشخص می‌کند شماره یک سند قابل جابه‌جایی است یا خیر.
+// اسناد پیش‌نویس (draft) و موقت (temp) قابل شماره‌گذاری مجدد هستند؛
+// اسناد دائم (final) و باطل‌شده (voided) شماره‌شان برای یکپارچگی حسابرسی ثابت می‌ماند.
+func isRenumberable(s domain.JournalStatus) bool {
+	return s == domain.StatusDraft || s == domain.StatusTemp
+}
+
+// lessByDateTime ترتیب استاندارد مرتب‌سازی اسناد: تاریخ سند، سپس زمان ثبت (ساعت)،
+// و در نهایت شماره فعلی سند به‌عنوان tie-breakِ پایدار.
+func lessByDateTime(a, b *domain.JournalEntry) bool {
+	if !a.EntryDate.Equal(b.EntryDate) {
+		return a.EntryDate.Before(b.EntryDate)
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.DocumentNumber < b.DocumentNumber
 }

@@ -28,6 +28,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Documents ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents", h.ListSalesDocs)
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}", h.GetSalesDoc)
+		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/attachments", h.ListAttachments)
+		r.With(middleware.RequirePermission("sales:invoice:update")).Post("/sales/documents/{id}/lines/{lineId}/attachments", h.UploadLineAttachment)
+		r.With(middleware.RequirePermission("sales:invoice:update")).Delete("/sales/attachments/{attId}", h.DeleteLineAttachment)
 		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents", h.CreateSalesDoc)
 		r.With(middleware.RequirePermission("sales:invoice:update")).Put("/sales/documents/{id}", h.UpdateSalesDoc)
 		r.With(middleware.RequirePermission("sales:invoice:delete")).Delete("/sales/documents/{id}", h.DeleteSalesDoc)

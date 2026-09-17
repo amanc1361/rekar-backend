@@ -28,7 +28,8 @@ const orderSelectColumns = `o.id, o.tenant_id, o.fiscal_year_id, o.order_no, o.p
 	o.total_material_cost, COALESCE(o.overhead_cost,0), COALESCE(o.labor_cost,0), COALESCE(o.total_cost,0),
 	COALESCE(o.cost_alloc_method,'by_actual_materials'), COALESCE(o.scrap_method,'absorb'),
 	o.unit_cost, COALESCE(o.notes,''), o.created_at, o.updated_at,
-	p.code, p.name, b.code, COALESCE(sw.name,''), COALESCE(dw.name,'')`
+	p.code, p.name, b.code, COALESCE(sw.name,''), COALESCE(dw.name,''),
+	o.sales_document_id, o.sales_line_id`
 
 func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 	o := &domain.ProductionOrder{}
@@ -41,6 +42,7 @@ func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 		&o.CostAllocMethod, &o.ScrapMethod,
 		&o.UnitCost, &o.Notes, &o.CreatedAt, &o.UpdatedAt,
 		&o.ProductCode, &o.ProductName, &o.BOMCode, &o.SourceWarehouseName, &o.DestWarehouseName,
+		&o.SalesDocumentID, &o.SalesLineID,
 	)
 	if err != nil {
 		return nil, err
@@ -62,11 +64,13 @@ func (r *ProductionOrderRepo) Create(ctx context.Context, o *domain.ProductionOr
 		INSERT INTO production_orders
 		(id, tenant_id, fiscal_year_id, order_no, product_id, bom_id, planned_quantity,
 		 source_warehouse_id, destination_warehouse_id, status,
-		 planned_start_date, planned_end_date, cost_alloc_method, scrap_method, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15,''))`,
+		 planned_start_date, planned_end_date, cost_alloc_method, scrap_method, notes,
+		 sales_document_id, sales_line_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15,''),$16,$17)`,
 		o.ID, o.TenantID, o.FiscalYearID, o.OrderNo, o.ProductID, o.BOMID, o.PlannedQuantity,
 		o.SourceWarehouseID, o.DestinationWarehouseID, o.Status,
 		o.PlannedStartDate, o.PlannedEndDate, string(o.CostAllocMethod), string(o.ScrapMethod), o.Notes,
+		o.SalesDocumentID, o.SalesLineID,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -276,4 +280,30 @@ func (r *ProductionOrderRepo) NextOrderNo(ctx context.Context, tenantID uuid.UUI
 		return "", apperror.ErrInternal.Wrap(err)
 	}
 	return fmt.Sprintf("%s%04d", prefix, maxNum+1), nil
+}
+
+
+// ListBySalesDocument — سفارش‌های تولید یک فاکتور (MTO)
+func (r *ProductionOrderRepo) ListBySalesDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*domain.ProductionOrder, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+orderSelectColumns+`
+		FROM production_orders o
+		JOIN products p ON p.id = o.product_id
+		JOIN bills_of_materials b ON b.id = o.bom_id
+		LEFT JOIN warehouses sw ON sw.id = o.source_warehouse_id
+		LEFT JOIN warehouses dw ON dw.id = o.destination_warehouse_id
+		WHERE o.tenant_id = $1 AND o.sales_document_id = $2
+		ORDER BY o.created_at`, tenantID, documentID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*domain.ProductionOrder{}
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, o)
+	}
+	return out, nil
 }

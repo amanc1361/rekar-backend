@@ -20,6 +20,7 @@ require (
 	github.com/xuri/excelize/v2 v2.8.1
 	go.uber.org/zap v1.27.0
 	golang.org/x/crypto v0.31.0
+	golang.org/x/image v0.14.0
 )
 
 require (
@@ -75,3 +76,5 @@ replace (
 	golang.org/x/text => github.com/golang/text v0.21.0
 	gopkg.in/check.v1 => github.com/go-check/check v0.0.0-20201130134442-10cb98267c6c
 )
+
+replace golang.org/x/image => github.com/golang/image v0.14.0

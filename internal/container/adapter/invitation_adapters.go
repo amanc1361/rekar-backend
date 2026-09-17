@@ -149,6 +149,8 @@ func (a *TenantAdderAdapter) AssignDefaultRole(
 	return a.roles.AssignDefaultRole(ctx, tenantID, memberID)
 }
 
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
 func (a *TenantAdderAdapter) SeatUsage(
 	ctx context.Context, tenantID uuid.UUID,
 ) (int, int, error) {

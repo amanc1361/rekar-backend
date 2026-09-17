@@ -57,6 +57,7 @@ type SalesDocumentRepository interface {
 	ListDocumentAgents(ctx context.Context, tenantID, docID uuid.UUID) ([]*SalesDocumentAgent, error)
 	// Phase 4.5: signature
 	SetSignature(ctx context.Context, tenantID, id uuid.UUID, dataURL string) error
+	SetAutoPayment(ctx context.Context, tenantID, id, paymentID uuid.UUID) error
 }
 
 type ListSalesDocOptions struct {
@@ -100,4 +101,12 @@ type ListPaymentOptions struct {
 type SettingsRepository interface {
 	Get(ctx context.Context, tenantID uuid.UUID) (*SalesSettings, error)
 	Upsert(ctx context.Context, tenantID uuid.UUID, in *UpdateSalesSettingsInput) (*SalesSettings, error)
+}
+
+
+// SalesLineAttachmentRepository — پیوست فایل روی خط فاکتور
+type SalesLineAttachmentRepository interface {
+	ListByDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*SalesLineAttachment, error)
+	Create(ctx context.Context, a *SalesLineAttachment) (*SalesLineAttachment, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) (*SalesLineAttachment, error)
 }

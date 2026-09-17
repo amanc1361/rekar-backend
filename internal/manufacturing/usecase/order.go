@@ -80,6 +80,8 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 		CostAllocMethod:        allocMethod,
 		ScrapMethod:            scrapMethod,
 		Notes:                  in.Notes,
+		SalesDocumentID:        in.SalesDocumentID,
+		SalesLineID:            in.SalesLineID,
 	}
 
 	if err := uc.orders.Create(ctx, o); err != nil {

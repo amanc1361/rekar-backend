@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"encoding/json"
 	"net/http"
 
@@ -28,6 +29,7 @@ type Handler struct {
 	tracking   *tracking.UseCase // اختیاری — با Setter تزریق می‌شود
 	stockCount *stockcount.UseCase // اختیاری — انبارگردانی
 	storage    storage.Storage   // nil-safe: اگر نباشد، آپلود غیرفعال است
+	images     domain.ProductImageRepository // nil-safe — SetImageRepo
 }
 
 // SetTrackingUseCase — تزریق use case بچ/سریال (پس از ساخت Handler)

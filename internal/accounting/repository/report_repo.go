@@ -61,9 +61,23 @@ func (r *reportRepo) AccountBalances(
 
 	accFilter := ""
 	args := []any{filter.TenantID, filter.FiscalYearID, fromDate, toDate}
+	i := 5
 	if accountID != nil {
-		accFilter = " AND a.id = $5"
+		accFilter = fmt.Sprintf(" AND a.id = $%d", i)
 		args = append(args, *accountID)
+		i++
+	}
+	// بازه‌ی شماره سند فقط روی گردش دوره اعمال می‌شود (مانده‌ی اول دوره همه‌ی سندهای قبل را می‌خواهد)
+	docCond := ""
+	if filter.FromDocNumber > 0 {
+		docCond += fmt.Sprintf(" AND je.document_number >= $%d", i)
+		args = append(args, filter.FromDocNumber)
+		i++
+	}
+	if filter.ToDocNumber > 0 {
+		docCond += fmt.Sprintf(" AND je.document_number <= $%d", i)
+		args = append(args, filter.ToDocNumber)
+		i++
 	}
 
 	query := fmt.Sprintf(`
@@ -72,17 +86,17 @@ func (r *reportRepo) AccountBalances(
 				a.id, a.code, a.name, a.account_type, a.path, a.level,
 				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.debit ELSE 0 END), 0) AS opening_debit,
 				COALESCE(SUM(CASE WHEN je.entry_date < $3 THEN jl.credit ELSE 0 END), 0) AS opening_credit,
-				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4 THEN jl.debit ELSE 0 END), 0) AS period_debit,
-				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4 THEN jl.credit ELSE 0 END), 0) AS period_credit
+				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4%[3]s THEN jl.debit ELSE 0 END), 0) AS period_debit,
+				COALESCE(SUM(CASE WHEN je.entry_date >= $3 AND je.entry_date <= $4%[3]s THEN jl.credit ELSE 0 END), 0) AS period_credit
 			FROM ledger_accounts a
 			LEFT JOIN journal_lines jl ON jl.account_id = a.id
 			LEFT JOIN journal_entries je ON je.id = jl.entry_id
 				AND je.tenant_id = $1
 				AND je.fiscal_year_id = $2
-				AND %s
+				AND %[1]s
 			WHERE a.tenant_id = $1
 			  AND a.is_postable = true
-			  %s
+			  %[2]s
 			GROUP BY a.id, a.code, a.name, a.account_type, a.path, a.level
 		)
 		SELECT id, code, name, account_type, path, level,
@@ -90,7 +104,7 @@ func (r *reportRepo) AccountBalances(
 			period_debit, period_credit
 		FROM balance_calc
 		ORDER BY code`,
-		statusCond, accFilter)
+		statusCond, accFilter, docCond)
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
@@ -110,9 +124,11 @@ func (r *reportRepo) AccountBalances(
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
-		// محاسبه closing
+		// گردش تجمعی تا پایان دوره
 		tr.ClosingDebit = tr.OpeningDebit.Add(tr.PeriodDebit)
 		tr.ClosingCredit = tr.OpeningCredit.Add(tr.PeriodCredit)
+		// مانده‌های خالص (اصل حسابداری: مانده = تفاوت طرفین)
+		tr.ComputeBalances()
 		results = append(results, tr)
 	}
 	return results, nil
@@ -165,6 +181,17 @@ func (r *reportRepo) GeneralLedgerLines(
 		args = append(args, *filter.ToDate)
 		i++
 	}
+	// بازه‌ی شماره سند (در کنار بازه‌ی تاریخ)
+	if filter.FromDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number >= $%d", i)
+		args = append(args, filter.FromDocNumber)
+		i++
+	}
+	if filter.ToDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number <= $%d", i)
+		args = append(args, filter.ToDocNumber)
+		i++
+	}
 
 	query := fmt.Sprintf(`
 		SELECT
@@ -179,8 +206,8 @@ func (r *reportRepo) GeneralLedgerLines(
 		  AND je.fiscal_year_id = $2
 		  AND %s
 		  %s
-		ORDER BY je.entry_date, je.document_number, jl.line_no`,
-		statusCond, dateFilter)
+		ORDER BY je.entry_date, je.document_number, jl.line_no%s`,
+		statusCond, dateFilter, pageClause(filter.Limit, filter.Offset, &args, &i))
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
@@ -229,6 +256,17 @@ func (r *reportRepo) SubsidiaryLedgerLines(
 		args = append(args, *filter.ToDate)
 		i++
 	}
+	// بازه‌ی شماره سند (در کنار بازه‌ی تاریخ)
+	if filter.FromDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number >= $%d", i)
+		args = append(args, filter.FromDocNumber)
+		i++
+	}
+	if filter.ToDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number <= $%d", i)
+		args = append(args, filter.ToDocNumber)
+		i++
+	}
 
 	// در گزارش subsidiary، ردیف‌هایی که این dimension را دارند
 	query := fmt.Sprintf(`
@@ -247,8 +285,8 @@ func (r *reportRepo) SubsidiaryLedgerLines(
 		  AND je.fiscal_year_id = $2
 		  AND %s
 		  %s
-		ORDER BY fs.code, je.entry_date, je.document_number`,
-		statusCond, dateFilter)
+		ORDER BY fs.code, je.entry_date, je.document_number%s`,
+		statusCond, dateFilter, pageClause(filter.Limit, filter.Offset, &args, &i))
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
@@ -316,6 +354,17 @@ func (r *reportRepo) JournalLedgerEntries(
 		args = append(args, *filter.ToDate)
 		i++
 	}
+	// بازه‌ی شماره سند (در کنار بازه‌ی تاریخ)
+	if filter.FromDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number >= $%d", i)
+		args = append(args, filter.FromDocNumber)
+		i++
+	}
+	if filter.ToDocNumber > 0 {
+		dateFilter += fmt.Sprintf(" AND je.document_number <= $%d", i)
+		args = append(args, filter.ToDocNumber)
+		i++
+	}
 
 	// مرحله ۱: گرفتن همه entries
 	headerQuery := fmt.Sprintf(`
@@ -327,8 +376,8 @@ func (r *reportRepo) JournalLedgerEntries(
 		  AND je.fiscal_year_id = $2
 		  AND %s
 		  %s
-		ORDER BY je.entry_date, je.document_number`,
-		statusCond, dateFilter)
+		ORDER BY je.entry_date, je.document_number%s`,
+		statusCond, dateFilter, pageClause(filter.Limit, filter.Offset, &args, &i))
 
 	rows, err := r.db.Query(ctx, headerQuery, args...)
 	if err != nil {
@@ -400,7 +449,173 @@ func (r *reportRepo) JournalLedgerEntries(
 	return entries, nil
 }
 
-// ── JournalLedgerStream ──────────────────────────────────────────
+// ── OpeningBalance ───────────────────────────────────────────────
+
+func (r *reportRepo) OpeningBalance(
+	ctx context.Context,
+	tenantID, fyID, accountID uuid.UUID,
+	beforeDate time.Time,
+) (decimal.Decimal, decimal.Decimal, error) {
+	// همه ردیف‌های final قبل از beforeDate
+	var debit, credit decimal.Decimal
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
+		FROM journal_lines jl
+		JOIN journal_entries je ON je.id = jl.entry_id
+		WHERE jl.account_id = $1
+		  AND je.tenant_id = $2
+		  AND je.fiscal_year_id = $3
+		  AND je.status = 'final'
+		  AND je.deleted_at IS NULL
+		  AND je.entry_date < $4`,
+		accountID, tenantID, fyID, beforeDate,
+	).Scan(&debit, &credit)
+	if err != nil {
+		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
+	}
+	return debit, credit, nil
+}
+
+// silence import
+var _ = strings.Builder{}
+
+
+// pageClause — اگر limit>0 باشد، " LIMIT $n OFFSET $m" برمی‌گرداند و args را گسترش می‌دهد.
+// برای گزارش‌های سنگین؛ بدون limit رفتار قبلی (همه‌ی ردیف‌ها) حفظ می‌شود.
+func pageClause(limit, offset int, args *[]any, i *int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	clause := fmt.Sprintf(" LIMIT $%d OFFSET $%d", *i, *i+1)
+	*args = append(*args, limit, offset)
+	*i += 2
+	return clause
+}
+
+// ── تراز تفصیلی شناور ───────────────────────────────────────────
+
+func (r *reportRepo) FloatingTrialBalance(
+	ctx context.Context,
+	filter domain.ReportFilter,
+	dimensionTypeID uuid.UUID,
+	accountID *uuid.UUID,
+) ([]*domain.FloatingTrialBalanceRow, error) {
+	statusCond := statusFilter(filter.IncludeNonFinal)
+
+	fromDate := time.Time{}
+	toDate := time.Now()
+	if filter.FromDate != nil {
+		fromDate = *filter.FromDate
+	}
+	if filter.ToDate != nil {
+		toDate = *filter.ToDate
+	}
+
+	args := []any{filter.TenantID, filter.FiscalYearID, dimensionTypeID, fromDate, toDate}
+	i := 6
+	accCond := ""
+	if accountID != nil {
+		accCond = fmt.Sprintf(" AND jl.account_id = $%d", i)
+		args = append(args, *accountID)
+		i++
+	}
+	// فیلتر شماره سند فقط روی گردش دوره
+	docCond := ""
+	if filter.FromDocNumber > 0 {
+		docCond += fmt.Sprintf(" AND je.document_number >= $%d", i)
+		args = append(args, filter.FromDocNumber)
+		i++
+	}
+	if filter.ToDocNumber > 0 {
+		docCond += fmt.Sprintf(" AND je.document_number <= $%d", i)
+		args = append(args, filter.ToDocNumber)
+		i++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT fs.id, fs.code, fs.name,
+		       COALESCE(SUM(CASE WHEN je.entry_date < $4 THEN jl.debit ELSE 0 END), 0)  AS opening_debit,
+		       COALESCE(SUM(CASE WHEN je.entry_date < $4 THEN jl.credit ELSE 0 END), 0) AS opening_credit,
+		       COALESCE(SUM(CASE WHEN je.entry_date >= $4 AND je.entry_date <= $5%[3]s THEN jl.debit ELSE 0 END), 0)  AS period_debit,
+		       COALESCE(SUM(CASE WHEN je.entry_date >= $4 AND je.entry_date <= $5%[3]s THEN jl.credit ELSE 0 END), 0) AS period_credit
+		FROM journal_line_dimensions jld
+		JOIN journal_lines jl ON jl.id = jld.line_id
+		JOIN journal_entries je ON je.id = jl.entry_id
+		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND jld.dimension_type_id = $3
+		  AND %[1]s
+		  %[2]s
+		GROUP BY fs.id, fs.code, fs.name
+		ORDER BY fs.code`,
+		statusCond, accCond, docCond)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query floating trial balance: %w", err))
+	}
+	defer rows.Close()
+
+	out := []*domain.FloatingTrialBalanceRow{}
+	for rows.Next() {
+		row := &domain.FloatingTrialBalanceRow{}
+		if err := rows.Scan(
+			&row.FloatingSubID, &row.FloatingSubCode, &row.FloatingSubName,
+			&row.OpeningDebit, &row.OpeningCredit, &row.PeriodDebit, &row.PeriodCredit,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		row.ComputeBalances()
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// ── سن مطالبات: ردیف‌های خام ─────────────────────────────────────
+
+func (r *reportRepo) AgingItems(
+	ctx context.Context,
+	tenantID, fiscalYearID, accountID, dimensionTypeID uuid.UUID,
+	asOf time.Time,
+	includeNonFinal bool,
+) ([]*domain.AgingOpenItem, error) {
+	statusCond := statusFilter(includeNonFinal)
+	query := fmt.Sprintf(`
+		SELECT fs.id, fs.code, fs.name, je.entry_date, jl.debit, jl.credit
+		FROM journal_line_dimensions jld
+		JOIN journal_lines jl ON jl.id = jld.line_id
+		JOIN journal_entries je ON je.id = jl.entry_id
+		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		WHERE je.tenant_id = $1
+		  AND je.fiscal_year_id = $2
+		  AND jl.account_id = $3
+		  AND jld.dimension_type_id = $4
+		  AND je.entry_date <= $5
+		  AND %s
+		ORDER BY fs.code, je.entry_date, je.document_number`, statusCond)
+
+	rows, err := r.db.Query(ctx, query, tenantID, fiscalYearID, accountID, dimensionTypeID, asOf)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query aging items: %w", err))
+	}
+	defer rows.Close()
+
+	out := []*domain.AgingOpenItem{}
+	for rows.Next() {
+		it := &domain.AgingOpenItem{}
+		if err := rows.Scan(&it.FloatingSubID, &it.FloatingSubCode, &it.FloatingSubName, &it.EntryDate, &it.Debit, &it.Credit); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// ── توابع موجود در مخزن (حفظ‌شده در merge) ──────────────────────
 
 // JournalLedgerStream یک کوئری واحد JOIN را پیمایش می‌کند و برای هر سندِ کامل
 // yield را صدا می‌زند. چون خروجی بر اساس (تاریخ، شماره سند، شماره ردیف) مرتب است،
@@ -508,8 +723,6 @@ func (r *reportRepo) JournalLedgerStream(
 	return nil
 }
 
-// ── FloatingSubLedgerLines ───────────────────────────────────────
-
 // FloatingSubLedgerLines کارت حساب یک تفصیل شناور: همه آرتیکل‌هایی که به این
 // تفصیل اشاره دارند، در همه سرفصل‌ها، با مانده در حال گردش.
 func (r *reportRepo) FloatingSubLedgerLines(
@@ -604,33 +817,3 @@ func (r *reportRepo) FloatingSubLedgerLines(
 	report.ClosingBalance = running
 	return report, nil
 }
-
-// ── OpeningBalance ───────────────────────────────────────────────
-
-func (r *reportRepo) OpeningBalance(
-	ctx context.Context,
-	tenantID, fyID, accountID uuid.UUID,
-	beforeDate time.Time,
-) (decimal.Decimal, decimal.Decimal, error) {
-	// همه ردیف‌های final قبل از beforeDate
-	var debit, credit decimal.Decimal
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
-		FROM journal_lines jl
-		JOIN journal_entries je ON je.id = jl.entry_id
-		WHERE jl.account_id = $1
-		  AND je.tenant_id = $2
-		  AND je.fiscal_year_id = $3
-		  AND je.status = 'final'
-		  AND je.deleted_at IS NULL
-		  AND je.entry_date < $4`,
-		accountID, tenantID, fyID, beforeDate,
-	).Scan(&debit, &credit)
-	if err != nil {
-		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
-	}
-	return debit, credit, nil
-}
-
-// silence import
-var _ = strings.Builder{}

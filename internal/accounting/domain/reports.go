@@ -19,6 +19,14 @@ type ReportFilter struct {
 	// سطح تجمیع تراز: ۰=تفصیلی (همه‌ی حساب‌های قابل‌ثبت، پیش‌فرض)،
 	// ۱=کل، ۲=معین، ۳=تفصیلی. اگر >۰ باشد، مبالغ تا آن سطح تجمیع می‌شوند.
 	Level int
+	// صفحه‌بندی برای گزارش‌های سنگین (روی سندها، نه خطوط — تا یک سند بین دو تکه نشکند).
+	// Limit=0 یعنی بدون صفحه‌بندی (رفتار قبلی، همه‌ی ردیف‌ها).
+	Limit  int
+	Offset int
+	// بازه‌ی شماره سند (اختیاری، در کنار بازه‌ی تاریخ). 0 = بدون محدودیت.
+	// حسابدار معمولاً «از سند ۱۰۰ تا ۲۵۰» را می‌خواهد، نه فقط بازه‌ی تاریخ.
+	FromDocNumber int
+	ToDocNumber   int
 }
 
 // ── Account Browse — مرور حساب‌ها ─────────────────────────────────
@@ -134,37 +142,6 @@ type JournalLedgerLine struct {
 	DimensionsLabel string // 'مشتری: علی، مرکز هزینه: تهران' (denormalized for display)
 }
 
-// ── Floating Sub Ledger — کارت حساب تفصیل شناور ───────────────────
-
-// FloatingSubLedgerRow یک ردیف از کارت حساب یک تفصیل شناور (یک خط سند)
-type FloatingSubLedgerRow struct {
-	EntryID          uuid.UUID
-	DocumentNumber   int
-	JournalNumber    *int
-	EntryDate        time.Time
-	EntryDescription string
-	LineDescription  string
-	AccountCode      string
-	AccountName      string
-	Debit            decimal.Decimal
-	Credit           decimal.Decimal
-	// مانده تجمعی (running balance) — از مانده ابتدای دوره تا این ردیف
-	RunningBalance decimal.Decimal
-}
-
-// FloatingSubLedgerReport گزارش ریز (کارت حساب) یک تفصیل شناور
-type FloatingSubLedgerReport struct {
-	FloatingSubID  uuid.UUID
-	SubCode        string
-	SubName        string
-	DimensionType  string // نام نوع تفصیلی (مثل «مشتری»)
-	OpeningBalance decimal.Decimal
-	Rows           []*FloatingSubLedgerRow
-	TotalDebit     decimal.Decimal
-	TotalCredit    decimal.Decimal
-	ClosingBalance decimal.Decimal
-}
-
 // ── Trial Balance — تراز آزمایشی ──────────────────────────────────
 
 // TrialBalanceRow یک سرفصل قابل-ثبت در تراز آزمایشی
@@ -175,12 +152,48 @@ type TrialBalanceRow struct {
 	AccountType   AccountType
 	AccountPath   string // مسیر سلسله‌مراتبی (materialized path) مثل 1/10/101/1011
 	AccountLevel  int    // سطح حساب (۰=گروه، ۱=کل، ۲=معین، ۳=تفصیلی)
-	OpeningDebit  decimal.Decimal
-	OpeningCredit decimal.Decimal
-	PeriodDebit   decimal.Decimal
-	PeriodCredit  decimal.Decimal
-	ClosingDebit  decimal.Decimal
-	ClosingCredit decimal.Decimal
+	// گردش‌ها (تجمعی — مجموع خام بدهکار و بستانکار)
+	OpeningDebit  decimal.Decimal // مجموع بدهکار قبل از دوره
+	OpeningCredit decimal.Decimal // مجموع بستانکار قبل از دوره
+	PeriodDebit   decimal.Decimal // گردش بدهکار دوره
+	PeriodCredit  decimal.Decimal // گردش بستانکار دوره
+	ClosingDebit  decimal.Decimal // مجموع بدهکار تا پایان دوره (تجمعی)
+	ClosingCredit decimal.Decimal // مجموع بستانکار تا پایان دوره (تجمعی)
+
+	// مانده‌ها (خالص — همان چیزی که حسابدار در تراز می‌خواند)
+	// هر مانده فقط در یک طرف است: اگر بدهکار > بستانکار، مانده بدهکار و بستانکار صفر؛ و بالعکس.
+	OpeningBalanceDebit  decimal.Decimal // مانده بدهکار اول دوره
+	OpeningBalanceCredit decimal.Decimal // مانده بستانکار اول دوره
+	ClosingBalanceDebit  decimal.Decimal // مانده بدهکار پایان دوره
+	ClosingBalanceCredit decimal.Decimal // مانده بستانکار پایان دوره
+}
+
+// ComputeBalances — محاسبه‌ی مانده‌های خالص از گردش‌ها.
+// مانده اول دوره = OpeningDebit − OpeningCredit (خالص، در یک ستون)
+// مانده پایان دوره = (OpeningDebit + PeriodDebit) − (OpeningCredit + PeriodCredit)
+// این همان اصل حسابداری است: مانده = تفاوت طرفین، نه مجموع تجمعی.
+func (r *TrialBalanceRow) ComputeBalances() {
+	openNet := r.OpeningDebit.Sub(r.OpeningCredit)
+	if openNet.IsNegative() {
+		r.OpeningBalanceDebit = decimal.Zero
+		r.OpeningBalanceCredit = openNet.Neg()
+	} else {
+		r.OpeningBalanceDebit = openNet
+		r.OpeningBalanceCredit = decimal.Zero
+	}
+	closeNet := r.OpeningDebit.Add(r.PeriodDebit).Sub(r.OpeningCredit.Add(r.PeriodCredit))
+	if closeNet.IsNegative() {
+		r.ClosingBalanceDebit = decimal.Zero
+		r.ClosingBalanceCredit = closeNet.Neg()
+	} else {
+		r.ClosingBalanceDebit = closeNet
+		r.ClosingBalanceCredit = decimal.Zero
+	}
+}
+
+// NetClosing — مانده‌ی خالص پایان دوره با علامت (مثبت=بدهکار، منفی=بستانکار)
+func (r *TrialBalanceRow) NetClosing() decimal.Decimal {
+	return r.ClosingBalanceDebit.Sub(r.ClosingBalanceCredit)
 }
 
 // TrialBalanceReport
@@ -192,6 +205,11 @@ type TrialBalanceReport struct {
 	TotalPeriodCredit  decimal.Decimal
 	TotalClosingDebit  decimal.Decimal
 	TotalClosingCredit decimal.Decimal
+	// جمع مانده‌های خالص (اول و پایان دوره) — جمع ستون‌های «مانده» در تراز
+	TotalOpeningBalanceDebit  decimal.Decimal
+	TotalOpeningBalanceCredit decimal.Decimal
+	TotalClosingBalanceDebit  decimal.Decimal
+	TotalClosingBalanceCredit decimal.Decimal
 	IsBalanced         bool
 }
 
@@ -204,6 +222,10 @@ type BalanceSheetItem struct {
 	Level       int
 	Balance     decimal.Decimal // به ارز پایه
 	Children    []*BalanceSheetItem
+	// مقایسه‌ای (فقط وقتی مقایسه فعال باشد)
+	CompareBalance  *decimal.Decimal // مانده در تاریخ مقایسه (مثلاً پایان سال قبل)
+	Variance        *decimal.Decimal // Balance − CompareBalance
+	VariancePercent *decimal.Decimal // درصد تغییر (nil اگر مبنا صفر)
 }
 
 // BalanceSheetReport
@@ -217,6 +239,13 @@ type BalanceSheetReport struct {
 	TotalEquity       decimal.Decimal
 	NetIncomeOfPeriod decimal.Decimal // برای equity (سود/زیان دوره جاری)
 	IsBalanced        bool            // assets == liabilities + equity + net_income
+	// مقایسه‌ای
+	CompareDate             *time.Time // تاریخ ستون مقایسه (nil = بدون مقایسه)
+	CompareLabel            string     // مثلاً «پایان سال ۱۴۰۳»
+	CompareTotalAssets      *decimal.Decimal
+	CompareTotalLiabilities *decimal.Decimal
+	CompareTotalEquity      *decimal.Decimal
+	CompareNetIncome        *decimal.Decimal
 }
 
 // ── Profit & Loss — سود و زیان ────────────────────────────────────
@@ -316,4 +345,125 @@ type CashAccountBalance struct {
 	AccountCode string
 	AccountName string
 	Balance     decimal.Decimal
+}
+
+// ── تراز تفصیلی شناور ───────────────────────────────────────────
+// تراز به تفکیک یک نوع بُعد (مشتری / پروژه / مرکز هزینه)، اختیاراً محدود به یک معین.
+// همان قالب ۶ ستونی: مانده اول دوره | گردش دوره | مانده پایان دوره (همه خالص).
+
+type FloatingTrialBalanceRow struct {
+	FloatingSubID   uuid.UUID
+	FloatingSubCode string
+	FloatingSubName string
+	// اگر فیلتر معین نباشد، مانده روی همه‌ی معین‌های این تفصیلی تجمیع می‌شود
+	OpeningDebit  decimal.Decimal
+	OpeningCredit decimal.Decimal
+	PeriodDebit   decimal.Decimal
+	PeriodCredit  decimal.Decimal
+	// مانده‌های خالص
+	OpeningBalanceDebit  decimal.Decimal
+	OpeningBalanceCredit decimal.Decimal
+	ClosingBalanceDebit  decimal.Decimal
+	ClosingBalanceCredit decimal.Decimal
+}
+
+func (r *FloatingTrialBalanceRow) ComputeBalances() {
+	tb := TrialBalanceRow{
+		OpeningDebit: r.OpeningDebit, OpeningCredit: r.OpeningCredit,
+		PeriodDebit: r.PeriodDebit, PeriodCredit: r.PeriodCredit,
+	}
+	tb.ComputeBalances()
+	r.OpeningBalanceDebit, r.OpeningBalanceCredit = tb.OpeningBalanceDebit, tb.OpeningBalanceCredit
+	r.ClosingBalanceDebit, r.ClosingBalanceCredit = tb.ClosingBalanceDebit, tb.ClosingBalanceCredit
+}
+
+type FloatingTrialBalanceReport struct {
+	DimensionTypeID   uuid.UUID
+	DimensionTypeName string
+	AccountID         *uuid.UUID // nil = همه‌ی معین‌ها
+	AccountCode       string
+	AccountName       string
+	Rows              []*FloatingTrialBalanceRow
+	TotalPeriodDebit          decimal.Decimal
+	TotalPeriodCredit         decimal.Decimal
+	TotalOpeningBalanceDebit  decimal.Decimal
+	TotalOpeningBalanceCredit decimal.Decimal
+	TotalClosingBalanceDebit  decimal.Decimal
+	TotalClosingBalanceCredit decimal.Decimal
+}
+
+// ── سن مطالبات / بدهی‌ها (حسابداری) ─────────────────────────────
+// روی سرفصل (بدهکاران/بستانکاران تجاری) به تفکیک تفصیلی، با بازه‌های سنی.
+// روش: مانده‌ی باز هر تفصیلی به‌صورت FIFO معکوس (از جدیدترین سند) روی ردیف‌های
+// «افزاینده‌ی مانده» (بدهکار برای مطالبات / بستانکار برای بدهی‌ها) توزیع می‌شود.
+// این همان روش استاندارد سن مطالبات بدون تخصیص صریح پرداخت است.
+
+type AgingBucket struct {
+	Label  string          // «۰ تا ۳۰ روز»…
+	MinDay int             // شامل
+	MaxDay int             // شامل؛ -1 = بی‌نهایت
+	Amount decimal.Decimal
+}
+
+type AgingRow struct {
+	FloatingSubID   uuid.UUID
+	FloatingSubCode string
+	FloatingSubName string
+	Balance         decimal.Decimal // مانده‌ی باز (مثبت)
+	Buckets         []decimal.Decimal // به همان ترتیب Report.Buckets
+	OldestDays      int               // سن قدیمی‌ترین قلم باز
+}
+
+type AgingReport struct {
+	AsOfDate      time.Time
+	Direction     string // "receivable" | "payable"
+	AccountID     uuid.UUID
+	AccountCode   string
+	AccountName   string
+	DimensionType string
+	BucketLabels  []string
+	Rows          []*AgingRow
+	Total         decimal.Decimal
+	BucketTotals  []decimal.Decimal
+}
+
+// AgingOpenItem — ردیف خام برای محاسبه‌ی سن (از repository)
+type AgingOpenItem struct {
+	FloatingSubID   uuid.UUID
+	FloatingSubCode string
+	FloatingSubName string
+	EntryDate       time.Time
+	Debit           decimal.Decimal
+	Credit          decimal.Decimal
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+// FloatingSubLedgerReport گزارش ریز (کارت حساب) یک تفصیل شناور
+type FloatingSubLedgerReport struct {
+	FloatingSubID  uuid.UUID
+	SubCode        string
+	SubName        string
+	DimensionType  string // نام نوع تفصیلی (مثل «مشتری»)
+	OpeningBalance decimal.Decimal
+	Rows           []*FloatingSubLedgerRow
+	TotalDebit     decimal.Decimal
+	TotalCredit    decimal.Decimal
+	ClosingBalance decimal.Decimal
+}
+
+// FloatingSubLedgerRow یک ردیف از کارت حساب یک تفصیل شناور (یک خط سند)
+type FloatingSubLedgerRow struct {
+	EntryID          uuid.UUID
+	DocumentNumber   int
+	JournalNumber    *int
+	EntryDate        time.Time
+	EntryDescription string
+	LineDescription  string
+	AccountCode      string
+	AccountName      string
+	Debit            decimal.Decimal
+	Credit           decimal.Decimal
+	// مانده تجمعی (running balance) — از مانده ابتدای دوره تا این ردیف
+	RunningBalance decimal.Decimal
 }

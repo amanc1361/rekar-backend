@@ -85,6 +85,61 @@ func (h *Handler) ListRecurrings(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
+// DeleteRecurring DELETE /accounting/recurring/:id
+func (h *Handler) DeleteRecurring(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	if err := h.recurringCRUD.Delete(r.Context(), tenantID, id, userID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// RunDueRecurrings POST /accounting/recurring/run-due
+// اجرای دستی همه‌ی recurring های due شده
+func (h *Handler) RunDueRecurrings(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+
+	results, err := h.runDue.Execute(r.Context(), tenantID, time.Now(), userID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	resp := dto.RunDueResponse{
+		Results:  make([]dto.RunDueResultDTO, 0, len(results)),
+		TotalRun: len(results),
+	}
+	for _, res := range results {
+		dtoRes := dto.RunDueResultDTO{
+			RecurringID: res.RecurringID.String(),
+			Name:        res.Name,
+			Success:     res.Success,
+			Error:       res.Error,
+		}
+		if res.JournalID != nil {
+			s := res.JournalID.String()
+			dtoRes.JournalID = &s
+		}
+		if res.Success {
+			resp.Successful++
+		} else {
+			resp.Failed++
+		}
+		resp.Results = append(resp.Results, dtoRes)
+	}
+	response.OK(w, resp)
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
 // GetRecurring GET /accounting/recurring/:id
 func (h *Handler) GetRecurring(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
@@ -157,57 +212,4 @@ func (h *Handler) UpdateRecurring(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, dto.ToRecurringResponse(updated))
-}
-
-// DeleteRecurring DELETE /accounting/recurring/:id
-func (h *Handler) DeleteRecurring(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	if err := h.recurringCRUD.Delete(r.Context(), tenantID, id, userID); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.NoContent(w)
-}
-
-// RunDueRecurrings POST /accounting/recurring/run-due
-// اجرای دستی همه‌ی recurring های due شده
-func (h *Handler) RunDueRecurrings(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-
-	results, err := h.runDue.Execute(r.Context(), tenantID, time.Now(), userID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-
-	resp := dto.RunDueResponse{
-		Results:  make([]dto.RunDueResultDTO, 0, len(results)),
-		TotalRun: len(results),
-	}
-	for _, res := range results {
-		dtoRes := dto.RunDueResultDTO{
-			RecurringID: res.RecurringID.String(),
-			Name:        res.Name,
-			Success:     res.Success,
-			Error:       res.Error,
-		}
-		if res.JournalID != nil {
-			s := res.JournalID.String()
-			dtoRes.JournalID = &s
-		}
-		if res.Success {
-			resp.Successful++
-		} else {
-			resp.Failed++
-		}
-		resp.Results = append(resp.Results, dtoRes)
-	}
-	response.OK(w, resp)
 }

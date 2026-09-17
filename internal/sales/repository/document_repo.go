@@ -28,7 +28,8 @@ const docCols = `
 	created_at, created_by, updated_at,
 	price_list_id, COALESCE(doc_discount_type, ''), COALESCE(doc_discount_value, 0), COALESCE(doc_discount_amount, 0),
 	coupon_id, COALESCE(coupon_discount_amount, 0), COALESCE(total_discount_amount, 0),
-	sales_agent_id, COALESCE(agent_role_snapshot, '')`
+	sales_agent_id, COALESCE(agent_role_snapshot, ''),
+	COALESCE(settlement_method, 'credit'), settlement_account_id, auto_payment_id`
 
 func (r *docRepo) scan(row pgx.Row) (*domain.SalesDocument, error) {
 	d := &domain.SalesDocument{}
@@ -43,6 +44,7 @@ func (r *docRepo) scan(row pgx.Row) (*domain.SalesDocument, error) {
 		&d.PriceListID, &d.DocDiscountType, &d.DocDiscountValue, &d.DocDiscountAmount,
 		&d.CouponID, &d.CouponDiscountAmount, &d.TotalDiscountAmount,
 		&d.SalesAgentID, &d.AgentRoleSnapshot,
+		&d.SettlementMethod, &d.SettlementAccountID, &d.AutoPaymentID,
 	)
 	if err != nil {
 		return nil, err
@@ -64,10 +66,10 @@ func (r *docRepo) Create(ctx context.Context, doc *domain.SalesDocument) (*domai
 		   subtotal, discount_amount, overall_discount, overall_discount_pct, tax_amount, total_amount, created_by,
 		   price_list_id, doc_discount_type, doc_discount_value, doc_discount_amount,
 		   coupon_id, coupon_discount_amount, total_discount_amount,
-		   sales_agent_id, agent_role_snapshot)
+		   sales_agent_id, agent_role_snapshot, settlement_method, settlement_account_id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
 		        $20, NULLIF($21,''), $22, $23, $24, $25, $26,
-		        $27, NULLIF($28,''))
+		        $27, NULLIF($28,''), COALESCE(NULLIF($29,''),'credit'), $30)
 		RETURNING `+docCols,
 		doc.TenantID, doc.FiscalYearID, doc.DocumentType, doc.DocumentNumber, doc.Status,
 		doc.DocumentDate, doc.DueDate,
@@ -77,6 +79,7 @@ func (r *docRepo) Create(ctx context.Context, doc *domain.SalesDocument) (*domai
 		doc.PriceListID, doc.DocDiscountType, doc.DocDiscountValue, doc.DocDiscountAmount,
 		doc.CouponID, doc.CouponDiscountAmount, doc.TotalDiscountAmount,
 		doc.SalesAgentID, doc.AgentRoleSnapshot,
+		string(doc.SettlementMethod), doc.SettlementAccountID,
 	)
 	created, err := r.scan(row)
 	if err != nil {
@@ -92,8 +95,8 @@ func (r *docRepo) Create(ctx context.Context, doc *domain.SalesDocument) (*domai
 			   discount_pct, discount_amount, tax_rate, tax_amount,
 			   line_subtotal, line_total, description,
 			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount,
-			   unit_name, unit_quantity, conversion_factor)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19) RETURNING id`,
+			   unit_name, unit_quantity, conversion_factor, options_snapshot, options_summary)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19,NULLIF($20,'')::jsonb,$21) RETURNING id`,
 			created.ID, line.LineNo, line.ProductID,
 			line.Quantity, line.UnitPrice,
 			line.DiscountPct, line.DiscountAmount,
@@ -101,6 +104,7 @@ func (r *docRepo) Create(ctx context.Context, doc *domain.SalesDocument) (*domai
 			line.LineSubtotal, line.LineTotal, line.Description,
 			line.BaseUnitPrice, line.ItemDiscountType, line.ItemDiscountValue, line.ItemDiscountAmount,
 			line.UnitName, defaultUnitQty(line.UnitQuantity, line.Quantity), defaultFactor(line.ConversionFactor),
+			line.OptionsSnapshot, line.OptionsSummary,
 		).Scan(&lineID)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -158,8 +162,8 @@ func (r *docRepo) Update(ctx context.Context, doc *domain.SalesDocument) error {
 			   discount_pct, discount_amount, tax_rate, tax_amount,
 			   line_subtotal, line_total, description,
 			   base_unit_price, item_discount_type, item_discount_value, item_discount_amount,
-			   unit_name, unit_quantity, conversion_factor)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19)`,
+			   unit_name, unit_quantity, conversion_factor, options_snapshot, options_summary)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19,NULLIF($20,'')::jsonb,$21)`,
 			doc.ID, line.LineNo, line.ProductID,
 			line.Quantity, line.UnitPrice,
 			line.DiscountPct, line.DiscountAmount,
@@ -167,6 +171,7 @@ func (r *docRepo) Update(ctx context.Context, doc *domain.SalesDocument) error {
 			line.LineSubtotal, line.LineTotal, line.Description,
 			line.BaseUnitPrice, line.ItemDiscountType, line.ItemDiscountValue, line.ItemDiscountAmount,
 			line.UnitName, defaultUnitQty(line.UnitQuantity, line.Quantity), defaultFactor(line.ConversionFactor),
+			line.OptionsSnapshot, line.OptionsSummary,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -206,7 +211,8 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 		       line_subtotal, line_total, COALESCE(description, ''),
 		       COALESCE(base_unit_price, 0), COALESCE(item_discount_type, ''),
 		       COALESCE(item_discount_value, 0), COALESCE(item_discount_amount, 0),
-		       COALESCE(unit_name, ''), COALESCE(unit_quantity, 0), COALESCE(conversion_factor, 1)
+		       COALESCE(unit_name, ''), COALESCE(unit_quantity, 0), COALESCE(conversion_factor, 1),
+		       COALESCE(options_snapshot::text, ''), COALESCE(options_summary, '')
 		FROM sales_document_lines WHERE document_id = $1 ORDER BY line_no`, id)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -224,6 +230,7 @@ func (r *docRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 			&l.BaseUnitPrice, &l.ItemDiscountType,
 			&l.ItemDiscountValue, &l.ItemDiscountAmount,
 			&l.UnitName, &l.UnitQuantity, &l.ConversionFactor,
+			&l.OptionsSnapshot, &l.OptionsSummary,
 		)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -593,4 +600,15 @@ func defaultUnitQty(unitQty, baseQty decimal.Decimal) decimal.Decimal {
 		return baseQty
 	}
 	return unitQty
+}
+
+
+// SetAutoPayment — ثبت شناسه‌ی پرداخت خودکار (تسویه‌ی نقدی/کارت هنگام تأیید)
+func (r *docRepo) SetAutoPayment(ctx context.Context, tenantID, id, paymentID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `UPDATE sales_documents SET auto_payment_id = $1 WHERE id = $2 AND tenant_id = $3`,
+		paymentID, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

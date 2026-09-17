@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"github.com/shopspring/decimal"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 )
@@ -52,6 +53,20 @@ type ProductResponse struct {
 	IsActive           bool       `json:"is_active"`
 	CreatedAt          string     `json:"created_at"`
 	Units              []ProductUnitResponse `json:"units"`
+	// محصول پارامتری
+	PricingMode      string                  `json:"pricing_mode"`
+	BasePrice        string                  `json:"base_price"`
+	PricingUnitLabel string                  `json:"pricing_unit_label"`
+	Options          []ProductOptionResponse `json:"options"`
+	// واریانت
+	ParentProductID *uuid.UUID        `json:"parent_product_id"`
+	HasVariants     bool              `json:"has_variants"`
+	VariantAttrs    map[string]string `json:"variant_attrs,omitempty"`
+	VariantLabel    string            `json:"variant_label"`
+	Variants        []*ProductResponse `json:"variants,omitempty"`
+	// ساخت بر اساس سفارش
+	ProductionMode    string `json:"production_mode"`
+	MTOQuantitySource string `json:"mto_quantity_source"`
 }
 
 // ProductUnitResponse — واحد فرعی کالا
@@ -97,6 +112,26 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 		IsActive:  p.IsActive,
 		CreatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		Units:     units,
+		PricingMode: string(p.PricingMode), BasePrice: p.BasePrice.String(), PricingUnitLabel: p.PricingUnitLabel,
+		ParentProductID: p.ParentProductID, HasVariants: p.HasVariants, VariantAttrs: p.VariantAttrs, VariantLabel: p.VariantLabel,
+		ProductionMode: string(p.ProductionMode), MTOQuantitySource: string(p.MTOQuantitySource),
+		Variants: func() []*ProductResponse {
+			if len(p.Variants) == 0 {
+				return nil
+			}
+			out := make([]*ProductResponse, 0, len(p.Variants))
+			for _, v := range p.Variants {
+				out = append(out, ToProductResponse(v))
+			}
+			return out
+		}(),
+		Options: func() []ProductOptionResponse {
+			out := make([]ProductOptionResponse, 0, len(p.Options))
+			for _, o := range p.Options {
+				out = append(out, ToProductOptionResponse(o))
+			}
+			return out
+		}(),
 	}
 }
 
@@ -283,5 +318,86 @@ func ToSettingsResponse(s *domain.InventorySettings) *SettingsResponse {
 		RequireCounterparty:             s.RequireCounterparty,
 		AllowNegativeStock:              s.AllowNegativeStock,
 		UpdatedAt:                       s.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+	}
+}
+
+// ── محصول پارامتری ───────────────────────────────────────────────
+
+type ProductOptionValueResponse struct {
+	ID         string `json:"id"`
+	Value      string `json:"value"`
+	PriceDelta string `json:"price_delta"`
+	DeltaMode  string `json:"delta_mode"`
+	SortOrder  int    `json:"sort_order"`
+	IsActive   bool   `json:"is_active"`
+}
+
+type ProductOptionResponse struct {
+	ID             string                       `json:"id"`
+	Key            string                       `json:"key"`
+	Label          string                       `json:"label"`
+	Kind           string                       `json:"kind"`
+	Role           string                       `json:"role"`
+	IsRequired     bool                         `json:"is_required"`
+	SortOrder      int                          `json:"sort_order"`
+	MinValue       *string                      `json:"min_value"`
+	MaxValue       *string                      `json:"max_value"`
+	StepValue      *string                      `json:"step_value"`
+	DefaultValue   *string                      `json:"default_value"`
+	UnitLabel      string                       `json:"unit_label"`
+	AddonPrice     string                       `json:"addon_price"`
+	AddonPriceMode string                       `json:"addon_price_mode"`
+	Values         []ProductOptionValueResponse `json:"values"`
+}
+
+func decStrPtr(d *decimal.Decimal) *string {
+	if d == nil {
+		return nil
+	}
+	s := d.String()
+	return &s
+}
+
+func ToProductOptionResponse(o *domain.ProductOption) ProductOptionResponse {
+	vals := make([]ProductOptionValueResponse, 0, len(o.Values))
+	for _, v := range o.Values {
+		vals = append(vals, ProductOptionValueResponse{
+			ID: v.ID.String(), Value: v.Value, PriceDelta: v.PriceDelta.String(),
+			DeltaMode: string(v.DeltaMode), SortOrder: v.SortOrder, IsActive: v.IsActive,
+		})
+	}
+	return ProductOptionResponse{
+		ID: o.ID.String(), Key: o.Key, Label: o.Label, Kind: string(o.Kind), Role: string(o.Role),
+		IsRequired: o.IsRequired, SortOrder: o.SortOrder,
+		MinValue: decStrPtr(o.MinValue), MaxValue: decStrPtr(o.MaxValue),
+		StepValue: decStrPtr(o.StepValue), DefaultValue: decStrPtr(o.DefaultValue),
+		UnitLabel: o.UnitLabel, AddonPrice: o.AddonPrice.String(), AddonPriceMode: string(o.AddonPriceMode),
+		Values: vals,
+	}
+}
+
+type PriceAdjustmentResponse struct {
+	Label  string `json:"label"`
+	Amount string `json:"amount"`
+}
+
+type PriceQuoteResponse struct {
+	Mode        string                    `json:"mode"`
+	BaseUnits   string                    `json:"base_units"`
+	BasePrice   string                    `json:"base_price"`
+	BaseAmount  string                    `json:"base_amount"`
+	Adjustments []PriceAdjustmentResponse `json:"adjustments"`
+	UnitPrice   string                    `json:"unit_price"`
+	Summary     string                    `json:"summary"`
+}
+
+func ToPriceQuoteResponse(b *domain.PriceBreakdown) PriceQuoteResponse {
+	adj := make([]PriceAdjustmentResponse, 0, len(b.Adjustments))
+	for _, a := range b.Adjustments {
+		adj = append(adj, PriceAdjustmentResponse{Label: a.Label, Amount: a.Amount.String()})
+	}
+	return PriceQuoteResponse{
+		Mode: string(b.Mode), BaseUnits: b.BaseUnits.String(), BasePrice: b.BasePrice.String(),
+		BaseAmount: b.BaseAmount.String(), Adjustments: adj, UnitPrice: b.UnitPrice.String(), Summary: b.Summary,
 	}
 }

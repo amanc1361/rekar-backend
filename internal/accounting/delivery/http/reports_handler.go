@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strconv"
 	"fmt"
 	"net/http"
 	"time"
@@ -29,6 +30,32 @@ func parseReportFilter(r *http.Request, tenantID uuid.UUID) (domain.ReportFilter
 		TenantID:        tenantID,
 		FiscalYearID:    fyID,
 		IncludeNonFinal: q.Get("include_non_final") == "true",
+	}
+
+	// صفحه‌بندی اختیاری برای گزارش‌های سنگین (limit=0 یا غایب = همه‌ی ردیف‌ها)
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			if n > 5000 {
+				n = 5000 // سقف امن هر تکه
+			}
+			filter.Limit = n
+		}
+	}
+	if v := q.Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			filter.Offset = n
+		}
+	}
+	// بازه‌ی شماره سند
+	if v := q.Get("from_doc"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			filter.FromDocNumber = n
+		}
+	}
+	if v := q.Get("to_doc"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			filter.ToDocNumber = n
+		}
 	}
 
 	if v := q.Get("from_date"); v != "" {
@@ -141,29 +168,16 @@ func (h *Handler) SubsidiaryLedgerReport(w http.ResponseWriter, r *http.Request)
 		response.Error(w, err)
 		return
 	}
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportSubsidiaryLedger(report)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		writeExcel(w, fmt.Sprintf("subsidiary-ledger-%s.xlsx", report.AccountCode), buf.Bytes())
+		return
+	}
 	response.OK(w, dto.ToSLResponse(report))
-}
-
-// FloatingSubLedger GET /accounting/reports/floating-sub-ledger/:floatingSubId
-// کارت حساب یک تفصیل شناور (ریز هر تفصیل) با مانده در حال گردش
-func (h *Handler) FloatingSubLedgerReport(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	subID, err := uuid.Parse(chi.URLParam(r, "floatingSubId"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	filter, err := parseReportFilter(r, tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	report, err := h.floatingSubLedger.Execute(r.Context(), filter, subID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToFSLResponse(report))
 }
 
 // JournalLedger GET /accounting/reports/journal-ledger
@@ -177,6 +191,15 @@ func (h *Handler) JournalLedgerReport(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.journalLedger.Execute(r.Context(), filter)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, err := h.excelExport.ExportJournalLedger(rows)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		writeExcel(w, "journal-ledger.xlsx", buf.Bytes())
 		return
 	}
 	response.OK(w, dto.ToJournalLedgerRows(rows))
@@ -204,7 +227,12 @@ func (h *Handler) BalanceSheetReport(w http.ResponseWriter, r *http.Request) {
 	}
 	includeNonFinal := q.Get("include_non_final") == "true"
 
-	report, err := h.balanceSheet.Execute(r.Context(), tenantID, fyID, asOfDate, includeNonFinal)
+	var report *domain.BalanceSheetReport
+	if q.Get("compare") == "true" {
+		report, err = h.balanceSheet.ExecuteComparative(r.Context(), tenantID, fyID, asOfDate, includeNonFinal)
+	} else {
+		report, err = h.balanceSheet.Execute(r.Context(), tenantID, fyID, asOfDate, includeNonFinal)
+	}
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -428,4 +456,28 @@ func (h *Handler) CashFlowReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.OK(w, dto.ToCashFlowResponse(report))
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+// FloatingSubLedger GET /accounting/reports/floating-sub-ledger/:floatingSubId
+// کارت حساب یک تفصیل شناور (ریز هر تفصیل) با مانده در حال گردش
+func (h *Handler) FloatingSubLedgerReport(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	subID, err := uuid.Parse(chi.URLParam(r, "floatingSubId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	filter, err := parseReportFilter(r, tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	report, err := h.floatingSubLedger.Execute(r.Context(), filter, subID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, dto.ToFSLResponse(report))
 }

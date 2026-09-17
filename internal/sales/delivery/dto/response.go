@@ -85,6 +85,8 @@ type SalesDocLineResponse struct {
 	UnitName         string `json:"unit_name"`
 	UnitQuantity     string `json:"unit_quantity"`
 	ConversionFactor string `json:"conversion_factor"`
+	OptionsSnapshot  string `json:"options_snapshot"`
+	OptionsSummary   string `json:"options_summary"`
 }
 
 type SalesDocResponse struct {
@@ -107,6 +109,9 @@ type SalesDocResponse struct {
 	TaxAmount              string     `json:"tax_amount"`
 	TotalAmount            string     `json:"total_amount"`
 	PaidAmount             string     `json:"paid_amount"`
+	SettlementMethod       string     `json:"settlement_method"`
+	SettlementAccountID    *uuid.UUID `json:"settlement_account_id"`
+	AutoPaymentID          *uuid.UUID `json:"auto_payment_id"`
 	JournalEntryID         *uuid.UUID `json:"journal_entry_id"`
 	InventoryDocID         *uuid.UUID `json:"inventory_doc_id"`
 	ReversalJournalEntryID *uuid.UUID `json:"reversal_journal_entry_id"`
@@ -154,6 +159,8 @@ func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
 			UnitName:         l.UnitName,
 			UnitQuantity:     l.UnitQuantity.String(),
 			ConversionFactor: l.ConversionFactor.String(),
+			OptionsSnapshot:  l.OptionsSnapshot,
+			OptionsSummary:   l.OptionsSummary,
 		})
 	}
 	return &SalesDocResponse{
@@ -176,6 +183,9 @@ func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
 		TaxAmount:              d.TaxAmount.String(),
 		TotalAmount:            d.TotalAmount.String(),
 		PaidAmount:             d.PaidAmount.String(),
+		SettlementMethod:       string(d.SettlementMethod),
+		SettlementAccountID:    d.SettlementAccountID,
+		AutoPaymentID:          d.AutoPaymentID,
 		JournalEntryID:         d.JournalEntryID,
 		InventoryDocID:         d.InventoryDocID,
 		ReversalJournalEntryID: d.ReversalJournalEntryID,

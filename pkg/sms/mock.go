@@ -1,6 +1,7 @@
 package sms
 
 import (
+	"log"
 	"context"
 
 	"github.com/saas-accounting/backend/pkg/logger"
@@ -20,5 +21,12 @@ func (m *MockSender) SendOTP(_ context.Context, mobile, code string) error {
 		zap.String("mobile", mobile),
 		zap.String("code", code),
 	)
+	return nil
+}
+
+
+// SendText — در حالت mock فقط لاگ می‌کند
+func (m *MockSender) SendText(_ context.Context, mobile, text string) error {
+	log.Printf("[SMS MOCK] to=%s text=%q", mobile, text)
 	return nil
 }

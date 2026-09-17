@@ -19,6 +19,30 @@ type Tenant struct {
 	IsActive   bool
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// راه‌اندازی خودکار و نمای ساده (migration 068)
+	BusinessType          string     // retail | service | company | manufacturing
+	UIMode                string     // simple | full
+	OnboardingCompletedAt *time.Time // nil = هنوز راه‌اندازی نشده (wizard نمایش داده شود)
+}
+
+// BusinessType / UIMode — مقادیر مجاز
+const (
+	BusinessTypeRetail        = "retail"
+	BusinessTypeService       = "service"
+	BusinessTypeCompany       = "company"
+	BusinessTypeManufacturing = "manufacturing"
+
+	UIModeSimple = "simple"
+	UIModeFull   = "full"
+)
+
+// IsValidBusinessType
+func IsValidBusinessType(s string) bool {
+	switch s {
+	case BusinessTypeRetail, BusinessTypeService, BusinessTypeCompany, BusinessTypeManufacturing:
+		return true
+	}
+	return false
 }
 
 // TenantSettings تنظیمات شرکت

@@ -278,3 +278,33 @@ func (r *movementRepo) GoodsMovementReport(
 	}
 	return result, nil
 }
+
+
+// OpeningBalanceAt — مقدار و ارزش موجودی درست قبل از یک تاریخ.
+// کاردکس بدون این، از صفر شروع می‌شود و از نظر حسابداری اشتباه است.
+func (r *movementRepo) OpeningBalanceAt(
+	ctx context.Context, tenantID, productID uuid.UUID,
+	warehouseID *uuid.UUID, before *time.Time,
+) (qty decimal.Decimal, value decimal.Decimal, err error) {
+	if before == nil {
+		return decimal.Zero, decimal.Zero, nil
+	}
+	q := `
+		-- قرارداد علامت: quantity خودش علامت‌دار ذخیره می‌شود
+		--   ورود عادی: +، خروج عادی: −، معکوس ورود: −، معکوس خروج: +
+		-- پس نوع حرکت فقط برچسب است و نباید دوباره جهت اعمال شود؛
+		-- وگرنه ابطال یک رسید، موجودی را کم نمی‌کند بلکه اضافه می‌کند.
+		SELECT COALESCE(SUM(quantity), 0)::numeric,
+		       COALESCE(SUM(total_cost), 0)::numeric
+		FROM stock_movements
+		WHERE tenant_id = $1 AND product_id = $2 AND movement_date < $3`
+	args := []any{tenantID, productID, *before}
+	if warehouseID != nil {
+		q += " AND warehouse_id = $4"
+		args = append(args, *warehouseID)
+	}
+	if err := r.db.QueryRow(ctx, q, args...).Scan(&qty, &value); err != nil {
+		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
+	}
+	return qty, value, nil
+}

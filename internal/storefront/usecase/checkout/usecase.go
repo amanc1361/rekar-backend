@@ -93,6 +93,22 @@ func (uc *UseCase) Execute(ctx context.Context, in *domain.CheckoutInput) (*doma
 		return nil, err
 	}
 
+	// ──── ۱.۵ Idempotency فروش آفلاین ──────────────────────────────
+	// صندوق آفلاین فاکتور را با شناسه‌ی یکتای خودش در صف نگه می‌دارد.
+	// اگر پاسخ سرور وسط ارسال گم شود، کلاینت دوباره می‌فرستد؛ اینجا
+	// به‌جای ثبت تکراری، همان فروش قبلی برگردانده می‌شود.
+	if in.ClientUUID != nil && *in.ClientUUID != uuid.Nil {
+		if prev, err := uc.saleRepo.FindByClientUUID(ctx, in.TenantID, *in.ClientUUID); err == nil && prev != nil {
+			return &domain.CheckoutResult{
+				Sale:            prev,
+				SaleNumber:      prev.SaleNumber,
+				SalesDocumentID: prev.SalesDocumentID,
+				ChangeAmount:    prev.ChangeAmount,
+				Duplicate:       true,
+			}, nil
+		}
+	}
+
 	// ──── ۲. اطمینان از باز بودن شیفت ───────────────────────────────
 	session, err := uc.sessions.GetByID(ctx, in.SessionID, in.TenantID)
 	if err != nil {
@@ -293,8 +309,10 @@ func (uc *UseCase) persistPOSSale(
 	}
 
 	sale := &domain.Sale{
-		TenantID:        in.TenantID,
-		SalesDocumentID: salesOut.DocumentID,
+		TenantID:         in.TenantID,
+		ClientUUID:       in.ClientUUID,
+		OfflineCreatedAt: in.OfflineCreatedAt,
+		SalesDocumentID:  salesOut.DocumentID,
 		SessionID:       in.SessionID,
 		RegisterID:      in.RegisterID,
 		CashierID:       in.CashierID,

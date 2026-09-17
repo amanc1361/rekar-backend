@@ -161,6 +161,8 @@ func (uc *CRUDUseCase) applyPricingAndCalculate(
 			UnitName:         lineIn.UnitName,
 			UnitQuantity:     lineIn.UnitQuantity,
 			ConversionFactor: lineIn.ConversionFactor,
+			OptionsSnapshot:  lineIn.OptionsSnapshot,
+			OptionsSummary:   lineIn.OptionsSummary,
 		})
 	}
 

@@ -50,27 +50,6 @@ func (r *postgresMemberRepo) AddMember(ctx context.Context, tenantID, userID uui
 	return m, nil
 }
 
-// SeatUsage — تعداد کاربران فعال شرکت و سقف مجاز از روی اشتراک فعال.
-// limit<=0 یعنی نامحدود (بدون پلن، trial، یا max_users=0/-1).
-func (r *postgresMemberRepo) SeatUsage(ctx context.Context, tenantID uuid.UUID) (int, int, error) {
-	var used, limit int
-	err := r.db.QueryRow(ctx, `
-		SELECT
-			(SELECT COUNT(*) FROM tenant_users WHERE tenant_id=$1 AND is_active=true),
-			COALESCE((
-				SELECT (sp.limits->>'max_users')::int
-				FROM subscriptions s
-				JOIN subscription_plans sp ON sp.id = s.plan_id
-				WHERE s.tenant_id=$1
-				ORDER BY s.created_at DESC
-				LIMIT 1
-			), 0)`, tenantID).Scan(&used, &limit)
-	if err != nil {
-		return 0, 0, apperror.ErrInternal.Wrap(fmt.Errorf("seat usage: %w", err))
-	}
-	return used, limit, nil
-}
-
 // LoadContextData — یک query بهینه: اطلاعات عضویت + ماژول‌ها + سال مالی + دسترسی‌ها
 func (r *postgresMemberRepo) LoadContextData(ctx context.Context, tenantID, userID uuid.UUID) (*domain.TenantContextData, error) {
 	data := &domain.TenantContextData{}
@@ -200,4 +179,27 @@ func (r *postgresMemberRepo) RemoveMember(ctx context.Context, tenantID, memberI
 		return apperror.ErrNotFound
 	}
 	return nil
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+// SeatUsage — تعداد کاربران فعال شرکت و سقف مجاز از روی اشتراک فعال.
+// limit<=0 یعنی نامحدود (بدون پلن، trial، یا max_users=0/-1).
+func (r *postgresMemberRepo) SeatUsage(ctx context.Context, tenantID uuid.UUID) (int, int, error) {
+	var used, limit int
+	err := r.db.QueryRow(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM tenant_users WHERE tenant_id=$1 AND is_active=true),
+			COALESCE((
+				SELECT (sp.limits->>'max_users')::int
+				FROM subscriptions s
+				JOIN subscription_plans sp ON sp.id = s.plan_id
+				WHERE s.tenant_id=$1
+				ORDER BY s.created_at DESC
+				LIMIT 1
+			), 0)`, tenantID).Scan(&used, &limit)
+	if err != nil {
+		return 0, 0, apperror.ErrInternal.Wrap(fmt.Errorf("seat usage: %w", err))
+	}
+	return used, limit, nil
 }

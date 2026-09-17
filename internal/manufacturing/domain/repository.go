@@ -27,6 +27,8 @@ type ProductionOrderRepository interface {
 	GetByOrderNo(ctx context.Context, tenantID uuid.UUID, orderNo string) (*ProductionOrder, error)
 	List(ctx context.Context, tenantID uuid.UUID, filter ProductionOrderListFilter) ([]*ProductionOrder, int64, error)
 	NextOrderNo(ctx context.Context, tenantID uuid.UUID) (string, error)
+	// ListBySalesDocument — سفارش‌های تولید ساخته‌شده از یک فاکتور (MTO)
+	ListBySalesDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*ProductionOrder, error)
 }
 
 type MaterialIssueRepository interface {

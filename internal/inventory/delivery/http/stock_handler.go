@@ -1,6 +1,10 @@
 package http
 
 import (
+	"strconv"
+	"github.com/shopspring/decimal"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
+	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"net/http"
 	"strings"
 	"time"
@@ -129,11 +133,53 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	out := make([]*dto.StockMovementResponse, 0, len(moves))
-	for _, m := range moves {
-		out = append(out, dto.ToStockMovementResponse(m))
+	// خروجی Excel — با مانده‌ی ابتدای دوره (بدون آن کاردکس بازه‌ای گمراه‌کننده است)
+	if r.URL.Query().Get("format") == "xlsx" {
+		openQty, openVal := decimal.Zero, decimal.Zero
+		if fromDate != nil {
+			if q, v, err := h.reports.KardexOpening(r.Context(), tenantID, productID, warehouseID, fromDate); err == nil {
+				openQty, openVal = q, v
+			}
+		}
+		in := invreports.KardexExcelInput{
+			WarehouseName: r.URL.Query().Get("warehouse_name"),
+			PeriodLabel:   r.URL.Query().Get("period_label"),
+			OpeningQty:    openQty,
+			OpeningValue:  openVal,
+			Movements:     moves,
+		}
+		if p, err := h.products.GetByID(r.Context(), tenantID, productID); err == nil {
+			in.ProductCode, in.ProductName, in.BaseUnit = p.Code, p.Name, p.BaseUnit
+		}
+		in.DateLabels = make([]string, len(moves))
+		for i, m := range moves {
+			in.DateLabels[i] = m.MovementDate.Format("2006-01-02")
+		}
+		buf, err := invreports.ExportKardex(in)
+		if err != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(err))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "kardex.xlsx", buf)
+		return
 	}
-	response.OK(w, out)
+
+	// خروجی JSON — همراه مانده‌ی ابتدای دوره تا نمایش و چاپ هم مثل Excel درست باشد
+	lines := make([]*dto.StockMovementResponse, 0, len(moves))
+	for _, m := range moves {
+		lines = append(lines, dto.ToStockMovementResponse(m))
+	}
+	openQty, openVal := decimal.Zero, decimal.Zero
+	if fromDate != nil {
+		if q, v, oerr := h.reports.KardexOpening(r.Context(), tenantID, productID, warehouseID, fromDate); oerr == nil {
+			openQty, openVal = q, v
+		}
+	}
+	response.OK(w, map[string]any{
+		"opening_qty":   openQty.String(),
+		"opening_value": openVal.String(),
+		"movements":     lines,
+	})
 }
 
 // GET /inventory/reports/goods-movement?warehouse_id=&from_date=&to_date=&product_ids=id1,id2
@@ -175,6 +221,17 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportGoodsMovement(rows,
+			r.URL.Query().Get("period_label"), r.URL.Query().Get("warehouse_name"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "goods-movement.xlsx", buf)
 		return
 	}
 
@@ -220,6 +277,16 @@ func (h *Handler) LowStock(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportLowStock(rows, r.URL.Query().Get("warehouse_name"))
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "low-stock.xlsx", buf)
+		return
+	}
 	out := make([]*dto.StockBalanceResponse, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, dto.ToStockBalanceResponse(row))
@@ -233,6 +300,16 @@ func (h *Handler) Valuation(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.reports.Valuation(r.Context(), tenantID)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportValuationSummary(rows)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "valuation.xlsx", buf)
 		return
 	}
 
@@ -254,4 +331,83 @@ func (h *Handler) Valuation(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	response.OK(w, out)
+}
+
+// ReorderSuggestions — GET /inventory/reports/reorder-suggestions
+//
+// «چه چیزی و چقدر سفارش بدهم؟» بر اساس سرعت فروش واقعی، نه فقط نقطه‌ی سفارش.
+// پارامترها: warehouse_id، lookback_days (پیش‌فرض ۳۰)، coverage_days (پیش‌فرض ۱۴)
+func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+
+	f := invdomain.ReorderFilter{
+		LookbackDays: atoiDefault(r.URL.Query().Get("lookback_days"), 30),
+		CoverageDays: atoiDefault(r.URL.Query().Get("coverage_days"), 14),
+	}
+	if v := r.URL.Query().Get("warehouse_id"); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			f.WarehouseID = &id
+		}
+	}
+
+	rows, err := h.reports.ReorderSuggestions(r.Context(), tenantID, f)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+
+	if r.URL.Query().Get("format") == "xlsx" {
+		buf, xerr := invreports.ExportReorderSuggestions(rows, f.LookbackDays, f.CoverageDays)
+		if xerr != nil {
+			response.Error(w, apperror.ErrInternal.Wrap(xerr))
+			return
+		}
+		xlsxreport.WriteHTTP(w, "reorder-suggestions.xlsx", buf)
+		return
+	}
+
+	type item struct {
+		ProductID       string  `json:"product_id"`
+		ProductCode     string  `json:"product_code"`
+		ProductName     string  `json:"product_name"`
+		BaseUnit        string  `json:"base_unit"`
+		OnHand          string  `json:"on_hand"`
+		SoldQty         string  `json:"sold_qty"`
+		DailyRate       string  `json:"daily_rate"`
+		DaysLeft        string  `json:"days_left"`
+		SuggestedQty    string  `json:"suggested_qty"`
+		SupplierID      *string `json:"supplier_id"`
+		SupplierName    string  `json:"supplier_name"`
+		LastPrice       string  `json:"last_price"`
+		EstimatedAmount string  `json:"estimated_amount"`
+		Urgency         string  `json:"urgency"`
+	}
+	out := make([]item, 0, len(rows))
+	for _, x := range rows {
+		var sid *string
+		if x.SupplierID != nil {
+			s := x.SupplierID.String()
+			sid = &s
+		}
+		out = append(out, item{
+			ProductID: x.ProductID.String(), ProductCode: x.ProductCode, ProductName: x.ProductName,
+			BaseUnit: x.BaseUnit, OnHand: x.OnHand.String(), SoldQty: x.SoldQty.String(),
+			DailyRate: x.DailyRate.Round(2).String(), DaysLeft: x.DaysLeft.String(),
+			SuggestedQty: x.SuggestedQty.String(), SupplierID: sid, SupplierName: x.SupplierName,
+			LastPrice: x.LastPrice.String(), EstimatedAmount: x.EstimatedAmount.String(),
+			Urgency: x.Urgency,
+		})
+	}
+	response.OK(w, out)
+}
+
+func atoiDefault(s string, def int) int {
+	if s == "" {
+		return def
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
 }

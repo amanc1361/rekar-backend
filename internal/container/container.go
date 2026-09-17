@@ -1,6 +1,8 @@
 package container
 
 import (
+	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
+	"github.com/saas-accounting/backend/internal/onboarding"
 	"context"
 	"fmt"
 	"net/http"
@@ -65,8 +67,8 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
-	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
+	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbank "github.com/saas-accounting/backend/internal/accounting/usecase/bank"
@@ -88,9 +90,9 @@ import (
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 	searchpkg "github.com/saas-accounting/backend/internal/search"
 
-	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
+	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	salescustomers "github.com/saas-accounting/backend/internal/sales/usecase/customers"
 	salesdocuments "github.com/saas-accounting/backend/internal/sales/usecase/documents"
 	salespayments "github.com/saas-accounting/backend/internal/sales/usecase/payments"
@@ -112,13 +114,13 @@ import (
 	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
-	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
-	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
-	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	backupdelivery "github.com/saas-accounting/backend/internal/backup/delivery/http"
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
+	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
+	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
+	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
 	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
 	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
@@ -156,9 +158,9 @@ import (
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
-	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
-	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
 	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
+	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
+	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
@@ -186,24 +188,24 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler             *authhttp.Handler
-	AccountingHandler       *accountinghttp.Handler
+	AuthHandler          *authhttp.Handler
+	AccountingHandler    *accountinghttp.Handler
 	AccountingImportHandler *accountinghttp.ImportHandler
-	InventoryHandler        *inventoryhttp.Handler
-	InventoryImportHandler  *inventoryhttp.ImportHandler
-	SearchHandler           *searchpkg.Handler
-	SalesHandler            *saleshttp.Handler
-	PurchasesHandler        *purchaseshttp.Handler
-	TreasuryHandler         *treasurydelivery.Handler
-	MoadianHandler          *moadiandelivery.Handler
-	SubscriptionHandler     *subdelivery.Handler
-	BackupHandler           *backupdelivery.Handler
-	PlatformAdminHandler    *platformadminhttp.Handler
-	ManufacturingHandler    *mfghttp.Handler
-	PayrollHandler          *payhttp.Handler
-	FixedAssetsHandler      *fahttp.Handler
-	TenantHandler           *tenanthttp.Handler
-	RBACHandler             *rbachttp.Handler
+	InventoryHandler     *inventoryhttp.Handler
+	InventoryImportHandler *inventoryhttp.ImportHandler
+	SearchHandler          *searchpkg.Handler
+	SalesHandler         *saleshttp.Handler
+	PurchasesHandler     *purchaseshttp.Handler
+	TreasuryHandler      *treasurydelivery.Handler
+	MoadianHandler       *moadiandelivery.Handler
+	SubscriptionHandler  *subdelivery.Handler
+	BackupHandler        *backupdelivery.Handler
+	PlatformAdminHandler *platformadminhttp.Handler
+	ManufacturingHandler *mfghttp.Handler
+	PayrollHandler       *payhttp.Handler
+	FixedAssetsHandler   *fahttp.Handler
+	TenantHandler        *tenanthttp.Handler
+	RBACHandler          *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -226,6 +228,7 @@ type Container struct {
 	// Phase 5 (Storefront/POS)
 	StorefrontHandler *storefronthttp.Handler
 	OnlineHandler     *storefronthttp.OnlineHandler
+	StagesHandler  *storefronthttp.StagesHandler
 	CashierAuthMW     func(http.Handler) http.Handler
 
 	// Phase E (Payment Gateway)
@@ -365,8 +368,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
 	journalBulkPromote := accountingjournal.NewBulkPromoteUseCase(journalRepo, journalPromoteTemp, journalPostFinal)
 	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
-	// compaction/renumber — استفاده مشترک بین Handler و SoftDelete (renumber خودکار پس از حذف)
-	journalCompactNums := accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo)
 
 	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
 	seedDefaultUC := accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo)
@@ -385,9 +386,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		memberRepo, userLookup, invitationRepo, roleInitializer,
 		inviteSender, tenantInfo, frontendURL,
 	)
-	createMemberUC := tenantusecase.NewCreateMemberUseCase(
-		memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer,
-	)
 
 	c.TenantHandler = tenanthttp.NewHandler(
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
@@ -400,11 +398,9 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewCloseFiscalYearUseCase(fiscalYearRepo, memberRepo),
 		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
 		smartInviteUC,
-		createMemberUC,
 		tenantusecase.NewListMembersUseCase(memberRepo),
 		tenantusecase.NewRemoveMemberUseCase(memberRepo),
 		invitationRepo,
-		memberRepo,
 	)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
@@ -432,11 +428,11 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
 		journalReverseEntry,
 		// Soft Delete + Renumber
-		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo, journalCompactNums),
+		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewRestoreUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewListDeletedUseCase(journalRepo),
 		accountingjournal.NewDetectGapsUseCase(journalRepo),
-		journalCompactNums,
+		accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo),
 		accountingtemplates.NewCRUDUseCase(templateRepo, auditRepo),
 		expandTemplate,
 		accountingrecurring.NewCRUDUseCase(recurringRepo, templateRepo, auditRepo),
@@ -451,7 +447,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewTrialBalanceUseCase(reportRepo),
 		accountingreports.NewGeneralLedgerUseCase(reportRepo, accountRepo),
 		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, dimTypeRepo),
-		accountingreports.NewFloatingSubLedgerUseCase(reportRepo, floatingSubRepo, dimTypeRepo),
 		accountingreports.NewJournalLedgerUseCase(reportRepo),
 		accountingreports.NewBalanceSheetUseCase(reportRepo, accountRepo, fiscalYearAccRepo),
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),
@@ -482,6 +477,11 @@ func Build(cfg *config.Config) (*Container, error) {
 			journalCreateDraft, journalPromoteTemp, journalPostFinal),
 		// Bulk promote (تبدیل گروهی وضعیت اسناد)
 		journalBulkPromote,
+	)
+	// گزارش‌های پیشرفته: تراز تفصیلی شناور + سن مطالبات/بدهی‌ها
+	c.AccountingHandler.SetAdvancedReports(
+		accountingreports.NewFloatingTrialBalanceUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewAgingUseCase(reportRepo, accountRepo, dimTypeRepo),
 	)
 
 	// هندلر ایمپورت سپیدار (مستقل)
@@ -547,6 +547,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
 	productUnitRepo := inventoryrepo.NewProductUnitRepo(db)
 	productsUseCase.SetUnitRepo(productUnitRepo)
+	productsUseCase.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
 	importDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
 		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
@@ -558,6 +559,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
+	invReportsUseCase := invreports.NewUseCase(stockRepo, movementRepo)
+	invReportsUseCase.SetReorderRepo(inventoryrepo.NewReorderRepo(db)) // پیشنهاد سفارش خرید
+
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
 		productsUseCase,
@@ -567,13 +571,14 @@ func Build(cfg *config.Config) (*Container, error) {
 			productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 		),
 		invstock.NewUseCase(stockRepo, movementRepo),
-		invreports.NewUseCase(stockRepo, movementRepo),
+		invReportsUseCase,
 		invsettings.NewUseCase(invSettingsRepo),
 		fileStorage,
 	)
 	// بچ/سری ساخت و شماره سریال
 	batchRepo := inventoryrepo.NewBatchRepo(db)
 	serialRepo := inventoryrepo.NewSerialRepo(db)
+	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
 	c.InventoryHandler.SetTrackingUseCase(
 		invtracking.NewUseCase(batchRepo, serialRepo, productRepo),
 	)
@@ -669,15 +674,20 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	salesCustomersUseCase := salescustomers.NewCRUDUseCase(salesCustomerRepo)
+	salesPaymentsUseCase := salespayments.NewUseCase(salesPaymentRepo, salesDocRepo, salesCustomerRepo, salesSettingsRepo, salesPostingEngine, salesCommissionAdapter)
+	// تسویه‌ی خودکار فاکتور نقدی/کارت هنگام تأیید
+	salesDocsUseCase.SetPaymentIntegration(salesPaymentsUseCase)
 
 	c.SalesHandler = saleshttp.NewHandler(
 		salesCustomersUseCase,
 		salesDocsUseCase,
-		salespayments.NewUseCase(salesPaymentRepo, salesDocRepo, salesCustomerRepo, salesSettingsRepo, salesPostingEngine, salesCommissionAdapter),
+		salesPaymentsUseCase,
 		salessettings.NewUseCase(salesSettingsRepo),
 		salesreports.NewUseCase(db),
 		salesstatements.NewUseCase(db),
 	)
+	// پیوست فایل روی خط فاکتور (طرح بنر / مشخصات سفارش)
+	c.SalesHandler.SetAttachments(fileStorage, salesrepo.NewAttachmentRepo(db))
 	// تفصیلی مشتری on-demand برای انتخاب‌گر تفصیلی سند دستی
 	c.SalesHandler.SetEnsureSubUseCase(
 		salescustomers.NewEnsureSubUseCase(salesCustomerRepo, dimTypeRepo, floatingSubRepo),
@@ -730,6 +740,14 @@ func Build(cfg *config.Config) (*Container, error) {
 	treasTransferRepo := treasuryrepo.NewInternalTransferRepo(db)
 	treasStmtRepo := treasuryrepo.NewBankStatementRepo(db)
 	treasSettingsRepo := treasuryrepo.NewTreasurySettingsRepo(db)
+
+	// ── راه‌اندازی خودکار مستأجر (onboarding) ──
+	// همه‌ی repoهای لازم تا اینجا تعریف شده‌اند؛ با setter به TenantHandler تزریق می‌شود.
+	onboardingUC := onboarding.NewUseCase(
+		tenantRepo, accountRepo, seedDefaultUC, warehouseRepo,
+		salesSettingsRepo, invSettingsRepo, purchSettingsRepo, treasSettingsRepo,
+	)
+	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
 
 	treasPosting := treasuryposting.NewEngine(
 		treasSettingsRepo, treasCashBoxRepo, treasBankRepo, accountRepo,
@@ -820,8 +838,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
-	// تزریق repo حذف قطعی داده‌های شرکت
-	paUC.SetPurgeRepo(platformadminrepo.NewPurgeRepo(db))
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 
@@ -841,6 +857,11 @@ func Build(cfg *config.Config) (*Container, error) {
 	mfgReceiptRepo := mfgrepo.NewProductionReceiptRepo(db)
 	mfgBOMUC := mfguc.NewBOMUseCase(mfgBOMRepo)
 	mfgOrderUC := mfguc.NewProductionOrderUseCase(mfgOrderRepo, mfgBOMRepo)
+
+	// ساخت بر اساس سفارش: فروش کالای تولیدی/سفارشی → سفارش تولید خودکار
+	salesDocsUseCase.SetMTOIntegration(
+		newMTOAdapter(productRepo, mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
+	)
 
 	// موتور حسابداری برای manufacturing
 	mfgFYFinder := mfgposting.NewFYFinder(fiscalYearAccRepo)
@@ -1027,12 +1048,26 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.OnlineHandler.SetInvoiceHook(onlineInvoicer)
 	c.OnlineHandler.SetShipping(shippingMethodRepo)
 	c.OnlineHandler.SetNotifier(newStorefrontOrderNotifier())
+	c.StorefrontHandler.SetQuickProduct(productsUseCase) // تعریف سریع کالا از صندوق
+	c.OnlineHandler.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db)) // محصول پارامتری در سایت
+
+	// ── مراحل کار قابل‌تعریف + پیامک (چاپ/خدمات/تولیدی) ──
+	c.StagesHandler = storefronthttp.NewStagesHandler(
+		storefrontstages.NewUseCase(
+			storefrontrepo.NewStageRepo(db),
+			smsSender,
+			&shopNameResolver{settings: storefrontSettingsRepo},
+		),
+	)
+	createOrderUC.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
 
 	// ── Phase E: Payment Gateway ──────────────────────────────────
 	gatewayRepo := paymentrepo.NewGatewayRepo(db)
 	txRepo := paymentrepo.NewTransactionRepo(db)
 	providers := map[string]paymentdomain.Provider{
 		"zarinpal": paymentprovider.NewZarinpal(),
+		"zibal":    paymentprovider.NewZibal(),
+		"payping":  paymentprovider.NewPayPing(),
 	}
 	defaultCallback := os.Getenv("REKAR_PAYMENT_CALLBACK_URL")
 	frontendBaseURL := os.Getenv("REKAR_SHOP_BASE_URL")
@@ -1079,6 +1114,7 @@ func buildSMSSender(cfg config.SMSConfig) sms.Sender {
 			APIKey:     cfg.APIKey,
 			TemplateID: cfg.TemplateID,
 			ParamName:  cfg.ParamName,
+			LineNumber: cfg.LineNumber,
 		})
 	default:
 		return sms.NewMockSender()
@@ -1117,23 +1153,6 @@ func (u *userLookupAdapter) GetByPhone(ctx context.Context, phone string) (uuid.
 
 func (u *userLookupAdapter) GetByEmail(ctx context.Context, email string) (uuid.UUID, error) {
 	user, err := u.users.GetByEmail(ctx, email)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return user.ID, nil
-}
-
-// userCreatorAdapter — implementer of tenantusecase.UserCreator
-// ساخت کاربر تاییدشده با رمز عبور (برای ساخت مستقیم کاربر توسط مالک شرکت)
-type userCreatorAdapter struct{ users authdomain.UserRepository }
-
-func (u *userCreatorAdapter) CreateVerifiedUser(ctx context.Context, phone, email, fullName, passwordHash string) (uuid.UUID, error) {
-	user, err := u.users.CreateVerified(ctx, &authdomain.CreateUserInput{
-		Phone:        phone,
-		Email:        email,
-		PasswordHash: passwordHash,
-		FullName:     fullName,
-	})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -1354,3 +1373,22 @@ func (c *Container) FileStorageRootDir() string {
 	}
 	return ""
 }
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+func (u *userCreatorAdapter) CreateVerifiedUser(ctx context.Context, phone, email, fullName, passwordHash string) (uuid.UUID, error) {
+	user, err := u.users.CreateVerified(ctx, &authdomain.CreateUserInput{
+		Phone:        phone,
+		Email:        email,
+		PasswordHash: passwordHash,
+		FullName:     fullName,
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return user.ID, nil
+}
+
+// userCreatorAdapter — implementer of tenantusecase.UserCreator
+// ساخت کاربر تاییدشده با رمز عبور (برای ساخت مستقیم کاربر توسط مالک شرکت)
+type userCreatorAdapter struct{ users authdomain.UserRepository }

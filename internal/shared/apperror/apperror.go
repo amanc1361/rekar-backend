@@ -59,7 +59,6 @@ var (
 	ErrNotTenantOwner    = New("NOT_OWNER", "فقط مالک می‌تواند این کار را انجام دهد", http.StatusForbidden)
 	ErrMemberInactive    = New("MEMBER_INACTIVE", "عضویت شما غیرفعال است", http.StatusForbidden)
 	ErrUserAlreadyMember = New("ALREADY_MEMBER", "این کاربر از قبل عضو است", http.StatusConflict)
-	ErrSeatLimitReached  = New("SEAT_LIMIT_REACHED", "به سقف تعداد کاربران مجاز اشتراک رسیده‌اید. برای افزودن کاربر بیشتر، اشتراک را ارتقا دهید.", http.StatusConflict)
 )
 
 // ── Fiscal year errors ────────────────────────────────────────────
@@ -92,6 +91,8 @@ var (
 	ErrInternal    = New("INTERNAL_ERROR", "خطای داخلی سرور رخ داد", http.StatusInternalServerError)
 	ErrInvalidJSON = New("INVALID_JSON", "ساختار JSON ارسال‌شده نامعتبر است", http.StatusBadRequest)
 	ErrInvalidID   = New("INVALID_ID", "شناسه ارسال‌شده نامعتبر است", http.StatusBadRequest)
+	// ── حفظ‌شده از مخزن ──
+	ErrSeatLimitReached  = New("SEAT_LIMIT_REACHED", "به سقف تعداد کاربران مجاز اشتراک رسیده‌اید. برای افزودن کاربر بیشتر، اشتراک را ارتقا دهید.", http.StatusConflict)
 )
 
 // IsAppError بررسی نوع خطا

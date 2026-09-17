@@ -12,21 +12,71 @@ import (
 type UseCase struct {
 	stock     domain.StockRepository
 	movements domain.MovementRepository
+	reorder   domain.ReorderRepository // nil-safe — SetReorderRepo
+}
+
+// SetReorderRepo — تزریق repository پیشنهاد سفارش خرید
+func (uc *UseCase) SetReorderRepo(r domain.ReorderRepository) { uc.reorder = r }
+
+// ReorderSuggestions — پیشنهاد سفارش خرید بر اساس سرعت فروش واقعی
+func (uc *UseCase) ReorderSuggestions(
+	ctx context.Context, tenantID uuid.UUID, f domain.ReorderFilter,
+) ([]*domain.ReorderRow, error) {
+	if uc.reorder == nil {
+		return []*domain.ReorderRow{}, nil
+	}
+	return uc.reorder.Suggestions(ctx, tenantID, f)
 }
 
 func NewUseCase(s domain.StockRepository, m domain.MovementRepository) *UseCase {
 	return &UseCase{stock: s, movements: m}
 }
 
-// Kardex — همه حرکت‌های یک کالا در یک انبار (اختیاری) در یک بازه‌ی زمانی
+// Kardex — همه حرکت‌های یک کالا در یک انبار (اختیاری) در یک بازه‌ی زمانی.
+//
+// نکته‌ی مهم درباره‌ی ستون مانده:
+// balance_after_qty که هنگام ثبت هر حرکت ذخیره می‌شود، مانده‌ی **همان انبار** است.
+// پس وقتی کاردکس بدون فیلتر انبار دیده می‌شود، حرکات چند انبار به ترتیب تاریخ
+// کنار هم می‌آیند ولی مانده‌ی هر سطر مانده‌ی انبار خودش را نشان می‌دهد — که با
+// ترتیب نمایش نمی‌خواند و ستون مانده بی‌معنا می‌شود.
+//
+// راه‌حل: مانده را از روی مانده‌ی ابتدای دوره به‌صورت تجمعی بازمحاسبه می‌کنیم.
+// در حالت تک‌انبار نتیجه دقیقاً همان مقدار ذخیره‌شده است؛ در حالت چندانباری
+// مانده‌ی واقعی کل کالا به دست می‌آید.
 func (uc *UseCase) Kardex(
 	ctx context.Context,
 	tenantID, productID uuid.UUID,
 	warehouseID *uuid.UUID,
 	from, to *time.Time,
 ) ([]*domain.StockMovement, error) {
-	return uc.movements.Kardex(ctx, tenantID, productID, warehouseID, from, to)
+	moves, err := uc.movements.Kardex(ctx, tenantID, productID, warehouseID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	openQty, openVal, err := uc.KardexOpening(ctx, tenantID, productID, warehouseID, from)
+	if err != nil {
+		openQty, openVal = decimal.Zero, decimal.Zero
+	}
+	recalcRunningBalance(moves, openQty, openVal)
+	return moves, nil
 }
+
+// recalcRunningBalance — مانده‌ی تجمعی را روی حرکات بازنویسی می‌کند.
+// ورودی‌ها (in/transfer_in/adjustment_in/opening) اضافه و بقیه کم می‌شوند.
+// مقادیر منفی (حرکات معکوسِ ابطال) علامت خودشان را دارند، پس همان‌طور جمع می‌شوند.
+func recalcRunningBalance(moves []*domain.StockMovement, openQty, openVal decimal.Decimal) {
+	qty, val := openQty, openVal
+	for _, m := range moves {
+		// quantity علامت‌دار ذخیره می‌شود (ورود +، خروج −، معکوس‌ها برعکسِ اصل)،
+		// پس فقط جمع می‌شود. اعمال دوباره‌ی جهت از روی نوع حرکت باعث می‌شد
+		// ابطال یک رسید به‌جای کم‌کردن، موجودی را اضافه کند.
+		qty = qty.Add(m.Quantity)
+		val = val.Add(m.TotalCost)
+		m.BalanceAfterQty = qty
+		m.BalanceAfterValue = val
+	}
+}
+
 
 // GoodsMovement — گزارش گردش کالا (خلاصه‌ی حرکات همه/چند کالا در یک بازه)
 func (uc *UseCase) GoodsMovement(
@@ -97,4 +147,20 @@ func (uc *UseCase) Valuation(ctx context.Context, tenantID uuid.UUID) ([]*Invent
 		})
 	}
 	return result, nil
+}
+
+
+// KardexOpening — مانده‌ی مقدار و ارزش درست قبل از شروع بازه.
+// کاردکس بدون این از صفر شروع می‌شود که از نظر حسابداری اشتباه است.
+func (uc *UseCase) KardexOpening(
+	ctx context.Context, tenantID, productID uuid.UUID,
+	warehouseID *uuid.UUID, before *time.Time,
+) (decimal.Decimal, decimal.Decimal, error) {
+	type openinger interface {
+		OpeningBalanceAt(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, before *time.Time) (decimal.Decimal, decimal.Decimal, error)
+	}
+	if o, ok := uc.movements.(openinger); ok {
+		return o.OpeningBalanceAt(ctx, tenantID, productID, warehouseID, before)
+	}
+	return decimal.Zero, decimal.Zero, nil
 }

@@ -23,6 +23,8 @@ type MemberRoleRepository interface {
 	AssignRolesToMember(ctx context.Context, tenantMemberID uuid.UUID, roleIDs []uuid.UUID) error
 	GetMemberRoles(ctx context.Context, tenantMemberID uuid.UUID) ([]*Role, error)
 	AssignSystemRoleByName(ctx context.Context, tenantMemberID uuid.UUID, roleName string) error
+
+	// ── حفظ‌شده از مخزن ──
 	// MemberInTenant — بررسی این‌که یک عضو (tenant_users.id) واقعاً متعلق به این شرکت است.
 	// جلوگیری از دستکاری بین‌شرکتی (memberID یک شرکت روی شرکت دیگر).
 	MemberInTenant(ctx context.Context, tenantMemberID, tenantID uuid.UUID) (bool, error)

@@ -240,18 +240,6 @@ func NewMemberRoleRepo(db *pgxpool.Pool) domain.MemberRoleRepository {
 	return &postgresMemberRoleRepo{db: db}
 }
 
-// MemberInTenant — آیا این tenant_users.id متعلق به این tenant است؟
-func (r *postgresMemberRoleRepo) MemberInTenant(ctx context.Context, tenantMemberID, tenantID uuid.UUID) (bool, error) {
-	var exists bool
-	err := r.db.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM tenant_users WHERE id = $1 AND tenant_id = $2)`,
-		tenantMemberID, tenantID).Scan(&exists)
-	if err != nil {
-		return false, apperror.ErrInternal.Wrap(err)
-	}
-	return exists, nil
-}
-
 func (r *postgresMemberRoleRepo) AssignRolesToMember(ctx context.Context, tenantMemberID uuid.UUID, roleIDs []uuid.UUID) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -407,4 +395,18 @@ func (a *RoleInitializerAdapter) InitForTenant(ctx context.Context, tenantID, ow
 // AssignDefaultRole نقش "member" را به عضو جدید اختصاص می‌دهد
 func (a *RoleInitializerAdapter) AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error {
 	return a.memberRoles.AssignSystemRoleByName(ctx, memberID, "member")
+}
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
+
+// MemberInTenant — آیا این tenant_users.id متعلق به این tenant است؟
+func (r *postgresMemberRoleRepo) MemberInTenant(ctx context.Context, tenantMemberID, tenantID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM tenant_users WHERE id = $1 AND tenant_id = $2)`,
+		tenantMemberID, tenantID).Scan(&exists)
+	if err != nil {
+		return false, apperror.ErrInternal.Wrap(err)
+	}
+	return exists, nil
 }

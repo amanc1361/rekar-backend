@@ -197,6 +197,9 @@ type ProductionOrder struct {
 	OrderNo                string
 	ProductID              uuid.UUID
 	BOMID                  uuid.UUID
+	// ردیابی MTO: از کدام فاکتور/ردیف فروش آمده
+	SalesDocumentID *uuid.UUID
+	SalesLineID     *uuid.UUID
 	PlannedQuantity        decimal.Decimal
 	ProducedQuantity       decimal.Decimal
 	WastedQuantity         decimal.Decimal
@@ -360,6 +363,8 @@ type CreateProductionOrderInput struct {
 	CostAllocMethod        CostAllocMethod
 	ScrapMethod            ScrapCostMethod
 	Notes                  string
+	SalesDocumentID *uuid.UUID
+	SalesLineID     *uuid.UUID
 }
 
 type UpdateProductionOrderInput struct {

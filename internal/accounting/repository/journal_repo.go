@@ -592,72 +592,21 @@ func (r *journalRepo) SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID
 }
 
 // Restore سند نرم‌حذف‌شده را بازیابی می‌کند
-func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) (int, bool, error) {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return 0, false, apperror.ErrInternal.Wrap(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	// 1) قفل و خواندن سندِ حذف‌شده
-	var fyID uuid.UUID
-	var docNum int
-	err = tx.QueryRow(ctx, `
-		SELECT fiscal_year_id, document_number
-		FROM journal_entries
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
-		FOR UPDATE`,
-		id, tenantID).Scan(&fyID, &docNum)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, false, apperror.New("ENTRY_NOT_DELETED",
-				"سند یافت نشد یا حذف شده نیست", 404)
-		}
-		return 0, false, apperror.ErrInternal.Wrap(err)
-	}
-
-	// 2) آیا شماره سندِ اصلی توسط سند فعالِ دیگری اشغال شده؟
-	var taken bool
-	err = tx.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM journal_entries
-			WHERE tenant_id = $1 AND fiscal_year_id = $2
-			  AND document_number = $3 AND deleted_at IS NULL
-		)`,
-		tenantID, fyID, docNum).Scan(&taken)
-	if err != nil {
-		return 0, false, apperror.ErrInternal.Wrap(err)
-	}
-
-	newNum := docNum
-	renumbered := false
-	if taken {
-		newNum, err = allocateNextNumberTx(ctx, tx, tenantID, fyID, domain.SequenceDocument)
-		if err != nil {
-			return 0, false, apperror.ErrInternal.Wrap(err)
-		}
-		renumbered = true
-	}
-
-	// 3) بازیابی (با شماره‌ی جدید در صورت تداخل)
-	cmd, err := tx.Exec(ctx, `
+func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) error {
+	cmd, err := r.db.Exec(ctx, `
 		UPDATE journal_entries
 		SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL,
-		    document_number = $4, updated_at = NOW(), updated_by = $3
+		    updated_at = NOW(), updated_by = $3
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL`,
-		id, tenantID, by, newNum)
+		id, tenantID, by)
 	if err != nil {
-		return 0, false, apperror.ErrInternal.Wrap(err)
+		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
-		return 0, false, apperror.New("ENTRY_NOT_DELETED",
+		return apperror.New("ENTRY_NOT_DELETED",
 			"سند یافت نشد یا حذف شده نیست", 404)
 	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return 0, false, apperror.ErrInternal.Wrap(err)
-	}
-	return newNum, renumbered, nil
+	return nil
 }
 
 // ListDeleted لیست سندهای نرم‌حذف‌شده را برمی‌گرداند
@@ -728,8 +677,7 @@ func (r *journalRepo) ListDocumentNumbers(
 	return numbers, nil
 }
 
-// RenumberDocument — تغییر شماره document یک سند (پیش‌نویس یا موقت)
-// اسناد دائم (final) و باطل‌شده (voided) قابل شماره‌گذاری مجدد نیستند.
+// RenumberDocument — تغییر شماره document یک سند (فقط draft)
 // در یک transaction باید فراخوانی شود
 func (r *journalRepo) RenumberDocument(
 	ctx context.Context, txWrap domain.Tx, tenantID, id uuid.UUID, newNumber int,
@@ -741,54 +689,40 @@ func (r *journalRepo) RenumberDocument(
 	cmd, err := t.tx.Exec(ctx, `
 		UPDATE journal_entries
 		SET document_number = $3, updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND status IN ('draft', 'temp') AND deleted_at IS NULL`,
+		WHERE id = $1 AND tenant_id = $2 AND status = 'draft' AND deleted_at IS NULL`,
 		id, tenantID, newNumber)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if cmd.RowsAffected() == 0 {
 		return apperror.New("RENUMBER_NOT_ALLOWED",
-			"تنها سندهای پیش‌نویس و موقت قابل شماره‌گذاری مجدد هستند", 400)
+			"تنها سندهای draft قابل شماره‌گذاری مجدد هستند", 400)
 	}
 	return nil
 }
 
-// reserveBlockTx — یک بلوکِ پیوسته از count شماره را به‌صورت atomic رزرو می‌کند
-// و اولین شماره‌ی بلوک را برمی‌گرداند (start .. start+count-1).
-// با یک SELECT FOR UPDATE به‌جای count قفلِ جداگانه.
-func reserveBlockTx(
-	ctx context.Context, tx pgx.Tx,
-	tenantID, fyID uuid.UUID, seqType domain.SequenceType, count int,
-) (int, error) {
-	if count <= 0 {
-		return 0, nil
+// ResetSequence — تنظیم مقدار next_number به یک عدد خاص
+func (r *journalRepo) ResetSequence(
+	ctx context.Context, txWrap domain.Tx,
+	tenantID, fyID uuid.UUID, seqType domain.SequenceType, newNext int,
+) error {
+	t, ok := txWrap.(*pgTx)
+	if !ok {
+		return fmt.Errorf("نوع تراکنش نامعتبر است")
 	}
-	_, err := tx.Exec(ctx, `
+	_, err := t.tx.Exec(ctx, `
 		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
-		VALUES ($1, $2, $3, 1)
-		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO NOTHING`,
-		tenantID, fyID, seqType)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO UPDATE
+		SET next_number = EXCLUDED.next_number, updated_at = NOW()`,
+		tenantID, fyID, seqType, newNext)
 	if err != nil {
-		return 0, fmt.Errorf("init sequence: %w", err)
+		return apperror.ErrInternal.Wrap(err)
 	}
-	var start int
-	err = tx.QueryRow(ctx, `
-		SELECT next_number FROM journal_sequences
-		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND sequence_type=$3
-		FOR UPDATE`,
-		tenantID, fyID, seqType).Scan(&start)
-	if err != nil {
-		return 0, fmt.Errorf("lock sequence: %w", err)
-	}
-	_, err = tx.Exec(ctx, `
-		UPDATE journal_sequences SET next_number=$1, updated_at=NOW()
-		WHERE tenant_id=$2 AND fiscal_year_id=$3 AND sequence_type=$4`,
-		start+count, tenantID, fyID, seqType)
-	if err != nil {
-		return 0, fmt.Errorf("update sequence: %w", err)
-	}
-	return start, nil
+	return nil
 }
+
+// ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
 // BulkCreateVouchers چند سند را در یک transaction می‌سازد (ایمپورت سریع).
 func (r *journalRepo) BulkCreateVouchers(
@@ -982,23 +916,39 @@ func (r *journalRepo) SoftDeleteBatch(
 	return deleted, skippedFinal, nil
 }
 
-// ResetSequence — تنظیم مقدار next_number به یک عدد خاص
-func (r *journalRepo) ResetSequence(
-	ctx context.Context, txWrap domain.Tx,
-	tenantID, fyID uuid.UUID, seqType domain.SequenceType, newNext int,
-) error {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return fmt.Errorf("نوع تراکنش نامعتبر است")
+// reserveBlockTx — یک بلوکِ پیوسته از count شماره را به‌صورت atomic رزرو می‌کند
+// و اولین شماره‌ی بلوک را برمی‌گرداند (start .. start+count-1).
+// با یک SELECT FOR UPDATE به‌جای count قفلِ جداگانه.
+func reserveBlockTx(
+	ctx context.Context, tx pgx.Tx,
+	tenantID, fyID uuid.UUID, seqType domain.SequenceType, count int,
+) (int, error) {
+	if count <= 0 {
+		return 0, nil
 	}
-	_, err := t.tx.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO UPDATE
-		SET next_number = EXCLUDED.next_number, updated_at = NOW()`,
-		tenantID, fyID, seqType, newNext)
+		VALUES ($1, $2, $3, 1)
+		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO NOTHING`,
+		tenantID, fyID, seqType)
 	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
+		return 0, fmt.Errorf("init sequence: %w", err)
 	}
-	return nil
+	var start int
+	err = tx.QueryRow(ctx, `
+		SELECT next_number FROM journal_sequences
+		WHERE tenant_id=$1 AND fiscal_year_id=$2 AND sequence_type=$3
+		FOR UPDATE`,
+		tenantID, fyID, seqType).Scan(&start)
+	if err != nil {
+		return 0, fmt.Errorf("lock sequence: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE journal_sequences SET next_number=$1, updated_at=NOW()
+		WHERE tenant_id=$2 AND fiscal_year_id=$3 AND sequence_type=$4`,
+		start+count, tenantID, fyID, seqType)
+	if err != nil {
+		return 0, fmt.Errorf("update sequence: %w", err)
+	}
+	return start, nil
 }

@@ -44,12 +44,22 @@ func (uc *VarianceUseCase) Analyze(
 		return nil, err
 	}
 
-	// ضریب استاندارد = تعداد برنامه‌ریزی‌شده / مقدار خروجی فرمول
+	// ضریب استاندارد = مقدار مبنا / مقدار خروجی فرمول
+	//
+	// مبنا «تولید واقعی» است نه «برنامه‌ریزی‌شده»: اگر برنامه ۱۰۰ بود و ۵۰ تولید شد،
+	// انتظار مصرف مواد هم نصف است. با مبنای برنامه، همه‌ی مواد مصرف‌نشده به‌عنوان
+	// «صرفه‌جویی» نشان داده می‌شد که گمراه‌کننده است. این تفکیک، انحراف مقدارِ تولید
+	// (که در QuantityVariance دیده می‌شود) را از انحراف کاراییِ مصرف جدا می‌کند.
+	// تا وقتی تولیدی ثبت نشده، مبنا همان برنامه می‌ماند تا گزارش خالی نباشد.
 	outputQty := bom.OutputQuantity
 	if outputQty.IsZero() || outputQty.IsNegative() {
 		outputQty = decimal.NewFromInt(1)
 	}
-	stdFactor := order.PlannedQuantity.Div(outputQty)
+	basisQty := order.ProducedQuantity
+	if !basisQty.IsPositive() {
+		basisQty = order.PlannedQuantity
+	}
+	stdFactor := basisQty.Div(outputQty)
 
 	// مقدار استاندارد هر ماده (با احتساب ضایعات BOM)
 	type stdEntry struct {

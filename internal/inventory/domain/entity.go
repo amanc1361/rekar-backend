@@ -68,6 +68,45 @@ type Product struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	Units              []*ProductUnit // واحدهای فرعی (اختیاری — هنگام GetByID پر می‌شود)
+	// محصول پارامتری (migration 070)
+	PricingMode      PricingMode
+	BasePrice        decimal.Decimal
+	PricingUnitLabel string
+	Options          []*ProductOption // گزینه‌ها (هنگام GetByID پر می‌شود)
+	// واریانت (migration 071): واریانت = محصول فرزند با همان مدل موجودی
+	ParentProductID *uuid.UUID
+	HasVariants     bool
+	VariantAttrs    map[string]string // {"رنگ":"قرمز","سایز":"L"}
+	VariantLabel    string            // «قرمز / L»
+	Variants        []*Product        // فرزندها (فقط وقتی HasVariants و GetByID)
+	// ساخت بر اساس سفارش (migration 074)
+	ProductionMode    ProductionMode
+	MTOQuantitySource MTOQuantitySource
+}
+
+// ProductionMode — رفتار کالا هنگام فروش
+type ProductionMode string
+
+const (
+	ProductionNone    ProductionMode = "none"     // کالای معمولی — از موجودی
+	ProductionOnOrder ProductionMode = "on_order" // با تأیید فاکتور، سفارش تولید خودکار
+	ProductionManual  ProductionMode = "manual"   // تولیدی، ولی سفارش دستی
+)
+
+// MTOQuantitySource — مقدار سفارش تولید از کجا می‌آید
+type MTOQuantitySource string
+
+const (
+	MTOFromQuantity  MTOQuantitySource = "quantity"   // تعداد ردیف فاکتور
+	MTOFromBaseUnits MTOQuantitySource = "base_units" // مبنای پارامتری (مساحت/طول) — بنر
+)
+
+// VariantSpec — یک ترکیب برای تولید واریانت
+type VariantSpec struct {
+	Attrs      map[string]string
+	CodeSuffix string // مثلاً "RD-L"؛ خالی = خودکار
+	Barcode    string
+	IsActive   bool
 }
 
 // ── Product Unit (واحد فرعی) ─────────────────────────────────────

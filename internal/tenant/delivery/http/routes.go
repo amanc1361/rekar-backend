@@ -30,6 +30,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) htt
 			r.Post("/logo", h.UploadLogo)
 			r.Put("/settings", h.UpdateSettings)
 
+			// راه‌اندازی خودکار و نمای UI
+			r.Post("/onboarding", h.RunOnboarding)
+			r.Put("/ui-mode", h.SetUIMode)
+
 			// سال مالی
 			r.Get("/fiscal-years", h.ListFiscalYears)
 			r.Post("/fiscal-years", h.CreateFiscalYear)
@@ -37,8 +41,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) htt
 
 			// اعضا
 			r.Post("/members/invite", h.InviteUser)
-			r.Post("/members", h.CreateMember) // ساخت مستقیم کاربر با رمز عبور (مالک)
-			r.Get("/members/seats", h.Seats)   // سقف/مصرف کاربران اشتراک
 			r.Get("/members", h.ListMembers)
 			r.Delete("/members/{memberID}", h.RemoveMember)
 
