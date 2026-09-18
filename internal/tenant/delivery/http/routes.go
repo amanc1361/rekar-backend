@@ -42,6 +42,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW func(http.Handler) htt
 			// اعضا
 			r.Post("/members/invite", h.InviteUser)
 			r.Get("/members", h.ListMembers)
+			// ساخت مستقیم کاربر توسط مالک (بدون دعوت‌نامه). کنترل دسترسی در
+			// خود usecase است: اگر درخواست‌دهنده مالک نباشد رد می‌شود.
+			r.Post("/members", h.CreateMember)
+			r.Get("/members/seats", h.Seats)
 			r.Delete("/members/{memberID}", h.RemoveMember)
 
 			// دعوت‌نامه‌های در حال انتظار

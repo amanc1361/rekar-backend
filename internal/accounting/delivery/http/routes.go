@@ -54,6 +54,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Numbering: Gaps & Compact ────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/fiscal-years/{id}/numbering-gaps", h.GetNumberingGaps)
 		r.With(middleware.RequirePermission("acc:journal:renumber")).Post("/accounting/fiscal-years/{id}/compact-numbering", h.CompactNumbering)
+		r.With(middleware.RequirePermission("acc:journal:renumber")).Post("/accounting/fiscal-years/{id}/renumber-by-date", h.RenumberByDateRange)
 
 		// ── Fiscal Years ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years", h.ListFiscalYears)
@@ -95,6 +96,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Recurring ──────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/recurring", h.ListRecurrings)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/recurring", h.CreateRecurring)
+		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/recurring/{id}", h.GetRecurring)
+		r.With(middleware.RequirePermission("acc:journal:update")).Put("/accounting/recurring/{id}", h.UpdateRecurring)
 		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/recurring/{id}", h.DeleteRecurring)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/recurring/run-due", h.RunDueRecurrings)
 

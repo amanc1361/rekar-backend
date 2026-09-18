@@ -33,6 +33,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// کنترل سراسری: فعال/غیرفعال‌کردن ماژول و زیرمجموعه برای همه‌ی شرکت‌ها
 		r.Put("/platform-admin/modules/{code}/active", h.SetModuleActive)
 		r.Put("/platform-admin/features/{id}/active", h.SetFeatureActive)
+		// قیمت‌گذاری (مدل سپیدار): قیمت پایه‌ی ماژول و قیمت افزودنیِ زیرماژول
+		r.Put("/platform-admin/modules/{code}/price", h.SetModulePrice)
+		r.Put("/platform-admin/features/{id}/price", h.SetFeaturePrice)
 		r.Get("/platform-admin/plans", h.ListPlans)
 		r.Get("/platform-admin/plans/{id}", h.GetPlan)
 		r.Post("/platform-admin/plans", h.CreatePlan)
@@ -46,6 +49,12 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// مدیریت دستی اشتراک
 		r.Post("/platform-admin/tenants/{tenantId}/subscription", h.ManualSubscription)
 		r.Post("/platform-admin/tenants/{tenantId}/subscription/cancel", h.CancelSubscription)
+
+		// حذف قطعی داده‌های یک شرکت. خودِ هندلر تایید نام شرکت را اجباری
+		// می‌کند و کل این گروه پشت AdminMW است.
+		r.Get("/platform-admin/purge/domains", h.ListPurgeDomains)
+		r.Get("/platform-admin/tenants/{tenantId}/fiscal-years", h.ListTenantFiscalYears)
+		r.Post("/platform-admin/tenants/{tenantId}/purge", h.PurgeTenantData)
 
 		// زیرمجموعه‌ها و کنترل نمایش per-tenant (000059)
 		r.Get("/platform-admin/features", h.ListFeatures)
