@@ -106,6 +106,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/general-ledger/{accountId}", h.GeneralLedgerReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/subsidiary-ledger/{accountId}/{dimensionTypeId}", h.SubsidiaryLedgerReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger", h.JournalLedgerReport)
+		// نسخه‌های چاپی: HTML استریمی و PDFِ تولیدشده روی سرور توسط Headless
+		// Chrome. هندلرهایشان نوشته شده بود ولی ثبت نشده بودند.
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger/print", h.JournalLedgerPrint)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger/print.pdf", h.JournalLedgerPrintPDF)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/floating-sub-ledger/{floatingSubId}/print", h.FloatingSubLedgerPrint)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/floating-trial-balance", h.FloatingTrialBalanceReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/aging", h.AgingReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/balance-sheet", h.BalanceSheetReport)
