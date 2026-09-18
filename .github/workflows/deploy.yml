@@ -62,6 +62,10 @@ jobs:
     needs: build
     runs-on: [self-hosted, rekar]
     permissions:
+      # نوشتن بلاک permissions هر چیزِ ننوشته را روی none می‌برد، پس
+      # contents باید صریح باشد وگرنه actions/checkout توکنی بدون اجازه‌ی
+      # خواندن مخزن می‌گیرد و fetch شکست می‌خورد.
+      contents: read
       packages: read
     steps:
       - uses: actions/checkout@v4
