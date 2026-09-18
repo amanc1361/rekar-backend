@@ -111,7 +111,25 @@ func (uc *CRUDUseCase) Search(ctx context.Context, tenantID uuid.UUID, query str
 	if strings.TrimSpace(query) == "" {
 		return []*domain.Product{}, nil
 	}
-	return uc.products.Search(ctx, tenantID, query, 20)
+	list, err := uc.products.Search(ctx, tenantID, query, 20)
+	if err != nil {
+		return nil, err
+	}
+	// گزینه‌های کالای پارامتری را هم بارگذاری کن.
+	// بدون این، انتخابگر کالا در فاکتور فروش نمی‌داند کالا ابعادی است و
+	// فرم عرض/ارتفاع زیر ردیف ظاهر نمی‌شود. فقط برای کالاهای پارامتری
+	// کوئری می‌زنیم تا جستجوی معمولی کند نشود.
+	if uc.options != nil {
+		for _, p := range list {
+			if p.PricingMode == "" || p.PricingMode == domain.PricingFixed {
+				continue
+			}
+			if opts, oerr := uc.options.ListByProduct(ctx, tenantID, p.ID); oerr == nil {
+				p.Options = opts
+			}
+		}
+	}
+	return list, nil
 }
 
 // GetByID — alias for handler convenience
