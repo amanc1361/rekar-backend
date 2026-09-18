@@ -66,6 +66,9 @@ sudo -u "$USER_NAME" -- "$BASE/config.sh" \
   --labels rekar \
   --work _work
 
-"$BASE/svc.sh" install "$USER_NAME"
-"$BASE/svc.sh" start
-"$BASE/svc.sh" status
+# svc.sh حتماً باید از داخل پوشه‌ی خود رانر اجرا شود، وگرنه
+# «Must run from runner root or install is corrupt» می‌دهد.
+cd "$BASE"
+./svc.sh install "$USER_NAME"
+./svc.sh start
+./svc.sh status
