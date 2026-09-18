@@ -38,14 +38,22 @@ chmod 750          /opt/platform/secrets
 
 # ── دانلود رانر ──────────────────────────────────────────────────
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 "$BASE"
+# آرشیو یک‌بار در /opt/actions-runner/runner.tar.gz کش می‌شود تا نصبِ رانر
+# دوم دوباره ۲۱۶ مگابایت دانلود نکند — توکن ثبت‌نام فقط ۶۰ دقیقه اعتبار دارد.
+CACHE=/opt/actions-runner/runner.tar.gz
 if [ ! -f "$BASE/config.sh" ]; then
-  VERSION="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)"
-  VERSION="${VERSION#v}"
-  curl -fsSL -o /tmp/runner.tar.gz \
-    "https://github.com/actions/runner/releases/download/v${VERSION}/actions-runner-linux-x64-${VERSION}.tar.gz"
-  tar xzf /tmp/runner.tar.gz -C "$BASE"
-  rm -f /tmp/runner.tar.gz
+  if [ ! -f "$CACHE" ]; then
+    VERSION="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)"
+    curl -fsSL -o "$CACHE" \
+      "https://github.com/actions/runner/releases/download/${VERSION}/actions-runner-linux-x64-${VERSION#v}.tar.gz"
+  fi
+  tar xzf "$CACHE" -C "$BASE"
   chown -R "$USER_NAME":"$USER_NAME" "$BASE"
+fi
+
+# رانر روی .NET اجرا می‌شود و بدون این کتابخانه‌ها config.sh شکست می‌خورد.
+if [ -x "$BASE/bin/installdependencies.sh" ]; then
+  "$BASE/bin/installdependencies.sh" >/dev/null 2>&1 || true
 fi
 
 # ── ثبت و اجرا به‌صورت سرویس ─────────────────────────────────────
