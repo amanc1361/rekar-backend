@@ -10,11 +10,20 @@
 # مسیر روی سرور: /opt/rekar/deploy/rekar.compose.yml
 name: rekar
 
+# بدون سقف، json-file لاگ‌ها را تا پر شدن دیسک نگه می‌دارد. سرور ۴۰ گیگ
+# آزاد دارد و leksuu هم روی همان دیسک است.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   rekar-api:
     image: ${REKAR_API_IMAGE:-ghcr.io/amanc1361/rekar-backend}:${REKAR_API_TAG:-latest}
     container_name: rekar-api
     restart: unless-stopped
+    logging: *default-logging
     env_file: /opt/platform/secrets/rekar.env
     environment:
       # سرویس تولید PDF گزارش‌های حجیم؛ Chrome باید بتواند خودِ اپ را صدا بزند.
@@ -33,6 +42,7 @@ services:
     image: ${REKAR_FRONTEND_IMAGE:-ghcr.io/amanc1361/rekar-frontend}:${REKAR_FRONTEND_TAG:-latest}
     container_name: rekar-frontend
     restart: unless-stopped
+    logging: *default-logging
     env_file: /opt/platform/secrets/rekar-frontend.env
     depends_on:
       rekar-api:
@@ -43,6 +53,7 @@ services:
     image: chromedp/headless-shell:stable
     container_name: rekar-chrome
     restart: unless-stopped
+    logging: *default-logging
     init: true
     # entrypoint خود ایمیج پورت 9222 را (با socat) به Chrome وصل می‌کند؛
     # نباید --remote-debugging-port را override کرد.

@@ -1,0 +1,13 @@
+[Unit]
+Description=اجرای شبانه‌ی بکاپ postgres
+
+[Timer]
+# ۳:۳۰ بامداد به وقت تهران — کم‌ترین بار روی سرور
+OnCalendar=*-*-* 03:30:00
+# اگر سرور موقع اجرا خاموش بوده، بعد از بالا آمدن جبران کن
+Persistent=true
+# تا ۱۰ دقیقه پخش تصادفی تا دقیقاً همزمان با کارهای دیگر نیفتد
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

@@ -108,6 +108,41 @@ bash setup-runner.sh amanc1361/rekar-frontend <registration-token>
 
 این مقدار در زمان build داخل باندل inline می‌شود؛ عوض کردنش یعنی build دوباره.
 
+## بکاپ دیتابیس
+
+ماژول `backup` خودِ برنامه per-tenant و دستی است (خروجی zip یک شرکت) —
+یک قابلیت محصول است و نه بازیابی از فاجعه. برای همین یک بکاپ سطح سرور هم
+هست:
+
+```
+/opt/platform/backup/pg-backup.sh          اسکریپت
+platform-pg-backup.timer                    هر شب ۳:۳۰
+/var/backups/postgres/                      نسخه‌های محلی (۱۴ روز)
+s3://<bucket>/platform-backups/YYYY/MM/     نسخه‌ی خارج از سرور
+```
+
+همه‌ی دیتابیس‌های postgres مشترک (هم rekar هم leksuu) گرفته می‌شوند.
+بکاپی که فقط روی دیسک خود سرور باشد، دقیقاً در سناریویی که برایش ساخته
+شده بی‌فایده است، پس نسخه‌ی S3 مهم‌تر از نسخه‌ی محلی است.
+
+```bash
+# اجرای دستی
+/opt/platform/backup/pg-backup.sh
+
+# وضعیت و لاگ
+systemctl list-timers platform-pg-backup.timer
+journalctl -u platform-pg-backup -n 50
+
+# بازیابی در یک دیتابیس تازه (هیچ‌وقت مستقیم روی دیتابیس زنده نریزید)
+docker exec platform-postgres psql -U platform_admin -d postgres \
+  -c "CREATE DATABASE rekar_restore"
+gunzip -c /var/backups/postgres/rekar-<stamp>.sql.gz \
+  | docker exec -i platform-postgres psql -U platform_admin -d rekar_restore
+```
+
+بکاپ ۲۰۲۶-۰۹-۱۸ با بازیابی واقعی تست شد: ۱۶۴ جدول، ۵۸۳ ایندکس و ۸۲
+مایگریشن دقیقاً برابر با اصل بازگشتند.
+
 ## کارهای روزمره
 
 ```bash

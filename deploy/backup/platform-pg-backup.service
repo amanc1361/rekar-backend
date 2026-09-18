@@ -1,0 +1,11 @@
+[Unit]
+Description=بکاپ دیتابیس‌های postgres مشترک
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/platform/backup/pg-backup.sh
+# خروجی در journal می‌ماند: journalctl -u platform-pg-backup
+StandardOutput=journal
+StandardError=journal
