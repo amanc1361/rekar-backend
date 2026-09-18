@@ -8,6 +8,9 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	// عمومی — فرم تماس با ما (بدون auth)
 	r.Post("/public/contact", h.SubmitContact)
 
+	// عمومی — کاتالوگ ماژول‌ها و پلن‌ها برای صفحه‌ی لندینگ (بدون auth)
+	r.Get("/public/catalog", h.PublicCatalog)
+
 	// ورود ادمین (بدون auth)
 	r.Post("/platform-admin/login", h.Login)
 
