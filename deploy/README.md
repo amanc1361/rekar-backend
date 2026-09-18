@@ -137,6 +137,10 @@ docker compose -f /opt/rekar/deploy/rekar.compose.yml up -d --force-recreate rek
   بک‌اند خودش فایل‌ها را روی `/static/uploads/<key>` استریم می‌کند؛
   یعنی `STORAGE_PUBLIC_URL=https://rekar.ir/static/uploads`.
   برای اسناد حسابداری این حالت مطلوب‌تر هم هست: فایل با داشتن URL لو نمی‌رود.
+- **`SMS_PARAM_NAME`**: باید دقیقاً همان نامی باشد که در متن قالب sms.ir
+  بین دو `#` آمده (مثلاً برای «کد تأیید شما: `#VERIFICATIONCODE#`» مقدارش
+  `VERIFICATIONCODE` است). اگر اشتباه باشد sms.ir «موفق» برمی‌گرداند و
+  پیامک هم می‌رسد، ولی جای کد همان `#VERIFICATIONCODE#` می‌ماند.
 - **`BUILD_ID`**: مقدارش در Dockerfile فرانت‌اند و در
   `rekar-frontend.env` باید یکی باشد، وگرنه بعد از ری‌استارت خطای
   «Server Action was not found» می‌گیرید.
