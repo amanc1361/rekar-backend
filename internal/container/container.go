@@ -861,6 +861,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	mfgOrderUC := mfguc.NewProductionOrderUseCase(mfgOrderRepo, mfgBOMRepo)
 
 	// ساخت بر اساس سفارش: فروش کالای تولیدی/سفارشی → سفارش تولید خودکار
+	salesDocsUseCase.SetSettlementLines(salesrepo.NewSettlementLineRepo(db)) // تسویه‌ی ترکیبی
 	salesDocsUseCase.SetMTOIntegration(
 		newMTOAdapter(productRepo, mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
 	)

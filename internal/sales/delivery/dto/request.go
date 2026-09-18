@@ -66,6 +66,10 @@ type CreateSalesDocRequest struct {
 	// نحوه‌ی تسویه: credit | cash | card | transfer (خالی = credit)
 	SettlementMethod    string     `json:"settlement_method"    validate:"omitempty,oneof=credit cash card transfer"`
 	SettlementAccountID *uuid.UUID `json:"settlement_account_id"`
+	// SettlementLines — تسویه‌ی ترکیبی: چند روش پرداخت با مبالغ جدا.
+	// اگر پر باشد، settlement_method نادیده گرفته می‌شود و باقی‌مانده‌ی
+	// مبلغ فاکتور خودکار نسیه می‌ماند.
+	SettlementLines []SettlementLineDTO `json:"settlement_lines" validate:"omitempty,max=6,dive"`
 	CommissionShares []CommissionShareRequest `json:"commission_shares" validate:"omitempty,dive"`
 	// ───────────────────────────────────────────────────────────
 	Lines []SalesLineRequest `json:"lines"                 validate:"required,min=1,dive"`
@@ -138,4 +142,13 @@ type UpdateSalesSettingsRequest struct {
 	DefaultTaxRate             string `json:"default_tax_rate"              validate:"omitempty"`
 	AutoPostJournal            bool   `json:"auto_post_journal"`
 	AutoCreateInventoryDoc     bool   `json:"auto_create_inventory_doc"`
+}
+
+
+// SettlementLineDTO — یک خط تسویه‌ی ترکیبی
+type SettlementLineDTO struct {
+	Method        string     `json:"method"          validate:"required,oneof=cash card transfer"`
+	Amount        string     `json:"amount"          validate:"required"`
+	CashAccountID *uuid.UUID `json:"cash_account_id"`
+	Reference     string     `json:"reference"       validate:"omitempty,max=200"`
 }

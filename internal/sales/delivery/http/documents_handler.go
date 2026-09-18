@@ -1,6 +1,7 @@
 package http
 
 import (
+	"strings"
 	"net/http"
 	"strconv"
 	"time"
@@ -330,6 +331,7 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 		// Phase 3
 		SalesAgentID:     req.SalesAgentID,
 		SettlementMethod:    domain.SettlementMethod(req.SettlementMethod),
+		SettlementLines:     toSettlementLines(req.SettlementLines),
 		SettlementAccountID: req.SettlementAccountID,
 		CommissionShares: buildCommissionShares(req.CommissionShares),
 		Lines:            lines,
@@ -523,4 +525,27 @@ func (h *Handler) GetDocumentAgents(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	response.OK(w, result)
+}
+
+
+// toSettlementLines — تبدیل DTO خطوط تسویه به ورودی domain.
+// مبالغ نامعتبر نادیده گرفته می‌شوند؛ اعتبارسنجی نهایی در usecase است.
+func toSettlementLines(in []dto.SettlementLineDTO) []domain.SettlementLineInput {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domain.SettlementLineInput, 0, len(in))
+	for _, l := range in {
+		amt, err := decimal.NewFromString(strings.TrimSpace(l.Amount))
+		if err != nil || !amt.IsPositive() {
+			continue
+		}
+		out = append(out, domain.SettlementLineInput{
+			Method:        domain.SettlementMethod(l.Method),
+			Amount:        amt,
+			CashAccountID: l.CashAccountID,
+			Reference:     strings.TrimSpace(l.Reference),
+		})
+	}
+	return out
 }

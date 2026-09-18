@@ -168,6 +168,7 @@ type CRUDUseCase struct {
 	commission CommissionIntegration // nil-safe — اگر agents module در دسترس نباشد
 	payments   PaymentIntegration    // nil-safe — تسویه‌ی خودکار فاکتور نقدی/کارت
 	mto        MTOIntegration        // nil-safe — سفارش تولید خودکار (ساخت بر اساس سفارش)
+	settlementLines domain.SettlementLineRepository // nil-safe — تسویه‌ی ترکیبی
 }
 
 func NewCRUDUseCase(
@@ -236,6 +237,16 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateSalesDocInpu
 	if err := uc.persistShares(ctx, in.TenantID, created.ID, in.SalesAgentID, in.CommissionShares); err != nil {
 		// non-fatal: doc ساخته شد، فقط persist split fail شد
 		_ = err
+	}
+
+	// تسویه‌ی ترکیبی: خطوط پرداخت ذخیره می‌شوند تا هنگام تأیید اعمال شوند
+	if len(in.SettlementLines) > 0 && uc.settlementLines != nil {
+		if err := domain.ValidateSettlementLines(in.SettlementLines, created.TotalAmount); err != nil {
+			return nil, err
+		}
+		if err := uc.settlementLines.ReplaceForDocument(ctx, in.TenantID, created.ID, in.SettlementLines); err != nil {
+			return nil, err
+		}
 	}
 	return created, nil
 }
@@ -508,31 +519,68 @@ func (uc *CRUDUseCase) Confirm(ctx context.Context, tenantID, id, userID uuid.UU
 	// 5. تسویه‌ی خودکار: فاکتور نقدی/کارت/حواله → دریافت به مبلغ کل همان لحظه ثبت می‌شود.
 	// نتیجه برای فروشگاه‌دار: یک کلیک «تأیید» = فاکتور + انبار + سند فروش + دریافت وجه.
 	// (همان کاری که POS در checkout می‌کند؛ حالا فاکتور دستی هم یک‌مرحله‌ای است.)
-	if uc.payments != nil && doc.DocumentType == domain.SalesDocInvoice && doc.SettlementMethod.IsImmediate() {
-		fresh, err := uc.docs.GetByID(ctx, tenantID, id)
-		if err == nil && fresh.AutoPaymentID == nil && fresh.TotalAmount.IsPositive() {
-			cashAcc := fresh.SettlementAccountID
-			if cashAcc == nil {
-				cashAcc = settings.DefaultCashAccountID
+	if uc.payments != nil && doc.DocumentType == domain.SalesDocInvoice {
+		fresh, ferr := uc.docs.GetByID(ctx, tenantID, id)
+		if ferr == nil && fresh.TotalAmount.IsPositive() {
+			// تسویه‌ی ترکیبی: چند خط پرداخت با روش‌های مختلف.
+			// باقی‌مانده‌ی مبلغ خودکار نسیه می‌ماند و خط ندارد.
+			var lines []*domain.SettlementLine
+			if uc.settlementLines != nil {
+				lines, _ = uc.settlementLines.ListByDocument(ctx, tenantID, id)
 			}
-			pay, perr := uc.payments.Create(ctx, &domain.CreatePaymentInput{
-				TenantID:        tenantID,
-				FiscalYearID:    fresh.FiscalYearID,
-				PaymentDate:     fresh.DocumentDate,
-				CustomerID:      fresh.CustomerID,
-				SalesDocumentID: &fresh.ID,
-				Method:          fresh.SettlementMethod.PaymentMethodFor(),
-				Amount:          fresh.TotalAmount,
-				Description:     "تسویه‌ی خودکار فاکتور " + intToStr(fresh.DocumentNumber),
-				CashAccountID:   cashAcc,
-				CreatedBy:       userID,
-			})
-			if perr != nil {
-				// فاکتور تأیید شده؛ تسویه نشد → خطای شفاف برگردان تا کاربر بداند دریافت ثبت نشده
-				return nil, apperror.New("AUTO_SETTLEMENT_FAILED",
-					"فاکتور تأیید شد ولی ثبت دریافت خودکار ناموفق بود: "+perr.Error()+" — دریافت را دستی ثبت کنید", 400)
+
+			if len(lines) > 0 {
+				for _, ln := range lines {
+					if ln.AutoPaymentID != nil {
+						continue // قبلاً ثبت شده (تأیید دوباره)
+					}
+					cashAcc := ln.CashAccountID
+					if cashAcc == nil {
+						cashAcc = settings.DefaultCashAccountID
+					}
+					pay, perr := uc.payments.Create(ctx, &domain.CreatePaymentInput{
+						TenantID:        tenantID,
+						FiscalYearID:    fresh.FiscalYearID,
+						PaymentDate:     fresh.DocumentDate,
+						CustomerID:      fresh.CustomerID,
+						SalesDocumentID: &fresh.ID,
+						Method:          ln.Method.PaymentMethodFor(),
+						Amount:          ln.Amount,
+						Reference:       ln.Reference,
+						Description:     "تسویه‌ی خودکار فاکتور " + intToStr(fresh.DocumentNumber),
+						CashAccountID:   cashAcc,
+						CreatedBy:       userID,
+					})
+					if perr != nil {
+						return nil, apperror.New("AUTO_SETTLEMENT_FAILED",
+							"فاکتور تأیید شد ولی ثبت دریافت خودکار ناموفق بود: "+perr.Error()+" — دریافت را دستی ثبت کنید", 400)
+					}
+					_ = uc.settlementLines.SetAutoPayment(ctx, tenantID, ln.ID, pay.ID)
+				}
+			} else if fresh.SettlementMethod.IsImmediate() && fresh.AutoPaymentID == nil {
+				// حالت تک‌روشی (سازگاری عقب‌رو): کل مبلغ با یک روش
+				cashAcc := fresh.SettlementAccountID
+				if cashAcc == nil {
+					cashAcc = settings.DefaultCashAccountID
+				}
+				pay, perr := uc.payments.Create(ctx, &domain.CreatePaymentInput{
+					TenantID:        tenantID,
+					FiscalYearID:    fresh.FiscalYearID,
+					PaymentDate:     fresh.DocumentDate,
+					CustomerID:      fresh.CustomerID,
+					SalesDocumentID: &fresh.ID,
+					Method:          fresh.SettlementMethod.PaymentMethodFor(),
+					Amount:          fresh.TotalAmount,
+					Description:     "تسویه‌ی خودکار فاکتور " + intToStr(fresh.DocumentNumber),
+					CashAccountID:   cashAcc,
+					CreatedBy:       userID,
+				})
+				if perr != nil {
+					return nil, apperror.New("AUTO_SETTLEMENT_FAILED",
+						"فاکتور تأیید شد ولی ثبت دریافت خودکار ناموفق بود: "+perr.Error()+" — دریافت را دستی ثبت کنید", 400)
+				}
+				_ = uc.docs.SetAutoPayment(ctx, tenantID, id, pay.ID)
 			}
-			_ = uc.docs.SetAutoPayment(ctx, tenantID, id, pay.ID)
 		}
 	}
 
@@ -612,10 +660,31 @@ func (uc *CRUDUseCase) Void(ctx context.Context, tenantID, id, userID uuid.UUID,
 	}
 
 	// تسویه‌ی خودکار را هم برگردان (وگرنه صندوق/بانک اشتباه می‌ماند)
-	if uc.payments != nil && doc.AutoPaymentID != nil {
-		if err := uc.payments.Void(ctx, tenantID, *doc.AutoPaymentID, userID, "ابطال فاکتور: "+reason); err != nil {
-			return apperror.New("AUTO_PAYMENT_VOID_FAILED",
-				"ابطال دریافت خودکار ناموفق بود: "+err.Error(), 400)
+	if uc.payments != nil {
+		// تسویه‌ی ترکیبی: هر خط پرداخت خودش را دارد
+		if uc.settlementLines != nil {
+			lines, lerr := uc.settlementLines.ListByDocument(ctx, tenantID, id)
+			if lerr == nil {
+				for _, ln := range lines {
+					if ln.AutoPaymentID == nil {
+						continue
+					}
+					if err := uc.payments.Void(ctx, tenantID, *ln.AutoPaymentID, userID, "ابطال فاکتور: "+reason); err != nil {
+						return apperror.New("AUTO_PAYMENT_VOID_FAILED",
+							"ابطال دریافت خودکار ناموفق بود: "+err.Error(), 400)
+					}
+				}
+				if len(lines) > 0 {
+					_ = uc.settlementLines.ClearAutoPayments(ctx, tenantID, id)
+				}
+			}
+		}
+		// حالت تک‌روشی
+		if doc.AutoPaymentID != nil {
+			if err := uc.payments.Void(ctx, tenantID, *doc.AutoPaymentID, userID, "ابطال فاکتور: "+reason); err != nil {
+				return apperror.New("AUTO_PAYMENT_VOID_FAILED",
+					"ابطال دریافت خودکار ناموفق بود: "+err.Error(), 400)
+			}
 		}
 	}
 

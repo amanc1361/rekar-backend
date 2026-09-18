@@ -206,6 +206,8 @@ type CreateSalesDocInput struct {
 	// ──────────────────────────────────────────────────────────────
 	Lines     []SalesLineInput
 	CreatedBy uuid.UUID
+	// تسویه‌ی ترکیبی — اگر پر باشد بر SettlementMethod اولویت دارد
+	SettlementLines []SettlementLineInput
 }
 
 // CommissionShare — برای split commission per agent

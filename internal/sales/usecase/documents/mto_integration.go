@@ -43,6 +43,11 @@ type MTOOrderInput struct {
 // SetMTOIntegration — تزریق (setter تا امضای NewCRUDUseCase دست‌نخورده بماند)
 func (uc *CRUDUseCase) SetMTOIntegration(m MTOIntegration) { uc.mto = m }
 
+// SetSettlementLines — تزریق repository تسویه‌ی ترکیبی (nil-safe)
+func (uc *CRUDUseCase) SetSettlementLines(r domain.SettlementLineRepository) {
+	uc.settlementLines = r
+}
+
 // mtoQuantityFor — مقدار سفارش تولید برای یک ردیف
 // برای کالای پارامتری، مبنا (مساحت/طول) از options_snapshot خوانده می‌شود.
 func mtoQuantityFor(line *domain.SalesDocumentLine, qtySource string) decimal.Decimal {
