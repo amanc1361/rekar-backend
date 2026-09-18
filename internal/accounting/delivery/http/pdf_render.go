@@ -3,9 +3,11 @@ package http
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/io"
@@ -33,28 +35,48 @@ import (
 // همچنان به‌عنوان fallback در دسترس است).
 
 type chromePDF struct {
-	allocCtx context.Context
+	remote string
 }
 
-var (
-	pdfOnce sync.Once
-	pdfInst *chromePDF
-)
-
-// getPDFRenderer یک singletonِ اتصال به Chrome راه‌دور برمی‌گرداند (lazy).
-// اگر CHROME_REMOTE_URL خالی باشد nil برمی‌گرداند.
+// getPDFRenderer اگر CHROME_REMOTE_URL ست باشد یک renderer برمی‌گرداند.
 func getPDFRenderer() *chromePDF {
-	pdfOnce.Do(func() {
-		remote := os.Getenv("CHROME_REMOTE_URL")
-		if remote == "" {
-			return
-		}
-		// allocatorِ راه‌دور برای کل عمر برنامه باز می‌ماند؛ هر درخواست یک
-		// tab (target) جدا می‌سازد و پس از کار می‌بندد.
-		allocCtx, _ := chromedp.NewRemoteAllocator(context.Background(), remote)
-		pdfInst = &chromePDF{allocCtx: allocCtx}
-	})
-	return pdfInst
+	remote := os.Getenv("CHROME_REMOTE_URL")
+	if remote == "" {
+		return nil
+	}
+	return &chromePDF{remote: remote}
+}
+
+// resolveChromeURL نام میزبان را با IP جایگزین می‌کند.
+//
+// DevTools هر درخواستی که هدر Host آن نه IP باشد و نه localhost را رد می‌کند
+// («Host header is specified and is not an IP address or localhost»). یعنی
+// http://chrome:9222 که نام سرویس داکر است مستقیماً کار نمی‌کند و باید به
+// IP همان کانتینر تبدیل شود.
+//
+// چون IP کانتینر با هر بار ساخته‌شدن دوباره عوض می‌شود، این کار در هر
+// درخواست انجام می‌شود و نه یک‌بار در شروع برنامه.
+func resolveChromeURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("CHROME_REMOTE_URL نامعتبر است: %w", err)
+	}
+
+	host, port := u.Hostname(), u.Port()
+	if host == "" || net.ParseIP(host) != nil || host == "localhost" {
+		return raw, nil // از قبل قابل قبول است
+	}
+
+	ips, err := net.DefaultResolver.LookupIP(context.Background(), "ip4", host)
+	if err != nil || len(ips) == 0 {
+		return "", fmt.Errorf("آدرس سرویس Chrome (%s) پیدا نشد: %w", host, err)
+	}
+
+	u.Host = ips[0].String()
+	if port != "" {
+		u.Host = net.JoinHostPort(ips[0].String(), port)
+	}
+	return u.String(), nil
 }
 
 // renderURLToPDF به Chrome می‌گوید targetURL را با هدرهای داده‌شده باز کند،
@@ -68,8 +90,16 @@ func (c *chromePDF) renderURLToPDF(
 	w http.ResponseWriter,
 	filename string,
 ) error {
-	// tab جدید از allocatorِ راه‌دور
-	tabCtx, cancelTab := chromedp.NewContext(c.allocCtx)
+	// allocator در هر درخواست ساخته می‌شود تا اگر کانتینر Chrome ری‌استارت
+	// شده و IP عوض شده باشد، دوباره resolve شود.
+	remote, err := resolveChromeURL(c.remote)
+	if err != nil {
+		return err
+	}
+	allocCtx, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), remote)
+	defer cancelAlloc()
+
+	tabCtx, cancelTab := chromedp.NewContext(allocCtx)
 	defer cancelTab()
 
 	// سقف زمانی محافظه‌کارانه برای حجم‌های خیلی بزرگ

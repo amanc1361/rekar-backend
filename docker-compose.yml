@@ -46,11 +46,20 @@ services:
       - --no-sandbox
       - --disable-gpu
       - --disable-dev-shm-usage
+    # ایمیج headless-shell نه wget دارد نه curl (ولی bash دارد)، پس
+    # healthcheck با آن‌ها همیشه شکست می‌خورد. با /dev/tcp خودِ endpoint
+    # DevTools را صدا می‌زنیم. هدر Host باید localhost بماند چون DevTools
+    # هر نام میزبانی را رد می‌کند.
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9222/json/version"]
-      interval: 15s
-      timeout: 5s
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/9222; printf "GET /json/version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; grep -q Browser <&3'
+      interval: 30s
+      timeout: 10s
       retries: 3
+      start_period: 20s
 
   app:
     build:
