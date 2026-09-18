@@ -28,6 +28,9 @@ usermod -aG docker "$USER_NAME"
 getent group rekar-deploy >/dev/null || groupadd rekar-deploy
 usermod -aG rekar-deploy "$USER_NAME"
 install -d -o "$USER_NAME" -g rekar-deploy -m 775 /opt/rekar/deploy
+# فایل‌های موجود هم باید مال رانر شوند، وگرنه مرحله‌ی «Sync deploy files»
+# نمی‌تواند روی نسخه‌ی root-ownedِ قبلی بنویسد.
+chown -R "$USER_NAME":rekar-deploy /opt/rekar/deploy
 chgrp rekar-deploy /opt/platform/secrets/rekar.env /opt/platform/secrets/rekar-frontend.env
 chmod 640          /opt/platform/secrets/rekar.env /opt/platform/secrets/rekar-frontend.env
 chgrp rekar-deploy /opt/platform/secrets
