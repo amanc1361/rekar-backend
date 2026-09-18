@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS sales_settlement_lines (
     reference          TEXT,
     sort_order         INT NOT NULL DEFAULT 0,
     -- پرداخت ساخته‌شده هنگام تأیید (برای ابطال هماهنگ)
-    auto_payment_id    UUID REFERENCES payments(id) ON DELETE SET NULL,
+    auto_payment_id    UUID REFERENCES sales_payments(id) ON DELETE SET NULL,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
