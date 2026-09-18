@@ -1,0 +1,22 @@
+# دامنه از متغیر محیطی REKAR_DOMAIN خوانده می‌شود؛ مقدارش را در
+# /opt/platform/edge/.env بگذارید. Caddy گواهی TLS را خودکار می‌گیرد.
+{$REKAR_DOMAIN}, www.{$REKAR_DOMAIN} {
+  encode zstd gzip
+
+  # فایل‌های ایمپورت/بکاپ بزرگ‌اند و تولید PDF گزارش‌های حجیم طول می‌کشد،
+  # پس مهلت خواندن/نوشتن پیش‌فرض کفایت نمی‌کند.
+  @api path /api/v1/*
+  reverse_proxy @api rekar-api:8080 {
+    transport http {
+      read_timeout 300s
+      write_timeout 300s
+    }
+  }
+
+  # وقتی STORAGE_PROVIDER=local باشد بک‌اند خودش آپلودها را سرو می‌کند.
+  # با S3 این مسیر ثبت نمی‌شود و کسی هم صدایش نمی‌زند.
+  @uploads path /static/uploads/*
+  reverse_proxy @uploads rekar-api:8080
+
+  reverse_proxy rekar-frontend:3000
+}

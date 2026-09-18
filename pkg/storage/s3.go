@@ -57,10 +57,17 @@ type S3Config struct {
 	// برای آروان: "https://s3.ir-thr-at1.arvanstorage.ir"
 	Endpoint string
 
-	Region    string // مثل "us-east-1" یا "ir-thr-at1"
-	Bucket    string
+	Region string // مثل "us-east-1" یا "ir-thr-at1"
+	Bucket string
+	// Prefix یک namespace اختیاری داخل bucket است؛ مثل "rekar".
+	// تمام objectهای این storage زیر آن ذخیره می‌شوند.
+	Prefix    string
 	AccessKey string
 	SecretKey string
+
+	// PublicRead — اگر false باشد شیء بدون ACL عمومی آپلود می‌شود و
+	// خواندنش فقط از طریق Open (استریم توسط خود اپ) ممکن است.
+	PublicRead bool
 
 	// ForcePathStyle — برای MinIO و آروان: true
 	// برای AWS S3: false (default)
@@ -73,9 +80,11 @@ type S3Config struct {
 }
 
 type s3Storage struct {
-	client    *s3.Client
-	bucket    string
-	publicURL string
+	client     *s3.Client
+	bucket     string
+	prefix     string
+	publicURL  string
+	publicRead bool
 }
 
 // NewS3 — S3-compatible storage می‌سازد
@@ -88,6 +97,13 @@ func NewS3(ctx context.Context, cfg S3Config) (Storage, error) {
 	}
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1" // default
+	}
+	cleanPrefix := strings.Trim(path.Clean(cfg.Prefix), "/")
+	if cleanPrefix == "." {
+		cleanPrefix = ""
+	}
+	if strings.HasPrefix(cleanPrefix, "..") {
+		return nil, fmt.Errorf("storage: invalid S3 prefix")
 	}
 
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx,
@@ -110,9 +126,11 @@ func NewS3(ctx context.Context, cfg S3Config) (Storage, error) {
 	})
 
 	return &s3Storage{
-		client:    client,
-		bucket:    cfg.Bucket,
-		publicURL: strings.TrimRight(cfg.PublicURL, "/"),
+		client:     client,
+		bucket:     cfg.Bucket,
+		prefix:     cleanPrefix,
+		publicURL:  strings.TrimRight(cfg.PublicURL, "/"),
+		publicRead: cfg.PublicRead,
 	}, nil
 }
 
@@ -149,7 +167,7 @@ func (s *s3Storage) Save(
 		return "", fmt.Errorf("storage: invalid prefix")
 	}
 
-	key := path.Join(cleanPrefix, uniqueName)
+	key := path.Join(s.prefix, cleanPrefix, uniqueName)
 
 	// upload
 	input := &s3.PutObjectInput{
@@ -157,9 +175,15 @@ func (s *s3Storage) Save(
 		Key:         aws.String(key),
 		Body:        reader,
 		ContentType: aws.String(contentType),
-		ACL:         types.ObjectCannedACLPublicRead, // public-read برای CDN
 		// CacheControl — یک سال cache (مناسب برای عکس‌های ثابت)
 		CacheControl: aws.String("public, max-age=31536000, immutable"),
+	}
+
+	// ACL عمومی فقط وقتی معنی دارد که باکت واقعاً خواندن ناشناس را اجازه
+	// بدهد. روی باکت خصوصی، ست کردنش یا رد می‌شود یا (بدتر) بی‌صدا نادیده
+	// گرفته می‌شود و URLها ۴۰۳ می‌دهند.
+	if s.publicRead {
+		input.ACL = types.ObjectCannedACLPublicRead
 	}
 
 	if _, err := s.client.PutObject(ctx, input); err != nil {
@@ -171,7 +195,7 @@ func (s *s3Storage) Save(
 
 func (s *s3Storage) Delete(ctx context.Context, key string) error {
 	cleanKey := path.Clean(key)
-	if strings.HasPrefix(cleanKey, "..") || strings.HasPrefix(cleanKey, "/") {
+	if !s.ownsKey(cleanKey) {
 		return fmt.Errorf("storage: invalid key")
 	}
 
@@ -187,7 +211,7 @@ func (s *s3Storage) Delete(ctx context.Context, key string) error {
 
 func (s *s3Storage) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	cleanKey := path.Clean(key)
-	if strings.HasPrefix(cleanKey, "..") || strings.HasPrefix(cleanKey, "/") {
+	if !s.ownsKey(cleanKey) {
 		return nil, fmt.Errorf("storage: invalid key")
 	}
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
@@ -205,4 +229,12 @@ func (s *s3Storage) URL(key string) string {
 		return ""
 	}
 	return s.publicURL + "/" + strings.TrimLeft(path.Clean(key), "/")
+}
+
+// ownsKey از دسترسی اتفاقی به namespace برنامه‌های دیگر در یک bucket مشترک جلوگیری می‌کند.
+func (s *s3Storage) ownsKey(key string) bool {
+	if strings.HasPrefix(key, "..") || strings.HasPrefix(key, "/") {
+		return false
+	}
+	return s.prefix == "" || key == s.prefix || strings.HasPrefix(key, s.prefix+"/")
 }

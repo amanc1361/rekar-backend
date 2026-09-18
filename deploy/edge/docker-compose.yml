@@ -1,0 +1,40 @@
+# Reverse proxy مشترکِ سرور — تنها سرویسی که پورت ۸۰/۴۴۳ را در اختیار دارد.
+#
+# قبلاً caddy جزئی از compose پروژه‌ی leksuu بود؛ چون حالا بیش از یک اپ روی
+# این سرور هست، به کنار postgres/redis مشترک منتقل شده تا هیچ اپی مالک
+# لبه‌ی شبکه نباشد. هر اپ فقط یک فایل در conf.d/ اضافه می‌کند.
+#
+# مسیر روی سرور: /opt/platform/edge/docker-compose.yml
+name: platform-edge
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: platform-caddy
+    restart: unless-stopped
+    environment:
+      # conf.d/rekar.caddy این را می‌خواند. در /opt/platform/edge/.env ست شود.
+      REKAR_DOMAIN: ${REKAR_DOMAIN:?REKAR_DOMAIN را در /opt/platform/edge/.env ست کنید}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./conf.d:/etc/caddy/conf.d:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [platform]
+
+networks:
+  platform:
+    external: true
+
+volumes:
+  # همان volume های caddy قبلی پروژه leksuu — تا گواهی‌های صادرشده‌ی
+  # Let's Encrypt حفظ شوند و بعد از جابه‌جایی دوباره صادر نشوند.
+  caddy-data:
+    external: true
+    name: leksuu_caddy-data
+  caddy-config:
+    external: true
+    name: leksuu_caddy-config

@@ -6,10 +6,13 @@ WORKDIR /build
 # نصب dependencies سیستمی
 RUN apk add --no-cache ca-certificates git
 
-# تنظیم Go proxy برای دسترسی به ماژول‌ها از طریق proxy های جایگزین
-# (در محیط‌هایی که proxy.golang.org قابل دسترسی نیست — مثل ایران)
-ENV GOPROXY=https://goproxy.io,https://goproxy.cn,direct
-ENV GOSUMDB=off
+# تنظیم Go proxy. پیش‌فرض روی proxy های جایگزین است تا build روی سرور
+# ایران هم کار کند؛ روی رانر GitHub با build-arg به proxy.golang.org سوییچ
+# می‌شود که هم سریع‌تر است و هم checksum را تایید می‌کند.
+ARG GOPROXY=https://goproxy.io,https://goproxy.cn,direct
+ARG GOSUMDB=off
+ENV GOPROXY=$GOPROXY
+ENV GOSUMDB=$GOSUMDB
 
 # دانلود dependencies
 COPY go.mod go.sum* ./

@@ -1,0 +1,69 @@
+# استقرار rekar روی سرور مشترک.
+#
+# نکته‌ی مهم درباره‌ی نام سرویس‌ها: شبکه‌ی `platform` بین همه‌ی اپ‌های این
+# سرور مشترک است و Compose نام هر سرویس را به‌عنوان DNS alias ثبت می‌کند.
+# پروژه‌ی leksuu از قبل سرویس‌هایی به نام api و frontend دارد؛ اگر اینجا هم
+# همان نام‌ها را بگذاریم، DNS بین دو اپ round-robin می‌شود و ترافیک leksuu
+# ممکن است به بک‌اند rekar برسد. برای همین همه‌ی نام‌ها پیشوند rekar- دارند.
+#
+# ایمیج‌ها روی رانر GitHub ساخته و به ghcr.io پوش می‌شوند؛ اینجا فقط pull.
+# مسیر روی سرور: /opt/rekar/deploy/rekar.compose.yml
+name: rekar
+
+services:
+  rekar-api:
+    image: ${REKAR_API_IMAGE:-ghcr.io/amanc1361/rekar-backend}:${REKAR_API_TAG:-latest}
+    container_name: rekar-api
+    restart: unless-stopped
+    env_file: /opt/platform/secrets/rekar.env
+    environment:
+      # سرویس تولید PDF گزارش‌های حجیم؛ Chrome باید بتواند خودِ اپ را صدا بزند.
+      CHROME_REMOTE_URL: http://rekar-chrome:9222
+      APP_SELF_URL: http://rekar-api:8080
+    volumes:
+      - rekar-backups:/data/backups
+      # فقط وقتی استفاده می‌شود که STORAGE_PROVIDER=local باشد (fallback)
+      - rekar-uploads:/var/lib/rekar/uploads
+    depends_on:
+      rekar-chrome:
+        condition: service_started
+    networks: [platform]
+
+  rekar-frontend:
+    image: ${REKAR_FRONTEND_IMAGE:-ghcr.io/amanc1361/rekar-frontend}:${REKAR_FRONTEND_TAG:-latest}
+    container_name: rekar-frontend
+    restart: unless-stopped
+    env_file: /opt/platform/secrets/rekar-frontend.env
+    depends_on:
+      rekar-api:
+        condition: service_healthy
+    networks: [platform]
+
+  rekar-chrome:
+    image: chromedp/headless-shell:stable
+    container_name: rekar-chrome
+    restart: unless-stopped
+    init: true
+    # entrypoint خود ایمیج پورت 9222 را (با socat) به Chrome وصل می‌کند؛
+    # نباید --remote-debugging-port را override کرد.
+    command:
+      - --no-sandbox
+      - --disable-gpu
+      - --disable-dev-shm-usage
+    # صفحات چندهزار ردیفی حافظه می‌خواهند، ولی سرور ۶ گیگ است و leksuu هم
+    # روی همین ماشین است؛ سقف می‌گذاریم تا یک گزارش بزرگ کل سرور را نبرد.
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9222/json/version"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks: [platform]
+
+networks:
+  platform:
+    external: true
+
+volumes:
+  rekar-backups:
+  rekar-uploads:

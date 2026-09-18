@@ -1,0 +1,11 @@
+leksuu.ir, www.leksuu.ir {
+  encode zstd gzip
+
+  @api path /api/v1/*
+  reverse_proxy @api api:8080
+
+  @media path /media/*
+  reverse_proxy @media api:8080
+
+  reverse_proxy frontend:3000
+}

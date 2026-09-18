@@ -1,7 +1,11 @@
 package router
 
 import (
+	"io"
+	"mime"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -16,6 +20,7 @@ import (
 	visitorauthhttp "github.com/saas-accounting/backend/internal/visitor_auth/delivery/http"
 	visitorportalhttp "github.com/saas-accounting/backend/internal/visitor_portal/delivery/http"
 	"github.com/saas-accounting/backend/pkg/config"
+	"github.com/saas-accounting/backend/pkg/storage"
 )
 
 func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
@@ -150,13 +155,22 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.PaymentHandler.PublicRoutes(r)
 	})
 
-	// Phase 4.2: Static file server برای local storage
-	// (فقط وقتی provider=local فعال است؛ S3 از CDN خودش serve می‌شود)
+	// Phase 4.2: سرو کردن فایل‌های آپلودشده روی /static/uploads/
+	//
+	// دو حالت دارد:
+	//   - provider=local → مستقیم از دیسک
+	//   - provider=s3 با باکت خصوصی → خود اپ بایت‌ها را استریم می‌کند.
+	//     باکت اشتراکی این سرور خواندن ناشناس را اجازه نمی‌دهد (۴۰۳)، و
+	//     برای اسناد حسابداری هم اصلاً مطلوب نیست که با داشتن URL عمومی
+	//     باشند. اگر باکتی واقعاً عمومی بود، STORAGE_S3_PUBLIC_READ=true
+	//     می‌شود و URLها مستقیم به باکت می‌خورند و این مسیر بی‌استفاده می‌ماند.
 	if rootDir := c.FileStorageRootDir(); rootDir != "" {
 		fileServer := http.FileServer(http.Dir(rootDir))
 		r.Get("/static/uploads/*", func(w http.ResponseWriter, req *http.Request) {
 			http.StripPrefix("/static/uploads/", fileServer).ServeHTTP(w, req)
 		})
+	} else if fs := c.FileStorage(); fs != nil {
+		r.Get("/static/uploads/*", streamStoredFile(fs))
 	}
 
 	return r
@@ -193,5 +207,44 @@ func buildCORSMiddleware(cfg config.CORSConfig) func(http.Handler) http.Handler 
 			}
 			next.ServeHTTP(w, r)
 		})
+	}
+}
+
+// streamStoredFile فایل را از storage می‌خواند و به کلاینت می‌دهد.
+//
+// کلید همان چیزی است که Storage.Save برگردانده (شاملِ S3 prefix)، پس
+// ownsKey داخل storage جلوی خواندن namespace اپ‌های دیگرِ همان باکت را
+// می‌گیرد؛ اینجا فقط path traversal را رد می‌کنیم.
+func streamStoredFile(fs storage.Storage) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		key := strings.TrimPrefix(req.URL.Path, "/static/uploads/")
+		key = strings.TrimLeft(path.Clean("/"+key), "/")
+		if key == "" || key == "." || strings.Contains(key, "..") {
+			http.NotFound(w, req)
+			return
+		}
+
+		body, err := fs.Open(req.Context(), key)
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		defer body.Close()
+
+		// Storage نوع محتوا را برنمی‌گرداند؛ کلیدها پسوند فایل اصلی را حفظ
+		// می‌کنند، پس از روی پسوند حدس می‌زنیم. بدون این، مرورگر عکس‌ها را
+		// دانلود می‌کند به‌جای نمایش.
+		if ct := mime.TypeByExtension(path.Ext(key)); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
+		}
+		// نام فایل‌ها تصادفی و تغییرناپذیرند، پس cache طولانی امن است.
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+
+		if _, err := io.Copy(w, body); err != nil {
+			return
+		}
 	}
 }

@@ -39,9 +39,15 @@ type StorageConfig struct {
 	S3Endpoint       string // خالی برای AWS S3
 	S3Region         string
 	S3Bucket         string
+	S3Prefix         string // namespace داخل bucket مشترک، مثل "rekar"
 	S3AccessKey      string
 	S3SecretKey      string
 	S3ForcePathStyle bool // true برای MinIO/آروان
+	// S3PublicRead — آیا باکت اجازه‌ی خواندن ناشناس می‌دهد؟
+	//   false (پیش‌فرض): باکت خصوصی می‌ماند و خود اپ فایل‌ها را روی
+	//     /static/uploads/ استریم می‌کند. تنها حالتی که با باکت خصوصی کار می‌کند.
+	//   true: فایل‌ها با ACL=public-read آپلود می‌شوند و URL مستقیم به باکت می‌خورد.
+	S3PublicRead bool
 }
 
 type AppConfig struct {
@@ -185,9 +191,11 @@ func Load() (*Config, error) {
 	cfg.Storage.S3Endpoint = env("STORAGE_S3_ENDPOINT", "")
 	cfg.Storage.S3Region = env("STORAGE_S3_REGION", "us-east-1")
 	cfg.Storage.S3Bucket = env("STORAGE_S3_BUCKET", "")
+	cfg.Storage.S3Prefix = env("STORAGE_S3_PREFIX", "")
 	cfg.Storage.S3AccessKey = env("STORAGE_S3_ACCESS_KEY", "")
 	cfg.Storage.S3SecretKey = env("STORAGE_S3_SECRET_KEY", "")
 	cfg.Storage.S3ForcePathStyle = env("STORAGE_S3_FORCE_PATH_STYLE", "false") == "true"
+	cfg.Storage.S3PublicRead = env("STORAGE_S3_PUBLIC_READ", "false") == "true"
 
 	// validations
 	if cfg.JWT.Secret == "" {

@@ -1,0 +1,2 @@
+# هر اپ یک فایل *.caddy در conf.d/ دارد؛ این فایل چیزی جز جمع کردن آن‌ها نیست.
+import /etc/caddy/conf.d/*.caddy

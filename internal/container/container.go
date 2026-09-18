@@ -1,10 +1,10 @@
 package container
 
 import (
-	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
-	"github.com/saas-accounting/backend/internal/onboarding"
 	"context"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/onboarding"
+	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	"net/http"
 	"os"
 	"strconv"
@@ -67,8 +67,8 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
-	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbank "github.com/saas-accounting/backend/internal/accounting/usecase/bank"
@@ -90,9 +90,9 @@ import (
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 	searchpkg "github.com/saas-accounting/backend/internal/search"
 
+	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
-	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	salescustomers "github.com/saas-accounting/backend/internal/sales/usecase/customers"
 	salesdocuments "github.com/saas-accounting/backend/internal/sales/usecase/documents"
 	salespayments "github.com/saas-accounting/backend/internal/sales/usecase/payments"
@@ -114,13 +114,13 @@ import (
 	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
+	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
+	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
+	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	backupdelivery "github.com/saas-accounting/backend/internal/backup/delivery/http"
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
-	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
-	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
-	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
 	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
 	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
 	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
@@ -158,9 +158,9 @@ import (
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
-	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
-	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
+	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
+	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
 	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
@@ -188,24 +188,24 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler          *authhttp.Handler
-	AccountingHandler    *accountinghttp.Handler
+	AuthHandler             *authhttp.Handler
+	AccountingHandler       *accountinghttp.Handler
 	AccountingImportHandler *accountinghttp.ImportHandler
-	InventoryHandler     *inventoryhttp.Handler
-	InventoryImportHandler *inventoryhttp.ImportHandler
-	SearchHandler          *searchpkg.Handler
-	SalesHandler         *saleshttp.Handler
-	PurchasesHandler     *purchaseshttp.Handler
-	TreasuryHandler      *treasurydelivery.Handler
-	MoadianHandler       *moadiandelivery.Handler
-	SubscriptionHandler  *subdelivery.Handler
-	BackupHandler        *backupdelivery.Handler
-	PlatformAdminHandler *platformadminhttp.Handler
-	ManufacturingHandler *mfghttp.Handler
-	PayrollHandler       *payhttp.Handler
-	FixedAssetsHandler   *fahttp.Handler
-	TenantHandler        *tenanthttp.Handler
-	RBACHandler          *rbachttp.Handler
+	InventoryHandler        *inventoryhttp.Handler
+	InventoryImportHandler  *inventoryhttp.ImportHandler
+	SearchHandler           *searchpkg.Handler
+	SalesHandler            *saleshttp.Handler
+	PurchasesHandler        *purchaseshttp.Handler
+	TreasuryHandler         *treasurydelivery.Handler
+	MoadianHandler          *moadiandelivery.Handler
+	SubscriptionHandler     *subdelivery.Handler
+	BackupHandler           *backupdelivery.Handler
+	PlatformAdminHandler    *platformadminhttp.Handler
+	ManufacturingHandler    *mfghttp.Handler
+	PayrollHandler          *payhttp.Handler
+	FixedAssetsHandler      *fahttp.Handler
+	TenantHandler           *tenanthttp.Handler
+	RBACHandler             *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -228,7 +228,7 @@ type Container struct {
 	// Phase 5 (Storefront/POS)
 	StorefrontHandler *storefronthttp.Handler
 	OnlineHandler     *storefronthttp.OnlineHandler
-	StagesHandler  *storefronthttp.StagesHandler
+	StagesHandler     *storefronthttp.StagesHandler
 	CashierAuthMW     func(http.Handler) http.Handler
 
 	// Phase E (Payment Gateway)
@@ -523,9 +523,11 @@ func Build(cfg *config.Config) (*Container, error) {
 			Endpoint:       cfg.Storage.S3Endpoint,
 			Region:         cfg.Storage.S3Region,
 			Bucket:         cfg.Storage.S3Bucket,
+			Prefix:         cfg.Storage.S3Prefix,
 			AccessKey:      cfg.Storage.S3AccessKey,
 			SecretKey:      cfg.Storage.S3SecretKey,
 			ForcePathStyle: cfg.Storage.S3ForcePathStyle,
+			PublicRead:     cfg.Storage.S3PublicRead,
 			PublicURL:      cfg.Storage.PublicURL,
 		})
 		if s3Err != nil {
@@ -1048,7 +1050,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.OnlineHandler.SetInvoiceHook(onlineInvoicer)
 	c.OnlineHandler.SetShipping(shippingMethodRepo)
 	c.OnlineHandler.SetNotifier(newStorefrontOrderNotifier())
-	c.StorefrontHandler.SetQuickProduct(productsUseCase) // تعریف سریع کالا از صندوق
+	c.StorefrontHandler.SetQuickProduct(productsUseCase)                  // تعریف سریع کالا از صندوق
 	c.OnlineHandler.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db)) // محصول پارامتری در سایت
 
 	// ── مراحل کار قابل‌تعریف + پیامک (چاپ/خدمات/تولیدی) ──
@@ -1360,6 +1362,12 @@ func (a *purchasesInventoryAdapter) ReverseDoc(
 	reason string,
 ) error {
 	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
+}
+
+// FileStorage — خودِ storage، برای استریم کردن فایل‌ها از router
+// وقتی provider=s3 و باکت خصوصی است.
+func (c *Container) FileStorage() storage.Storage {
+	return c.fileStorage
 }
 
 // FileStorageRootDir — برای serve کردن استاتیک از طریق router
