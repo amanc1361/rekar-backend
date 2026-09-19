@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"time"
 	"github.com/shopspring/decimal"
 	"fmt"
@@ -408,4 +409,67 @@ func (r *CatalogRepo) TenantSubscriptionStatus(
 		return 0, nil, false, apperror.ErrInternal.Wrap(err)
 	}
 	return activeCount, nearestExpiry, isTrial, nil
+}
+
+// ── تمدید خودکار ──────────────────────────────────────────────────
+
+// DueForRenewal — اشتراک‌های دوره‌ای که auto_renew دارند و تا N روز
+// دیگر منقضی می‌شوند. دائمی‌ها و تریال‌ها کنار گذاشته می‌شوند: اولی
+// انقضا ندارد و دومی باید به تصمیم خود کاربر خریداری شود.
+func (r *CatalogRepo) DueForRenewal(ctx context.Context, withinDays int) ([]usecase.RenewalCandidate, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, tenant_id, module_code, billing_type, expires_at
+		FROM tenant_subscriptions
+		WHERE is_active = TRUE
+		  AND auto_renew = TRUE
+		  AND is_trial = FALSE
+		  AND billing_type <> 'lifetime'
+		  AND expires_at IS NOT NULL
+		  AND expires_at <= NOW() + ($1 || ' days')::interval
+		ORDER BY expires_at`, withinDays)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []usecase.RenewalCandidate{}
+	for rows.Next() {
+		var c usecase.RenewalCandidate
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.ModuleCode, &c.BillingType, &c.ExpiresAt); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// ExtendSubscription — تمدید مهلت از تاریخ انقضای فعلی، نه از امروز.
+// اگر از امروز حساب می‌شد، مشتری چند روز از اشتراکی که پرداخته را
+// از دست می‌داد.
+func (r *CatalogRepo) ExtendSubscription(
+	ctx context.Context, id uuid.UUID, months int, price decimal.Decimal,
+) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE tenant_subscriptions
+		SET expires_at = GREATEST(expires_at, NOW()) + ($1 || ' months')::interval,
+		    price_paid = $2,
+		    note = COALESCE(note, '') || ' | تمدید خودکار ' || to_char(NOW(), 'YYYY-MM-DD')
+		WHERE id = $3 AND is_active = TRUE`, months, price, id)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// SetAutoRenew — روشن/خاموش‌کردن تمدید خودکار برای همه‌ی اشتراک‌های
+// دوره‌ای یک مستأجر
+func (r *CatalogRepo) SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enabled bool) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE tenant_subscriptions SET auto_renew = $1
+		WHERE tenant_id = $2 AND is_active = TRUE
+		  AND is_trial = FALSE AND billing_type <> 'lifetime'`, enabled, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

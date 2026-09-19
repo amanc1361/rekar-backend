@@ -29,6 +29,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		// خرید ماژولی
 		r.Get("/subscription/modules/catalog", h.ModuleCatalog)
 		r.Get("/subscription/modules/status", h.ModuleStatus)
+		r.Post("/subscription/modules/auto-renew", h.SetAutoRenew)
 		r.Post("/subscription/modules/quote", h.ModuleQuote)
 		r.Post("/subscription/modules/purchase", h.PurchaseModules)
 		r.Post("/subscription/modules/verify", h.VerifyModulePurchase)

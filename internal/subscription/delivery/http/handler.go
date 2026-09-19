@@ -30,6 +30,7 @@ type Handler struct {
 	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
 	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
 	statusProvider SubStatusProvider // SetStatusProvider (nil-safe)
+	autoRenewSetter AutoRenewSetter // SetAutoRenewSetter (nil-safe)
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -571,4 +572,37 @@ func (h *Handler) SetStatusProvider(p SubStatusProvider) { h.statusProvider = p 
 // SubStatusProvider — وضعیت اشتراک ماژولی
 type SubStatusProvider interface {
 	TenantSubscriptionStatus(ctx context.Context, tenantID uuid.UUID) (int, *time.Time, bool, error)
+}
+
+// SetAutoRenew — POST /subscription/modules/auto-renew
+// کاربر خودش تمدید خودکار را روشن یا خاموش می‌کند.
+func (h *Handler) SetAutoRenew(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	if tenantID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
+		return
+	}
+	if h.autoRenewSetter == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	if err := h.autoRenewSetter.SetAutoRenew(r.Context(), tenantID, req.Enabled); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"auto_renew": req.Enabled})
+}
+
+// SetAutoRenewSetter — تزریق (nil-safe)
+func (h *Handler) SetAutoRenewSetter(s AutoRenewSetter) { h.autoRenewSetter = s }
+
+type AutoRenewSetter interface {
+	SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enabled bool) error
 }

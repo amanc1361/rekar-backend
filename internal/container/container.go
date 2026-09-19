@@ -1,6 +1,8 @@
 package container
 
 import (
+	"log/slog"
+	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"context"
 	"fmt"
 	"github.com/saas-accounting/backend/internal/onboarding"
@@ -209,6 +211,7 @@ type Container struct {
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
+	RenewalScheduler      *parenewal.RenewalScheduler
 
 	POSHandler *poshttp.Handler
 
@@ -846,6 +849,18 @@ func Build(cfg *config.Config) (*Container, error) {
 		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
 	c.SubscriptionHandler.SetModuleCatalog(platformadminuc.NewBillingUseCase(paCatalogRepo))
 	c.SubscriptionHandler.SetStatusProvider(paCatalogRepo)
+	c.SubscriptionHandler.SetAutoRenewSetter(paCatalogRepo)
+
+	// تمدید خودکار اشتراک‌های نزدیک انقضا (روزی یک بار)
+	c.RenewalScheduler = parenewal.New(
+		platformadminuc.NewRenewalUseCase(
+			paCatalogRepo,
+			platformadminuc.NewBillingUseCase(paCatalogRepo),
+			slog.Default(),
+		),
+		24*time.Hour,
+		slog.Default(),
+	)
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
