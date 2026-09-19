@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"strconv"
 	"context"
 	"strings"
 	"time"
@@ -132,6 +133,7 @@ type PaymentUseCase struct {
 	configRepo  domain.ConfigRepository
 	subUC       *SubscriptionUseCase
 	frontendURL string
+	modulePurchase *ModulePurchaseUseCase // SetModulePurchase — خرید ماژولی
 }
 
 func NewPaymentUseCase(
@@ -349,4 +351,111 @@ func (uc *ConfigUseCase) Get(ctx context.Context) (*domain.ZarinpalConfig, error
 
 func (uc *ConfigUseCase) Save(ctx context.Context, c *domain.ZarinpalConfig) error {
 	return uc.repo.Save(ctx, c)
+}
+
+// ── خرید ماژولی ───────────────────────────────────────────────────
+
+// SetModulePurchase — تزریق usecase خرید ماژول (nil-safe)
+func (uc *PaymentUseCase) SetModulePurchase(m *ModulePurchaseUseCase) { uc.modulePurchase = m }
+
+// InitiateModulePurchase — شروع خرید ماژول و هدایت به درگاه.
+//
+// از همان درگاه و تنظیمات خرید اشتراک استفاده می‌کند تا یک نقطه‌ی
+// پیکربندی داشته باشیم. تفاوت فقط در این است که مبلغ از سبد ماژول
+// می‌آید نه از قیمت یک پلن، و سبد در پرداخت ذخیره می‌شود.
+func (uc *PaymentUseCase) InitiateModulePurchase(
+	ctx context.Context, tenantID, userID uuid.UUID,
+	codes []string, periodCode string, lifetime, withSupport bool,
+	mobile, email string,
+) (*InitiateResult, error) {
+	if uc.modulePurchase == nil {
+		return nil, apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503)
+	}
+	cfg, err := uc.configRepo.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.MerchantID == "" {
+		return nil, apperror.New("GATEWAY_NOT_CONFIGURED",
+			"درگاه پرداخت پیکربندی نشده است — با مدیر سیستم تماس بگیرید", 503)
+	}
+
+	paymentID, amount, q, err := uc.modulePurchase.InitiatePurchase(
+		ctx, tenantID, userID, codes, periodCode, lifetime, withSupport, "zarinpal")
+	if err != nil {
+		return nil, err
+	}
+
+	callbackURL := uc.frontendURL
+	if !strings.HasSuffix(callbackURL, "/") {
+		callbackURL += "/"
+	}
+	callbackURL += "subscription/callback?payment_id=" + paymentID.String() + "&kind=modules"
+
+	desc := "خرید ماژول‌های رکار"
+	if q != nil && len(q.Lines) > 0 {
+		desc = "خرید " + strconv.Itoa(len(q.Lines)) + " ماژول رکار"
+	}
+
+	zp := gateway.NewZarinpal(cfg.IsSandbox)
+	zpResp, _, err := zp.PaymentRequest(ctx, &gateway.PaymentRequestInput{
+		MerchantID:  cfg.MerchantID,
+		Amount:      amount,
+		Description: desc,
+		CallbackURL: callbackURL,
+		Mobile:      mobile,
+		Email:       email,
+		OrderID:     paymentID.String(),
+	})
+	if err != nil {
+		_ = uc.paymentRepo.UpdateStatus(ctx, paymentID, domain.PaymentFailed, map[string]any{
+			"failure_reason": err.Error(),
+		})
+		return nil, apperror.New("GATEWAY_ERROR", "اتصال به درگاه ناموفق بود: "+err.Error(), 502)
+	}
+
+	_ = uc.paymentRepo.UpdateStatus(ctx, paymentID, domain.PaymentPending, map[string]any{
+		"gateway_authority": zpResp.Authority,
+	})
+	return &InitiateResult{
+		Payment: &domain.Payment{
+			ID: paymentID, TenantID: tenantID, AmountIRR: amount,
+			Status: domain.PaymentPending, Gateway: "zarinpal",
+			GatewayAuthority: zpResp.Authority,
+		},
+		RedirectURL: zp.StartPaymentURL(zpResp.Authority),
+	}, nil
+}
+
+// VerifyModulePurchase — تأیید پرداخت و فعال‌سازی ماژول‌ها
+func (uc *PaymentUseCase) VerifyModulePurchase(
+	ctx context.Context, tenantID, paymentID uuid.UUID, authority string,
+) error {
+	if uc.modulePurchase == nil {
+		return apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503)
+	}
+	cfg, err := uc.configRepo.Get(ctx)
+	if err != nil {
+		return err
+	}
+	cart, err := uc.modulePurchase.payments.GetModuleCart(ctx, tenantID, paymentID)
+	if err != nil {
+		return err
+	}
+	if cart.Status == "paid" {
+		return nil // idempotent
+	}
+
+	zp := gateway.NewZarinpal(cfg.IsSandbox)
+	vr, _, err := zp.PaymentVerify(ctx, &gateway.PaymentVerifyInput{
+		MerchantID: cfg.MerchantID,
+		Amount:     cart.AmountIRR,
+		Authority:  authority,
+	})
+	if err != nil {
+		return apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق بود: "+err.Error(), 402)
+	}
+
+	_, err = uc.modulePurchase.CompletePurchase(ctx, tenantID, paymentID, vr.RefID)
+	return err
 }

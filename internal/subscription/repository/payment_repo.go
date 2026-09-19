@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"github.com/saas-accounting/backend/internal/subscription/usecase"
+	"encoding/json"
 	"context"
 	"errors"
 	"fmt"
@@ -212,4 +214,71 @@ func scanPayments(rows pgx.Rows, total int64) ([]*domain.Payment, int64, error) 
 		out = append(out, p)
 	}
 	return out, total, nil
+}
+
+// ── خرید ماژولی ───────────────────────────────────────────────────
+
+// CreateModulePayment — پرداخت برای خرید ماژول.
+// سبد داخل خود رکورد ذخیره می‌شود تا فعال‌سازی پس از بازگشت از درگاه
+// به داده‌ی کلاینت وابسته نباشد.
+func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.ModulePaymentInput) (uuid.UUID, error) {
+	cart, err := json.Marshal(in.ModuleCodes)
+	if err != nil {
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
+	}
+	id := uuid.New()
+	_, err = r.db.Exec(ctx, `
+		INSERT INTO subscription_payments
+		  (id, tenant_id, plan_id, amount_irr, status, gateway, initiated_by,
+		   module_cart, billing_type, period_months, with_support)
+		VALUES ($1,$2,NULL,$3,'pending',$4,$5,$6,$7,$8,$9)`,
+		id, in.TenantID, in.AmountIRR, in.Gateway, in.InitiatedBy,
+		cart, in.BillingType, in.PeriodMonths, in.WithSupport)
+	if err != nil {
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
+	}
+	return id, nil
+}
+
+// GetModuleCart — سبد و وضعیت یک پرداخت ماژولی
+func (r *PaymentRepo) GetModuleCart(ctx context.Context, tenantID, paymentID uuid.UUID) (*usecase.ModuleCartData, error) {
+	var (
+		raw     []byte
+		btype   *string
+		months  *int
+		support bool
+		amount  int64
+		status  string
+	)
+	err := r.db.QueryRow(ctx, `
+		SELECT module_cart, billing_type, period_months, with_support, amount_irr, status
+		FROM subscription_payments
+		WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID,
+	).Scan(&raw, &btype, &months, &support, &amount, &status)
+	if err != nil {
+		return nil, apperror.ErrNotFound
+	}
+	out := &usecase.ModuleCartData{WithSupport: support, AmountIRR: amount, Status: status}
+	if btype != nil {
+		out.BillingType = *btype
+	}
+	if months != nil {
+		out.PeriodMonths = *months
+	}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out.ModuleCodes)
+	}
+	return out, nil
+}
+
+// MarkPaid — ثبت پرداخت موفق
+func (r *PaymentRepo) MarkPaid(ctx context.Context, tenantID, paymentID uuid.UUID, refID string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE subscription_payments
+		SET status='paid', gateway_ref_id=NULLIF($1,''), paid_at=NOW()
+		WHERE id=$2 AND tenant_id=$3`, refID, paymentID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

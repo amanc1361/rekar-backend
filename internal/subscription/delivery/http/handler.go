@@ -1,6 +1,7 @@
 package http
 
 import (
+	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -25,6 +26,7 @@ type Handler struct {
 	// entitlementsFn — اختیاری: وضعیت نهایی ماژول‌های یک شرکت را برمی‌گرداند.
 	// با تابع تزریق می‌شود تا coupling مستقیم به ماژول platformadmin نباشد.
 	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
+	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -347,4 +349,110 @@ func (h *Handler) GetMyEntitlements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, eff)
+}
+
+// ── خرید ماژولی توسط مشتری ────────────────────────────────────────
+
+// ModuleQuote — POST /subscription/modules/quote
+// پیش‌نمایش قیمت سبد. مشتری با هر تغییر انتخاب، این را صدا می‌زند تا
+// قیمت زنده ببیند — همان موتوری که پنل ادمین استفاده می‌کند.
+func (h *Handler) ModuleQuote(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	if tenantID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
+		return
+	}
+	var req struct {
+		ModuleCodes []string `json:"module_codes"`
+		PeriodCode  string   `json:"period_code"`
+		Lifetime    bool     `json:"lifetime"`
+		WithSupport bool     `json:"with_support"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	if h.modulePurchase == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503))
+		return
+	}
+	q, err := h.modulePurchase.Quote(r.Context(), req.ModuleCodes, req.PeriodCode, req.Lifetime, req.WithSupport)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, q)
+}
+
+// PurchaseModules — POST /subscription/modules/purchase
+// ساخت پرداخت و بازگرداندن آدرس درگاه
+func (h *Handler) PurchaseModules(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	if tenantID == uuid.Nil || userID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
+		return
+	}
+	var req struct {
+		ModuleCodes []string `json:"module_codes"`
+		PeriodCode  string   `json:"period_code"`
+		Lifetime    bool     `json:"lifetime"`
+		WithSupport bool     `json:"with_support"`
+		Mobile      string   `json:"mobile"`
+		Email       string   `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	res, err := h.payments.InitiateModulePurchase(
+		r.Context(), tenantID, userID,
+		req.ModuleCodes, req.PeriodCode, req.Lifetime, req.WithSupport,
+		req.Mobile, req.Email)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{
+		"payment_id":   res.Payment.ID.String(),
+		"amount_irr":   res.Payment.AmountIRR,
+		"redirect_url": res.RedirectURL,
+	})
+}
+
+// VerifyModulePurchase — POST /subscription/modules/verify
+// پس از بازگشت از درگاه: تأیید و فعال‌سازی ماژول‌ها
+func (h *Handler) VerifyModulePurchase(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	if tenantID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
+		return
+	}
+	var req struct {
+		PaymentID string `json:"payment_id"`
+		Authority string `json:"authority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	pid, err := uuid.Parse(req.PaymentID)
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	if err := h.payments.VerifyModulePurchase(r.Context(), tenantID, pid, req.Authority); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"activated": true})
+}
+
+// SetModulePurchase — تزریق (nil-safe)
+func (h *Handler) SetModulePurchase(m ModuleQuoter) { h.modulePurchase = m }
+
+
+// ModuleQuoter — رابط لازم برای پیش‌نمایش قیمت
+type ModuleQuoter interface {
+	Quote(ctx context.Context, codes []string, periodCode string, lifetime, withSupport bool) (*padomain.Quote, error)
 }

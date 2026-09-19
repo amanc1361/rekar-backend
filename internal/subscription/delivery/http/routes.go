@@ -25,6 +25,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 
 		// Payments
 		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/payments", h.InitiatePayment)
+
+		// خرید ماژولی
+		r.Post("/subscription/modules/quote", h.ModuleQuote)
+		r.Post("/subscription/modules/purchase", h.PurchaseModules)
+		r.Post("/subscription/modules/verify", h.VerifyModulePurchase)
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments", h.ListMyPayments)
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments/{id}", h.GetPayment)
 		// Verify — auth کافیه (callback بعد از redirect از زرین‌پال)

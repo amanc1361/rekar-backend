@@ -837,6 +837,13 @@ func Build(cfg *config.Config) (*Container, error) {
 	paContactRepo := platformadminrepo.NewContactRepo(db)
 	paStatsRepo := platformadminrepo.NewStatsRepo(db)
 	paCatalogRepo := platformadminrepo.NewCatalogRepo(db)
+
+	// خرید ماژولی: همان موتور قیمت پنل ادمین، تا قیمت مشتری و قیمت
+	// پشتیبان یکی باشد.
+	subPayUC.SetModulePurchase(subuc.NewModulePurchaseUseCase(
+		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
+	c.SubscriptionHandler.SetModulePurchase(subuc.NewModulePurchaseUseCase(
+		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
