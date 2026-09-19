@@ -11,7 +11,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 	r.Group(func(r chi.Router) {
 		r.Use(authMW, tenantMW)
 		// دسترسی ماژولی: بدون اشتراک، هیچ endpointی پاسخ نمی‌دهد
-		r.Use(middleware.RequireModule("TREASURY"))
+		r.Use(middleware.RequireModule("SAL"))
 
 		// ── Dashboard ───────────────────────────────────────
 		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/dashboard", h.Dashboard)

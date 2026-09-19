@@ -9,9 +9,9 @@
 --
 -- کد مرجع = کدی که module_features به آن وصل است، چون آن جدول
 -- کنترل دسترسی زیرمجموعه‌ها را تعیین می‌کند و تغییرش پرهزینه است:
---   SAL        — فروش (sal.*)
---   PURCHASES  — خرید (pur.*)
---   TREASURY   — خزانه (tre.*)
+--   SAL        — خرید و فروش، شامل خزانه (sal.* + pur.* + tre.*)
+--   PURCHASES  — زیرمجموعه‌ی SAL، جدا فروخته نمی‌شود
+--   TREASURY   — زیرمجموعه‌ی SAL، جدا فروخته نمی‌شود
 --   STOREFRONT — فروشگاه و صندوق (sto.*)
 --   ACC INV PRD PAY FA — بدون تغییر
 --
@@ -28,17 +28,19 @@ UPDATE modules SET is_active = FALSE WHERE code IN ('CSH','SALES','POS');
 -- ── ۲. ماژول‌های فروختنی: نام و توضیح نهایی ───────────────────────
 UPDATE modules SET name='حسابداری',       description='سرفصل‌ها، سند، دفاتر، تراز، سال مالی' WHERE code='ACC';
 UPDATE modules SET name='انبارداری',      description='کالا، موجودی، کاردکس، انبارگردانی'     WHERE code='INV';
-UPDATE modules SET name='خرید و فروش',    description='فاکتور فروش و خرید، مشتریان و تأمین‌کنندگان، دریافت و پرداخت' WHERE code='SAL';
-UPDATE modules SET name='خزانه‌داری',      description='صندوق، بانک، چک، مغایرت بانکی'         WHERE code='TREASURY';
+-- خرید، فروش، دریافت، پرداخت، صندوق و بانک یک ماژول‌اند: کسی که
+-- فاکتور می‌زند و پول می‌گیرد، باید صندوقی که پول در آن می‌نشیند را
+-- هم ببیند. جدا کردنشان فقط فروش را پیچیده می‌کرد.
+UPDATE modules SET name='خرید و فروش',    description='فاکتور فروش و خرید، مشتریان و تأمین‌کنندگان، دریافت و پرداخت، صندوق و بانک، چک' WHERE code='SAL';
 UPDATE modules SET name='فروشگاه و صندوق',description='صندوق فروشگاهی، سایت فروش، درگاه پرداخت' WHERE code='STOREFRONT';
 UPDATE modules SET name='تولید',          description='فرمول ساخت، سفارش تولید، بهای تمام‌شده' WHERE code='PRD';
 UPDATE modules SET name='حقوق و دستمزد',  description='پرسنل، فیش، بیمه، مالیات'              WHERE code='PAY';
 UPDATE modules SET name='دارایی ثابت',    description='اموال، استهلاک، اسقاط'                 WHERE code='FA';
 UPDATE modules SET is_active = TRUE
- WHERE code IN ('ACC','INV','SAL','TREASURY','STOREFRONT','PRD','PAY','FA');
+ WHERE code IN ('ACC','INV','SAL','STOREFRONT','PRD','PAY','FA');
 
--- خرید جداگانه فروخته نمی‌شود (زیرمجموعه‌ی خرید و فروش)
-UPDATE modules SET is_active = FALSE WHERE code = 'PURCHASES';
+-- خرید و خزانه جداگانه فروخته نمی‌شوند (زیرمجموعه‌ی خرید و فروش)
+UPDATE modules SET is_active = FALSE WHERE code IN ('PURCHASES','TREASURY');
 
 -- ── ۳. قیمت‌ها ────────────────────────────────────────────────────
 DELETE FROM module_prices;
@@ -46,7 +48,6 @@ INSERT INTO module_prices (module_code, monthly_price, lifetime_price, annual_su
     ('ACC',        0, 0, 0, TRUE,  TRUE),
     ('INV',        0, 0, 0, FALSE, TRUE),
     ('SAL',        0, 0, 0, FALSE, TRUE),
-    ('TREASURY',   0, 0, 0, FALSE, TRUE),
     ('STOREFRONT', 0, 0, 0, FALSE, TRUE),
     ('PRD',        0, 0, 0, FALSE, TRUE),
     ('PAY',        0, 0, 0, FALSE, TRUE),
@@ -55,7 +56,7 @@ INSERT INTO module_prices (module_code, monthly_price, lifetime_price, annual_su
 -- ماژول‌های زیرساختی: فعال می‌مانند ولی در فهرست خرید نمی‌آیند
 INSERT INTO module_prices (module_code, monthly_price, is_core, is_purchasable)
 SELECT code, 0, TRUE, FALSE FROM modules
-WHERE code IN ('ADMIN','TENANT','SUBSCRIPTION','BACKUP','NOTIF','MOADIAN','PURCHASES')
+WHERE code IN ('ADMIN','TENANT','SUBSCRIPTION','BACKUP','NOTIF','MOADIAN','PURCHASES','TREASURY')
 ON CONFLICT (module_code) DO UPDATE SET is_purchasable = FALSE, is_core = TRUE;
 
 -- ── ۴. وابستگی‌ها ─────────────────────────────────────────────────
@@ -63,7 +64,6 @@ DELETE FROM module_dependencies;
 INSERT INTO module_dependencies (module_code, requires) VALUES
     ('INV','ACC'),
     ('SAL','ACC'), ('SAL','INV'),
-    ('TREASURY','ACC'),
     ('STOREFRONT','SAL'),
     ('PRD','ACC'), ('PRD','INV'),
     ('PAY','ACC'),
@@ -73,8 +73,9 @@ INSERT INTO module_dependencies (module_code, requires) VALUES
 INSERT INTO tenant_subscriptions (tenant_id, module_code, billing_type, started_at, expires_at, is_active, note)
 SELECT t.id, m.code, 'lifetime', NOW(), NULL, TRUE, 'یکپارچه‌سازی کاتالوگ ماژول'
 FROM tenants t
-CROSS JOIN (SELECT unnest(ARRAY['ACC','INV','SAL','TREASURY','STOREFRONT','PRD','PAY','FA',
-                                'ADMIN','TENANT','SUBSCRIPTION','BACKUP','NOTIF','MOADIAN','PURCHASES']) AS code) m
+CROSS JOIN (SELECT unnest(ARRAY['ACC','INV','SAL','STOREFRONT','PRD','PAY','FA',
+                                'ADMIN','TENANT','SUBSCRIPTION','BACKUP','NOTIF','MOADIAN',
+                                'PURCHASES','TREASURY']) AS code) m
 WHERE NOT EXISTS (
     SELECT 1 FROM tenant_subscriptions ts
     WHERE ts.tenant_id = t.id AND ts.module_code = m.code AND ts.is_active = TRUE
