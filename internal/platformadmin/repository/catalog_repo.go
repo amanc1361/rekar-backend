@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"time"
 	"github.com/shopspring/decimal"
 	"fmt"
 	"context"
@@ -386,4 +387,25 @@ func (r *CatalogRepo) RevokeModule(ctx context.Context, tenantID uuid.UUID, code
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
+}
+
+// TenantSubscriptionStatus — وضعیت اشتراک ماژولی یک مستأجر.
+// نزدیک‌ترین انقضا و تعداد ماژول فعال — برای هشدار تمدید.
+func (r *CatalogRepo) TenantSubscriptionStatus(
+	ctx context.Context, tenantID uuid.UUID,
+) (activeCount int, nearestExpiry *time.Time, isTrial bool, err error) {
+	err = r.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE is_active),
+			MIN(expires_at) FILTER (WHERE is_active AND expires_at IS NOT NULL),
+			COALESCE(BOOL_OR(is_trial) FILTER (WHERE is_active), FALSE)
+		FROM tenant_subscriptions ts
+		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
+		WHERE ts.tenant_id = $1
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`, tenantID,
+	).Scan(&activeCount, &nearestExpiry, &isTrial)
+	if err != nil {
+		return 0, nil, false, apperror.ErrInternal.Wrap(err)
+	}
+	return activeCount, nearestExpiry, isTrial, nil
 }

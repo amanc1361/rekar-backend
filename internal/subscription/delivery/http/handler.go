@@ -1,6 +1,7 @@
 package http
 
 import (
+	"time"
 	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"context"
 	"encoding/json"
@@ -28,6 +29,7 @@ type Handler struct {
 	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
 	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
 	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
+	statusProvider SubStatusProvider // SetStatusProvider (nil-safe)
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -527,4 +529,46 @@ func (h *Handler) SetModulePurchase(m ModuleQuoter) { h.modulePurchase = m }
 // ModuleQuoter — رابط لازم برای پیش‌نمایش قیمت
 type ModuleQuoter interface {
 	Quote(ctx context.Context, codes []string, periodCode string, lifetime, withSupport bool) (*padomain.Quote, error)
+}
+
+// ModuleStatus — GET /subscription/modules/status
+// وضعیت اشتراک ماژولی: تعداد ماژول فعال، نزدیک‌ترین انقضا، و اینکه
+// دوره‌ی آزمایشی است یا نه. برای نوار هشدار تمدید در بالای صفحه.
+func (h *Handler) ModuleStatus(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	if tenantID == uuid.Nil {
+		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
+		return
+	}
+	if h.statusProvider == nil {
+		response.OK(w, map[string]any{"active_modules": 0, "expires_at": nil, "is_trial": false})
+		return
+	}
+	count, expiry, isTrial, err := h.statusProvider.TenantSubscriptionStatus(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var daysLeft *int
+	var expStr *string
+	if expiry != nil {
+		d := int(time.Until(*expiry).Hours() / 24)
+		daysLeft = &d
+		s := expiry.Format(time.RFC3339)
+		expStr = &s
+	}
+	response.OK(w, map[string]any{
+		"active_modules": count,
+		"expires_at":     expStr,
+		"days_left":      daysLeft,
+		"is_trial":       isTrial,
+	})
+}
+
+// SetStatusProvider — تزریق (nil-safe)
+func (h *Handler) SetStatusProvider(p SubStatusProvider) { h.statusProvider = p }
+
+// SubStatusProvider — وضعیت اشتراک ماژولی
+type SubStatusProvider interface {
+	TenantSubscriptionStatus(ctx context.Context, tenantID uuid.UUID) (int, *time.Time, bool, error)
 }
