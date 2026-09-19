@@ -11,6 +11,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 	r.Group(func(r chi.Router) {
 		r.Use(authMW)
 		r.Use(tenantMW)
+		// دسترسی ماژولی: بدون اشتراک این ماژول، هیچ endpointی پاسخ نمی‌دهد.
+		// قبلاً فقط منو پنهان می‌شد که امنیت نیست — آدرس مستقیم کار می‌کرد.
+		r.Use(middleware.RequireModule("INV"))
 
 		// Categories
 		r.With(middleware.RequirePermission("inv:category:read")).Get("/inventory/categories", h.ListCategories)

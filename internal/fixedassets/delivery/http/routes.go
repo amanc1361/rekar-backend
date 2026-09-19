@@ -11,6 +11,8 @@ import (
 func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(authMW, tenantMW)
+		// دسترسی ماژولی: بدون اشتراک، هیچ endpointی پاسخ نمی‌دهد
+		r.Use(middleware.RequireModule("FA"))
 
 		// Categories
 		r.With(middleware.RequirePermission("fa:category:read")).Get("/fixed-assets/categories", h.ListCategories)

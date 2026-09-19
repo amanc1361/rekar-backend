@@ -152,9 +152,18 @@ func (r *postgresTenantRepo) UpdateSettings(ctx context.Context, tenantID uuid.U
 
 func (r *postgresTenantRepo) GetActiveModules(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT module_code FROM tenant_subscriptions
-		WHERE tenant_id=$1 AND is_active=true
-		  AND (expires_at IS NULL OR expires_at > NOW())`, tenantID)
+		SELECT code FROM (
+			SELECT module_code AS code FROM tenant_subscriptions
+			WHERE tenant_id=$1 AND is_active=true
+			  AND (expires_at IS NULL OR expires_at > NOW())
+			UNION
+			SELECT module_code FROM tenant_module_overrides
+			WHERE tenant_id=$1 AND feature_code IS NULL AND is_enabled = true
+		) granted
+		WHERE code NOT IN (
+			SELECT module_code FROM tenant_module_overrides
+			WHERE tenant_id=$1 AND feature_code IS NULL AND is_enabled = false
+		)`, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

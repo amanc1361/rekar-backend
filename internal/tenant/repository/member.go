@@ -60,11 +60,23 @@ func (r *postgresMemberRepo) LoadContextData(ctx context.Context, tenantID, user
 			tu.id,
 			tu.is_owner,
 			tu.is_active,
+			-- ماژول‌های فعال = اشتراک معتبر، به‌علاوه‌ی override روشن،
+			-- منهای override خاموش. جدول overrides برای دسترسی موردی
+			-- ساخته شده بود ولی در این کوئری نادیده گرفته می‌شد.
 			COALESCE(ARRAY(
-				SELECT ts.module_code FROM tenant_subscriptions ts
-				WHERE ts.tenant_id = $1
-				  AND ts.is_active = true
-				  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+				SELECT code FROM (
+					SELECT ts.module_code AS code FROM tenant_subscriptions ts
+					WHERE ts.tenant_id = $1
+					  AND ts.is_active = true
+					  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+					UNION
+					SELECT o.module_code FROM tenant_module_overrides o
+					WHERE o.tenant_id = $1 AND o.feature_code IS NULL AND o.is_enabled = true
+				) granted
+				WHERE code NOT IN (
+					SELECT o2.module_code FROM tenant_module_overrides o2
+					WHERE o2.tenant_id = $1 AND o2.feature_code IS NULL AND o2.is_enabled = false
+				)
 			), ARRAY[]::VARCHAR[]) AS active_modules,
 			(SELECT fy.id FROM fiscal_years fy
 			 WHERE fy.tenant_id = $1 AND fy.status = 'open'
