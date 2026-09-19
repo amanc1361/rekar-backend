@@ -27,6 +27,7 @@ type Handler struct {
 	// با تابع تزریق می‌شود تا coupling مستقیم به ماژول platformadmin نباشد.
 	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
 	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
+	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -446,6 +447,77 @@ func (h *Handler) VerifyModulePurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]any{"activated": true})
+}
+
+// ModuleCatalog — GET /subscription/modules/catalog
+// فهرست ماژول‌های قابل خرید با قیمت و پیش‌نیاز. مشتری این را برای
+// ساختن صفحه‌ی خرید می‌گیرد؛ همان داده‌ای که پنل ادمین می‌بیند.
+func (h *Handler) ModuleCatalog(w http.ResponseWriter, r *http.Request) {
+	if h.moduleCatalog == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "کاتالوگ در دسترس نیست", 503))
+		return
+	}
+	mods, periods, err := h.moduleCatalog.Catalog(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	type modResp struct {
+		Code             string   `json:"code"`
+		Name             string   `json:"name"`
+		Description      string   `json:"description"`
+		MonthlyPrice     string   `json:"monthly_price"`
+		LifetimePrice    *string  `json:"lifetime_price"`
+		AnnualSupportFee *string  `json:"annual_support_fee"`
+		IsCore           bool     `json:"is_core"`
+		IsPurchasable    bool     `json:"is_purchasable"`
+		Requires         []string `json:"requires"`
+	}
+	out := make([]modResp, 0, len(mods))
+	for _, m := range mods {
+		if !m.IsPurchasable {
+			continue // ماژول در حال توسعه به مشتری نشان داده نمی‌شود
+		}
+		e := modResp{
+			Code: m.ModuleCode, Name: m.ModuleName, Description: m.Description,
+			MonthlyPrice: m.MonthlyPrice.String(), IsCore: m.IsCore,
+			IsPurchasable: true, Requires: m.Requires,
+		}
+		if e.Requires == nil {
+			e.Requires = []string{}
+		}
+		if m.LifetimePrice != nil {
+			v := m.LifetimePrice.String()
+			e.LifetimePrice = &v
+		}
+		if m.AnnualSupportFee != nil {
+			v := m.AnnualSupportFee.String()
+			e.AnnualSupportFee = &v
+		}
+		out = append(out, e)
+	}
+	type perResp struct {
+		Code            string `json:"code"`
+		Name            string `json:"name"`
+		Months          int    `json:"months"`
+		DiscountPercent string `json:"discount_percent"`
+	}
+	pers := make([]perResp, 0, len(periods))
+	for _, p := range periods {
+		pers = append(pers, perResp{
+			Code: p.Code, Name: p.Name, Months: p.Months,
+			DiscountPercent: p.DiscountPercent().String(),
+		})
+	}
+	response.OK(w, map[string]any{"modules": out, "periods": pers})
+}
+
+// SetModuleCatalog — تزریق کاتالوگ (nil-safe)
+func (h *Handler) SetModuleCatalog(c ModuleCataloger) { h.moduleCatalog = c }
+
+// ModuleCataloger — رابط کاتالوگ ماژول‌ها
+type ModuleCataloger interface {
+	Catalog(ctx context.Context) ([]*padomain.ModulePrice, []*padomain.BillingPeriod, error)
 }
 
 // SetModulePurchase — تزریق (nil-safe)
