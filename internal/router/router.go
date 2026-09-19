@@ -131,18 +131,23 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		})
 
 		// Admin (مدیر فروشگاه): CRUD صندوقدار، گزارش session ها
+		// مدیریت صندوق فروشگاهی (CRUD صندوقدار، گزارش شیفت)
 		r.Group(func(r chi.Router) {
 			r.Use(c.AuthMW)
 			r.Use(enforcedTenantMW)
-			// دسترسی ماژولی — بدون اشتراک فروشگاه، مدیریت صندوق و سایت
-			// در دسترس نیست. مسیرهای صندوقدار (PosRoutes) جدا هستند و
-			// احراز هویت خودشان را دارند.
+			// مسیرهای صندوقدار (PosRoutes) جدا هستند و احراز هویت
+			// خودشان را دارند؛ این گروه برای مدیر فروشگاه است.
 			r.Use(middleware.RequireModule("STOREFRONT"))
 			c.StorefrontHandler.ManageRoutes(r)
-			c.OnlineHandler.AdminRoutes(r)
-			c.StagesHandler.Routes(r) // مراحل کار + پیامک
+		})
 
-			// Phase E: مدیریت درگاه‌های پرداخت
+		// فروشگاه آنلاین: سفارش، درگاه، ارسال، مراحل کار
+		r.Group(func(r chi.Router) {
+			r.Use(c.AuthMW)
+			r.Use(enforcedTenantMW)
+			r.Use(middleware.RequireModule("SHOP"))
+			c.OnlineHandler.AdminRoutes(r)
+			c.StagesHandler.Routes(r) // مراحل کار + پیامک اطلاع‌رسانی
 			r.Route("/storefront/payment-gateways", func(r chi.Router) {
 				c.PaymentHandler.AdminRoutes(r)
 			})
