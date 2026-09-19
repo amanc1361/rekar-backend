@@ -864,6 +864,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
 		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
+	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})

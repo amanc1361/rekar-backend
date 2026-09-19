@@ -33,6 +33,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 		// قیمت‌گذاری ماژولی
 		r.Get("/platform-admin/billing/catalog", h.BillingCatalog)
+		r.Get("/platform-admin/billing/stats", h.ModuleStats)
 		r.Get("/platform-admin/billing/unpaid-renewals", h.UnpaidRenewals)
 		r.Post("/platform-admin/billing/unpaid-renewals/{id}/paid", h.MarkRenewalPaid)
 		r.Post("/platform-admin/billing/quote", h.BillingQuote)

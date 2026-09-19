@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"context"
 
 	"github.com/google/uuid"
@@ -247,4 +248,69 @@ func (r *StatsRepo) SetTenantActive(ctx context.Context, tenantID uuid.UUID, act
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
+}
+
+// ── آمار ماژولی ───────────────────────────────────────────────────
+
+// ModuleStats — تصویر فروش بر اساس ماژول، نه پلن.
+//
+// MRR (درآمد ماهانه‌ی تکرارشونده) مهم‌ترین عدد یک کسب‌وکار اشتراکی است:
+// می‌گوید ماه آینده چقدر درآمد قطعی داریم. اینجا از روی اشتراک‌های
+// فعال و قیمت روز محاسبه می‌شود — اشتراک سالانه تقسیم بر ۱۲.
+func (r *StatsRepo) ModuleStats(ctx context.Context) (*usecase.ModuleStatsData, error) {
+	out := &usecase.ModuleStatsData{}
+
+	// MRR: هر اشتراک دوره‌ای به معادل ماهانه‌اش تبدیل می‌شود.
+	// دائمی‌ها در MRR نمی‌آیند چون درآمد تکرارشونده نیستند.
+	_ = r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(
+			CASE
+				WHEN ts.billing_type = 'monthly'   THEN mp.monthly_price
+				WHEN ts.billing_type = 'quarterly' THEN mp.monthly_price
+				WHEN ts.billing_type = 'biannual'  THEN mp.monthly_price
+				WHEN ts.billing_type = 'annual'    THEN mp.monthly_price
+				ELSE 0
+			END
+		), 0)::bigint
+		FROM tenant_subscriptions ts
+		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
+		WHERE ts.is_active = TRUE AND ts.is_trial = FALSE
+		  AND ts.billing_type <> 'lifetime'
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`).Scan(&out.MRR)
+
+	// شرکت‌های فعال، تریال، و نزدیک انقضا
+	_ = r.db.QueryRow(ctx, `
+		SELECT
+			COUNT(DISTINCT ts.tenant_id) FILTER (WHERE NOT ts.is_trial),
+			COUNT(DISTINCT ts.tenant_id) FILTER (WHERE ts.is_trial),
+			COUNT(DISTINCT ts.tenant_id) FILTER (
+				WHERE ts.expires_at IS NOT NULL
+				  AND ts.expires_at BETWEEN NOW() AND NOW() + INTERVAL '14 days')
+		FROM tenant_subscriptions ts
+		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
+		WHERE ts.is_active = TRUE
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`,
+	).Scan(&out.PayingTenants, &out.TrialTenants, &out.ExpiringSoon)
+
+	// پرفروش‌ترین ماژول‌ها
+	rows, err := r.db.Query(ctx, `
+		SELECT m.code, COALESCE(m.name, m.code), COUNT(DISTINCT ts.tenant_id)
+		FROM tenant_subscriptions ts
+		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
+		JOIN modules m ON m.code = ts.module_code
+		WHERE ts.is_active = TRUE AND mp.is_core = FALSE
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+		GROUP BY m.code, m.name
+		ORDER BY 3 DESC, m.code
+		LIMIT 8`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var m usecase.ModuleAdoption
+			if rows.Scan(&m.Code, &m.Name, &m.TenantCount) == nil {
+				out.TopModules = append(out.TopModules, m)
+			}
+		}
+	}
+	return out, nil
 }

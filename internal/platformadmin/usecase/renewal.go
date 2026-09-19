@@ -125,3 +125,20 @@ func (uc *RenewalUseCase) ListUnpaid(ctx context.Context) ([]UnpaidRenewal, erro
 func (uc *RenewalUseCase) MarkPaid(ctx context.Context, subscriptionID uuid.UUID) error {
 	return uc.repo.MarkRenewalPaid(ctx, subscriptionID)
 }
+
+// ── آمار ماژولی پیشخوان ───────────────────────────────────────────
+
+type ModuleAdoption struct {
+	Code        string
+	Name        string
+	TenantCount int
+}
+
+type ModuleStatsData struct {
+	// MRR — درآمد ماهانه‌ی تکرارشونده (دائمی‌ها شمرده نمی‌شوند)
+	MRR           int64
+	PayingTenants int
+	TrialTenants  int
+	ExpiringSoon  int
+	TopModules    []ModuleAdoption
+}

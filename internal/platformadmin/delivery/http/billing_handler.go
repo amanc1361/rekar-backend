@@ -363,3 +363,41 @@ func (h *Handler) MarkRenewalPaid(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, map[string]any{"marked": true})
 }
+
+// ModuleStats — GET /platform-admin/billing/stats
+// تصویر فروش بر اساس ماژول: MRR، شرکت‌های پولی و آزمایشی، نزدیک
+// انقضا، و پرفروش‌ترین ماژول‌ها.
+func (h *Handler) ModuleStats(w http.ResponseWriter, r *http.Request) {
+	if h.moduleStats == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
+		return
+	}
+	d, err := h.moduleStats.ModuleStats(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	type mod struct {
+		Code        string `json:"code"`
+		Name        string `json:"name"`
+		TenantCount int    `json:"tenant_count"`
+	}
+	tops := make([]mod, 0, len(d.TopModules))
+	for _, m := range d.TopModules {
+		tops = append(tops, mod{Code: m.Code, Name: m.Name, TenantCount: m.TenantCount})
+	}
+	response.OK(w, map[string]any{
+		"mrr":            d.MRR,
+		"paying_tenants": d.PayingTenants,
+		"trial_tenants":  d.TrialTenants,
+		"expiring_soon":  d.ExpiringSoon,
+		"top_modules":    tops,
+	})
+}
+
+// SetModuleStats — تزریق (nil-safe)
+func (h *Handler) SetModuleStats(s ModuleStatsProvider) { h.moduleStats = s }
+
+type ModuleStatsProvider interface {
+	ModuleStats(ctx context.Context) (*pauc.ModuleStatsData, error)
+}
