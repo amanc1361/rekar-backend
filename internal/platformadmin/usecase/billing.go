@@ -1,0 +1,112 @@
+package usecase
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/platformadmin/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
+)
+
+// ── قیمت‌گذاری ماژولی ─────────────────────────────────────────────
+
+type BillingRepo interface {
+	ListModulePrices(ctx context.Context) ([]*domain.ModulePrice, error)
+	UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error
+	ListBillingPeriods(ctx context.Context) ([]*domain.BillingPeriod, error)
+	UpsertBillingPeriod(ctx context.Context, p *domain.BillingPeriod) error
+	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, withSupport bool, pricePaid decimal.Decimal) error
+	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
+}
+
+type BillingUseCase struct{ repo BillingRepo }
+
+func NewBillingUseCase(r BillingRepo) *BillingUseCase { return &BillingUseCase{repo: r} }
+
+// Catalog — فهرست ماژول‌ها با قیمت و دوره‌ها.
+// همین یک پاسخ، کل صفحه‌ی خرید را تغذیه می‌کند.
+func (uc *BillingUseCase) Catalog(ctx context.Context) ([]*domain.ModulePrice, []*domain.BillingPeriod, error) {
+	mods, err := uc.repo.ListModulePrices(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	periods, err := uc.repo.ListBillingPeriods(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mods, periods, nil
+}
+
+// Quote — محاسبه‌ی قیمت سبد با افزودن خودکار پیش‌نیازها
+func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*domain.Quote, error) {
+	mods, periods, err := uc.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var period *domain.BillingPeriod
+	if !req.Lifetime {
+		if req.PeriodCode == "" {
+			req.PeriodCode = "monthly"
+		}
+		for _, p := range periods {
+			if p.Code == req.PeriodCode {
+				period = p
+				break
+			}
+		}
+		if period == nil {
+			return nil, apperror.New("INVALID_PERIOD", "دوره‌ی صورتحساب نامعتبر است", 400)
+		}
+	}
+	q := domain.BuildQuote(req, mods, period)
+	return &q, nil
+}
+
+func (uc *BillingUseCase) UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error {
+	if p.ModuleCode == "" {
+		return apperror.New("INVALID_INPUT", "کد ماژول الزامی است", 400)
+	}
+	if p.MonthlyPrice.IsNegative() {
+		return apperror.New("INVALID_INPUT", "قیمت نمی‌تواند منفی باشد", 400)
+	}
+	return uc.repo.UpdateModulePrice(ctx, p)
+}
+
+func (uc *BillingUseCase) UpsertPeriod(ctx context.Context, p *domain.BillingPeriod) error {
+	if p.Code == "" || p.Months <= 0 || !p.PriceFactor.IsPositive() {
+		return apperror.New("INVALID_INPUT", "کد، تعداد ماه و ضریب معتبر الزامی است", 400)
+	}
+	return uc.repo.UpsertBillingPeriod(ctx, p)
+}
+
+// GrantFromQuote — اعطای ماژول‌های یک سبد به مستأجر.
+// پیش‌نیازها از طریق Quote خودکار اضافه شده‌اند، پس اینجا همان فهرست
+// نهایی اعطا می‌شود و دیگر نیازی به اعتبارسنجی وابستگی نیست.
+func (uc *BillingUseCase) GrantFromQuote(
+	ctx context.Context, tenantID uuid.UUID, req domain.QuoteRequest,
+) (*domain.Quote, error) {
+	q, err := uc.Quote(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if len(q.Lines) == 0 {
+		return nil, apperror.New("EMPTY_CART", "هیچ ماژول قابل اعطایی در سبد نیست", 400)
+	}
+	codes := make([]string, 0, len(q.Lines))
+	for _, l := range q.Lines {
+		codes = append(codes, l.ModuleCode)
+	}
+	billingType := q.PeriodCode
+	if req.Lifetime {
+		billingType = "lifetime"
+	}
+	if err := uc.repo.GrantModules(ctx, tenantID, codes, billingType, q.Months, req.WithSupport, q.Total); err != nil {
+		return nil, err
+	}
+	return q, nil
+}
+
+func (uc *BillingUseCase) RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error {
+	return uc.repo.RevokeModule(ctx, tenantID, code)
+}

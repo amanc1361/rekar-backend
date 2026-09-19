@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"github.com/shopspring/decimal"
+	"fmt"
 	"context"
 
 	"github.com/google/uuid"
@@ -221,6 +223,169 @@ func (r *CatalogRepo) SetModulePrice(ctx context.Context, moduleCode string, pri
 	}
 	if ct.RowsAffected() == 0 {
 		return apperror.New("MODULE_NOT_FOUND", "ماژول یافت نشد", 404)
+	}
+	return nil
+}
+
+// ── قیمت‌گذاری ماژولی ─────────────────────────────────────────────
+
+// ListModulePrices — کاتالوگ ماژول‌ها با قیمت و پیش‌نیازها.
+// همین یک کوئری هم فهرست فروش را می‌دهد هم داده‌ی موتور قیمت.
+func (r *CatalogRepo) ListModulePrices(ctx context.Context) ([]*domain.ModulePrice, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT m.code, m.name, COALESCE(m.description,''), m.sort_order,
+		       COALESCE(mp.monthly_price, 0),
+		       mp.lifetime_price, mp.annual_support_fee,
+		       COALESCE(mp.is_core, FALSE), COALESCE(mp.is_purchasable, TRUE),
+		       COALESCE(ARRAY(
+		           SELECT d.requires FROM module_dependencies d
+		           WHERE d.module_code = m.code ORDER BY d.requires
+		       ), ARRAY[]::VARCHAR[]) AS requires
+		FROM modules m
+		LEFT JOIN module_prices mp ON mp.module_code = m.code
+		WHERE m.is_active = TRUE
+		ORDER BY m.sort_order, m.code`)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []*domain.ModulePrice{}
+	for rows.Next() {
+		p := &domain.ModulePrice{}
+		if err := rows.Scan(
+			&p.ModuleCode, &p.ModuleName, &p.Description, &p.SortOrder,
+			&p.MonthlyPrice, &p.LifetimePrice, &p.AnnualSupportFee,
+			&p.IsCore, &p.IsPurchasable, &p.Requires,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// UpdateModulePrice — تغییر قیمت یک ماژول توسط مدیر پلتفرم
+func (r *CatalogRepo) UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO module_prices
+		  (module_code, monthly_price, lifetime_price, annual_support_fee, is_core, is_purchasable, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,NOW())
+		ON CONFLICT (module_code) DO UPDATE SET
+		  monthly_price      = EXCLUDED.monthly_price,
+		  lifetime_price     = EXCLUDED.lifetime_price,
+		  annual_support_fee = EXCLUDED.annual_support_fee,
+		  is_core            = EXCLUDED.is_core,
+		  is_purchasable     = EXCLUDED.is_purchasable,
+		  updated_at         = NOW()`,
+		p.ModuleCode, p.MonthlyPrice, p.LifetimePrice, p.AnnualSupportFee, p.IsCore, p.IsPurchasable)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// ListBillingPeriods — دوره‌های صورتحساب با ضریب تخفیف
+func (r *CatalogRepo) ListBillingPeriods(ctx context.Context) ([]*domain.BillingPeriod, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT code, name, months, price_factor, sort_order
+		FROM billing_periods WHERE is_active = TRUE
+		ORDER BY sort_order`)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []*domain.BillingPeriod{}
+	for rows.Next() {
+		p := &domain.BillingPeriod{}
+		if err := rows.Scan(&p.Code, &p.Name, &p.Months, &p.PriceFactor, &p.SortOrder); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// UpsertBillingPeriod — تغییر ضریب دوره (کمپین تخفیف بدون deploy)
+func (r *CatalogRepo) UpsertBillingPeriod(ctx context.Context, p *domain.BillingPeriod) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO billing_periods (code, name, months, price_factor, sort_order, is_active)
+		VALUES ($1,$2,$3,$4,$5,TRUE)
+		ON CONFLICT (code) DO UPDATE SET
+		  name = EXCLUDED.name, months = EXCLUDED.months,
+		  price_factor = EXCLUDED.price_factor, sort_order = EXCLUDED.sort_order`,
+		p.Code, p.Name, p.Months, p.PriceFactor, p.SortOrder)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// GrantModules — اعطای ماژول‌ها به یک مستأجر.
+// ماژولی که از قبل اشتراک فعال دارد، تمدید می‌شود (نه ردیف تکراری).
+func (r *CatalogRepo) GrantModules(
+	ctx context.Context, tenantID uuid.UUID, codes []string,
+	billingType string, months int, withSupport bool, pricePaid decimal.Decimal,
+) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	for _, code := range codes {
+		// انقضا: برای دوره‌ای از امروز، برای دائمی NULL
+		var expiresExpr string
+		if billingType == "lifetime" {
+			expiresExpr = "NULL"
+		} else {
+			expiresExpr = fmt.Sprintf("NOW() + INTERVAL '%d months'", months)
+		}
+		var supportExpr string
+		if withSupport {
+			supportExpr = "NOW() + INTERVAL '12 months'"
+		} else {
+			supportExpr = "NULL"
+		}
+
+		q := fmt.Sprintf(`
+			INSERT INTO tenant_subscriptions
+			  (tenant_id, module_code, billing_type, billing_period, started_at,
+			   expires_at, support_until, is_active, is_trial, price_paid)
+			VALUES ($1,$2,$3,$4,NOW(),%s,%s,TRUE,FALSE,$5)`, expiresExpr, supportExpr)
+
+		period := billingType
+		if billingType == "lifetime" {
+			period = ""
+		}
+		var periodArg any
+		if period != "" {
+			periodArg = period
+		}
+		// اشتراک قبلی همان ماژول غیرفعال می‌شود تا تاریخچه بماند
+		if _, err := tx.Exec(ctx,
+			`UPDATE tenant_subscriptions SET is_active=FALSE
+			 WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE`, tenantID, code); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if _, err := tx.Exec(ctx, q, tenantID, code, billingType, periodArg, pricePaid); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// RevokeModule — لغو اشتراک یک ماژول
+func (r *CatalogRepo) RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error {
+	_, err := r.db.Exec(ctx,
+		`UPDATE tenant_subscriptions SET is_active=FALSE, cancelled_at=NOW()
+		 WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE`, tenantID, code)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }

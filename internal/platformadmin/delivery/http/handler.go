@@ -23,6 +23,7 @@ type Handler struct {
 	uc      *usecase.AdminUseCase
 	catalog *usecase.CatalogUseCase
 	jwtSvc  *jwt.Service
+	billing BillingUC // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 }
 
 func NewHandler(uc *usecase.AdminUseCase, catalog *usecase.CatalogUseCase, jwtSvc *jwt.Service) *Handler {

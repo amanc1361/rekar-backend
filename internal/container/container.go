@@ -842,6 +842,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
+	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
 
 	// تزریق provider محاسبه‌ی entitlements به subscription handler (برای endpoint فرانت‌اند)
 	if c.SubscriptionHandler != nil {
