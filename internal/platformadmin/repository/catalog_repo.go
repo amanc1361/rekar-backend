@@ -166,13 +166,14 @@ func (r *CatalogRepo) DeleteOverride(ctx context.Context, tenantID uuid.UUID, mo
 // اگر اشتراک trial یا بدون پلن باشد، آرایه‌ی خالی برمی‌گردد (usecase تصمیم می‌گیرد).
 func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
 	var raw []string
+	// مدل فروش ماژولی است: ماژول‌های خریداری‌شده در tenant_subscriptions
+	// هستند، نه داخل JSON یک پلن.
 	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(ARRAY(SELECT jsonb_array_elements_text(sp.limits->'modules')), '{}')
-		FROM subscriptions s
-		JOIN subscription_plans sp ON sp.id = s.plan_id
-		WHERE s.tenant_id=$1
-		ORDER BY s.created_at DESC
-		LIMIT 1`, tenantID).Scan(&raw)
+		SELECT COALESCE(ARRAY(
+			SELECT module_code FROM tenant_subscriptions
+			WHERE tenant_id=$1 AND is_active=true
+			  AND (expires_at IS NULL OR expires_at > NOW())
+		), '{}')`, tenantID).Scan(&raw)
 	if err != nil {
 		// بدون اشتراک با پلن → خالی (نه خطا)
 		return []string{}, nil
@@ -185,12 +186,9 @@ func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID)
 func (r *CatalogRepo) TenantPlanFeatures(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
 	var raw []string
 	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(ARRAY(SELECT jsonb_array_elements_text(sp.limits->'features')), '{}')
-		FROM subscriptions s
-		JOIN subscription_plans sp ON sp.id = s.plan_id
-		WHERE s.tenant_id=$1
-		ORDER BY s.created_at DESC
-		LIMIT 1`, tenantID).Scan(&raw)
+		-- مدل ماژولی محدودیت زیرمجموعه ندارد: هر کس ماژولی را خریده،
+		-- همه‌ی زیرمجموعه‌هایش را دارد. فهرست خالی یعنی بدون محدودیت.
+		SELECT '{}'::text[]`).Scan(&raw)
 	if err != nil {
 		return []string{}, nil
 	}

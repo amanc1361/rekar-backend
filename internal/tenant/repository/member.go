@@ -202,13 +202,10 @@ func (r *postgresMemberRepo) SeatUsage(ctx context.Context, tenantID uuid.UUID) 
 	err := r.db.QueryRow(ctx, `
 		SELECT
 			(SELECT COUNT(*) FROM tenant_users WHERE tenant_id=$1 AND is_active=true),
+			-- سقف کاربر از tenant_limits می‌آید. مدل فروش ماژولی است و
+			-- سقف کاربر ندارد، پس معمولاً NULL است = نامحدود (۰).
 			COALESCE((
-				SELECT (sp.limits->>'max_users')::int
-				FROM subscriptions s
-				JOIN subscription_plans sp ON sp.id = s.plan_id
-				WHERE s.tenant_id=$1
-				ORDER BY s.created_at DESC
-				LIMIT 1
+				SELECT max_users FROM tenant_limits WHERE tenant_id=$1
 			), 0)`, tenantID).Scan(&used, &limit)
 	if err != nil {
 		return 0, 0, apperror.ErrInternal.Wrap(fmt.Errorf("seat usage: %w", err))
