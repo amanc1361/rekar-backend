@@ -862,15 +862,15 @@ func Build(cfg *config.Config) (*Container, error) {
 		24*time.Hour,
 		slog.Default(),
 	)
-	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
-		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
-	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
+	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
+		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
+	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 
 	// تزریق provider محاسبه‌ی entitlements به subscription handler (برای endpoint فرانت‌اند)
 	if c.SubscriptionHandler != nil {
