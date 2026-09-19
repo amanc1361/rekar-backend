@@ -473,3 +473,73 @@ func (r *CatalogRepo) SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enab
 	}
 	return nil
 }
+
+// UnpaidRenewals — اشتراک‌هایی که خودکار تمدید شده‌اند ولی پرداختی
+// برایشان ثبت نشده. مدیر از اینجا می‌فهمد از چه کسی باید پول بگیرد.
+//
+// «تمدید خودکار» در این سامانه پرداخت نمی‌گیرد (کارت ذخیره نمی‌شود)،
+// پس هر تمدید یک بدهی است تا وقتی پرداخت ثبت شود.
+func (r *CatalogRepo) UnpaidRenewals(ctx context.Context) ([]usecase.UnpaidRenewal, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT ts.id, ts.tenant_id, COALESCE(t.name, ''), COALESCE(t.phone, ''),
+		       ts.module_code, COALESCE(m.name, ts.module_code),
+		       ts.billing_type, ts.expires_at, COALESCE(ts.price_paid, 0),
+		       ts.note
+		FROM tenant_subscriptions ts
+		JOIN tenants t ON t.id = ts.tenant_id
+		LEFT JOIN modules m ON m.code = ts.module_code
+		WHERE ts.is_active = TRUE
+		  AND ts.note LIKE '%تمدید خودکار%'
+		  AND NOT EXISTS (
+		      SELECT 1 FROM subscription_payments sp
+		      WHERE sp.tenant_id = ts.tenant_id
+		        AND sp.status = 'paid'
+		        AND sp.paid_at > ts.expires_at - INTERVAL '40 days'
+		  )
+		ORDER BY ts.expires_at`)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+
+	out := []usecase.UnpaidRenewal{}
+	for rows.Next() {
+		var u usecase.UnpaidRenewal
+		var note *string
+		if err := rows.Scan(&u.SubscriptionID, &u.TenantID, &u.TenantName, &u.TenantPhone,
+			&u.ModuleCode, &u.ModuleName, &u.BillingType, &u.ExpiresAt, &u.Amount, &note); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if note != nil {
+			u.Note = *note
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// MarkRenewalPaid — ثبت وصول دستی یک تمدید
+func (r *CatalogRepo) MarkRenewalPaid(ctx context.Context, subscriptionID uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE tenant_subscriptions
+		SET note = replace(COALESCE(note,''), 'تمدید خودکار', 'تمدید پرداخت‌شده')
+		WHERE id = $1`, subscriptionID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// AutoRenewEnabled — آیا تمدید خودکار برای این مستأجر روشن است؟
+func (r *CatalogRepo) AutoRenewEnabled(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var on bool
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(BOOL_OR(auto_renew), FALSE)
+		FROM tenant_subscriptions
+		WHERE tenant_id = $1 AND is_active = TRUE
+		  AND is_trial = FALSE AND billing_type <> 'lifetime'`, tenantID).Scan(&on)
+	if err != nil {
+		return false, nil
+	}
+	return on, nil
+}

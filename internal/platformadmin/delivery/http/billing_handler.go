@@ -1,6 +1,7 @@
 package http
 
 import (
+	pauc "github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"context"
 	"net/http"
 	"strings"
@@ -295,4 +296,70 @@ func (h *Handler) RevokeModule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]any{"revoked": true})
+}
+
+// ── تمدیدهای وصول‌نشده ────────────────────────────────────────────
+
+// SetRenewal — تزریق (nil-safe)
+func (h *Handler) SetRenewal(r RenewalUC) { h.renewal = r }
+
+type RenewalUC interface {
+	ListUnpaid(ctx context.Context) ([]pauc.UnpaidRenewal, error)
+	MarkPaid(ctx context.Context, subscriptionID uuid.UUID) error
+	RunOnce(ctx context.Context) (int, int)
+}
+
+// UnpaidRenewals — GET /platform-admin/billing/unpaid-renewals
+func (h *Handler) UnpaidRenewals(w http.ResponseWriter, r *http.Request) {
+	if h.renewal == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
+		return
+	}
+	list, err := h.renewal.ListUnpaid(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	type item struct {
+		SubscriptionID string `json:"subscription_id"`
+		TenantID       string `json:"tenant_id"`
+		TenantName     string `json:"tenant_name"`
+		TenantPhone    string `json:"tenant_phone"`
+		ModuleCode     string `json:"module_code"`
+		ModuleName     string `json:"module_name"`
+		BillingType    string `json:"billing_type"`
+		ExpiresAt      string `json:"expires_at"`
+		Amount         string `json:"amount"`
+	}
+	out := make([]item, 0, len(list))
+	total := decimal.Zero
+	for _, u := range list {
+		out = append(out, item{
+			SubscriptionID: u.SubscriptionID.String(), TenantID: u.TenantID.String(),
+			TenantName: u.TenantName, TenantPhone: u.TenantPhone,
+			ModuleCode: u.ModuleCode, ModuleName: u.ModuleName,
+			BillingType: u.BillingType, ExpiresAt: u.ExpiresAt.Format("2006-01-02"),
+			Amount: u.Amount.String(),
+		})
+		total = total.Add(u.Amount)
+	}
+	response.OK(w, map[string]any{"items": out, "total": total.String(), "count": len(out)})
+}
+
+// MarkRenewalPaid — POST /platform-admin/billing/unpaid-renewals/{id}/paid
+func (h *Handler) MarkRenewalPaid(w http.ResponseWriter, r *http.Request) {
+	if h.renewal == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	if err := h.renewal.MarkPaid(r.Context(), id); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"marked": true})
 }

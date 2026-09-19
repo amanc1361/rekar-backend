@@ -31,6 +31,7 @@ type Handler struct {
 	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
 	statusProvider SubStatusProvider // SetStatusProvider (nil-safe)
 	autoRenewSetter AutoRenewSetter // SetAutoRenewSetter (nil-safe)
+	autoRenewReader AutoRenewReader
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -558,11 +559,16 @@ func (h *Handler) ModuleStatus(w http.ResponseWriter, r *http.Request) {
 		s := expiry.Format(time.RFC3339)
 		expStr = &s
 	}
+	autoRenew := false
+	if h.autoRenewReader != nil {
+		autoRenew, _ = h.autoRenewReader.AutoRenewEnabled(r.Context(), tenantID)
+	}
 	response.OK(w, map[string]any{
 		"active_modules": count,
 		"expires_at":     expStr,
 		"days_left":      daysLeft,
 		"is_trial":       isTrial,
+		"auto_renew":     autoRenew,
 	})
 }
 
@@ -602,6 +608,13 @@ func (h *Handler) SetAutoRenew(w http.ResponseWriter, r *http.Request) {
 
 // SetAutoRenewSetter — تزریق (nil-safe)
 func (h *Handler) SetAutoRenewSetter(s AutoRenewSetter) { h.autoRenewSetter = s }
+
+// SetAutoRenewReader — تزریق (nil-safe)
+func (h *Handler) SetAutoRenewReader(rd AutoRenewReader) { h.autoRenewReader = rd }
+
+type AutoRenewReader interface {
+	AutoRenewEnabled(ctx context.Context, tenantID uuid.UUID) (bool, error)
+}
 
 type AutoRenewSetter interface {
 	SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enabled bool) error

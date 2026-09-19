@@ -850,6 +850,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.SubscriptionHandler.SetModuleCatalog(platformadminuc.NewBillingUseCase(paCatalogRepo))
 	c.SubscriptionHandler.SetStatusProvider(paCatalogRepo)
 	c.SubscriptionHandler.SetAutoRenewSetter(paCatalogRepo)
+	c.SubscriptionHandler.SetAutoRenewReader(paCatalogRepo)
 
 	// تمدید خودکار اشتراک‌های نزدیک انقضا (روزی یک بار)
 	c.RenewalScheduler = parenewal.New(
@@ -861,6 +862,8 @@ func Build(cfg *config.Config) (*Container, error) {
 		24*time.Hour,
 		slog.Default(),
 	)
+	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
+		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})

@@ -20,6 +20,8 @@ import (
 // هزینه‌اش بیشتر از چند روز تأخیر در وصول است.
 
 type RenewalRepo interface {
+	UnpaidRenewals(ctx context.Context) ([]UnpaidRenewal, error)
+	MarkRenewalPaid(ctx context.Context, subscriptionID uuid.UUID) error
 	// DueForRenewal — اشتراک‌هایی که auto_renew دارند و تا N روز دیگر
 	// منقضی می‌شوند
 	DueForRenewal(ctx context.Context, withinDays int) ([]RenewalCandidate, error)
@@ -96,4 +98,30 @@ func (uc *RenewalUseCase) RunOnce(ctx context.Context) (renewed, failed int) {
 type BillingPeriodInfo struct {
 	Months int
 	Factor decimal.Decimal
+}
+
+
+// UnpaidRenewal — تمدید خودکاری که هنوز وصول نشده
+type UnpaidRenewal struct {
+	SubscriptionID uuid.UUID
+	TenantID       uuid.UUID
+	TenantName     string
+	TenantPhone    string
+	ModuleCode     string
+	ModuleName     string
+	BillingType    string
+	ExpiresAt      time.Time
+	Amount         decimal.Decimal
+	Note           string
+}
+
+
+// ListUnpaid — فهرست تمدیدهای وصول‌نشده برای پیگیری مدیر
+func (uc *RenewalUseCase) ListUnpaid(ctx context.Context) ([]UnpaidRenewal, error) {
+	return uc.repo.UnpaidRenewals(ctx)
+}
+
+// MarkPaid — ثبت وصول دستی
+func (uc *RenewalUseCase) MarkPaid(ctx context.Context, subscriptionID uuid.UUID) error {
+	return uc.repo.MarkRenewalPaid(ctx, subscriptionID)
 }
