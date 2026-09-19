@@ -134,6 +134,10 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(c.AuthMW)
 			r.Use(enforcedTenantMW)
+			// دسترسی ماژولی — بدون اشتراک فروشگاه، مدیریت صندوق و سایت
+			// در دسترس نیست. مسیرهای صندوقدار (PosRoutes) جدا هستند و
+			// احراز هویت خودشان را دارند.
+			r.Use(middleware.RequireModule("STOREFRONT"))
 			c.StorefrontHandler.ManageRoutes(r)
 			c.OnlineHandler.AdminRoutes(r)
 			c.StagesHandler.Routes(r) // مراحل کار + پیامک
