@@ -21,7 +21,12 @@
 -- ── ۱. پاک‌کردن کدهای تکراری که من ساختم ──────────────────────────
 DELETE FROM module_dependencies WHERE module_code IN ('STO','TRE','PUR') OR requires IN ('STO','TRE','PUR');
 DELETE FROM module_prices       WHERE module_code IN ('STO','TRE','PUR','CSH','SALES','POS');
-UPDATE tenant_subscriptions SET is_active = FALSE WHERE module_code IN ('STO','TRE','PUR','CSH','SALES','POS');
+-- اشتراک‌های کدهای حذفی باید کامل پاک شوند، نه فقط غیرفعال: کلید
+-- خارجی tenant_subscriptions → modules مانع حذف ماژول می‌شود.
+-- این کدها هرگز فروخته نشده‌اند (فقط در همین دور ساخته شدند)، پس
+-- پاک‌کردنشان تاریخچه‌ی واقعی را از بین نمی‌برد.
+DELETE FROM tenant_subscriptions WHERE module_code IN ('STO','TRE','PUR');
+UPDATE tenant_subscriptions SET is_active = FALSE WHERE module_code IN ('CSH','SALES','POS');
 DELETE FROM modules WHERE code IN ('STO','TRE','PUR');
 UPDATE modules SET is_active = FALSE WHERE code IN ('CSH','SALES','POS');
 
