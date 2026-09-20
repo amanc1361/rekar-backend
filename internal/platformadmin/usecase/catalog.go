@@ -16,6 +16,7 @@ import (
 type CatalogUseCase struct {
 	plans   subdomain.PlanRepository
 	catalog domain.CatalogRepository
+	billing *BillingUseCase // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 }
 
 func NewCatalogUseCase(plans subdomain.PlanRepository, catalog domain.CatalogRepository) *CatalogUseCase {
@@ -454,6 +455,48 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 		outModules = append(outModules, &PublicModule{Module: m, Features: feats})
 	}
 
+	// قیمت‌گذاری ماژولی — فقط ماژول‌های قابل خرید
+	var pricing []*PublicModulePrice
+	var periods []*PublicPeriod
+	if uc.billing != nil {
+		if mods, pers, perr := uc.billing.Catalog(ctx); perr == nil {
+			for _, m := range mods {
+				if !m.IsPurchasable {
+					continue
+				}
+				e := &PublicModulePrice{
+					Code: m.ModuleCode, Name: m.ModuleName, Description: m.Description,
+					MonthlyPrice: m.MonthlyPrice.String(), IsCore: m.IsCore,
+					Requires: m.Requires,
+				}
+				if e.Requires == nil {
+					e.Requires = []string{}
+				}
+				if m.LifetimePrice != nil {
+					v := m.LifetimePrice.String()
+					e.LifetimePrice = &v
+				}
+				if m.AnnualSupportFee != nil {
+					v := m.AnnualSupportFee.String()
+					e.AnnualSupportFee = &v
+				}
+				pricing = append(pricing, e)
+			}
+			for _, p := range pers {
+				periods = append(periods, &PublicPeriod{
+					Code: p.Code, Name: p.Name, Months: p.Months,
+					DiscountPercent: p.DiscountPercent().String(),
+				})
+			}
+		}
+	}
+	if pricing == nil {
+		pricing = []*PublicModulePrice{}
+	}
+	if periods == nil {
+		periods = []*PublicPeriod{}
+	}
+
 	activePlans := make([]*domain.PlanItem, 0, len(plans))
 	for _, p := range plans {
 		if p.IsActive {
@@ -461,7 +504,7 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 		}
 	}
 
-	return &PublicCatalogResult{Modules: outModules, Plans: activePlans}, nil
+	return &PublicCatalogResult{Modules: outModules, Plans: activePlans, Pricing: pricing, Periods: periods}, nil
 }
 
 // SetFeaturePrice — تعیین قیمت و تخفیف یک زیرماژول
@@ -490,6 +533,28 @@ func (uc *CatalogUseCase) SetModulePrice(ctx context.Context, moduleCode string,
 type PublicCatalogResult struct {
 	Modules []*PublicModule    `json:"modules"`
 	Plans   []*domain.PlanItem `json:"plans"`
+	// Pricing — قیمت ماژولی برای ماشین‌حساب لندینگ. کاربر تیک می‌زند و
+	// قیمت را می‌بیند، بدون نیاز به ثبت‌نام.
+	Pricing []*PublicModulePrice `json:"pricing"`
+	Periods []*PublicPeriod      `json:"periods"`
+}
+
+type PublicModulePrice struct {
+	Code             string   `json:"code"`
+	Name             string   `json:"name"`
+	Description      string   `json:"description"`
+	MonthlyPrice     string   `json:"monthly_price"`
+	LifetimePrice    *string  `json:"lifetime_price"`
+	AnnualSupportFee *string  `json:"annual_support_fee"`
+	IsCore           bool     `json:"is_core"`
+	Requires         []string `json:"requires"`
+}
+
+type PublicPeriod struct {
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	Months          int    `json:"months"`
+	DiscountPercent string `json:"discount_percent"`
 }
 
 // PublicModule — ماژول به‌همراه زیرماژول‌هایش برای نمایش عمومی در لندینگ
@@ -497,3 +562,7 @@ type PublicModule struct {
 	*domain.Module
 	Features []*domain.ModuleFeature `json:"features"`
 }
+
+
+// SetBilling — تزریق قیمت‌گذاری برای کاتالوگ عمومی
+func (uc *CatalogUseCase) SetBilling(b *BillingUseCase) { uc.billing = b }

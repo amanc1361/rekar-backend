@@ -866,6 +866,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
+	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
 	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
