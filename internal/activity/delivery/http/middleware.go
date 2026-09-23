@@ -29,6 +29,11 @@ type routeRule struct {
 // rules — نگاشت مسیرهای کلیدی به موجودیت‌ها (برای پوشش گسترده)
 // ترتیب مهم است: مسیرهای خاص‌تر باید قبل از مسیرهای عام‌تر بیایند.
 var rules = []routeRule{
+	// تیکتینگ — خاص‌تر اول: تنظیمات از خود تیکت جدا شمرده شود
+	{regexp.MustCompile(`/support/departments`), "ticket_department", "واحد پشتیبانی"},
+	{regexp.MustCompile(`/support/categories`), "ticket_category", "دسته تیکت"},
+	{regexp.MustCompile(`/support/sla-policies`), "ticket_sla", "سیاست SLA"},
+	{regexp.MustCompile(`/support/tickets`), "ticket", "تیکت"},
 	{regexp.MustCompile(`/sales/customers`), "customer", "مشتری"},
 	{regexp.MustCompile(`/sales/invoices`), "invoice", "فاکتور فروش"},
 	{regexp.MustCompile(`/sales/`), "sales", "سند فروش"},

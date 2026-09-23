@@ -128,6 +128,9 @@ import (
 	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
 	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
 	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
+	tickethttp "github.com/saas-accounting/backend/internal/ticketing/delivery/http"
+	ticketrepo "github.com/saas-accounting/backend/internal/ticketing/repository"
+	ticketuc "github.com/saas-accounting/backend/internal/ticketing/usecase"
 	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
@@ -206,6 +209,7 @@ type Container struct {
 	ManufacturingHandler    *mfghttp.Handler
 	PayrollHandler          *payhttp.Handler
 	FixedAssetsHandler      *fahttp.Handler
+	TicketingHandler        *tickethttp.Handler
 	TenantHandler           *tenanthttp.Handler
 	RBACHandler             *rbachttp.Handler
 
@@ -991,6 +995,30 @@ func Build(cfg *config.Config) (*Container, error) {
 		}
 	}
 	c.NotificationScheduler = notifscheduler.New(notifEngine, notifInterval)
+
+	// ── Ticketing / Support ───────────────────────────────────────
+	// بعد از Notification ساخته می‌شود چون اعلان تیکت به notifCRUD نیاز دارد.
+	ticketRepo := ticketrepo.NewTicketRepo(db)
+	ticketMsgRepo := ticketrepo.NewMessageRepo(db)
+	ticketPartRepo := ticketrepo.NewParticipantRepo(db)
+	ticketEventRepo := ticketrepo.NewEventRepo(db)
+	ticketSLARepo := ticketrepo.NewSLARepo(db)
+	ticketCatRepo := ticketrepo.NewCategoryRepo(db)
+	ticketDeptRepo := ticketrepo.NewDepartmentRepo(db)
+	ticketAttRepo := ticketrepo.NewAttachmentRepo(db)
+
+	ticketUC := ticketuc.NewTicketUseCase(
+		ticketRepo, ticketMsgRepo, ticketPartRepo, ticketEventRepo,
+		ticketSLARepo, ticketCatRepo, ticketDeptRepo,
+	)
+	ticketUC.SetAttachments(ticketAttRepo)
+	ticketUC.SetNotifier(newTicketNotifier(notifCRUD))
+	ticketSettingsUC := ticketuc.NewSettingsUseCase(ticketDeptRepo, ticketCatRepo, ticketSLARepo)
+
+	c.TicketingHandler = tickethttp.NewHandler(ticketUC, ticketSettingsUC)
+	if fileStorage != nil {
+		c.TicketingHandler.SetStorage(fileStorage)
+	}
 
 	// ── POS System ─────────────────────────────────────────────────
 	posRepository := posrepo.New(db)

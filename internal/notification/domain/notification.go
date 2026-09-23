@@ -32,6 +32,7 @@ const (
 	CategorySystem     Category = "system"
 	CategorySales      Category = "sales"
 	CategoryInventory  Category = "inventory"
+	CategoryTicket     Category = "ticket"
 )
 
 // ── Notification ────────────────────────────────────────────────
