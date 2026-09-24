@@ -12,7 +12,7 @@ import (
 
 type CategoryRepository interface {
 	Create(ctx context.Context, in *CreateCategoryInput) (*ProductCategory, error)
-	Update(ctx context.Context, tenantID, id uuid.UUID, name, description string) (*ProductCategory, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, code, name, description string) (*ProductCategory, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*ProductCategory, error)
 	List(ctx context.Context, tenantID uuid.UUID) ([]*ProductCategory, error)
@@ -29,6 +29,8 @@ type ProductRepository interface {
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Product, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Product, error)
+	// NextCode — کد بعدی: prefix + شماره‌ی ترتیبی (prefix خالی = بزرگ‌ترین کد عددی + ۱)
+	NextCode(ctx context.Context, tenantID uuid.UUID, prefix string) (string, error)
 	List(ctx context.Context, tenantID uuid.UUID, opts ListProductOptions) ([]*Product, int64, error)
 	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*Product, error)
 	HasMovements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)

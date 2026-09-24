@@ -89,18 +89,22 @@ func (r *productRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 		    min_stock_level = $5, max_stock_level = $6, reorder_point = $7,
 		    barcode = $8, sku = $9, tax_rate = $10,
 		    inventory_account_id = $11, cogs_account_id = $12, revenue_account_id = $13,
-		    is_active = $14, tracking_mode = $17, updated_at = NOW()
+		    is_active = $14, tracking_mode = $17,
+		    code = COALESCE(NULLIF($18, ''), code), updated_at = NOW()
 		WHERE id = $15 AND tenant_id = $16
 		RETURNING `+productCols,
 		in.CategoryID, in.Name, in.Description, in.BaseUnit,
 		in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
 		nullableStr(in.Barcode), nullableStr(in.SKU), in.TaxRate,
 		in.InventoryAccountID, in.COGSAccountID, in.RevenueAccountID,
-		in.IsActive, id, tenantID, normalizeTrackingMode(in.TrackingMode))
+		in.IsActive, id, tenantID, normalizeTrackingMode(in.TrackingMode), in.Code)
 	p, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 404)
+		}
+		if strings.Contains(err.Error(), "duplicate key") {
+			return nil, apperror.New("DUPLICATE_PRODUCT_CODE", "کد کالا تکراری است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -204,7 +208,82 @@ func (r *productRepo) List(ctx context.Context, tenantID uuid.UUID, opts domain.
 		}
 		products = append(products, p)
 	}
+	rows.Close()
+	if err := r.fillStockQty(ctx, tenantID, products); err != nil {
+		return nil, 0, err
+	}
 	return products, total, nil
+}
+
+// fillStockQty — جمع موجودی همه‌ی انبارها برای هر کالای فهرست (کالای واریانت‌دار = جمع فرزندها).
+func (r *productRepo) fillStockQty(ctx context.Context, tenantID uuid.UUID, products []*domain.Product) error {
+	if len(products) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(products))
+	byID := make(map[uuid.UUID]*domain.Product, len(products))
+	for i, p := range products {
+		ids[i] = p.ID
+		byID[p.ID] = p
+		zero := decimal.Zero
+		p.StockQty = &zero
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT CASE WHEN p.id = ANY($2) THEN p.id ELSE p.parent_product_id END, SUM(si.quantity)
+		FROM stock_items si
+		JOIN products p ON p.id = si.product_id AND p.tenant_id = si.tenant_id
+		WHERE si.tenant_id = $1 AND (p.id = ANY($2) OR p.parent_product_id = ANY($2))
+		GROUP BY 1`, tenantID, ids)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var qty decimal.Decimal
+		if err := rows.Scan(&id, &qty); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if p := byID[id]; p != nil {
+			q := qty
+			p.StockQty = &q
+		}
+	}
+	return rows.Err()
+}
+
+// NextCode — prefix خالی: بزرگ‌ترین کدِ تمام‌عددی + ۱ با همان تعداد رقم (کد ۱۲۰۱۰۲۷۶ → ۱۲۰۱۰۲۷۷)؛
+// با prefix (کد گروه): prefix + بزرگ‌ترین شماره‌ی ترتیبی بعد از آن + ۱ (حداقل ۴ رقم).
+// prefix در لایه‌ی usecase به رقم/حرف لاتین/خط تیره محدود شده، پس LIKE امن است.
+func (r *productRepo) NextCode(ctx context.Context, tenantID uuid.UUID, prefix string) (string, error) {
+	var maxNum decimal.NullDecimal
+	var width int
+	err := r.db.QueryRow(ctx, `
+		SELECT MAX(CAST(s AS NUMERIC)), COALESCE(MAX(char_length(s)), 0)
+		FROM (
+			SELECT substring(code FROM char_length($2) + 1) AS s
+			FROM products
+			WHERE tenant_id = $1 AND code LIKE $2 || '%'
+		) t
+		WHERE s ~ '^[0-9]+$'`, tenantID, prefix).Scan(&maxNum, &width)
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	if prefix != "" && width < 4 {
+		width = 4
+	}
+	if width < 4 && !maxNum.Valid {
+		width = 4
+	}
+	next := decimal.NewFromInt(1)
+	if maxNum.Valid {
+		next = maxNum.Decimal.Add(decimal.NewFromInt(1))
+	}
+	s := next.String()
+	for len(s) < width {
+		s = "0" + s
+	}
+	return prefix + s, nil
 }
 
 func (r *productRepo) Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*domain.Product, error) {

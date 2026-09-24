@@ -36,7 +36,7 @@
 //  7. برگشت به تأمین‌کننده (return_out):
 //     عکس receipt
 //
-//  8. موجودی آغازین (opening):
+//  8. موجودی اولیه (opening):
 //     Dr  موجودی کالا
 //     Cr  حقوق صاحبان سرمایه (سرمایه آغازین) — یا حساب پیش‌فرض
 package posting
@@ -504,14 +504,14 @@ func (e *PostingEngine) buildOpeningLines(
 	for accID, amount := range totals {
 		result = append(result, accdomain.CreateLineInput{
 			AccountID: accID, Debit: amount, Credit: decimal.Zero,
-			Description:  "موجودی آغازین — سند #" + intToStr(doc.DocumentNumber),
+			Description:  "موجودی اولیه — سند #" + intToStr(doc.DocumentNumber),
 			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 		})
 		totalAmount = totalAmount.Add(amount)
 	}
 	result = append(result, accdomain.CreateLineInput{
 		AccountID: *doc.CounterpartyAccountID, Debit: decimal.Zero, Credit: totalAmount,
-		Description:  "موجودی آغازین — سرمایه",
+		Description:  "موجودی اولیه — سرمایه",
 		CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
 	})
 	return result, nil
@@ -604,7 +604,7 @@ func docTypeLabel(t invdomain.InvDocType) string {
 	case invdomain.InvDocReturnOut:
 		return "برگشت به تأمین‌کننده"
 	case invdomain.InvDocOpening:
-		return "موجودی آغازین"
+		return "موجودی اولیه"
 	}
 	return "سند انبار"
 }

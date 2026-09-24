@@ -557,6 +557,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	productUnitRepo := inventoryrepo.NewProductUnitRepo(db)
 	productsUseCase.SetUnitRepo(productUnitRepo)
 	productsUseCase.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
+	productsUseCase.SetCategoryRepo(categoryRepo)
 	importDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
 		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,

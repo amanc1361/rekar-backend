@@ -13,9 +13,25 @@ import (
 var decimalZero = decimal.Zero
 
 type CRUDUseCase struct {
-	products domain.ProductRepository
-	units    domain.ProductUnitRepository
-	options  domain.ProductOptionRepository
+	products   domain.ProductRepository
+	units      domain.ProductUnitRepository
+	options    domain.ProductOptionRepository
+	categories domain.CategoryRepository
+}
+
+// SetCategoryRepo — برای کدگذاری خودکار بر اساس کد گروه کالا
+func (uc *CRUDUseCase) SetCategoryRepo(c domain.CategoryRepository) { uc.categories = c }
+
+// NextCode — کد پیشنهادی کالای جدید. اگر گروه کالا کد داشته باشد، کد کالا
+// با آن شروع می‌شود (گروه ۱۲۰۱ → ۱۲۰۱۰۰۰۱)؛ وگرنه ادامه‌ی شماره‌ی کدهای عددی.
+func (uc *CRUDUseCase) NextCode(ctx context.Context, tenantID uuid.UUID, categoryID *uuid.UUID) (string, error) {
+	prefix := ""
+	if categoryID != nil && uc.categories != nil {
+		if c, err := uc.categories.GetByID(ctx, tenantID, *categoryID); err == nil {
+			prefix = c.Code
+		}
+	}
+	return uc.products.NextCode(ctx, tenantID, prefix)
 }
 
 func NewCRUDUseCase(products domain.ProductRepository) *CRUDUseCase {
@@ -54,8 +70,15 @@ func (uc *CRUDUseCase) loadUnits(ctx context.Context, p *domain.Product) {
 func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput) (*domain.Product, error) {
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "نام کالا الزامی است", 400)
+	}
+	if in.Code == "" {
+		code, err := uc.NextCode(ctx, in.TenantID, in.CategoryID)
+		if err != nil {
+			return nil, err
+		}
+		in.Code = code
 	}
 	if in.BaseUnit == "" {
 		in.BaseUnit = "عدد"
@@ -76,8 +99,12 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateProductInput) (*domain.Product, error) {
 	in.Name = strings.TrimSpace(in.Name)
+	in.Code = strings.TrimSpace(in.Code)
 	if in.Name == "" {
 		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
+	}
+	if len([]rune(in.Code)) > 50 {
+		return nil, apperror.New("INVALID_INPUT", "کد کالا حداکثر ۵۰ کاراکتر است", 400)
 	}
 	return uc.products.Update(ctx, tenantID, id, in)
 }

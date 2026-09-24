@@ -11,6 +11,7 @@ import (
 type CategoryResponse struct {
 	ID          uuid.UUID  `json:"id"`
 	ParentID    *uuid.UUID `json:"parent_id"`
+	Code        string     `json:"code"`
 	Name        string     `json:"name"`
 	Description string     `json:"description"`
 	Path        string     `json:"path"`
@@ -21,7 +22,7 @@ type CategoryResponse struct {
 
 func ToCategoryResponse(c *domain.ProductCategory) *CategoryResponse {
 	return &CategoryResponse{
-		ID: c.ID, ParentID: c.ParentID, Name: c.Name, Description: c.Description,
+		ID: c.ID, ParentID: c.ParentID, Code: c.Code, Name: c.Name, Description: c.Description,
 		Path: c.Path, Level: c.Level, IsActive: c.IsActive,
 		CreatedAt: c.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}
@@ -67,6 +68,8 @@ type ProductResponse struct {
 	// ساخت بر اساس سفارش
 	ProductionMode    string `json:"production_mode"`
 	MTOQuantitySource string `json:"mto_quantity_source"`
+	// جمع موجودی (فقط در فهرست کالاها)
+	StockQuantity *string `json:"stock_quantity,omitempty"`
 }
 
 // ProductUnitResponse — واحد فرعی کالا
@@ -115,6 +118,13 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 		PricingMode: string(p.PricingMode), BasePrice: p.BasePrice.String(), PricingUnitLabel: p.PricingUnitLabel,
 		ParentProductID: p.ParentProductID, HasVariants: p.HasVariants, VariantAttrs: p.VariantAttrs, VariantLabel: p.VariantLabel,
 		ProductionMode: string(p.ProductionMode), MTOQuantitySource: string(p.MTOQuantitySource),
+		StockQuantity: func() *string {
+			if p.StockQty == nil {
+				return nil
+			}
+			v := p.StockQty.String()
+			return &v
+		}(),
 		Variants: func() []*ProductResponse {
 			if len(p.Variants) == 0 {
 				return nil

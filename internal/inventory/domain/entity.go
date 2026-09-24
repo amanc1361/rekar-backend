@@ -13,6 +13,7 @@ type ProductCategory struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID
 	ParentID    *uuid.UUID
+	Code        string // کد گروه — پیشوند کدگذاری خودکار کالاها (اختیاری)
 	Name        string
 	Description string
 	Path        string // 'electronics/computers/laptops'
@@ -82,6 +83,8 @@ type Product struct {
 	// ساخت بر اساس سفارش (migration 074)
 	ProductionMode    ProductionMode
 	MTOQuantitySource MTOQuantitySource
+	// جمع موجودی همه‌ی انبارها (کالای واریانت‌دار: جمع فرزندها) — فقط در فهرست پر می‌شود
+	StockQty *decimal.Decimal
 }
 
 // ProductionMode — رفتار کالا هنگام فروش
@@ -384,6 +387,7 @@ type CreateSerialInput struct {
 type CreateCategoryInput struct {
 	TenantID    uuid.UUID
 	ParentID    *uuid.UUID
+	Code        string
 	Name        string
 	Description string
 }
@@ -412,6 +416,7 @@ type CreateProductInput struct {
 
 type UpdateProductInput struct {
 	CategoryID         *uuid.UUID
+	Code               string // خالی = بدون تغییر
 	Name               string
 	Description        string
 	BaseUnit           string

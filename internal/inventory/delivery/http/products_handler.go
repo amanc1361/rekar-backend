@@ -73,6 +73,26 @@ func (h *Handler) SearchProducts(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
+// GET /inventory/products/next-code?category_id=… — کد پیشنهادی کالای جدید
+func (h *Handler) NextProductCode(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	var categoryID *uuid.UUID
+	if raw := r.URL.Query().Get("category_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			response.Error(w, apperror.New("INVALID_CATEGORY", "شناسه‌ی گروه کالا نامعتبر است", 400))
+			return
+		}
+		categoryID = &id
+	}
+	code, err := h.products.NextCode(r.Context(), tenantID, categoryID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"code": code})
+}
+
 func (h *Handler) GetProduct(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
@@ -157,7 +177,7 @@ func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := &domain.UpdateProductInput{
-		CategoryID: req.CategoryID, Name: req.Name, Description: req.Description,
+		CategoryID: req.CategoryID, Code: req.Code, Name: req.Name, Description: req.Description,
 		BaseUnit:     req.BaseUnit,
 		TrackingMode: domain.TrackingMode(req.TrackingMode),
 		Barcode:      req.Barcode, SKU: req.SKU,

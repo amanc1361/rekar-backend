@@ -24,6 +24,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// Products
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products", h.ListProducts)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/search", h.SearchProducts)
+		r.With(middleware.RequirePermission("inv:product:create")).Get("/inventory/products/next-code", h.NextProductCode)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}", h.GetProduct)
 		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/products", h.CreateProduct)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}", h.UpdateProduct)

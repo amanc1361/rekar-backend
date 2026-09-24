@@ -6,7 +6,7 @@ import "github.com/google/uuid"
 
 type CreateProductRequest struct {
 	CategoryID         *uuid.UUID `json:"category_id"`
-	Code               string     `json:"code"             validate:"required,min=1,max=50"`
+	Code               string     `json:"code"             validate:"omitempty,max=50"` // خالی = خودکار
 	Name               string     `json:"name"             validate:"required,min=1,max=200"`
 	Description        string     `json:"description"`
 	ProductType        string     `json:"product_type"     validate:"omitempty,oneof=goods service raw_material semi_finished finished_goods"`
@@ -28,6 +28,7 @@ type CreateProductRequest struct {
 
 type UpdateProductRequest struct {
 	CategoryID         *uuid.UUID `json:"category_id"`
+	Code               string     `json:"code"             validate:"omitempty,max=50"` // خالی = بدون تغییر
 	Name               string     `json:"name"             validate:"required,min=1,max=200"`
 	Description        string     `json:"description"`
 	BaseUnit           string     `json:"base_unit"`
@@ -50,11 +51,13 @@ type UpdateProductRequest struct {
 
 type CreateCategoryRequest struct {
 	ParentID    *uuid.UUID `json:"parent_id"`
+	Code        string     `json:"code"        validate:"omitempty,max=20"`
 	Name        string     `json:"name"        validate:"required,min=1,max=100"`
 	Description string     `json:"description"`
 }
 
 type UpdateCategoryRequest struct {
+	Code        string `json:"code"        validate:"omitempty,max=20"`
 	Name        string `json:"name"        validate:"required,min=1,max=100"`
 	Description string `json:"description"`
 }

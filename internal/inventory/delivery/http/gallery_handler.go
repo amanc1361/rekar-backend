@@ -61,6 +61,43 @@ func (h *Handler) ListProductImages(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
+// محدودیت عکس کالا: هر عکس حداکثر ۱۰۰ کیلوبایت، هر کالا حداکثر ۴ عکس
+// (گالری + عکس تکیِ قدیمی image_url اگر جزو گالری نباشد).
+const (
+	maxProductImageBytes = 100 * 1024
+	maxProductImages     = 4
+)
+
+var errTooManyProductImages = apperror.New("TOO_MANY_IMAGES",
+	"هر کالا حداکثر ۴ عکس می‌تواند داشته باشد؛ برای افزودن، ابتدا یک عکس را حذف کنید", 400) // ۴ = maxProductImages
+
+func productImageTooLarge(size int64) *apperror.AppError {
+	return apperror.New("FILE_TOO_LARGE",
+		fmt.Sprintf("حجم هر عکس حداکثر ۱۰۰ کیلوبایت است (حجم این فایل: %d کیلوبایت)", (size+1023)/1024), 413)
+}
+
+// productImageCount — تعداد عکس‌های فعلی کالا
+func (h *Handler) productImageCount(r *http.Request, prod *domain.Product) (int, error) {
+	n := 0
+	inGallery := false
+	if h.images != nil {
+		imgs, err := h.images.ListByProduct(r.Context(), prod.TenantID, prod.ID)
+		if err != nil {
+			return 0, err
+		}
+		n = len(imgs)
+		for _, im := range imgs {
+			if prod.ImageURL != "" && (im.CardURL == prod.ImageURL || im.LargeURL == prod.ImageURL || im.ThumbURL == prod.ImageURL) {
+				inGallery = true
+			}
+		}
+	}
+	if prod.ImageURL != "" && !inGallery {
+		n++
+	}
+	return n, nil
+}
+
 // POST /inventory/products/{id}/images  (multipart: image)
 // آپلود + بهینه‌سازی: سه سایز (200/600/1600) ساخته و ذخیره می‌شود.
 func (h *Handler) UploadProductGalleryImage(w http.ResponseWriter, r *http.Request) {
@@ -74,8 +111,16 @@ func (h *Handler) UploadProductGalleryImage(w http.ResponseWriter, r *http.Reque
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	if _, err := h.products.GetByID(r.Context(), tenantID, productID); err != nil {
+	prod, err := h.products.GetByID(r.Context(), tenantID, productID)
+	if err != nil {
 		response.Error(w, err)
+		return
+	}
+	if n, err := h.productImageCount(r, prod); err != nil {
+		response.Error(w, err)
+		return
+	} else if n >= maxProductImages {
+		response.Error(w, errTooManyProductImages)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, imageproc.MaxInputBytes+1<<20)
@@ -89,6 +134,10 @@ func (h *Handler) UploadProductGalleryImage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer file.Close()
+	if header.Size > maxProductImageBytes {
+		response.Error(w, productImageTooLarge(header.Size))
+		return
+	}
 
 	variants, err := imageproc.Process(file, imageproc.DefaultSizes)
 	if err != nil {

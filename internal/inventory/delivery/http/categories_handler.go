@@ -40,7 +40,7 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c, err := h.categories.Create(r.Context(), &domain.CreateCategoryInput{
-		TenantID: tenantID, ParentID: req.ParentID,
+		TenantID: tenantID, ParentID: req.ParentID, Code: req.Code,
 		Name: req.Name, Description: req.Description,
 	})
 	if err != nil {
@@ -68,7 +68,7 @@ func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.categories.Update(r.Context(), tenantID, id, req.Name, req.Description)
+	c, err := h.categories.Update(r.Context(), tenantID, id, req.Code, req.Name, req.Description)
 	if err != nil {
 		response.Error(w, err)
 		return

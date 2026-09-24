@@ -67,10 +67,19 @@ func (h *Handler) UploadProductImage(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	if header.Size > maxImageSize {
-		response.Error(w, apperror.New("FILE_TOO_LARGE",
-			"حجم فایل بیش از 5 مگابایت", 400))
+	if header.Size > maxProductImageBytes {
+		response.Error(w, productImageTooLarge(header.Size))
 		return
+	}
+	// عکس جدید (نه جایگزینی عکس فعلی) در سقف ۴ عکس کالا حساب می‌شود
+	if prod.ImageURL == "" {
+		if n, err := h.productImageCount(r, prod); err != nil {
+			response.Error(w, err)
+			return
+		} else if n >= maxProductImages {
+			response.Error(w, errTooManyProductImages)
+			return
+		}
 	}
 
 	// validate content type — sniff first 512 bytes
