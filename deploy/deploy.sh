@@ -27,6 +27,19 @@ case "$component" in
 esac
 [[ -n "$tag" ]] || { echo "usage: $0 {api|frontend} <tag>" >&2; exit 2; }
 
+# ── قفل سراسری ────────────────────────────────────────────────────
+# رانرهای بک‌اند و فرانت مستقل‌اند و اگر دو مخزن پشت‌سرهم پوش شوند، دو
+# دیپلوی هم‌زمان روی یک داکر اجرا می‌شود. `docker image prune` ِ یکی وسط
+# دانلودِ ایمیجِ دیگری، فایل نیمه‌کاره‌ی لایه را پاک می‌کرد و pull با
+# «failed commit on ref … no such file or directory» شکست می‌خورد
+# (۱۴۰۵/۰۷/۰۱). با این قفل، دیپلوی دوم صبر می‌کند تا اولی تمام شود.
+LOCK_FILE="${DEPLOY_DIR}/.deploy.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "… دیپلوی دیگری در جریان است؛ منتظر می‌مانیم"
+  flock -w 900 9 || { echo "✗ بعد از ۱۵ دقیقه قفل آزاد نشد" >&2; exit 1; }
+fi
+
 touch "$ENV_FILE"
 previous="$(sed -n "s/^${var}=//p" "$ENV_FILE" | tail -1)"
 
@@ -56,7 +69,17 @@ wait_healthy() {
 
 echo "→ استقرار ${component} با تگ ${tag} (تگ قبلی: ${previous:-<ندارد>})"
 set_tag "$tag"
-compose pull "$service"
+# اگر دانلود شکست بخورد، تگ قبلی را برمی‌گردانیم. وگرنه .env به ایمیجی
+# اشاره می‌کند که روی سرور نیست و `compose up` ِ دیپلوی بعدی (حتی برای
+# کامپوننت دیگر) سعی می‌کند این سرویس را هم با آن تگ بسازد.
+if ! compose pull "$service"; then
+  echo "✗ دریافت ایمیج ${tag} ناموفق بود" >&2
+  if [[ -n "$previous" && "$previous" != "$tag" ]]; then
+    set_tag "$previous"
+    echo "→ تگ به ${previous} برگشت؛ نسخه‌ی در حال اجرا دست نخورد." >&2
+  fi
+  exit 1
+fi
 compose up -d --remove-orphans
 
 if wait_healthy "$service"; then
