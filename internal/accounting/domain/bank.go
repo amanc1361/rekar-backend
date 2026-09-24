@@ -21,7 +21,6 @@ type BankAccount struct {
 	CurrencyCode    string
 	IsActive        bool
 	OpeningBalance  decimal.Decimal
-	OpeningDate     time.Time
 	Notes           string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -41,7 +40,6 @@ type CreateBankAccountInput struct {
 	CardNumber      string
 	CurrencyCode    string
 	OpeningBalance  decimal.Decimal
-	OpeningDate     time.Time
 	Notes           string
 }
 

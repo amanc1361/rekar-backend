@@ -58,10 +58,6 @@ func (uc *CRUDUseCase) CreateAccount(
 	if in.CurrencyCode == "" {
 		in.CurrencyCode = "IRR"
 	}
-	if in.OpeningDate.IsZero() {
-		in.OpeningDate = time.Now()
-	}
-
 	return uc.bankRepo.CreateAccount(ctx, in)
 }
 

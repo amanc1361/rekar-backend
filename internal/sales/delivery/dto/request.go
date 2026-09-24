@@ -7,7 +7,7 @@ import (
 // ── Customers ───────────────────────────────────────────────────
 
 type CreateCustomerRequest struct {
-	Code                string     `json:"code"               validate:"required,min=1,max=50"`
+	Code                string     `json:"code"               validate:"omitempty,max=50"` // خالی = خودکار
 	Name                string     `json:"name"               validate:"required,min=1,max=200"`
 	CustomerType        string     `json:"customer_type"      validate:"omitempty,oneof=person company"`
 	Phone               string     `json:"phone"              validate:"omitempty,max=50"`

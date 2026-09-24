@@ -107,6 +107,20 @@ func (r *customerRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *d
 	return c, nil
 }
 
+// NextCode — بیشترین بخش عددی کدهای موجود + ۱، با صفرهای ابتدایی تا ۴ رقم.
+// همان الگوی کدی که سیستم برای تفصیلی‌های خودکار می‌سازد (۰۰۰۱، ۰۰۰۲، …).
+// کدهای غیرعددی (مثل «VIP-A») نادیده گرفته می‌شوند.
+func (r *customerRepo) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var max int64
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(MAX(CAST(NULLIF(REGEXP_REPLACE(code, '\D', '', 'g'), '') AS BIGINT)), 0)
+		FROM customers WHERE tenant_id = $1`, tenantID).Scan(&max)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%04d", max+1), nil
+}
+
 func (r *customerRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 	cmd, err := r.db.Exec(ctx, `DELETE FROM customers WHERE id = $1 AND tenant_id = $2`, id, tenantID)
 	if err != nil {

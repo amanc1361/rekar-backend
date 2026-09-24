@@ -25,7 +25,6 @@ type BankAccountResponse struct {
 	CurrencyCode      string    `json:"currency_code"`
 	IsActive          bool      `json:"is_active"`
 	OpeningBalance    string    `json:"opening_balance"`
-	OpeningDate       string    `json:"opening_date"`
 	CurrentBalance    string    `json:"current_balance"`
 	Notes             string    `json:"notes"`
 	CreatedAt         time.Time `json:"created_at"`
@@ -39,7 +38,6 @@ func ToBankAccountResponse(a *domain.BankAccount) *BankAccountResponse {
 		AccountNumber: a.AccountNumber, IBAN: a.IBAN, CardNumber: a.CardNumber,
 		CurrencyCode: a.CurrencyCode, IsActive: a.IsActive,
 		OpeningBalance: a.OpeningBalance.String(),
-		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
 		CurrentBalance: a.CurrentBalance.String(),
 		Notes:          a.Notes,
 		CreatedAt:      a.CreatedAt,
@@ -55,7 +53,6 @@ type CreateBankAccountRequest struct {
 	CardNumber      string    `json:"card_number"`
 	CurrencyCode    string    `json:"currency_code"`
 	OpeningBalance  string    `json:"opening_balance"`
-	OpeningDate     string    `json:"opening_date"`
 	Notes           string    `json:"notes"`
 }
 
@@ -70,12 +67,6 @@ func (r *CreateBankAccountRequest) ToDomain(tenantID uuid.UUID) (*domain.CreateB
 		b, err := decimal.NewFromString(r.OpeningBalance)
 		if err == nil {
 			in.OpeningBalance = b
-		}
-	}
-	if r.OpeningDate != "" {
-		t, err := time.Parse("2006-01-02", r.OpeningDate)
-		if err == nil {
-			in.OpeningDate = t
 		}
 	}
 	return in, nil

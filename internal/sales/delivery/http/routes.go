@@ -18,6 +18,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Customers ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers", h.ListCustomers)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/search", h.SearchCustomers)
+		r.With(middleware.RequirePermission("sales:customer:create")).Get("/sales/customers/next-code", h.NextCustomerCode)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}", h.GetCustomer)
 		r.With(middleware.RequirePermission("sales:customer:create")).Post("/sales/customers", h.CreateCustomer)
 		r.With(middleware.RequirePermission("sales:customer:update")).Put("/sales/customers/{id}", h.UpdateCustomer)

@@ -54,6 +54,16 @@ func (h *Handler) ListCustomers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// NextCustomerCode — GET /sales/customers/next-code
+func (h *Handler) NextCustomerCode(w http.ResponseWriter, r *http.Request) {
+	code, err := h.customers.NextCode(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, apperror.ErrInternal.Wrap(err))
+		return
+	}
+	response.OK(w, map[string]string{"code": code})
+}
+
 func (h *Handler) SearchCustomers(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	q := r.URL.Query().Get("q")

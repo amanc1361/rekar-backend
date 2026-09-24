@@ -28,7 +28,7 @@ func NewBankRepo(db *pgxpool.Pool) domain.BankRepository {
 const bankAccCols = `
 	ba.id, ba.tenant_id, ba.ledger_account_id, ba.bank_name, COALESCE(ba.branch_name,''),
 	ba.account_number, COALESCE(ba.iban,''), COALESCE(ba.card_number,''),
-	ba.currency_code, ba.is_active, ba.opening_balance, ba.opening_date,
+	ba.currency_code, ba.is_active, ba.opening_balance,
 	COALESCE(ba.notes,''), ba.created_at, ba.updated_at,
 	a.code, a.name
 `
@@ -38,7 +38,7 @@ func scanBankAccount(row pgx.Row) (*domain.BankAccount, error) {
 	err := row.Scan(
 		&a.ID, &a.TenantID, &a.LedgerAccountID, &a.BankName, &a.BranchName,
 		&a.AccountNumber, &a.IBAN, &a.CardNumber,
-		&a.CurrencyCode, &a.IsActive, &a.OpeningBalance, &a.OpeningDate,
+		&a.CurrencyCode, &a.IsActive, &a.OpeningBalance,
 		&a.Notes, &a.CreatedAt, &a.UpdatedAt,
 		&a.LedgerAccountCode, &a.LedgerAccountName,
 	)
@@ -52,12 +52,18 @@ func (r *bankRepo) CreateAccount(
 	if cur == "" {
 		cur = "IRR"
 	}
+	// ستون‌های code و name (مشترک با ماژول خزانه‌داری) NOT NULL هستند ولی این فرم
+	// آن‌ها را نمی‌گیرد: کد = شماره‌ی ترتیبی بعدی در شرکت، نام = «بانک - شماره حساب».
+	name := strings.TrimSpace(in.BankName + " - " + in.AccountNumber)
 	row := r.db.QueryRow(ctx, `
 		WITH ins AS (
 			INSERT INTO bank_accounts
-			  (tenant_id, ledger_account_id, bank_name, branch_name, account_number,
-			   iban, card_number, currency_code, opening_balance, opening_date, notes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+			  (tenant_id, code, name, ledger_account_id, bank_name, branch_name, account_number,
+			   iban, card_number, currency_code, opening_balance, notes)
+			VALUES ($1,
+			  (SELECT LPAD((COALESCE(MAX(CAST(NULLIF(REGEXP_REPLACE(code, '\D', '', 'g'), '') AS BIGINT)), 0) + 1)::text, 3, '0')
+			     FROM bank_accounts WHERE tenant_id = $1),
+			  $11,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 			RETURNING *
 		)
 		SELECT `+bankAccCols+`
@@ -65,7 +71,7 @@ func (r *bankRepo) CreateAccount(
 		JOIN ledger_accounts a ON a.id = ba.ledger_account_id`,
 		in.TenantID, in.LedgerAccountID, in.BankName, in.BranchName,
 		in.AccountNumber, in.IBAN, in.CardNumber, cur,
-		in.OpeningBalance, in.OpeningDate, in.Notes,
+		in.OpeningBalance, in.Notes, name,
 	)
 	acc, err := scanBankAccount(row)
 	if err != nil {

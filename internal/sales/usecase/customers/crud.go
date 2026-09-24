@@ -21,13 +21,27 @@ func NewCRUDUseCase(c domain.CustomerRepository) *CRUDUseCase {
 func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateCustomerInput) (*domain.Customer, error) {
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "نام مشتری الزامی است", 400)
+	}
+	// کد خالی = کد خودکار. فرم کد پیشنهادی را از قبل پر می‌کند، ولی اگر
+	// کاربر پاکش کند یا از API مستقیم ثبت شود، سرور خودش کد می‌سازد.
+	if in.Code == "" {
+		code, err := uc.customers.NextCode(ctx, in.TenantID)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		in.Code = code
 	}
 	if in.CustomerType == "" {
 		in.CustomerType = domain.CustomerTypePerson
 	}
 	return uc.customers.Create(ctx, in)
+}
+
+// NextCode — کد پیشنهادی برای فرم «مشتری جدید»
+func (uc *CRUDUseCase) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	return uc.customers.NextCode(ctx, tenantID)
 }
 
 func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateCustomerInput) (*domain.Customer, error) {

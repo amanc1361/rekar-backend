@@ -12,6 +12,8 @@ import (
 
 type CustomerRepository interface {
 	Create(ctx context.Context, in *CreateCustomerInput) (*Customer, error)
+	// NextCode — کد پیشنهادی برای مشتری بعدی (بیشترین بخش عددی + ۱)
+	NextCode(ctx context.Context, tenantID uuid.UUID) (string, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateCustomerInput) (*Customer, error)
 	UpdateLocation(ctx context.Context, tenantID, id uuid.UUID, lat, lng *decimal.Decimal) error // Phase 4.3
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
