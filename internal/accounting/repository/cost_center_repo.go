@@ -123,7 +123,9 @@ func (r *costCenterRepo) ListCostCenters(
 		       fs.metadata, fs.created_at, fs.updated_at,
 		       ccd.floating_sub_id, COALESCE(ccd.center_type,'department'), COALESCE(ccd.annual_budget,0),
 		       ccd.manager_user_id, COALESCE(ccd.address,''), COALESCE(ccd.notes,''),
-		       ccd.created_at, ccd.updated_at
+		       -- مرکز هزینه‌ی ساخته‌شده از «تفصیلی شناور» ردیف جزئیات ندارد؛ بدون COALESCE
+		       -- اسکنِ NULL در time.Time کل فهرست را با ۵۰۰ از کار می‌انداخت.
+		       COALESCE(ccd.created_at, fs.created_at), COALESCE(ccd.updated_at, fs.updated_at)
 		FROM floating_subs fs
 		JOIN dimension_types dt ON dt.id = fs.dimension_type_id
 		LEFT JOIN cost_center_details ccd ON ccd.floating_sub_id = fs.id
@@ -175,7 +177,9 @@ func (r *costCenterRepo) GetCostCenter(
 		       fs.metadata, fs.created_at, fs.updated_at,
 		       ccd.floating_sub_id, COALESCE(ccd.center_type,'department'), COALESCE(ccd.annual_budget,0),
 		       ccd.manager_user_id, COALESCE(ccd.address,''), COALESCE(ccd.notes,''),
-		       ccd.created_at, ccd.updated_at
+		       -- مرکز هزینه‌ی ساخته‌شده از «تفصیلی شناور» ردیف جزئیات ندارد؛ بدون COALESCE
+		       -- اسکنِ NULL در time.Time کل فهرست را با ۵۰۰ از کار می‌انداخت.
+		       COALESCE(ccd.created_at, fs.created_at), COALESCE(ccd.updated_at, fs.updated_at)
 		FROM floating_subs fs
 		LEFT JOIN cost_center_details ccd ON ccd.floating_sub_id = fs.id
 		WHERE fs.id = $1 AND fs.tenant_id = $2`,

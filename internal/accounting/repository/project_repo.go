@@ -153,7 +153,9 @@ func (r *projectRepo) ListProjects(
 		       COALESCE(pd.status,'planning'), COALESCE(pd.budget_amount,0), COALESCE(pd.contract_amount,0),
 		       pd.manager_user_id, pd.customer_sub_id,
 		       COALESCE(pd.progress_percent,0), COALESCE(pd.notes,''),
-		       pd.created_at, pd.updated_at
+		       -- پروژه‌ی ساخته‌شده از «تفصیلی شناور» ردیف جزئیات ندارد؛ بدون COALESCE
+		       -- اسکنِ NULL در time.Time کل فهرست را با ۵۰۰ از کار می‌انداخت.
+		       COALESCE(pd.created_at, fs.created_at), COALESCE(pd.updated_at, fs.updated_at)
 		FROM floating_subs fs
 		JOIN dimension_types dt ON dt.id = fs.dimension_type_id
 		LEFT JOIN project_details pd ON pd.floating_sub_id = fs.id
@@ -210,7 +212,9 @@ func (r *projectRepo) GetProject(
 		       COALESCE(pd.status,'planning'), COALESCE(pd.budget_amount,0), COALESCE(pd.contract_amount,0),
 		       pd.manager_user_id, pd.customer_sub_id,
 		       COALESCE(pd.progress_percent,0), COALESCE(pd.notes,''),
-		       pd.created_at, pd.updated_at
+		       -- پروژه‌ی ساخته‌شده از «تفصیلی شناور» ردیف جزئیات ندارد؛ بدون COALESCE
+		       -- اسکنِ NULL در time.Time کل فهرست را با ۵۰۰ از کار می‌انداخت.
+		       COALESCE(pd.created_at, fs.created_at), COALESCE(pd.updated_at, fs.updated_at)
 		FROM floating_subs fs
 		LEFT JOIN project_details pd ON pd.floating_sub_id = fs.id
 		WHERE fs.id = $1 AND fs.tenant_id = $2`,
