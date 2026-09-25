@@ -71,8 +71,10 @@ BEGIN
     -- ── خزانه‌داری ─────────────────────────────────────────────────
     INSERT INTO treasury_settings (tenant_id) VALUES (p_tenant)
     ON CONFLICT (tenant_id) DO NOTHING;
+    -- default_bank_account_id عمداً پر نمی‌شود: به جدول bank_accounts
+    -- اشاره دارد (حساب بانکی واقعی با شماره و شعبه)، نه به سرفصل. شرکت
+    -- تازه هنوز حساب بانکی تعریف نکرده، پس چیزی برای وصل‌کردن نیست.
     UPDATE treasury_settings SET
-        default_bank_account_id             = COALESCE(default_bank_account_id,             (acc->>'1013')::uuid),
         default_cheque_receivable_account_id= COALESCE(default_cheque_receivable_account_id,(acc->>'1022')::uuid),
         default_cheque_payable_account_id   = COALESCE(default_cheque_payable_account_id,   (acc->>'2012')::uuid),
         default_bank_fee_account_id         = COALESCE(default_bank_fee_account_id,         (acc->>'5165')::uuid)
