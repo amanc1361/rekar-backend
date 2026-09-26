@@ -467,3 +467,16 @@ type FloatingSubLedgerRow struct {
 	// مانده تجمعی (running balance) — از مانده ابتدای دوره تا این ردیف
 	RunningBalance decimal.Decimal
 }
+
+// CarryForwardRow — مانده‌ی پایان سال به تفکیک «حساب + ترکیب تفصیلی‌ها».
+// سند اختتامیه برای هر ردیف یکی می‌سازد تا مانده‌ی هر شخص، بانک، مرکز
+// هزینه و … جدا به سال بعد برود — نه فقط مانده‌ی کل حساب.
+type CarryForwardRow struct {
+	AccountID    uuid.UUID
+	AccountCode  string
+	AccountName  string
+	AccountType  AccountType
+	TafsiliIDs   []uuid.UUID // مرتب بر اساس شناسه؛ خالی = بدون تفصیلی
+	TafsiliLabel string      // «کد نام، کد نام» برای شرح ردیف
+	Net          decimal.Decimal // بدهکار − بستانکار
+}

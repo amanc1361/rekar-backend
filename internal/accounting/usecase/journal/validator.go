@@ -22,6 +22,9 @@ func validateLines(
 	tafsilis domain.TafsiliRepository,
 	tenantID uuid.UUID,
 	lines []domain.CreateLineInput,
+	// systemEntry — سند اختتامیه/افتتاحیه: مانده‌های موجود را منتقل می‌کند، پس
+	// تفصیلی غیرفعال یا خارج از انواع فعلیِ معین هم باید بتواند منتقل شود.
+	systemEntry bool,
 ) error {
 	if len(lines) < 2 {
 		return apperror.New("INVALID_LINES", "سند حسابداری باید حداقل ۲ ردیف داشته باشد", 400)
@@ -60,6 +63,9 @@ func validateLines(
 						lineErr(idx, "یک تفصیلی دو بار در این ردیف آمده است"), 400)
 				}
 				seen[id] = true
+			}
+			if systemEntry {
+				continue // تفصیلی‌ها از ردیف‌های ثبت‌شده‌ی همین شرکت آمده‌اند
 			}
 			ok, err := tafsilis.AccessibleIDs(ctx, tenantID, line.AccountID, line.TafsiliIDs)
 			if err != nil {

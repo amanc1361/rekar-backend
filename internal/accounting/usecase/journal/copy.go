@@ -120,7 +120,7 @@ func (uc *CopyEntryUseCase) Execute(
 	}
 
 	// مرحله ۴: validate (همان قواعد سند معمولی)
-	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines, false); err != nil {
 		return nil, err
 	}
 

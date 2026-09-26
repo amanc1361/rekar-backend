@@ -360,15 +360,12 @@ func (e *Engine) CloseBalanceSheet(
 		return nil, err
 	}
 
-	endDate := fy.EndDate
-	rows, err := e.reports.AccountBalances(ctx, accdomain.ReportFilter{
-		TenantID:        tenantID,
-		FiscalYearID:    fyID,
-		ToDate:          &endDate,
-		IncludeNonFinal: false,
-	}, nil)
+	// مانده‌ها به تفکیک «حساب + ترکیب تفصیلی»: مانده‌ی هر شخص، بانک، مرکز
+	// هزینه و … جدا بسته می‌شود تا افتتاحیه (قرینه‌ی همین سند) آن‌ها را جدا به
+	// سال بعد ببرد. بستن فقط در سطح حساب، مانده‌ی تفصیلی‌ها را گم می‌کرد.
+	rows, err := e.reports.CarryForwardBalances(ctx, tenantID, fyID, fy.EndDate)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, err
 	}
 
 	var lines []accdomain.CreateLineInput
@@ -378,40 +375,27 @@ func (e *Engine) CloseBalanceSheet(
 	for _, row := range rows {
 		// حساب‌های منتقل‌شونده (ترازنامه‌ای، کنترلی، انتظامی)، و خود حساب‌های
 		// تراز اختتامیه/افتتاحیه نه
-		if !row.AccountType.IsCarriedForward() || row.AccountID == opening.ID {
+		if !row.AccountType.IsCarriedForward() || row.AccountID == opening.ID || row.AccountID == closing.ID {
 			continue
 		}
-		if row.AccountID == closing.ID {
-			continue
-		}
-
-		debit := row.OpeningDebit.Add(row.PeriodDebit)
-		credit := row.OpeningCredit.Add(row.PeriodCredit)
-		net := debit.Sub(credit)
-
-		if net.IsZero() {
-			continue
-		}
-
 		desc := "بستن حساب " + row.AccountName + " — اختتامیه " + fy.Name
-
-		if net.IsPositive() {
-			// مانده debit (asset) → برای بستن، Cr account و Dr closing
-			lines = append(lines, accdomain.CreateLineInput{
-				AccountID: row.AccountID, Description: desc,
-				Debit: decimal.Zero, Credit: net,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-			})
-			totalDebit = totalDebit.Add(net)
-		} else {
-			amt := net.Neg()
-			lines = append(lines, accdomain.CreateLineInput{
-				AccountID: row.AccountID, Description: desc,
-				Debit: amt, Credit: decimal.Zero,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-			})
-			totalCredit = totalCredit.Add(amt)
+		if row.TafsiliLabel != "" {
+			desc += " — " + row.TafsiliLabel
 		}
+		line := accdomain.CreateLineInput{
+			AccountID: row.AccountID, Description: desc,
+			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
+			TafsiliIDs: row.TafsiliIDs,
+		}
+		if row.Net.IsPositive() {
+			// مانده‌ی بدهکار → بستانکار می‌شود
+			line.Credit = row.Net
+			totalDebit = totalDebit.Add(row.Net)
+		} else {
+			line.Debit = row.Net.Neg()
+			totalCredit = totalCredit.Add(line.Debit)
+		}
+		lines = append(lines, line)
 	}
 
 	if len(lines) == 0 {
@@ -832,12 +816,11 @@ func (e *Engine) PreviewCloseBalanceSheet(
 		return nil, apperror.New("MISSING_SYSTEM_ACCOUNT", "حساب اختتامیه یافت نشد", 400)
 	}
 
-	endDate := fy.EndDate
-	rows, err := e.reports.AccountBalances(ctx, accdomain.ReportFilter{
-		TenantID: tenantID, FiscalYearID: fyID, ToDate: &endDate, IncludeNonFinal: false,
-	}, nil)
+	// همان منبعی که سند واقعی اختتامیه استفاده می‌کند — پیش‌نمایش باید
+	// دقیقاً همان چیزی را نشان دهد که ثبت خواهد شد.
+	rows, err := e.reports.CarryForwardBalances(ctx, tenantID, fyID, fy.EndDate)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, err
 	}
 
 	preview := &ClosingPreview{Step: "bs", Description: "سند اختتامیه — " + fy.Name}
@@ -851,23 +834,21 @@ func (e *Engine) PreviewCloseBalanceSheet(
 		if row.AccountID == closing.ID || (opening != nil && row.AccountID == opening.ID) {
 			continue
 		}
-		debit := row.OpeningDebit.Add(row.PeriodDebit)
-		credit := row.OpeningCredit.Add(row.PeriodCredit)
-		net := debit.Sub(credit)
-		if net.IsZero() {
-			continue
+		name := row.AccountName
+		if row.TafsiliLabel != "" {
+			name += " — " + row.TafsiliLabel
 		}
 		line := &ClosingPreviewLine{
 			AccountID: row.AccountID, AccountCode: row.AccountCode, AccountName: row.AccountName,
 		}
-		if net.IsPositive() {
-			line.Description = "بستن مانده بدهکار " + row.AccountName
-			line.Credit = net
-			totalD = totalD.Add(net)
+		if row.Net.IsPositive() {
+			line.Description = "بستن مانده بدهکار " + name
+			line.Credit = row.Net
+			totalD = totalD.Add(row.Net)
 		} else {
-			line.Description = "بستن مانده بستانکار " + row.AccountName
-			line.Debit = net.Neg()
-			totalC = totalC.Add(net.Neg())
+			line.Description = "بستن مانده بستانکار " + name
+			line.Debit = row.Net.Neg()
+			totalC = totalC.Add(line.Debit)
 		}
 		preview.Lines = append(preview.Lines, line)
 	}

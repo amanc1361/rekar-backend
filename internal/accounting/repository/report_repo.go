@@ -817,3 +817,47 @@ func (r *reportRepo) FloatingSubLedgerLines(
 	report.ClosingBalance = running
 	return report, nil
 }
+
+// CarryForwardBalances — مانده‌ی هر «حساب + ترکیب تفصیلی» تا پایان سال.
+// ترکیب تفصیلی‌های هر ردیف با شناسه‌ی مرتب گروه‌بندی می‌شود، پس ردیف‌هایی
+// با همان مجموعه تفصیلی (به هر ترتیبی ثبت شده باشند) یک گروه‌اند.
+func (r *reportRepo) CarryForwardBalances(
+	ctx context.Context, tenantID, fiscalYearID uuid.UUID, asOf time.Time,
+) ([]*domain.CarryForwardRow, error) {
+	rows, err := r.db.Query(ctx, `
+		WITH lt AS (
+			SELECT jlt.line_id,
+			       array_agg(jlt.tafsili_id ORDER BY jlt.tafsili_id)                AS ids,
+			       string_agg(t.code || ' ' || t.name, '، ' ORDER BY jlt.tafsili_id) AS label
+			  FROM journal_line_tafsilis jlt
+			  JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
+			 GROUP BY jlt.line_id
+		)
+		SELECT a.id, a.code, a.name, a.account_type,
+		       COALESCE(lt.ids, '{}'::uuid[]), COALESCE(lt.label, ''),
+		       SUM(jl.debit) - SUM(jl.credit) AS net
+		  FROM journal_lines jl
+		  JOIN journal_entries je ON je.id = jl.entry_id
+		  JOIN ledger_accounts a ON a.id = jl.account_id
+		  LEFT JOIN lt ON lt.line_id = jl.id
+		 WHERE je.tenant_id = $1 AND je.fiscal_year_id = $2
+		   AND je.status = 'final' AND je.deleted_at IS NULL
+		   AND je.entry_date <= $3
+		 GROUP BY a.id, a.code, a.name, a.account_type, lt.ids, lt.label
+		HAVING SUM(jl.debit) <> SUM(jl.credit)
+		 ORDER BY a.code, lt.label`, tenantID, fiscalYearID, asOf)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("carry forward balances: %w", err))
+	}
+	defer rows.Close()
+	out := []*domain.CarryForwardRow{}
+	for rows.Next() {
+		row := &domain.CarryForwardRow{}
+		if err := rows.Scan(&row.AccountID, &row.AccountCode, &row.AccountName, &row.AccountType,
+			&row.TafsiliIDs, &row.TafsiliLabel, &row.Net); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}

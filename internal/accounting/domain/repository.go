@@ -316,6 +316,8 @@ type ReportRepository interface {
 	FloatingTrialBalance(ctx context.Context, filter ReportFilter, tafsiliType *int16, accountID *uuid.UUID) ([]*FloatingTrialBalanceRow, error)
 	// AgingItems — همه‌ی ردیف‌های یک معین به تفکیک تفصیلی تا تاریخ as_of (برای سن مطالبات).
 	// مرتب بر اساس تفصیلی سپس تاریخ.
+	// CarryForwardBalances — مانده‌های پایان سال به تفکیک حساب و ترکیب تفصیلی (فقط سند قطعی)
+	CarryForwardBalances(ctx context.Context, tenantID, fiscalYearID uuid.UUID, asOf time.Time) ([]*CarryForwardRow, error)
 	AgingItems(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, tafsiliType *int16, asOf time.Time, includeNonFinal bool) ([]*AgingOpenItem, error)
 
 	// ── حفظ‌شده از مخزن ──
