@@ -25,7 +25,6 @@ import (
 type UseCase struct {
 	repo        domain.Repository
 	fiscalYears accdomain.FiscalYearRepository
-	dimTypes    accdomain.DimensionTypeRepository
 	createDraft *journal.CreateDraftUseCase
 	promoteTemp *journal.PromoteToTempUseCase
 	postFinal   *journal.PostFinalUseCase
@@ -34,13 +33,12 @@ type UseCase struct {
 func New(
 	repo domain.Repository,
 	fiscalYears accdomain.FiscalYearRepository,
-	dimTypes accdomain.DimensionTypeRepository,
 	createDraft *journal.CreateDraftUseCase,
 	promoteTemp *journal.PromoteToTempUseCase,
 	postFinal *journal.PostFinalUseCase,
 ) *UseCase {
 	return &UseCase{
-		repo: repo, fiscalYears: fiscalYears, dimTypes: dimTypes,
+		repo: repo, fiscalYears: fiscalYears,
 		createDraft: createDraft, promoteTemp: promoteTemp, postFinal: postFinal,
 	}
 }
@@ -119,22 +117,6 @@ func (uc *UseCase) resolveAccounts(
 	return
 }
 
-// buildDeviceDimension — اگر device دارای floating_sub باشد، dimension اضافه می‌کند
-func (uc *UseCase) buildDeviceDimension(
-	ctx context.Context, tenantID uuid.UUID, device *domain.Device,
-) []accdomain.LineDimensionInput {
-	if device.FloatingSubID == nil {
-		return nil
-	}
-	dimType, err := uc.dimTypes.GetByCode(ctx, tenantID, "pos_device")
-	if err != nil {
-		return nil
-	}
-	return []accdomain.LineDimensionInput{
-		{DimensionTypeID: dimType.ID, FloatingSubID: *device.FloatingSubID},
-	}
-}
-
 // ── Create ──────────────────────────────────────────────────────
 
 func (uc *UseCase) Create(
@@ -175,7 +157,6 @@ func (uc *UseCase) Create(
 		return nil, err
 	}
 
-	dims := uc.buildDeviceDimension(ctx, in.TenantID, device)
 	desc := fmt.Sprintf("تراکنش POS — %s — %s", device.Name, in.ReferenceNumber)
 	if in.ReferenceNumber == "" {
 		desc = fmt.Sprintf("تراکنش POS — %s", device.Name)
@@ -185,7 +166,6 @@ func (uc *UseCase) Create(
 			AccountID:   receivableID,
 			Description: desc,
 			Debit:       t.Amount,
-			Dimensions:  dims,
 		},
 		{
 			AccountID:   revenueID,
@@ -267,8 +247,6 @@ func (uc *UseCase) Reverse(
 		return nil, nil, err
 	}
 
-	dims := uc.buildDeviceDimension(ctx, in.TenantID, device)
-
 	// سند معکوس: Dr.درآمد Cr.طلب
 	desc := fmt.Sprintf("برگشت تراکنش POS — %s — %s", device.Name, in.Reason)
 	lines := []accdomain.CreateLineInput{
@@ -281,7 +259,6 @@ func (uc *UseCase) Reverse(
 			AccountID:   receivableID,
 			Description: desc,
 			Credit:      t.Amount,
-			Dimensions:  dims,
 		},
 	}
 

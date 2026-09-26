@@ -175,14 +175,14 @@ func insertLinesTx(ctx context.Context, tx pgx.Tx, entryID uuid.UUID, lines []do
 			return apperror.ErrInternal.Wrap(fmt.Errorf("insert line %d: %w", idx+1, err))
 		}
 
-		// dimensions
-		for _, d := range l.Dimensions {
+		// تفصیلی‌ها — به ترتیب ثبت
+		for k, tid := range l.TafsiliIDs {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
-				VALUES ($1,$2,$3)`,
-				lineID, d.DimensionTypeID, d.FloatingSubID)
+				INSERT INTO journal_line_tafsilis (line_id, tafsili_id, sort_order)
+				VALUES ($1, $2, $3)`,
+				lineID, tid, k)
 			if err != nil {
-				return apperror.ErrInternal.Wrap(fmt.Errorf("insert dim line %d: %w", idx+1, err))
+				return apperror.ErrInternal.Wrap(fmt.Errorf("insert tafsili line %d: %w", idx+1, err))
 			}
 		}
 	}
@@ -218,12 +218,12 @@ func (r *journalRepo) loadLines(ctx context.Context, entryID uuid.UUID) ([]*doma
 		if exRate != nil {
 			l.ExchangeRate = *exRate
 		}
-		l.Dimensions = []*domain.LineDimension{}
+		l.Tafsilis = []*domain.LineTafsili{}
 		lines = append(lines, l)
 		lineMap[l.ID] = l
 	}
 
-	// load dimensions
+	// تفصیلی‌ها — یک کوئری برای همه‌ی ردیف‌ها
 	if len(lines) == 0 {
 		return lines, nil
 	}
@@ -231,31 +231,24 @@ func (r *journalRepo) loadLines(ctx context.Context, entryID uuid.UUID) ([]*doma
 	for _, l := range lines {
 		lineIDs = append(lineIDs, l.ID)
 	}
-
-	dimRows, err := r.db.Query(ctx, `
-		SELECT jld.id, jld.line_id, jld.dimension_type_id, dt.code, dt.name,
-		       jld.floating_sub_id, fs.code, fs.name
-		FROM journal_line_dimensions jld
-		JOIN dimension_types dt ON dt.id = jld.dimension_type_id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
-		WHERE jld.line_id = ANY($1)`, lineIDs)
+	tRows, err := r.db.Query(ctx, `
+		SELECT jlt.line_id, t.id, t.type_id, t.code, t.name
+		  FROM journal_line_tafsilis jlt
+		  JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
+		 WHERE jlt.line_id = ANY($1)
+		 ORDER BY jlt.line_id, jlt.sort_order`, lineIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer dimRows.Close()
-
-	for dimRows.Next() {
-		d := &domain.LineDimension{}
-		var dtName string
-		err := dimRows.Scan(
-			&d.ID, &d.LineID, &d.DimensionTypeID, &d.DimensionTypeCode, &dtName,
-			&d.FloatingSubID, &d.FloatingSubCode, &d.FloatingSubName,
-		)
-		if err != nil {
+	defer tRows.Close()
+	for tRows.Next() {
+		var lineID uuid.UUID
+		t := &domain.LineTafsili{}
+		if err := tRows.Scan(&lineID, &t.TafsiliID, &t.TypeID, &t.Code, &t.Name); err != nil {
 			return nil, err
 		}
-		if l, ok := lineMap[d.LineID]; ok {
-			l.Dimensions = append(l.Dimensions, d)
+		if l, ok := lineMap[lineID]; ok {
+			l.Tafsilis = append(l.Tafsilis, t)
 		}
 	}
 
@@ -738,11 +731,11 @@ func (r *journalRepo) BulkCreateVouchers(
 				lineID, entryID, li+1, l.AccountID, l.Description,
 				l.Debit, l.Credit, ccode, fcAmt, exRate,
 			)
-			for _, d := range l.Dimensions {
+			for k, tid := range l.TafsiliIDs {
 				batch.Queue(`
-					INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
-					VALUES ($1,$2,$3)`,
-					lineID, d.DimensionTypeID, d.FloatingSubID)
+					INSERT INTO journal_line_tafsilis (line_id, tafsili_id, sort_order)
+					VALUES ($1, $2, $3)`,
+					lineID, tid, k)
 			}
 		}
 	}

@@ -40,7 +40,8 @@ type AccountDimSum struct {
 // مفید برای: گزارش سود/زیان به تفکیک پروژه
 func (r *DimensionalPnLRepo) SumByDimensionAndAccount(
 	ctx context.Context,
-	tenantID, fyID, dimensionTypeID uuid.UUID,
+	tenantID, fyID uuid.UUID,
+	tafsiliType int16,
 	fromDate, toDate string,
 	accountTypes []domain.AccountType,
 ) ([]*AccountDimSum, error) {
@@ -56,7 +57,7 @@ func (r *DimensionalPnLRepo) SumByDimensionAndAccount(
 		typeIn = "''" // نتیجه خالی
 	}
 
-	args := []any{tenantID, fyID, dimensionTypeID, fromDate, toDate}
+	args := []any{tenantID, fyID, tafsiliType, fromDate, toDate}
 	args = append(args, typeParams...)
 
 	q := fmt.Sprintf(`
@@ -68,11 +69,11 @@ func (r *DimensionalPnLRepo) SumByDimensionAndAccount(
 		FROM journal_lines jl
 		JOIN journal_entries je ON je.id = jl.entry_id
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		JOIN journal_line_dimensions jld ON jld.line_id = jl.id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		JOIN journal_line_tafsilis jlt ON jlt.line_id = jl.id
+		JOIN tafsili_accounts fs ON fs.id = jlt.tafsili_id
 		WHERE je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
-		  AND jld.dimension_type_id = $3
+		  AND fs.type_id = $3
 		  AND je.entry_date BETWEEN $4 AND $5
 		  AND je.status = 'final'
 		  AND je.deleted_at IS NULL

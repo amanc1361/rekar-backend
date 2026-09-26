@@ -88,19 +88,8 @@ type JournalLine struct {
 	CurrencyCode string          // اگر خالی، یعنی ارز پایه
 	FCAmount     decimal.Decimal // مبلغ ارز خارجی
 	ExchangeRate decimal.Decimal // نرخ تبدیل
-	// ابعاد تفصیلی
-	Dimensions []*LineDimension
-}
-
-// LineDimension یک بُعد تفصیلی روی ردیف
-type LineDimension struct {
-	ID                uuid.UUID
-	LineID            uuid.UUID
-	DimensionTypeID   uuid.UUID
-	DimensionTypeCode string // برای راحتی نمایش (denormalized)
-	FloatingSubID     uuid.UUID
-	FloatingSubCode   string // denormalized
-	FloatingSubName   string
+	// تفصیلی‌ها — اختیاری؛ بیش از یکی مجاز است (به ترتیب ثبت)
+	Tafsilis []*LineTafsili
 }
 
 // HasForeignCurrency آیا این ردیف ارز خارجی دارد
@@ -181,13 +170,8 @@ type CreateLineInput struct {
 	CurrencyCode string
 	FCAmount     decimal.Decimal
 	ExchangeRate decimal.Decimal
-	Dimensions   []LineDimensionInput
-}
-
-// LineDimensionInput
-type LineDimensionInput struct {
-	DimensionTypeID uuid.UUID
-	FloatingSubID   uuid.UUID
+	// تفصیلی‌ها — اختیاری؛ هر کدام باید روی معین این ردیف مجاز باشد
+	TafsiliIDs []uuid.UUID
 }
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────

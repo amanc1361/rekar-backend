@@ -44,14 +44,9 @@ type TemplateLine struct {
 	Side              string              // 'debit' | 'credit'
 	AmountExpr        string              // عبارت مبلغ — می‌تواند {variable} باشد
 	DescriptionExpr   string              // می‌تواند {variable} داشته باشد
-	DimensionDefaults []TemplateDimension // تفصیلی‌های پیش‌فرض
+	TafsiliCodes      []string            // کد تفصیلی‌های پیش‌فرض (هفت رقم)
 }
 
-// TemplateDimension تفصیلی پیش‌فرض در قالب
-type TemplateDimension struct {
-	DimensionTypeCode string // 'customer'، 'cost_center'
-	FloatingSubCode   string // اختیاری — اگر خالی، باید هنگام استفاده انتخاب شود
-}
 
 // TemplateVariable ورودی قالب
 type TemplateVariable struct {

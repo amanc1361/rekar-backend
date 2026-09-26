@@ -299,7 +299,7 @@ type ReportRepository interface {
 
 	// SubsidiaryLedgerLines — ردیف‌های یک سرفصل گروه‌بندی شده بر اساس یک dimension type
 	// نتیجه: per (sub_id) → ردیف‌ها
-	SubsidiaryLedgerLines(ctx context.Context, filter ReportFilter, accountID, dimensionTypeID uuid.UUID) (map[string]*SubsidiaryLedgerGroup, error)
+	SubsidiaryLedgerLines(ctx context.Context, filter ReportFilter, accountID uuid.UUID, tafsiliType *int16) (map[string]*SubsidiaryLedgerGroup, error)
 
 	// JournalLedgerEntries — همه اسناد در بازه با ردیف‌هایشان
 	JournalLedgerEntries(ctx context.Context, filter ReportFilter) ([]*JournalLedgerRow, error)
@@ -313,10 +313,10 @@ type ReportRepository interface {
 	AccountsMeta(ctx context.Context, tenantID uuid.UUID) (map[string]AccountMeta, error)
 	// FloatingTrialBalance — تراز تفصیلی شناور: مانده‌ی هر تفصیلی یک نوع بُعد
 	// (اختیاراً محدود به یک معین). فیلتر شماره سند فقط روی گردش دوره.
-	FloatingTrialBalance(ctx context.Context, filter ReportFilter, dimensionTypeID uuid.UUID, accountID *uuid.UUID) ([]*FloatingTrialBalanceRow, error)
+	FloatingTrialBalance(ctx context.Context, filter ReportFilter, tafsiliType *int16, accountID *uuid.UUID) ([]*FloatingTrialBalanceRow, error)
 	// AgingItems — همه‌ی ردیف‌های یک معین به تفکیک تفصیلی تا تاریخ as_of (برای سن مطالبات).
 	// مرتب بر اساس تفصیلی سپس تاریخ.
-	AgingItems(ctx context.Context, tenantID, fiscalYearID, accountID, dimensionTypeID uuid.UUID, asOf time.Time, includeNonFinal bool) ([]*AgingOpenItem, error)
+	AgingItems(ctx context.Context, tenantID, fiscalYearID, accountID uuid.UUID, tafsiliType *int16, asOf time.Time, includeNonFinal bool) ([]*AgingOpenItem, error)
 
 	// ── حفظ‌شده از مخزن ──
 	// JournalLedgerStream — پیمایش استریمی دفتر روزنامه؛ برای هر سند کامل yield صدا زده می‌شود.

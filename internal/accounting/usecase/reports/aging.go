@@ -12,21 +12,22 @@ import (
 // AgingUseCase — سن مطالبات (receivable) / سن بدهی‌ها (payable) روی سرفصل حسابداری.
 //
 // الگوریتم (استاندارد بدون تخصیص صریح پرداخت):
-//   برای هر تفصیلی، مانده‌ی باز = Σافزاینده − Σکاهنده (بدهکار−بستانکار برای مطالبات، برعکس برای بدهی).
-//   اگر مانده ≤ ۰ → بسته است، حذف. وگرنه مانده را از «جدیدترین» ردیف‌های افزاینده به عقب پر می‌کنیم
-//   (پرداخت‌ها قدیمی‌ترین‌ها را تسویه کرده‌اند — FIFO). سن هر تکه = as_of − تاریخ سند.
+//
+//	برای هر تفصیلی، مانده‌ی باز = Σافزاینده − Σکاهنده (بدهکار−بستانکار برای مطالبات، برعکس برای بدهی).
+//	اگر مانده ≤ ۰ → بسته است، حذف. وگرنه مانده را از «جدیدترین» ردیف‌های افزاینده به عقب پر می‌کنیم
+//	(پرداخت‌ها قدیمی‌ترین‌ها را تسویه کرده‌اند — FIFO). سن هر تکه = as_of − تاریخ سند.
 type AgingUseCase struct {
 	reports  domain.ReportRepository
 	accounts domain.AccountRepository
-	dimTypes domain.DimensionTypeRepository
+	tafsilis domain.TafsiliRepository
 }
 
 func NewAgingUseCase(
 	reports domain.ReportRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 ) *AgingUseCase {
-	return &AgingUseCase{reports: reports, accounts: accounts, dimTypes: dimTypes}
+	return &AgingUseCase{reports: reports, accounts: accounts, tafsilis: tafsilis}
 }
 
 var defaultBuckets = []domain.AgingBucket{
@@ -48,7 +49,8 @@ func bucketIndex(days int) int {
 
 func (uc *AgingUseCase) Execute(
 	ctx context.Context,
-	tenantID, fiscalYearID, accountID, dimensionTypeID uuid.UUID,
+	tenantID, fiscalYearID, accountID uuid.UUID,
+	tafsiliType *int16,
 	asOf time.Time,
 	direction string, // "receivable" | "payable"
 	includeNonFinal bool,
@@ -60,11 +62,11 @@ func (uc *AgingUseCase) Execute(
 	if err != nil {
 		return nil, err
 	}
-	dt, err := uc.dimTypes.GetByID(ctx, tenantID, dimensionTypeID)
+	dtName, err := tafsiliTypeName(ctx, uc.tafsilis, tafsiliType)
 	if err != nil {
 		return nil, err
 	}
-	items, err := uc.reports.AgingItems(ctx, tenantID, fiscalYearID, accountID, dimensionTypeID, asOf, includeNonFinal)
+	items, err := uc.reports.AgingItems(ctx, tenantID, fiscalYearID, accountID, tafsiliType, asOf, includeNonFinal)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,7 @@ func (uc *AgingUseCase) Execute(
 	report := &domain.AgingReport{
 		AsOfDate: asOf, Direction: direction,
 		AccountID: accountID, AccountCode: acc.Code, AccountName: acc.Name,
-		DimensionType: dt.Name, BucketLabels: labels,
+		DimensionType: dtName, BucketLabels: labels,
 		BucketTotals: make([]decimal.Decimal, len(defaultBuckets)),
 	}
 

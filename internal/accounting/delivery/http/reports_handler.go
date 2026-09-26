@@ -153,9 +153,9 @@ func (h *Handler) SubsidiaryLedgerReport(w http.ResponseWriter, r *http.Request)
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	dimID, err := uuid.Parse(chi.URLParam(r, "dimensionTypeId"))
+	tafsiliType, err := parseTafsiliType(r)
 	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
+		response.Error(w, err)
 		return
 	}
 	filter, err := parseReportFilter(r, tenantID)
@@ -163,7 +163,7 @@ func (h *Handler) SubsidiaryLedgerReport(w http.ResponseWriter, r *http.Request)
 		response.Error(w, err)
 		return
 	}
-	report, err := h.subsidiaryLedger.Execute(r.Context(), filter, accountID, dimID)
+	report, err := h.subsidiaryLedger.Execute(r.Context(), filter, accountID, tafsiliType)
 	if err != nil {
 		response.Error(w, err)
 		return

@@ -5,8 +5,6 @@
 //	Dr. بانک [bank_account.ledger]                 net_amount
 //	Dr. کارمزد POS [pos_fee_account]                fee_amount
 //	   Cr. طلب از POS [device receivable]           gross_amount  (= net + fee)
-//
-// با dimension device برای رهگیری per-device
 package settlement
 
 import (
@@ -25,7 +23,6 @@ import (
 type UseCase struct {
 	repo        domain.Repository
 	fiscalYears accdomain.FiscalYearRepository
-	dimTypes    accdomain.DimensionTypeRepository
 	bankRepo    accdomain.BankRepository
 	createDraft *journal.CreateDraftUseCase
 	promoteTemp *journal.PromoteToTempUseCase
@@ -35,14 +32,13 @@ type UseCase struct {
 func New(
 	repo domain.Repository,
 	fiscalYears accdomain.FiscalYearRepository,
-	dimTypes accdomain.DimensionTypeRepository,
 	bankRepo accdomain.BankRepository,
 	createDraft *journal.CreateDraftUseCase,
 	promoteTemp *journal.PromoteToTempUseCase,
 	postFinal *journal.PostFinalUseCase,
 ) *UseCase {
 	return &UseCase{
-		repo: repo, fiscalYears: fiscalYears, dimTypes: dimTypes,
+		repo: repo, fiscalYears: fiscalYears,
 		bankRepo:    bankRepo,
 		createDraft: createDraft, promoteTemp: promoteTemp, postFinal: postFinal,
 	}
@@ -159,20 +155,6 @@ func (uc *UseCase) Create(
 		receivableID = *settings.ReceivableAccountID
 	}
 
-	// dimension device
-	var dims []accdomain.LineDimensionInput
-	if s.DeviceID != nil {
-		device, err := uc.repo.GetDevice(ctx, in.TenantID, *s.DeviceID)
-		if err == nil && device.FloatingSubID != nil {
-			dimType, err := uc.dimTypes.GetByCode(ctx, in.TenantID, "pos_device")
-			if err == nil {
-				dims = []accdomain.LineDimensionInput{
-					{DimensionTypeID: dimType.ID, FloatingSubID: *device.FloatingSubID},
-				}
-			}
-		}
-	}
-
 	desc := fmt.Sprintf("تسویه POS — %s — %s",
 		bankAcc.BankName, s.SettlementDate.Format("2006-01-02"))
 
@@ -198,7 +180,6 @@ func (uc *UseCase) Create(
 		AccountID:   receivableID,
 		Description: desc,
 		Credit:      s.GrossAmount,
-		Dimensions:  dims,
 	})
 
 	// چک: total debit = total credit (sanity check)

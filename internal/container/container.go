@@ -337,6 +337,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	accountRepo := accountingrepo.NewAccountRepo(db)
 	dimTypeRepo := accountingrepo.NewDimensionTypeRepo(db)
 	floatingSubRepo := accountingrepo.NewFloatingSubRepo(db)
+	tafsiliRepo := accountingrepo.NewTafsiliRepo(db)
 	costCenterRepo := accountingrepo.NewCostCenterRepo(db)
 	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
 	budgetRepo := accountingrepo.NewBudgetRepo(db)
@@ -358,15 +359,15 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// Phase 2 use cases
 	expandTemplate := accountingtemplates.NewExpandUseCase(
-		templateRepo, journalRepo, accountRepo, dimTypeRepo, floatingSubRepo, fiscalYearAccRepo, auditRepo,
+		templateRepo, journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo,
 	)
 
 	// Journal use cases (extracted for reuse by inventory posting engine)
-	journalCreateDraft := accountingjournal.NewCreateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
+	journalCreateDraft := accountingjournal.NewCreateDraftUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo)
 	journalPromoteTemp := accountingjournal.NewPromoteToTempUseCase(journalRepo, auditRepo)
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
 	journalBulkPromote := accountingjournal.NewBulkPromoteUseCase(journalRepo, journalPromoteTemp, journalPostFinal)
-	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
+	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo)
 
 	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
 	seedDefaultUC := accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo)
@@ -415,7 +416,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingsubs.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, auditRepo),
 		floatingSubRepo,
 		journalCreateDraft,
-		accountingjournal.NewUpdateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewUpdateDraftUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewDeleteDraftUseCase(journalRepo, auditRepo),
 		journalPromoteTemp,
 		journalPostFinal,
@@ -424,7 +425,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingjournal.NewListUseCase(journalRepo),
 		accountingjournal.NewGetUseCase(journalRepo),
 		// Phase 2
-		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo),
 		journalReverseEntry,
 		// Soft Delete
 		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
@@ -443,7 +444,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		// Phase 3 — Reports
 		accountingreports.NewTrialBalanceUseCase(reportRepo),
 		accountingreports.NewGeneralLedgerUseCase(reportRepo, accountRepo),
-		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, tafsiliRepo),
 		accountingreports.NewJournalLedgerUseCase(reportRepo),
 		accountingreports.NewBalanceSheetUseCase(reportRepo, accountRepo, fiscalYearAccRepo),
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),
@@ -453,7 +454,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewExcelExporter(),
 		// Cost Centers
 		accountingcostcenter.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, costCenterRepo),
-		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, floatingSubRepo, dimTypeRepo),
+		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, tafsiliRepo),
 		// Currencies + FX
 		accountingcurrency.NewCRUDUseCase(currencyRepo),
 		// Budgeting
@@ -467,9 +468,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		journalBulkPromote,
 	)
 	// گزارش‌های پیشرفته: تراز تفصیلی شناور + سن مطالبات/بدهی‌ها
+	c.AccountingHandler.SetTafsilis(tafsiliRepo)
 	c.AccountingHandler.SetAdvancedReports(
-		accountingreports.NewFloatingTrialBalanceUseCase(reportRepo, accountRepo, dimTypeRepo),
-		accountingreports.NewAgingUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewFloatingTrialBalanceUseCase(reportRepo, accountRepo, tafsiliRepo),
+		accountingreports.NewAgingUseCase(reportRepo, accountRepo, tafsiliRepo),
 	)
 
 	// هندلر ایمپورت سپیدار (مستقل)
@@ -600,7 +602,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	salesPostingEngine := salesposting.NewPostingEngine(
 		salesSettingsRepo, salesCustomerRepo,
 		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-		accountRepo, dimTypeRepo, floatingSubRepo,
+		accountRepo,
 	)
 
 	// Inventory integration adapter for sales — wraps inventory doc use case
@@ -1005,9 +1007,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── POS System ─────────────────────────────────────────────────
 	posRepository := posrepo.New(db)
 	posDeviceUC := posdevice.New(posRepository, dimTypeRepo, floatingSubRepo)
-	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
+	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo,
 		journalCreateDraft, journalPromoteTemp, journalPostFinal)
-	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
+	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo,
 		bankRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal)
 	c.POSHandler = poshttp.NewHandler(posRepository, posDeviceUC, posTxUC, posSettleUC)
 

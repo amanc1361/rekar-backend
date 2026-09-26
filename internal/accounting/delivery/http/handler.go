@@ -99,6 +99,7 @@ type Handler struct {
 
 	// ── حفظ‌شده از مخزن ──
 	floatingSubLedger *reports.FloatingSubLedgerUseCase
+	tafsilis          domain.TafsiliRepository // SetTafsilis — سرفصل تفصیلی
 }
 
 func NewHandler(

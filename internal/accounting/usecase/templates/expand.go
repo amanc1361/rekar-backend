@@ -15,8 +15,7 @@ type ExpandUseCase struct {
 	templates    domain.TemplateRepository
 	journals     domain.JournalRepository
 	accounts     domain.AccountRepository
-	dimTypes     domain.DimensionTypeRepository
-	floatingSubs domain.FloatingSubRepository
+	tafsilis     domain.TafsiliRepository
 	fiscalYears  domain.FiscalYearRepository
 	audit        domain.AuditLogRepository
 }
@@ -25,14 +24,13 @@ func NewExpandUseCase(
 	templates domain.TemplateRepository,
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
-	floatingSubs domain.FloatingSubRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *ExpandUseCase {
 	return &ExpandUseCase{
 		templates: templates, journals: journals, accounts: accounts,
-		dimTypes: dimTypes, floatingSubs: floatingSubs,
+		tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -82,28 +80,25 @@ func (uc *ExpandUseCase) Execute(
 		// expand description
 		desc := substituteVariables(tline.DescriptionExpr, in.VariableValues)
 
-		// expand dimensions — resolve sub by code if specified
-		dims := make([]domain.LineDimensionInput, 0, len(tline.DimensionDefaults))
-		for _, td := range tline.DimensionDefaults {
-			dt, err := uc.dimTypes.GetByCode(ctx, tenantID, td.DimensionTypeCode)
+		// تفصیلی‌های پیش‌فرض: هر کد میان تفصیلی‌های مجاز معینِ همین ردیف
+		tafIDs := make([]uuid.UUID, 0, len(tline.TafsiliCodes))
+		for _, code := range tline.TafsiliCodes {
+			found, err := uc.tafsilis.ListAccessibleForMoen(ctx, tenantID, acc.ID, code, 5)
 			if err != nil {
-				return nil, apperror.New("TEMPLATE_DIM_NOT_FOUND",
-					"dimension type not found: "+td.DimensionTypeCode, 400)
+				return nil, err
 			}
-			if td.FloatingSubCode == "" {
-				// قابل تنظیم در زمان expand نیست — این dimension اضافه نمی‌شود
-				continue
+			var hit *domain.Tafsili
+			for _, t := range found {
+				if t.Code == code {
+					hit = t
+					break
+				}
 			}
-			// resolve floating sub
-			subs, _, err := uc.floatingSubs.List(ctx, tenantID, dt.ID, 1, 1, td.FloatingSubCode)
-			if err != nil || len(subs) == 0 {
-				return nil, apperror.New("TEMPLATE_SUB_NOT_FOUND",
-					"floating sub not found: "+td.FloatingSubCode, 400)
+			if hit == nil {
+				return nil, apperror.New("TEMPLATE_TAFSILI_NOT_FOUND",
+					"تفصیلی "+code+" روی سرفصل "+tline.AccountCode+" پیدا نشد یا مجاز نیست", 400)
 			}
-			dims = append(dims, domain.LineDimensionInput{
-				DimensionTypeID: dt.ID,
-				FloatingSubID:   subs[0].ID,
-			})
+			tafIDs = append(tafIDs, hit.ID)
 		}
 
 		var debit, credit decimal.Decimal
@@ -118,7 +113,7 @@ func (uc *ExpandUseCase) Execute(
 			Description: desc,
 			Debit:       debit,
 			Credit:      credit,
-			Dimensions:  dims,
+			TafsiliIDs:  tafIDs,
 		})
 	}
 

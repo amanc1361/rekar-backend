@@ -3,6 +3,8 @@ package aggregation
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -118,67 +120,44 @@ func (uc *AggregateUseCase) Execute(
 		fullEntries = append(fullEntries, full)
 	}
 
-	// مرحله ۵: ادغام ردیف‌ها بر اساس کلید (account_id + dimension_signature)
+	// مرحله ۵: ادغام ردیف‌ها بر اساس کلید (حساب + ترکیب تفصیلی‌ها)
 	type aggKey struct {
-		accountID          uuid.UUID
-		dimensionSignature string
+		accountID uuid.UUID
+		tafsilis  string // امضای مرتب‌شده‌ی شناسه‌های تفصیلی
 	}
 	type aggValue struct {
 		debit, credit decimal.Decimal
-		dims          []domain.LineDimensionInput
+		tafsiliIDs    []uuid.UUID
 	}
-
 	aggMap := map[aggKey]*aggValue{}
 	for _, e := range fullEntries {
 		for _, l := range e.Lines {
-			// signature: hash از dimension_type_id:floating_sub_id sorted
-			sig := dimensionSignature(l.Dimensions)
-			key := aggKey{accountID: l.AccountID, dimensionSignature: sig}
-
-			if existing, ok := aggMap[key]; ok {
-				existing.debit = existing.debit.Add(l.Debit)
-				existing.credit = existing.credit.Add(l.Credit)
+			ids := make([]uuid.UUID, 0, len(l.Tafsilis))
+			for _, t := range l.Tafsilis {
+				ids = append(ids, t.TafsiliID)
+			}
+			key := aggKey{accountID: l.AccountID, tafsilis: tafsiliSignature(ids)}
+			if v, ok := aggMap[key]; ok {
+				v.debit = v.debit.Add(l.Debit)
+				v.credit = v.credit.Add(l.Credit)
 			} else {
-				dims := make([]domain.LineDimensionInput, 0, len(l.Dimensions))
-				for _, d := range l.Dimensions {
-					dims = append(dims, domain.LineDimensionInput{
-						DimensionTypeID: d.DimensionTypeID,
-						FloatingSubID:   d.FloatingSubID,
-					})
-				}
-				aggMap[key] = &aggValue{
-					debit:  l.Debit,
-					credit: l.Credit,
-					dims:   dims,
-				}
+				aggMap[key] = &aggValue{debit: l.Debit, credit: l.Credit, tafsiliIDs: ids}
 			}
 		}
 	}
 
-	// مرحله ۶: تبدیل aggMap به ردیف‌های سند ادغامی
+	// مرحله ۶: تبدیل به ردیف‌های سند ادغامی
 	lines := make([]domain.CreateLineInput, 0, len(aggMap))
 	totalAmount := decimal.Zero
-	for _, v := range aggMap {
-		lines = append(lines, domain.CreateLineInput{
-			AccountID:   findAccountFromMap(v.dims, aggMap), // نمی‌توان از key مستقیماً گرفت چون map random است
-			Debit:       v.debit,
-			Credit:      v.credit,
-			Description: in.Description,
-			Dimensions:  v.dims,
-		})
-		totalAmount = totalAmount.Add(v.debit).Add(v.credit)
-	}
-
-	// fix: account_id را درست بگیریم (اصلاح مرحله ۶ چون findAccountFromMap اشتباه بود)
-	lines = lines[:0]
 	for k, v := range aggMap {
 		lines = append(lines, domain.CreateLineInput{
 			AccountID:   k.accountID,
 			Debit:       v.debit,
 			Credit:      v.credit,
 			Description: in.Description,
-			Dimensions:  v.dims,
+			TafsiliIDs:  v.tafsiliIDs,
 		})
+		totalAmount = totalAmount.Add(v.debit).Add(v.credit)
 	}
 
 	if len(lines) < 2 {
@@ -226,41 +205,18 @@ func (uc *AggregateUseCase) Execute(
 	}, nil
 }
 
-// dimensionSignature signature deterministic از dimensions
-// چون map طبیعتاً random است، sort می‌کنیم بر اساس dimension_type_id
-func dimensionSignature(dims []*domain.LineDimension) string {
-	if len(dims) == 0 {
+// tafsiliSignature — امضای ترتیب‌ناپذیر از ترکیب تفصیلی‌های یک ردیف، تا
+// ردیف‌هایی با همان حساب و همان مجموعه تفصیلی در یک ردیف ادغام شوند.
+func tafsiliSignature(ids []uuid.UUID) string {
+	if len(ids) == 0 {
 		return ""
 	}
-	// sort by dimension_type_id (به صورت string)
-	sortedKeys := make([]string, 0, len(dims))
-	keyMap := map[string]string{}
-	for _, d := range dims {
-		k := d.DimensionTypeID.String()
-		sortedKeys = append(sortedKeys, k)
-		keyMap[k] = k + ":" + d.FloatingSubID.String()
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = id.String()
 	}
-	// simple bubble sort
-	for i := 0; i < len(sortedKeys); i++ {
-		for j := i + 1; j < len(sortedKeys); j++ {
-			if sortedKeys[i] > sortedKeys[j] {
-				sortedKeys[i], sortedKeys[j] = sortedKeys[j], sortedKeys[i]
-			}
-		}
-	}
-	result := ""
-	for _, k := range sortedKeys {
-		if result != "" {
-			result += "|"
-		}
-		result += keyMap[k]
-	}
-	return result
-}
-
-// helper: متاسفانه استفاده نمی‌شود ولی برای جلوگیری از compile error
-func findAccountFromMap(_ []domain.LineDimensionInput, _ interface{}) uuid.UUID {
-	return uuid.Nil
+	sort.Strings(keys)
+	return strings.Join(keys, "|")
 }
 
 // computePeriodKey

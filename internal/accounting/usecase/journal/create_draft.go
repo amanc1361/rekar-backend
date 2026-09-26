@@ -13,7 +13,7 @@ import (
 type CreateDraftUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository
-	dimTypes    domain.DimensionTypeRepository
+	tafsilis    domain.TafsiliRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
 }
@@ -21,12 +21,12 @@ type CreateDraftUseCase struct {
 func NewCreateDraftUseCase(
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *CreateDraftUseCase {
 	return &CreateDraftUseCase{
-		journals: journals, accounts: accounts, dimTypes: dimTypes,
+		journals: journals, accounts: accounts, tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -61,9 +61,7 @@ func (uc *CreateDraftUseCase) Execute(
 			"تاریخ سند خارج از بازه‌ی سال مالی است", 400)
 	}
 
-	// validate ردیف‌ها — سندهای بستن/افتتاحیه از قاعده‌ی بُعد اجباری معاف‌اند
-	skipDims := in.Source == domain.SourceClosing || in.Source == domain.SourceOpening
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, in.TenantID, in.Lines, skipDims); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, in.TenantID, in.Lines); err != nil {
 		return nil, err
 	}
 

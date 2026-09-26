@@ -125,9 +125,10 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
-	dimTypeID, err := uuid.Parse(q.Get("dimension_type_id"))
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIM", "شناسه‌ی نوع تفصیلی نامعتبر است", 400))
+	// سود و زیان به تفکیک تفصیلی‌های یک نوع (مثلاً مراکز هزینه ۳۱/۳۲/۳۳) — نوع الزامی است
+	tafsiliType, err := parseTafsiliType(r)
+	if err != nil || tafsiliType == nil {
+		response.Error(w, apperror.New("INVALID_TAFSILI_TYPE", "نوع تفصیلی را مشخص کنید", 400))
 		return
 	}
 
@@ -143,11 +144,11 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	report, err := h.dimPnL.Execute(r.Context(), reports.DimensionPnLInput{
-		TenantID:        tenantID,
-		FiscalYearID:    fyID,
-		DimensionTypeID: dimTypeID,
-		FromDate:        from,
-		ToDate:          to,
+		TenantID:     tenantID,
+		FiscalYearID: fyID,
+		TafsiliType:  *tafsiliType,
+		FromDate:     from,
+		ToDate:       to,
 	})
 	if err != nil {
 		response.Error(w, err)

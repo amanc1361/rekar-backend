@@ -1,9 +1,9 @@
 package reports
 
 import (
-	"github.com/shopspring/decimal"
 	"bytes"
 	"fmt"
+	"github.com/shopspring/decimal"
 	"time"
 
 	"github.com/saas-accounting/backend/internal/accounting/domain"
@@ -654,8 +654,8 @@ func (ex *ExcelExporter) ExportFloatingTrialBalance(report *domain.FloatingTrial
 	sheet := "تراز تفصیلی"
 	f.SetSheetName("Sheet1", sheet)
 	headerStyle, _ := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Bold: true, Color: "FFFFFF"},
-		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F2937"}},
+		Font:      &excelize.Font{Bold: true, Color: "FFFFFF"},
+		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F2937"}},
 		Alignment: &excelize.Alignment{Horizontal: "center"},
 	})
 	numberStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 3, Alignment: &excelize.Alignment{Horizontal: "right"}})
@@ -663,7 +663,7 @@ func (ex *ExcelExporter) ExportFloatingTrialBalance(report *domain.FloatingTrial
 		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"F3F4F6"}}, Alignment: &excelize.Alignment{Horizontal: "right"}})
 	titleStyle, _ := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Size: 14}})
 
-	title := "تراز تفصیلی — " + report.DimensionTypeName
+	title := "تراز تفصیلی — " + report.TafsiliTypeName
 	if report.AccountCode != "" {
 		title += " — " + report.AccountCode + " " + report.AccountName
 	}
@@ -720,8 +720,8 @@ func (ex *ExcelExporter) ExportAging(report *domain.AgingReport) (*bytes.Buffer,
 	}
 	f.SetSheetName("Sheet1", sheet)
 	headerStyle, _ := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Bold: true, Color: "FFFFFF"},
-		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F2937"}},
+		Font:      &excelize.Font{Bold: true, Color: "FFFFFF"},
+		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"1F2937"}},
 		Alignment: &excelize.Alignment{Horizontal: "center"},
 	})
 	numberStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 3, Alignment: &excelize.Alignment{Horizontal: "right"}})

@@ -63,19 +63,15 @@ type CreateJournalRequest struct {
 }
 
 type CreateJournalLineDTO struct {
-	AccountID    string                   `json:"account_id"     validate:"required,uuid"`
-	Description  string                   `json:"description"    validate:"omitempty,max=500"`
-	Debit        string                   `json:"debit"          validate:"required"` // decimal as string
-	Credit       string                   `json:"credit"         validate:"required"`
-	CurrencyCode string                   `json:"currency_code"  validate:"omitempty,len=3"`
-	FCAmount     string                   `json:"fc_amount"      validate:"omitempty"`
-	ExchangeRate string                   `json:"exchange_rate"  validate:"omitempty"`
-	Dimensions   []CreateLineDimensionDTO `json:"dimensions"`
-}
-
-type CreateLineDimensionDTO struct {
-	DimensionTypeID string `json:"dimension_type_id" validate:"required,uuid"`
-	FloatingSubID   string `json:"floating_sub_id"   validate:"required,uuid"`
+	AccountID    string `json:"account_id"     validate:"required,uuid"`
+	Description  string `json:"description"    validate:"omitempty,max=500"`
+	Debit        string `json:"debit"          validate:"required"` // decimal as string
+	Credit       string `json:"credit"         validate:"required"`
+	CurrencyCode string `json:"currency_code"  validate:"omitempty,len=3"`
+	FCAmount     string `json:"fc_amount"      validate:"omitempty"`
+	ExchangeRate string `json:"exchange_rate"  validate:"omitempty"`
+	// تفصیلی‌ها — اختیاری، بیش از یکی مجاز
+	TafsiliIDs []string `json:"tafsili_ids"   validate:"omitempty,max=10,dive,uuid"`
 }
 
 type VoidJournalRequest struct {
@@ -116,16 +112,11 @@ type ReverseJournalRequest struct {
 // ── Phase 2 — Templates ──────────────────────────────────────────
 
 type TemplateLineDTO struct {
-	AccountCode       string                 `json:"account_code"      validate:"required"`
-	Side              string                 `json:"side"              validate:"required,oneof=debit credit"`
-	AmountExpr        string                 `json:"amount_expr"       validate:"required"`
-	DescriptionExpr   string                 `json:"description_expr"`
-	DimensionDefaults []TemplateDimensionDTO `json:"dimension_defaults"`
-}
-
-type TemplateDimensionDTO struct {
-	DimensionTypeCode string `json:"dimension_type_code" validate:"required"`
-	FloatingSubCode   string `json:"floating_sub_code"`
+	AccountCode     string   `json:"account_code"      validate:"required"`
+	Side            string   `json:"side"              validate:"required,oneof=debit credit"`
+	AmountExpr      string   `json:"amount_expr"       validate:"required"`
+	DescriptionExpr string   `json:"description_expr"`
+	TafsiliCodes    []string `json:"tafsili_codes" validate:"omitempty,dive,len=7,numeric"`
 }
 
 type TemplateVariableDTO struct {

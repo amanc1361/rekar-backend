@@ -240,10 +240,11 @@ func (r *reportRepo) GeneralLedgerLines(
 func (r *reportRepo) SubsidiaryLedgerLines(
 	ctx context.Context,
 	filter domain.ReportFilter,
-	accountID, dimensionTypeID uuid.UUID,
+	accountID uuid.UUID,
+	tafsiliType *int16, // خالی = همه‌ی انواع
 ) (map[string]*domain.SubsidiaryLedgerGroup, error) {
 	statusCond := statusFilter(filter.IncludeNonFinal)
-	args := []any{filter.TenantID, filter.FiscalYearID, accountID, dimensionTypeID}
+	args := []any{filter.TenantID, filter.FiscalYearID, accountID, tafsiliType}
 	dateFilter := ""
 	i := 5
 	if filter.FromDate != nil {
@@ -268,24 +269,24 @@ func (r *reportRepo) SubsidiaryLedgerLines(
 		i++
 	}
 
-	// در گزارش subsidiary، ردیف‌هایی که این dimension را دارند
+	// ردیف‌های این معین به تفکیک تفصیلی؛ ردیفِ چندتفصیلی زیر هر تفصیلی‌اش می‌آید
 	query := fmt.Sprintf(`
 		SELECT
-			jld.floating_sub_id, fs.code, fs.name,
+			jlt.tafsili_id, t.code, t.name,
 			je.id, je.document_number, je.journal_number,
 			je.entry_date, je.description, COALESCE(jl.description, ''),
 			jl.debit, jl.credit
-		FROM journal_line_dimensions jld
-		JOIN journal_lines jl ON jl.id = jld.line_id
+		FROM journal_line_tafsilis jlt
+		JOIN journal_lines jl ON jl.id = jlt.line_id
 		JOIN journal_entries je ON je.id = jl.entry_id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
 		WHERE jl.account_id = $3
-		  AND jld.dimension_type_id = $4
+		  AND ($4::smallint IS NULL OR t.type_id = $4::smallint)
 		  AND je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
 		  AND %s
 		  %s
-		ORDER BY fs.code, je.entry_date, je.document_number%s`,
+		ORDER BY t.code, je.entry_date, je.document_number%s`,
 		statusCond, dateFilter, pageClause(filter.Limit, filter.Offset, &args, &i))
 
 	rows, err := r.db.Query(ctx, query, args...)
@@ -413,14 +414,13 @@ func (r *reportRepo) JournalLedgerEntries(
 			jl.entry_id, jl.line_no, a.code, a.name, COALESCE(jl.description, ''),
 			jl.debit, jl.credit,
 			COALESCE(
-				STRING_AGG(dt.code || ': ' || fs.name, ', ' ORDER BY dt.sort_order),
+				STRING_AGG(a.code || '-' || t.code || ' ' || t.name, '، ' ORDER BY jlt.sort_order),
 				''
 			) AS dimensions_label
 		FROM journal_lines jl
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
-		LEFT JOIN dimension_types dt ON dt.id = jld.dimension_type_id
-		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		LEFT JOIN journal_line_tafsilis jlt ON jlt.line_id = jl.id
+		LEFT JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
 		WHERE jl.entry_id = ANY($1)
 		GROUP BY jl.id, jl.entry_id, jl.line_no, a.code, a.name, jl.description, jl.debit, jl.credit
 		ORDER BY jl.entry_id, jl.line_no`
@@ -500,7 +500,7 @@ func pageClause(limit, offset int, args *[]any, i *int) string {
 func (r *reportRepo) FloatingTrialBalance(
 	ctx context.Context,
 	filter domain.ReportFilter,
-	dimensionTypeID uuid.UUID,
+	tafsiliType *int16, // خالی = همه‌ی انواع
 	accountID *uuid.UUID,
 ) ([]*domain.FloatingTrialBalanceRow, error) {
 	statusCond := statusFilter(filter.IncludeNonFinal)
@@ -514,7 +514,7 @@ func (r *reportRepo) FloatingTrialBalance(
 		toDate = *filter.ToDate
 	}
 
-	args := []any{filter.TenantID, filter.FiscalYearID, dimensionTypeID, fromDate, toDate}
+	args := []any{filter.TenantID, filter.FiscalYearID, tafsiliType, fromDate, toDate}
 	i := 6
 	accCond := ""
 	if accountID != nil {
@@ -536,22 +536,22 @@ func (r *reportRepo) FloatingTrialBalance(
 	}
 
 	query := fmt.Sprintf(`
-		SELECT fs.id, fs.code, fs.name,
+		SELECT t.id, t.code, t.name,
 		       COALESCE(SUM(CASE WHEN je.entry_date < $4 THEN jl.debit ELSE 0 END), 0)  AS opening_debit,
 		       COALESCE(SUM(CASE WHEN je.entry_date < $4 THEN jl.credit ELSE 0 END), 0) AS opening_credit,
 		       COALESCE(SUM(CASE WHEN je.entry_date >= $4 AND je.entry_date <= $5%[3]s THEN jl.debit ELSE 0 END), 0)  AS period_debit,
 		       COALESCE(SUM(CASE WHEN je.entry_date >= $4 AND je.entry_date <= $5%[3]s THEN jl.credit ELSE 0 END), 0) AS period_credit
-		FROM journal_line_dimensions jld
-		JOIN journal_lines jl ON jl.id = jld.line_id
+		FROM journal_line_tafsilis jlt
+		JOIN journal_lines jl ON jl.id = jlt.line_id
 		JOIN journal_entries je ON je.id = jl.entry_id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
 		WHERE je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
-		  AND jld.dimension_type_id = $3
+		  AND ($3::smallint IS NULL OR t.type_id = $3::smallint)
 		  AND %[1]s
 		  %[2]s
-		GROUP BY fs.id, fs.code, fs.name
-		ORDER BY fs.code`,
+		GROUP BY t.id, t.code, t.name
+		ORDER BY t.code`,
 		statusCond, accCond, docCond)
 
 	rows, err := r.db.Query(ctx, query, args...)
@@ -579,26 +579,27 @@ func (r *reportRepo) FloatingTrialBalance(
 
 func (r *reportRepo) AgingItems(
 	ctx context.Context,
-	tenantID, fiscalYearID, accountID, dimensionTypeID uuid.UUID,
+	tenantID, fiscalYearID, accountID uuid.UUID,
+	tafsiliType *int16, // خالی = همه‌ی انواع
 	asOf time.Time,
 	includeNonFinal bool,
 ) ([]*domain.AgingOpenItem, error) {
 	statusCond := statusFilter(includeNonFinal)
 	query := fmt.Sprintf(`
-		SELECT fs.id, fs.code, fs.name, je.entry_date, jl.debit, jl.credit
-		FROM journal_line_dimensions jld
-		JOIN journal_lines jl ON jl.id = jld.line_id
+		SELECT t.id, t.code, t.name, je.entry_date, jl.debit, jl.credit
+		FROM journal_line_tafsilis jlt
+		JOIN journal_lines jl ON jl.id = jlt.line_id
 		JOIN journal_entries je ON je.id = jl.entry_id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
 		WHERE je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
 		  AND jl.account_id = $3
-		  AND jld.dimension_type_id = $4
+		  AND ($4::smallint IS NULL OR t.type_id = $4::smallint)
 		  AND je.entry_date <= $5
 		  AND %s
-		ORDER BY fs.code, je.entry_date, je.document_number`, statusCond)
+		ORDER BY t.code, je.entry_date, je.document_number`, statusCond)
 
-	rows, err := r.db.Query(ctx, query, tenantID, fiscalYearID, accountID, dimensionTypeID, asOf)
+	rows, err := r.db.Query(ctx, query, tenantID, fiscalYearID, accountID, tafsiliType, asOf)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("query aging items: %w", err))
 	}
@@ -648,15 +649,14 @@ func (r *reportRepo) JournalLedgerStream(
 			jl.line_no, a.code, a.name, COALESCE(jl.description, ''),
 			jl.debit, jl.credit,
 			COALESCE(
-				STRING_AGG(dt.code || ': ' || fs.name, ', ' ORDER BY dt.sort_order),
+				STRING_AGG(a.code || '-' || t.code || ' ' || t.name, '، ' ORDER BY jlt.sort_order),
 				''
 			) AS dimensions_label
 		FROM journal_entries je
 		JOIN journal_lines jl ON jl.entry_id = je.id
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
-		LEFT JOIN dimension_types dt ON dt.id = jld.dimension_type_id
-		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
+		LEFT JOIN journal_line_tafsilis jlt ON jlt.line_id = jl.id
+		LEFT JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
 		WHERE je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
 		  AND %s
@@ -740,10 +740,10 @@ func (r *reportRepo) FloatingSubLedgerLines(
 		var d, c decimal.Decimal
 		err := r.db.QueryRow(ctx, `
 			SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
-			FROM journal_line_dimensions jld
-			JOIN journal_lines jl ON jl.id = jld.line_id
+			FROM journal_line_tafsilis jlt
+			JOIN journal_lines jl ON jl.id = jlt.line_id
 			JOIN journal_entries je ON je.id = jl.entry_id
-			WHERE jld.floating_sub_id = $1
+			WHERE jlt.tafsili_id = $1
 			  AND je.tenant_id = $2
 			  AND je.fiscal_year_id = $3
 			  AND je.status = 'final'
@@ -777,11 +777,11 @@ func (r *reportRepo) FloatingSubLedgerLines(
 			je.id, je.document_number, je.journal_number,
 			je.entry_date, je.description, COALESCE(jl.description, ''),
 			a.code, a.name, jl.debit, jl.credit
-		FROM journal_line_dimensions jld
-		JOIN journal_lines jl ON jl.id = jld.line_id
+		FROM journal_line_tafsilis jlt
+		JOIN journal_lines jl ON jl.id = jlt.line_id
 		JOIN journal_entries je ON je.id = jl.entry_id
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		WHERE jld.floating_sub_id = $1
+		WHERE jlt.tafsili_id = $1
 		  AND je.tenant_id = $2
 		  AND je.fiscal_year_id = $3
 		  AND %s

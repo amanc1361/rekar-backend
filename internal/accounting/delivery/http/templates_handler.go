@@ -169,19 +169,12 @@ func (h *Handler) ExpandTemplate(w http.ResponseWriter, r *http.Request) {
 func buildTemplateInput(req *dto.CreateTemplateRequest, tenantID uuid.UUID) *domain.CreateTemplateInput {
 	lines := make([]domain.TemplateLine, 0, len(req.TemplateData))
 	for _, l := range req.TemplateData {
-		dims := make([]domain.TemplateDimension, 0, len(l.DimensionDefaults))
-		for _, d := range l.DimensionDefaults {
-			dims = append(dims, domain.TemplateDimension{
-				DimensionTypeCode: d.DimensionTypeCode,
-				FloatingSubCode:   d.FloatingSubCode,
-			})
-		}
 		lines = append(lines, domain.TemplateLine{
-			AccountCode:       l.AccountCode,
-			Side:              l.Side,
-			AmountExpr:        l.AmountExpr,
-			DescriptionExpr:   l.DescriptionExpr,
-			DimensionDefaults: dims,
+			AccountCode:     l.AccountCode,
+			Side:            l.Side,
+			AmountExpr:      l.AmountExpr,
+			DescriptionExpr: l.DescriptionExpr,
+			TafsiliCodes:    l.TafsiliCodes,
 		})
 	}
 

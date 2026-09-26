@@ -12,31 +12,31 @@ import (
 type FloatingTrialBalanceUseCase struct {
 	reports  domain.ReportRepository
 	accounts domain.AccountRepository
-	dimTypes domain.DimensionTypeRepository
+	tafsilis domain.TafsiliRepository
 }
 
 func NewFloatingTrialBalanceUseCase(
 	reports domain.ReportRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 ) *FloatingTrialBalanceUseCase {
-	return &FloatingTrialBalanceUseCase{reports: reports, accounts: accounts, dimTypes: dimTypes}
+	return &FloatingTrialBalanceUseCase{reports: reports, accounts: accounts, tafsilis: tafsilis}
 }
 
 func (uc *FloatingTrialBalanceUseCase) Execute(
 	ctx context.Context,
 	filter domain.ReportFilter,
-	dimensionTypeID uuid.UUID,
+	tafsiliType *int16,
 	accountID *uuid.UUID,
 ) (*domain.FloatingTrialBalanceReport, error) {
-	dt, err := uc.dimTypes.GetByID(ctx, filter.TenantID, dimensionTypeID)
+	dtName, err := tafsiliTypeName(ctx, uc.tafsilis, tafsiliType)
 	if err != nil {
 		return nil, err
 	}
 	report := &domain.FloatingTrialBalanceReport{
-		DimensionTypeID:   dimensionTypeID,
-		DimensionTypeName: dt.Name,
-		AccountID:         accountID,
+		TafsiliType:     tafsiliType,
+		TafsiliTypeName: dtName,
+		AccountID:       accountID,
 	}
 	if accountID != nil {
 		acc, err := uc.accounts.GetByID(ctx, filter.TenantID, *accountID)
@@ -47,7 +47,7 @@ func (uc *FloatingTrialBalanceUseCase) Execute(
 		report.AccountName = acc.Name
 	}
 
-	rows, err := uc.reports.FloatingTrialBalance(ctx, filter, dimensionTypeID, accountID)
+	rows, err := uc.reports.FloatingTrialBalance(ctx, filter, tafsiliType, accountID)
 	if err != nil {
 		return nil, err
 	}

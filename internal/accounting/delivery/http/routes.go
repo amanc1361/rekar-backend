@@ -18,6 +18,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/{id}", h.GetAccount)
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/search", h.SearchAccounts)
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/next-code", h.NextCode)
+
+		// سرفصل تفصیلی (سطح چهارم)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/tafsili-types", h.ListTafsiliTypes)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/tafsilis", h.ListTafsilis)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/tafsilis/accessible", h.AccessibleTafsilis)
+		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/tafsilis", h.CreateTafsili)
+		r.With(middleware.RequirePermission("acc:account:update")).Put("/accounting/tafsilis/{id}", h.UpdateTafsili)
+		r.With(middleware.RequirePermission("acc:account:delete")).Delete("/accounting/tafsilis/{id}", h.DeleteTafsili)
+		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts/{id}/tafsili-types", h.GetMoenTafsiliTypes)
+		r.With(middleware.RequirePermission("acc:account:update")).Put("/accounting/accounts/{id}/tafsili-types", h.SetMoenTafsiliTypes)
 		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/accounts", h.CreateAccount)
 		r.With(middleware.RequirePermission("acc:account:create")).Post("/accounting/accounts/seed-default", h.SeedDefaultAccounts)
 		r.With(middleware.RequirePermission("acc:account:update")).Put("/accounting/accounts/{id}", h.UpdateAccount)
@@ -104,7 +114,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Reports ────────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/trial-balance", h.TrialBalanceReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/general-ledger/{accountId}", h.GeneralLedgerReport)
-		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/subsidiary-ledger/{accountId}/{dimensionTypeId}", h.SubsidiaryLedgerReport)
+		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/subsidiary-ledger/{accountId}", h.SubsidiaryLedgerReport)
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/journal-ledger", h.JournalLedgerReport)
 		// نسخه‌های چاپی: HTML استریمی و PDFِ تولیدشده روی سرور توسط Headless
 		// Chrome. هندلرهایشان نوشته شده بود ولی ثبت نشده بودند.

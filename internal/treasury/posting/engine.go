@@ -80,44 +80,26 @@ func (e *Engine) PostTransaction(
 	}
 
 	// تبدیل ابعاد طرف مقابل به فرمت accounting
-	var cpDims []accdomain.LineDimensionInput
-	for _, d := range tx.CounterpartyDimensions {
-		cpDims = append(cpDims, accdomain.LineDimensionInput{
-			DimensionTypeID: d.DimensionTypeID,
-			FloatingSubID:   d.FloatingSubID,
-		})
-	}
 	// ابعاد خط صندوق/بانک (مثلاً تفصیلی بانک)
-	var trDims []accdomain.LineDimensionInput
-	for _, d := range tx.TreasuryLineDimensions {
-		trDims = append(trDims, accdomain.LineDimensionInput{
-			DimensionTypeID: d.DimensionTypeID,
-			FloatingSubID:   d.FloatingSubID,
-		})
-	}
 
 	var lines []accdomain.CreateLineInput
 	if tx.Direction == treasurydomain.TreasuryIn {
 		lines = []accdomain.CreateLineInput{
 			{AccountID: *treasuryAccID, Description: desc + " — ورود وجه",
 				Debit: tx.Amount, Credit: decimal.Zero,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-				Dimensions: trDims},
+				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
 			{AccountID: *tx.CounterpartyAccountID, Description: desc + " — منشأ",
 				Debit: decimal.Zero, Credit: tx.Amount,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-				Dimensions: cpDims},
+				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
 		}
 	} else {
 		lines = []accdomain.CreateLineInput{
 			{AccountID: *tx.CounterpartyAccountID, Description: desc + " — مصرف",
 				Debit: tx.Amount, Credit: decimal.Zero,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-				Dimensions: cpDims},
+				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
 			{AccountID: *treasuryAccID, Description: desc + " — خروج وجه",
 				Debit: decimal.Zero, Credit: tx.Amount,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-				Dimensions: trDims},
+				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1)},
 		}
 	}
 

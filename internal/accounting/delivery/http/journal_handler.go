@@ -300,21 +300,14 @@ func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*doma
 				lineErrMsg(idx, "invalid account_id"), 400)
 		}
 
-		dims := make([]domain.LineDimensionInput, 0, len(line.Dimensions))
-		for _, d := range line.Dimensions {
-			dimID, err := uuid.Parse(d.DimensionTypeID)
+		tafIDs := make([]uuid.UUID, 0, len(line.TafsiliIDs))
+		for _, raw := range line.TafsiliIDs {
+			id, err := uuid.Parse(raw)
 			if err != nil {
-				return nil, apperror.New("INVALID_DIMENSION_TYPE_ID",
-					lineErrMsg(idx, "invalid dimension_type_id"), 400)
+				return nil, apperror.New("INVALID_TAFSILI_ID",
+					lineErrMsg(idx, "invalid tafsili_id"), 400)
 			}
-			subID, err := uuid.Parse(d.FloatingSubID)
-			if err != nil {
-				return nil, apperror.New("INVALID_FLOATING_SUB_ID",
-					lineErrMsg(idx, "invalid floating_sub_id"), 400)
-			}
-			dims = append(dims, domain.LineDimensionInput{
-				DimensionTypeID: dimID, FloatingSubID: subID,
-			})
+			tafIDs = append(tafIDs, id)
 		}
 
 		in.Lines = append(in.Lines, domain.CreateLineInput{
@@ -322,7 +315,7 @@ func buildJournalInput(req *dto.CreateJournalRequest, tenantID uuid.UUID) (*doma
 			Debit: debit, Credit: credit,
 			CurrencyCode: line.CurrencyCode,
 			FCAmount:     fcAmount, ExchangeRate: exRate,
-			Dimensions: dims,
+			TafsiliIDs: tafIDs,
 		})
 	}
 

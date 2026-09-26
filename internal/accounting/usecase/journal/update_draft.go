@@ -17,7 +17,7 @@ import (
 type UpdateDraftUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository
-	dimTypes    domain.DimensionTypeRepository
+	tafsilis    domain.TafsiliRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
 }
@@ -25,12 +25,12 @@ type UpdateDraftUseCase struct {
 func NewUpdateDraftUseCase(
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *UpdateDraftUseCase {
 	return &UpdateDraftUseCase{
-		journals: journals, accounts: accounts, dimTypes: dimTypes,
+		journals: journals, accounts: accounts, tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -66,7 +66,7 @@ func (uc *UpdateDraftUseCase) Execute(
 	}
 
 	// validate
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, tenantID, in.Lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, in.Lines); err != nil {
 		return nil, err
 	}
 
