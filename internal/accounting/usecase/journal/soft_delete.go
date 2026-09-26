@@ -100,9 +100,7 @@ func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) er
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
-// SoftDeleteResult نتیجه‌ی حذف نرم — در صورت درخواست renumber، خلاصه‌ی
-// شماره‌گذاری مجدد را نیز شامل می‌شود.
+// SoftDeleteResult نتیجه‌ی حذف نرم
 type SoftDeleteResult struct {
-	Deleted        bool           `json:"deleted"`
-	RenumberResult *CompactResult `json:"renumber_result,omitempty"`
+	Deleted bool `json:"deleted"`
 }

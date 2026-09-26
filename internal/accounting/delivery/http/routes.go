@@ -52,9 +52,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:restore")).Post("/accounting/journal/{id}/restore", h.RestoreJournal)
 
 		// ── Numbering: Gaps & Compact ────────────────────────────────
-		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/fiscal-years/{id}/numbering-gaps", h.GetNumberingGaps)
-		r.With(middleware.RequirePermission("acc:journal:renumber")).Post("/accounting/fiscal-years/{id}/compact-numbering", h.CompactNumbering)
-		r.With(middleware.RequirePermission("acc:journal:renumber")).Post("/accounting/fiscal-years/{id}/renumber-by-date", h.RenumberByDateRange)
 
 		// ── Fiscal Years ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:fiscal_year:read")).Get("/accounting/fiscal-years", h.ListFiscalYears)
@@ -131,22 +128,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:cost_center:manage")).Delete("/accounting/cost-centers/{id}", h.DeleteCostCenter)
 
 		// ── Projects ──────────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:project:manage")).Get("/accounting/projects", h.ListProjects)
-		r.With(middleware.RequirePermission("acc:project:manage")).Post("/accounting/projects", h.CreateProject)
-		r.With(middleware.RequirePermission("acc:project:manage")).Get("/accounting/projects/{id}", h.GetProject)
-		r.With(middleware.RequirePermission("acc:project:manage")).Put("/accounting/projects/{id}", h.UpdateProject)
-		r.With(middleware.RequirePermission("acc:project:manage")).Delete("/accounting/projects/{id}", h.DeleteProject)
 
 		// ── Adjusting Entries (تعدیلات پایان دوره) ────────────────
-		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries", h.ListAdjustingEntries)
-		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries/{id}", h.GetAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:read")).Get("/accounting/adjusting-entries/{id}/schedules", h.ListAdjustingSchedules)
-		r.With(middleware.RequirePermission("acc:adjusting:manage")).Post("/accounting/adjusting-entries", h.CreateAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:manage")).Put("/accounting/adjusting-entries/{id}", h.UpdateAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:manage")).Delete("/accounting/adjusting-entries/{id}", h.DeleteAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:manage")).Post("/accounting/adjusting-entries/{id}/cancel", h.CancelAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:execute")).Post("/accounting/adjusting-entries/{id}/execute", h.ExecuteAdjustingEntry)
-		r.With(middleware.RequirePermission("acc:adjusting:execute")).Post("/accounting/adjusting-entries/{id}/reverse", h.ReverseAdjustingEntry)
 
 		// ── Currencies + Exchange Rates ───────────────────────────
 		r.With(middleware.RequirePermission("acc:currency:read")).Get("/accounting/currencies", h.ListCurrencies)
@@ -155,16 +138,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:currency:manage")).Delete("/accounting/exchange-rates/{id}", h.DeleteExchangeRate)
 
 		// ── FX Settings ──────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:fx:settings")).Get("/accounting/fx/settings", h.GetFxSettings)
-		r.With(middleware.RequirePermission("acc:fx:settings")).Put("/accounting/fx/settings", h.UpdateFxSettings)
 
 		// ── FX Balances + Revaluation ────────────────────────────
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/balances", h.GetForeignBalances)
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/revaluations", h.ListFxRevaluations)
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Get("/accounting/fx/revaluations/{id}", h.GetFxRevaluation)
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations/preview", h.PreviewFxRevaluation)
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations", h.CreateFxRevaluation)
-		r.With(middleware.RequirePermission("acc:fx:revaluate")).Post("/accounting/fx/revaluations/{id}/cancel", h.CancelFxRevaluation)
 
 		// ── Budgeting ────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:budget:read")).Get("/accounting/budgets", h.ListBudgets)
@@ -174,35 +149,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:budget:variance")).Get("/accounting/reports/variance", h.VarianceReport)
 
 		// ── Bank Accounts ─────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_account:read")).Get("/accounting/bank-accounts", h.ListBankAccounts)
-		r.With(middleware.RequirePermission("acc:bank_account:read")).Get("/accounting/bank-accounts/{id}", h.GetBankAccount)
-		r.With(middleware.RequirePermission("acc:bank_account:manage")).Post("/accounting/bank-accounts", h.CreateBankAccount)
-		r.With(middleware.RequirePermission("acc:bank_account:manage")).Put("/accounting/bank-accounts/{id}", h.UpdateBankAccount)
-		r.With(middleware.RequirePermission("acc:bank_account:manage")).Delete("/accounting/bank-accounts/{id}", h.DeleteBankAccount)
 
 		// ── Bank Statements ───────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_statement:read")).Get("/accounting/bank-statements", h.ListBankStatements)
-		r.With(middleware.RequirePermission("acc:bank_statement:read")).Get("/accounting/bank-statements/{id}", h.GetBankStatement)
-		r.With(middleware.RequirePermission("acc:bank_statement:manage")).Post("/accounting/bank-statements", h.CreateBankStatement)
-		r.With(middleware.RequirePermission("acc:bank_statement:manage")).Delete("/accounting/bank-statements/{id}", h.DeleteBankStatement)
 
 		// ── Bank Transactions ─────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_statement:read")).Get("/accounting/bank-transactions", h.ListBankTransactions)
-		r.With(middleware.RequirePermission("acc:bank_statement:read")).Get("/accounting/bank-transactions/{id}", h.GetBankTransaction)
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Post("/accounting/bank-transactions/{id}/ignore", h.IgnoreBankTransaction)
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Get("/accounting/bank-transactions/{id}/matches", h.ListMatchesForTx)
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Get("/accounting/bank-transactions/{id}/suggestions", h.SuggestMatches)
 
 		// ── Matches ───────────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Post("/accounting/bank-matches", h.CreateMatch)
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Delete("/accounting/bank-matches/{id}", h.DeleteMatch)
 
 		// ── Ledger lookup (unmatched) ─────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_match:manage")).Get("/accounting/bank-unmatched-ledger", h.ListUnmatchedLedgerLines)
 
 		// ── Reconciliation ────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:bank_reconcile:execute")).Post("/accounting/bank-reconciliations", h.Reconcile)
-		r.With(middleware.RequirePermission("acc:bank_statement:read")).Get("/accounting/bank-reconciliations", h.ListReconciliations)
 
 		// ── Dashboard ─────────────────────────────────────────────
 		// همه permissions حسابداری (هر کسی که حداقل journal:read دارد می‌تواند ببیند)

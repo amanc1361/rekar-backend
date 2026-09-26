@@ -112,8 +112,6 @@ func (e *Engine) executeRule(
 		return e.runUnreconciledBank(ctx, rule)
 	case domain.RuleOpenEntriesAged:
 		return e.runOpenEntriesAged(ctx, rule)
-	case domain.RulePendingAdjustments:
-		return e.runPendingAdjustments(ctx, rule)
 	case domain.RuleInvoiceOverdue:
 		return e.runInvoiceOverdue(ctx, rule)
 	case domain.RuleLowStock:
@@ -453,48 +451,6 @@ func (e *Engine) runOpenEntriesAged(
 	return 0, nil
 }
 
-// runPendingAdjustments — تعدیلات معوق
-func (e *Engine) runPendingAdjustments(
-	ctx context.Context, rule *domain.AlertRule,
-) (int, error) {
-	var n int
-	err := e.db.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM adjusting_entries ae
-		JOIN fiscal_years fy ON fy.id = ae.fiscal_year_id
-		WHERE ae.tenant_id = $1
-		  AND ae.status = 'pending'
-		  AND fy.status = 'open'`,
-		rule.TenantID,
-	).Scan(&n)
-	if err != nil {
-		return 0, err
-	}
-	if n == 0 {
-		return 0, nil
-	}
-
-	title := fmt.Sprintf("%d تعدیل در انتظار اجرا", n)
-	message := fmt.Sprintf("%d تعدیل پایان دوره در سال مالی باز در حالت pending هستند", n)
-
-	dedupKey := "pending_adjustments"
-	_, created, _ := e.repo.CreateIfNotDeduped(ctx, &domain.CreateNotificationInput{
-		TenantID:    rule.TenantID,
-		Category:    domain.CategoryAdjustment,
-		Type:        "pending_adjustments",
-		Severity:    rule.Severity,
-		Title:       title,
-		Message:     message,
-		ActionURL:   "/accounting/adjusting-entries?status=pending",
-		ActionLabel: "بررسی تعدیلات",
-		Source:      fmt.Sprintf("rule:%s", rule.ID),
-		DedupKey:    dedupKey,
-	}, 7*24*time.Hour)
-	if created {
-		return 1, nil
-	}
-	return 0, nil
-}
 // ════════════════════════════════════════════════════════════════
 // قوانین تجاری (فروش و انبار)
 // ════════════════════════════════════════════════════════════════

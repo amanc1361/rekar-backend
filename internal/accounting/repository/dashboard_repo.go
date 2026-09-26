@@ -469,21 +469,6 @@ func (r *dashboardRepo) CountOpenJournalEntries(
 	return n, nil
 }
 
-func (r *dashboardRepo) CountUnreconciledBankTx(
-	ctx context.Context, tenantID uuid.UUID,
-) (int, error) {
-	var n int
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM bank_transactions
-		 WHERE tenant_id=$1 AND match_status IN ('unmatched', 'partial')`,
-		tenantID,
-	).Scan(&n)
-	if err != nil {
-		return 0, nil // non-fatal
-	}
-	return n, nil
-}
-
 func (r *dashboardRepo) CountBudgetOverruns(
 	ctx context.Context, tenantID, fiscalYearID uuid.UUID,
 ) (int, error) {
@@ -510,21 +495,6 @@ func (r *dashboardRepo) CountBudgetOverruns(
 		FROM budgets b
 		JOIN actuals ac ON ac.account_id = b.account_id
 		WHERE b.account_type = 'expense' AND ac.amount > b.annual_budget`,
-		tenantID, fiscalYearID,
-	).Scan(&n)
-	if err != nil {
-		return 0, nil
-	}
-	return n, nil
-}
-
-func (r *dashboardRepo) CountPendingAdjustments(
-	ctx context.Context, tenantID, fiscalYearID uuid.UUID,
-) (int, error) {
-	var n int
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM adjusting_entries
-		 WHERE tenant_id=$1 AND fiscal_year_id=$2 AND status='pending'`,
 		tenantID, fiscalYearID,
 	).Scan(&n)
 	if err != nil {

@@ -94,15 +94,6 @@ func allocateNextNumberTx(
 	return current, nil
 }
 
-// AllocateNextNumber پیاده‌سازی public از interface
-func (r *journalRepo) AllocateNextNumber(ctx context.Context, txWrap domain.Tx, tenantID, fyID uuid.UUID, seqType domain.SequenceType) (int, error) {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return 0, fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	return allocateNextNumberTx(ctx, t.tx, tenantID, fyID, seqType)
-}
-
 // Create یک سند draft می‌سازد
 func (r *journalRepo) Create(ctx context.Context, in *domain.CreateJournalInput, createdBy uuid.UUID) (*domain.JournalEntry, error) {
 	tx, err := r.db.Begin(ctx)
@@ -648,78 +639,6 @@ func (r *journalRepo) ListDeleted(
 		entries = append(entries, e)
 	}
 	return entries, total, nil
-}
-
-// ListDocumentNumbers — شماره سندهای فعال (غیر حذف‌شده) در یک FY
-// خروجی sorted است برای محاسبه گپ‌ها در سطح frontend
-func (r *journalRepo) ListDocumentNumbers(
-	ctx context.Context, tenantID, fyID uuid.UUID,
-) ([]int, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT document_number
-		FROM journal_entries
-		WHERE tenant_id = $1 AND fiscal_year_id = $2 AND deleted_at IS NULL
-		ORDER BY document_number`,
-		tenantID, fyID)
-	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	defer rows.Close()
-
-	numbers := []int{}
-	for rows.Next() {
-		var n int
-		if err := rows.Scan(&n); err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		numbers = append(numbers, n)
-	}
-	return numbers, nil
-}
-
-// RenumberDocument — تغییر شماره document یک سند (فقط draft)
-// در یک transaction باید فراخوانی شود
-func (r *journalRepo) RenumberDocument(
-	ctx context.Context, txWrap domain.Tx, tenantID, id uuid.UUID, newNumber int,
-) error {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	cmd, err := t.tx.Exec(ctx, `
-		UPDATE journal_entries
-		SET document_number = $3, updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND status = 'draft' AND deleted_at IS NULL`,
-		id, tenantID, newNumber)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	if cmd.RowsAffected() == 0 {
-		return apperror.New("RENUMBER_NOT_ALLOWED",
-			"تنها سندهای draft قابل شماره‌گذاری مجدد هستند", 400)
-	}
-	return nil
-}
-
-// ResetSequence — تنظیم مقدار next_number به یک عدد خاص
-func (r *journalRepo) ResetSequence(
-	ctx context.Context, txWrap domain.Tx,
-	tenantID, fyID uuid.UUID, seqType domain.SequenceType, newNext int,
-) error {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	_, err := t.tx.Exec(ctx, `
-		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO UPDATE
-		SET next_number = EXCLUDED.next_number, updated_at = NOW()`,
-		tenantID, fyID, seqType, newNext)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
 }
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────

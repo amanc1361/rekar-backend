@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,7 +51,7 @@ func (r *DimensionalPnLRepo) SumByDimensionAndAccount(
 		typeParams = append(typeParams, string(t))
 		typePlaceholders = append(typePlaceholders, fmt.Sprintf("$%d", 6+i))
 	}
-	typeIn := joinStrings(typePlaceholders, ",")
+	typeIn := strings.Join(typePlaceholders, ",")
 	if typeIn == "" {
 		typeIn = "''" // نتیجه خالی
 	}

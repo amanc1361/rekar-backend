@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -115,7 +116,7 @@ func (r *costCenterRepo) ListCostCenters(
 		where = append(where, "ccd.center_type = $2")
 		args = append(args, string(*centerType))
 	}
-	whereClause := joinStrings(where, " AND ")
+	whereClause := strings.Join(where, " AND ")
 
 	q := `
 		SELECT fs.id, fs.tenant_id, fs.dimension_type_id, fs.code, fs.name, COALESCE(fs.description,''),

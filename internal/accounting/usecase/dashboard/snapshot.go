@@ -187,19 +187,7 @@ func (uc *SnapshotUseCase) buildAlerts(
 		})
 	}
 
-	// 2) تراکنش‌های بانک بدون تطبیق
-	if n, err := uc.dashboard.CountUnreconciledBankTx(ctx, in.TenantID); err == nil && n > 0 {
-		alerts = append(alerts, domain.DashboardAlert{
-			Type:        domain.AlertUnreconciledBank,
-			Severity:    domain.AlertWarning,
-			Title:       "تراکنش‌های بانکی بدون تطبیق",
-			Description: fmt.Sprintf("%d تراکنش منتظر تطبیق با دفاتر است", n),
-			Count:       n,
-			ActionURL:   "/accounting/bank-accounts",
-		})
-	}
-
-	// 3) تجاوز از بودجه
+	// 2) تجاوز از بودجه
 	if n, err := uc.dashboard.CountBudgetOverruns(ctx, in.TenantID, in.FiscalYearID); err == nil && n > 0 {
 		alerts = append(alerts, domain.DashboardAlert{
 			Type:        domain.AlertBudgetOverrun,
@@ -211,19 +199,7 @@ func (uc *SnapshotUseCase) buildAlerts(
 		})
 	}
 
-	// 4) تعدیلات pending
-	if n, err := uc.dashboard.CountPendingAdjustments(ctx, in.TenantID, in.FiscalYearID); err == nil && n > 0 {
-		alerts = append(alerts, domain.DashboardAlert{
-			Type:        domain.AlertPendingAdjustments,
-			Severity:    domain.AlertInfo,
-			Title:       "تعدیلات در انتظار اجرا",
-			Description: fmt.Sprintf("%d تعدیل پایان دوره منتظر اجراست", n),
-			Count:       n,
-			ActionURL:   "/accounting/adjusting-entries?status=pending",
-		})
-	}
-
-	// 5) جریان نقد منفی
+	// 3) جریان نقد منفی
 	// منطق ساده: اگر آخرین ماه balance منفی باشد
 	// (به دلیل پیچیدگی، در این نسخه نمی‌سازیم)
 
