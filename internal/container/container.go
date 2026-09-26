@@ -404,7 +404,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
-		accountingcoa.NewCreateUseCase(accountRepo, auditRepo),
+		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),
 		accountingcoa.NewUpdateUseCase(accountRepo, auditRepo),
 		accountingcoa.NewDeleteUseCase(accountRepo, auditRepo),
 		accountingcoa.NewGetUseCase(accountRepo),

@@ -29,10 +29,13 @@ type AccountResponse struct {
 	CurrencyCode       string     `json:"currency_code"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+	Atr                *int16     `json:"atr"` // فقط کل
+	Rsv                bool       `json:"rsv"` // ساخته‌ی برنامه — فرانت پیش از ویرایش/حذف هشدار می‌دهد
 }
 
 func ToAccountResponse(a *domain.LedgerAccount) *AccountResponse {
 	return &AccountResponse{
+		Atr: a.Atr, Rsv: a.Rsv,
 		ID: a.ID, ParentID: a.ParentID, Code: a.Code, Name: a.Name,
 		Description: a.Description, AccountType: string(a.AccountType),
 		Nature: string(a.Nature), Level: a.Level, Path: a.Path,

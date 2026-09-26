@@ -24,7 +24,7 @@ const accountSelectCols = `
 	account_type, nature, level, path, is_postable, is_system, is_active,
 	COALESCE(is_cash, FALSE), COALESCE(cash_flow_category, 'none'),
 	required_dimensions, allowed_dimensions, currency_code, metadata,
-	created_at, updated_at
+	created_at, updated_at, atr, rsv
 `
 
 func (r *accountRepo) scanAccount(row pgx.Row) (*domain.LedgerAccount, error) {
@@ -35,7 +35,7 @@ func (r *accountRepo) scanAccount(row pgx.Row) (*domain.LedgerAccount, error) {
 		&a.AccountType, &a.Nature, &a.Level, &a.Path, &a.IsPostable, &a.IsSystem, &a.IsActive,
 		&a.IsCash, &a.CashFlowCategory,
 		&reqDims, &allDims, &a.CurrencyCode, &meta,
-		&a.CreatedAt, &a.UpdatedAt,
+		&a.CreatedAt, &a.UpdatedAt, &a.Atr, &a.Rsv,
 	)
 	if err != nil {
 		return nil, err
@@ -76,13 +76,13 @@ func (r *accountRepo) Create(ctx context.Context, in *domain.CreateAccountInput)
 		INSERT INTO ledger_accounts (
 			tenant_id, parent_id, code, name, description,
 			account_type, nature, level, path, is_postable, is_system, is_active,
-			required_dimensions, allowed_dimensions, currency_code, metadata
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14,$15)
+			required_dimensions, allowed_dimensions, currency_code, metadata, atr, rsv
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$14,$15,$16,$17)
 		RETURNING `+accountSelectCols,
 		in.TenantID, in.ParentID, in.Code, in.Name, in.Description,
 		in.AccountType, in.Nature, level, path, in.IsPostable, in.IsSystem,
 		jsonbStringArray(in.RequiredDimensions), jsonbStringArray(in.AllowedDimensions),
-		in.CurrencyCode, jsonbMap(nil),
+		in.CurrencyCode, jsonbMap(nil), in.Atr, in.Rsv,
 	)
 
 	acc, err := r.scanAccount(row)
@@ -132,12 +132,13 @@ func (r *accountRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 			is_active = $3,
 			required_dimensions = $4,
 			allowed_dimensions = $5,
+			atr = COALESCE($8, atr),
 			updated_at = NOW()
 		WHERE id=$6 AND tenant_id=$7
 		RETURNING `+accountSelectCols,
 		in.Name, in.Description, in.IsActive,
 		jsonbStringArray(in.RequiredDimensions), jsonbStringArray(in.AllowedDimensions),
-		id, tenantID)
+		id, tenantID, in.Atr)
 	acc, err := r.scanAccount(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -288,98 +289,49 @@ func (r *accountRepo) HasJournalLines(ctx context.Context, tenantID, id uuid.UUI
 	return n > 0, nil
 }
 
-// NextChildCode — تولید کد یکتا برای فرزند بعدی
+// NextChildCode — کد بعدی زیر یک والد در کدینگ چهارسطحی:
 //
-// منطق:
-//   - اگر parent nil باشد: ریشه‌ها (یک‌رقمی 1..9)
-//   - وگرنه: prefix = parent.code ، طول کد جدید = طول prefix + 1 (تا 4 رقم)
-//     بزرگ‌ترین کد فرزند فعلی را پیدا می‌کند و +1 می‌کند
+//	گروه (۱ رقم) → کل  = کد گروه + دو رقم  (مثل ۱ → ۱۰۱، ۱۰۲)
+//	کل  (۳ رقم) → معین = کد کل + دو رقم    (مثل ۱۰۱ → ۱۰۱۰۱، ۱۰۱۰۲)
 //
-// مثال: parent="10" → فرزندان 101, 102, ...
-//
-//	parent="101" → فرزندان 1011, 1012, ...
-//	parent="1011" → فرزندان 10111, 10112, ... (سطح ۴ به بعد دو رقم اضافه)
+// گروه‌ها ثابت‌اند و والد ندارند؛ زیر معین هم سرفصلی ساخته نمی‌شود
+// (سطح چهارم، تفصیلی، موجودیت جداست).
 func (r *accountRepo) NextChildCode(
 	ctx context.Context, tenantID uuid.UUID, parentID *uuid.UUID,
 ) (string, error) {
-	// تابع کمکی: استخراج عدد از انتهای code (پسوند)
-	// مثلاً '1011' با prefix='101' → suffix='1' → 1
-	// در سطح ۴ به بالا از suffix دورقمی استفاده می‌شود
-
-	var prefix string
-	var suffixLen int
-
 	if parentID == nil {
-		// ریشه‌ها — یک‌رقمی
-		prefix = ""
-		suffixLen = 1
-	} else {
-		parent, err := r.GetByID(ctx, tenantID, *parentID)
-		if err != nil {
-			return "", err
-		}
-		prefix = parent.Code
-		// سطح هر کد: 0=یک‌رقمی, 1=دورقمی, 2=سه‌رقمی, 3=چهاررقمی, 4+=۲ رقم اضافه
-		if parent.Level >= 3 {
-			suffixLen = 2
-		} else {
-			suffixLen = 1
-		}
+		return "", apperror.New("GROUPS_FIXED", "گروه‌های حساب ثابت‌اند و گروه تازه تعریف نمی‌شود", 400)
 	}
-
-	// بزرگ‌ترین کد فرزند موجود را پیدا کن
-	var maxChild string
-	likePattern := prefix + "%"
-	exactLen := len(prefix) + suffixLen
-
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(MAX(code), '')
-		FROM ledger_accounts
-		WHERE tenant_id = $1
-		  AND code LIKE $2
-		  AND LENGTH(code) = $3`,
-		tenantID, likePattern, exactLen,
-	).Scan(&maxChild)
+	var parentCode string
+	var parentLevel int
+	err := r.db.QueryRow(ctx,
+		`SELECT code, level FROM ledger_accounts WHERE id = $1 AND tenant_id = $2`,
+		*parentID, tenantID).Scan(&parentCode, &parentLevel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperror.New("PARENT_NOT_FOUND", "حساب والد یافت نشد", 400)
+	}
 	if err != nil {
-		return "", apperror.Wrap(err, "DB_ERROR", "خطا در محاسبه کد جدید")
+		return "", apperror.ErrInternal.Wrap(err)
 	}
-
-	var nextNum int
-	if maxChild == "" {
-		nextNum = 1
-	} else {
-		suffix := maxChild[len(prefix):]
-		// پارس به عدد
-		n := 0
-		for _, c := range suffix {
-			if c < '0' || c > '9' {
-				n = 0
-				break
-			}
-			n = n*10 + int(c-'0')
-		}
-		nextNum = n + 1
+	if parentLevel > 1 {
+		return "", apperror.New("MOEN_HAS_NO_CHILDREN", "زیر معین سرفصلی ساخته نمی‌شود؛ تفصیلی را از بخش تفصیلی تعریف کنید", 400)
 	}
-
-	// اگر شماره از حد عبور کرد، طول suffix را بیشتر کن
-	maxForLen := 1
-	for i := 0; i < suffixLen; i++ {
-		maxForLen *= 10
+	var maxCode *string
+	if err := r.db.QueryRow(ctx,
+		`SELECT MAX(code) FROM ledger_accounts WHERE tenant_id = $1 AND parent_id = $2 AND length(code) = $3`,
+		tenantID, *parentID, len(parentCode)+2).Scan(&maxCode); err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
 	}
-	if nextNum >= maxForLen {
-		// همه کدهای این طول پر شده‌اند — بزرگ‌تر می‌کنیم
-		suffixLen++
-		nextNum = maxForLen
+	next := 1
+	if maxCode != nil {
+		var n int
+		fmt.Sscanf((*maxCode)[len(parentCode):], "%d", &n)
+		next = n + 1
 	}
-
-	// padding برای ریشه‌ها (suffixLen=1) نیاز نیست
-	if prefix == "" {
-		return fmt.Sprintf("%d", nextNum), nil
+	if next > 99 {
+		return "", apperror.New("CODE_EXHAUSTED", "ظرفیت ۹۹ زیرحساب این سرفصل پر شده است", 409)
 	}
-
-	// با padding صفر چپ
-	format := fmt.Sprintf("%%s%%0%dd", suffixLen)
-	return fmt.Sprintf(format, prefix, nextNum), nil
+	return fmt.Sprintf("%s%02d", parentCode, next), nil
 }
 
 // SeedDefaultChart — کدینگ پیش‌فرض از تنها منبعش: تابع SQL.

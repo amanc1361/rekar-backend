@@ -30,10 +30,19 @@ func (uc *UpdateUseCase) Execute(
 		return nil, err
 	}
 
-	// سرفصل‌های سیستمی فقط نام و توضیح قابل تغییر است
-	if before.IsSystem {
-		// چک: حداقل یکی از فیلدهای dimension تغییر نکرده باشد
-		// (برای جلوگیری از به هم ریختن قواعد)
+	// گروه‌ها ثابت و غیرقابل تغییرند
+	if before.Level == 0 {
+		return nil, apperror.New("GROUP_FIXED", "گروه‌های حساب ثابت‌اند و ویرایش نمی‌شوند", 400)
+	}
+	// سرفصل رزرو (ساخته‌ی برنامه): فقط با تأیید صریح پس از هشدار جدی
+	if before.Rsv && !in.ConfirmReserved {
+		return nil, errReservedConfirm
+	}
+	// ماهیت (atr) فقط در سطح کل معنا دارد
+	if before.Level != 1 {
+		in.Atr = nil
+	} else if in.Atr != nil && (*in.Atr < 1 || *in.Atr > 3) {
+		return nil, apperror.New("INVALID_ATR", "ماهیت نامعتبر است", 400)
 	}
 
 	if in.RequiredDimensions == nil {

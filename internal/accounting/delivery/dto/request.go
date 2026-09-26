@@ -4,17 +4,15 @@ import "time"
 
 // ── Chart of Accounts ────────────────────────────────────────────
 
+// CreateAccountRequest — تعریف کل (زیر گروه) یا معین (زیر کل).
+// نوع حساب و ماهیت داخلی از والد استنتاج می‌شوند.
 type CreateAccountRequest struct {
-	ParentID           *string  `json:"parent_id"`
-	Code               string   `json:"code"             validate:"required,min=1,max=30"`
-	Name               string   `json:"name"             validate:"required,min=1,max=255"`
-	Description        string   `json:"description"      validate:"omitempty,max=2000"`
-	AccountType        string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue memo"`
-	Nature             string   `json:"nature"           validate:"omitempty,oneof=debit credit"`
-	IsPostable         bool     `json:"is_postable"`
-	RequiredDimensions []string `json:"required_dimensions"`
-	AllowedDimensions  []string `json:"allowed_dimensions"`
-	CurrencyCode       string   `json:"currency_code"    validate:"omitempty,len=3"`
+	ParentID       *string `json:"parent_id"        validate:"required"`
+	Code           string  `json:"code"             validate:"omitempty,numeric,min=3,max=5"` // خالی = خودکار
+	Name           string  `json:"name"             validate:"required,min=1,max=255"`
+	Description    string  `json:"description"      validate:"omitempty,max=2000"`
+	Atr            *int16  `json:"atr"              validate:"omitempty,min=1,max=3"` // الزامی برای کل
+	TafsiliTypeIDs []int16 `json:"tafsili_type_ids"`                                  // فقط معین
 }
 
 type UpdateAccountRequest struct {
@@ -23,6 +21,8 @@ type UpdateAccountRequest struct {
 	IsActive           bool     `json:"is_active"`
 	RequiredDimensions []string `json:"required_dimensions"`
 	AllowedDimensions  []string `json:"allowed_dimensions"`
+	Atr                *int16   `json:"atr"              validate:"omitempty,min=1,max=3"` // فقط کل
+	ConfirmReserved    bool     `json:"confirm_reserved"`                                  // تأیید ویرایش سرفصل رزرو
 }
 
 // ── Floating Subs ────────────────────────────────────────────────

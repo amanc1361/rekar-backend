@@ -23,15 +23,18 @@ func NewDeleteUseCase(accounts domain.AccountRepository, audit domain.AuditLogRe
 	return &DeleteUseCase{accounts: accounts, audit: audit}
 }
 
-func (uc *DeleteUseCase) Execute(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID) error {
+// Execute — confirmReserved: کاربر هشدار حذف سرفصل رزرو را دیده و تأیید کرده
+func (uc *DeleteUseCase) Execute(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID, confirmReserved bool) error {
 	acc, err := uc.accounts.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
 
-	if acc.IsSystem {
-		return apperror.New("ACCOUNT_IS_SYSTEM",
-			"حساب‌های سیستمی قابل حذف نیستند — می‌توانید آن‌ها را غیرفعال کنید", 400)
+	if acc.IsSystem || acc.Level == 0 {
+		return apperror.New("GROUP_FIXED", "گروه‌های حساب ثابت‌اند و حذف نمی‌شوند", 400)
+	}
+	if acc.Rsv && !confirmReserved {
+		return errReservedConfirm
 	}
 
 	if hasChildren, err := uc.accounts.HasChildren(ctx, tenantID, id); err != nil {
@@ -63,3 +66,9 @@ func (uc *DeleteUseCase) Execute(ctx context.Context, tenantID, id uuid.UUID, us
 
 	return nil
 }
+
+// errReservedConfirm — ویرایش یا حذف سرفصل رزرو بدون تأیید صریح.
+// فرانت با دیدن این کد هشدار جدی نشان می‌دهد و با تأیید کاربر دوباره
+// درخواست می‌فرستد.
+var errReservedConfirm = apperror.New("RESERVED_CONFIRM_REQUIRED",
+	"این سرفصل توسط برنامه ساخته شده و ممکن است ماژول‌های دیگر به آن وابسته باشند. برای ادامه، باید تأیید کنید", 409)

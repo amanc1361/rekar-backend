@@ -65,6 +65,10 @@ type LedgerAccount struct {
 	Metadata           map[string]any
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	// Atr — فقط سطح کل: ۱ بدون ماهیت، ۲ مانده بدهکار، ۳ مانده بستانکار
+	Atr *int16
+	// Rsv — کنترلی و پنهان: ساخته‌ی برنامه. ویرایش/حذف با تأیید صریح.
+	Rsv bool
 }
 
 // CanBeChildOf آیا این حساب می‌تواند فرزند parent باشد
@@ -98,6 +102,9 @@ type CreateAccountInput struct {
 	RequiredDimensions []string
 	AllowedDimensions  []string
 	CurrencyCode       string
+	Atr                *int16  // الزامی برای کل
+	Rsv                bool    // ساخته‌ی برنامه
+	TafsiliTypes       []int16 // انواع تفصیلی مجاز — فقط معین
 }
 
 // UpdateAccountInput
@@ -107,4 +114,7 @@ type UpdateAccountInput struct {
 	IsActive           bool
 	RequiredDimensions []string
 	AllowedDimensions  []string
+	Atr                *int16 // فقط کل
+	// ConfirmReserved — کاربر هشدار ویرایش سرفصل رزرو را دیده و تأیید کرده
+	ConfirmReserved bool
 }
