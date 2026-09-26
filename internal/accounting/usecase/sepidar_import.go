@@ -215,7 +215,7 @@ func inferAccountType(fullCode string, balanceType int) domain.AccountType {
 	case '8':
 		return domain.AccountTypeEquity // حساب‌های اختتامیه/افتتاحیه
 	case '9':
-		return domain.AccountTypeMemo // حساب‌های انتظامی
+		return domain.AccountTypeMemorandum // حساب‌های انتظامی
 	default:
 		// از روی نوع مانده حدس بزن
 		if balanceType == 2 {

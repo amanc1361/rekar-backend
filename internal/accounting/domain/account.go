@@ -17,7 +17,8 @@ const (
 	AccountTypeExpense       AccountType = "expense"
 	AccountTypeContraAsset   AccountType = "contra_asset"
 	AccountTypeContraRevenue AccountType = "contra_revenue"
-	AccountTypeMemo          AccountType = "memo" // حساب انتظامی — خارج از صورت‌های مالی
+	AccountTypeControl       AccountType = "control"    // گروه ۸ — حساب‌های کنترلی
+	AccountTypeMemorandum    AccountType = "memorandum" // گروه ۹ — حساب‌های انتظامی، خارج از صورت‌های مالی
 )
 
 // AccountNature ماهیت طبیعی حساب
@@ -37,9 +38,22 @@ func (t AccountType) IsBalanceSheet() bool {
 	return false
 }
 
-// IsIncomeStatement آیا این نوع حساب در سود و زیان است (موقت)
+// IsIncomeStatement آیا این نوع حساب در سود و زیان است (موقت، در پایان سال بسته می‌شود).
+// صریح است، نه «هر چیزی که ترازنامه‌ای نیست»: حساب‌های کنترلی و انتظامی
+// نه ترازنامه‌ای‌اند نه سود و زیانی، و نباید به سود و زیان بسته شوند.
 func (t AccountType) IsIncomeStatement() bool {
-	return !t.IsBalanceSheet()
+	switch t {
+	case AccountTypeRevenue, AccountTypeExpense, AccountTypeContraRevenue:
+		return true
+	}
+	return false
+}
+
+// IsCarriedForward آیا مانده‌ی این نوع حساب در پایان سال به سال بعد منتقل
+// می‌شود (سند اختتامیه و افتتاحیه). ترازنامه‌ای‌ها به‌علاوه‌ی کنترلی و
+// انتظامی — دو گروه اخیر مثل سپیدار با مانده به سال بعد می‌روند.
+func (t AccountType) IsCarriedForward() bool {
+	return t.IsBalanceSheet() || t == AccountTypeControl || t == AccountTypeMemorandum
 }
 
 // LedgerAccount سرفصل حسابداری — ساختار درختی نامحدود

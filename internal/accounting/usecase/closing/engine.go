@@ -67,8 +67,9 @@ const (
 	// کدینگ چهارسطحی (migration 098): کل ۵۰۲ «سود (زیان) انباشته»
 	AccCodeCurrentProfitLoss = "50202" // سود(زیان) دوره جاری
 	AccCodeRetainedEarnings  = "50201" // سود(زیان) سنواتی
-	AccCodeClosingBalance    = "811"  // اختتامیه
-	AccCodeOpeningBalance    = "821"  // افتتاحیه
+	// کل ۸۰۹ «حساب‌های تراز افتتاحیه و اختتامیه» (گروه ۸، کنترلی) — migration 101
+	AccCodeOpeningBalance = "80901" // تراز افتتاحیه
+	AccCodeClosingBalance = "80902" // تراز اختتامیه
 )
 
 // ── Step 1: Close Revenue & Expense Accounts ──────────────────────
@@ -106,7 +107,7 @@ func (e *Engine) CloseRevenueExpense(
 	}
 
 	// Get or resolve required system account: Current P/L
-	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری", accdomain.AccountTypeEquity)
+	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری")
 	if err != nil {
 		return nil, err
 	}
@@ -245,11 +246,11 @@ func (e *Engine) TransferProfitLoss(
 			"سود/زیان قبلاً منتقل شده است", 409)
 	}
 
-	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری", accdomain.AccountTypeEquity)
+	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری")
 	if err != nil {
 		return nil, err
 	}
-	retained, err := e.resolveAccount(ctx, tenantID, AccCodeRetainedEarnings, "سود/زیان انباشته", accdomain.AccountTypeEquity)
+	retained, err := e.resolveAccount(ctx, tenantID, AccCodeRetainedEarnings, "سود/زیان انباشته")
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +351,11 @@ func (e *Engine) CloseBalanceSheet(
 			"سند اختتامیه قبلاً صادر شده", 409)
 	}
 
-	closing, err := e.resolveAccount(ctx, tenantID, AccCodeClosingBalance, "حساب اختتامیه", accdomain.AccountTypeEquity)
+	closing, err := e.resolveAccount(ctx, tenantID, AccCodeClosingBalance, "حساب اختتامیه")
+	if err != nil {
+		return nil, err
+	}
+	opening, err := e.resolveAccount(ctx, tenantID, AccCodeOpeningBalance, "تراز افتتاحیه")
 	if err != nil {
 		return nil, err
 	}
@@ -371,8 +376,9 @@ func (e *Engine) CloseBalanceSheet(
 	totalCredit := decimal.Zero
 
 	for _, row := range rows {
-		// فقط balance sheet accounts، و خود closing account رو نه
-		if !row.AccountType.IsBalanceSheet() {
+		// حساب‌های منتقل‌شونده (ترازنامه‌ای، کنترلی، انتظامی)، و خود حساب‌های
+		// تراز اختتامیه/افتتاحیه نه
+		if !row.AccountType.IsCarriedForward() || row.AccountID == opening.ID {
 			continue
 		}
 		if row.AccountID == closing.ID {
@@ -485,60 +491,53 @@ func (e *Engine) CreateOpeningEntry(
 			"سال مالی مقصد قبلاً سند افتتاحیه دارد", 409)
 	}
 
-	opening, err := e.resolveAccount(ctx, tenantID, AccCodeOpeningBalance, "حساب افتتاحیه", accdomain.AccountTypeEquity)
+	opening, err := e.resolveAccount(ctx, tenantID, AccCodeOpeningBalance, "حساب افتتاحیه")
 	if err != nil {
 		return nil, err
 	}
+	closingAcc, _ := e.accounts.GetByCode(ctx, tenantID, AccCodeClosingBalance)
 
-	// Get balance sheet accounts balance at end of closed FY
-	endDate := closedFY.EndDate
-	rows, err := e.reports.AccountBalances(ctx, accdomain.ReportFilter{
-		TenantID:        tenantID,
-		FiscalYearID:    closedFYID,
-		ToDate:          &endDate,
-		IncludeNonFinal: false,
-	}, nil)
+	// سند افتتاحیه = قرینه‌ی سند اختتامیه (همان کاری که سپیدار می‌کند).
+	//
+	// قبلاً مانده‌ها از گزارش مانده‌ی حساب‌های سال بسته‌شده خوانده می‌شد — ولی
+	// پیش‌شرط همین تابع وجود سند اختتامیه است و آن سند همه‌ی مانده‌ها را صفر
+	// کرده؛ پس نتیجه همیشه «هیچ مانده‌ای برای انتقال نیست» بود. قرینه‌ی سند
+	// اختتامیه دقیقاً همان مانده‌های پیش از بستن است، و اگر اختتامیه روزی به
+	// تفکیک تفصیلی ثبت شود، افتتاحیه هم خودکار همان را دنبال می‌کند.
+	if closedFY.ClosingBalanceSheetEntryID == nil {
+		return nil, apperror.New("PRECONDITION_FAILED", "سند اختتامیه‌ی سال مالی منبع پیدا نشد", 400)
+	}
+	closingEntry, err := e.journals.GetByID(ctx, tenantID, *closedFY.ClosingBalanceSheetEntryID)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, err
 	}
 
 	var lines []accdomain.CreateLineInput
 	totalDebit := decimal.Zero
 	totalCredit := decimal.Zero
 
-	for _, row := range rows {
-		if !row.AccountType.IsBalanceSheet() {
+	for _, l := range closingEntry.Lines {
+		// خود حساب‌های تراز اختتامیه/افتتاحیه منتقل نمی‌شوند
+		if l.AccountID == opening.ID || (closingAcc != nil && l.AccountID == closingAcc.ID) {
 			continue
 		}
-		debit := row.OpeningDebit.Add(row.PeriodDebit)
-		credit := row.OpeningCredit.Add(row.PeriodCredit)
-		net := debit.Sub(credit)
-
-		if net.IsZero() {
+		if l.Debit.IsZero() && l.Credit.IsZero() {
 			continue
 		}
-
-		desc := "افتتاحیه " + row.AccountName + " — سال " + nextFY.Name
-
-		// معکوس اختتامیه — همان مانده ولی debit/credit برعکس قبلی... صبر کن
-		// اختتامیه: asset رو credit کرد (مانده‌ی debit رفت)
-		// افتتاحیه: asset رو دوباره debit می‌کنه (مانده‌ی debit بازگشت)
-		if net.IsPositive() {
-			lines = append(lines, accdomain.CreateLineInput{
-				AccountID: row.AccountID, Description: desc,
-				Debit: net, Credit: decimal.Zero,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-			})
-			totalDebit = totalDebit.Add(net)
-		} else {
-			amt := net.Neg()
-			lines = append(lines, accdomain.CreateLineInput{
-				AccountID: row.AccountID, Description: desc,
-				Debit: decimal.Zero, Credit: amt,
-				CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
-			})
-			totalCredit = totalCredit.Add(amt)
+		tafIDs := make([]uuid.UUID, 0, len(l.Tafsilis))
+		for _, t := range l.Tafsilis {
+			tafIDs = append(tafIDs, t.TafsiliID)
 		}
+		// قرینه: بستانکارِ اختتامیه → بدهکارِ افتتاحیه، و برعکس
+		lines = append(lines, accdomain.CreateLineInput{
+			AccountID:   l.AccountID,
+			Description: "افتتاحیه — سال " + nextFY.Name,
+			Debit:       l.Credit, Credit: l.Debit,
+			CurrencyCode: "IRR", FCAmount: decimal.Zero, ExchangeRate: decimal.NewFromInt(1),
+			TafsiliIDs: tafIDs,
+		})
+		totalDebit = totalDebit.Add(l.Credit)
+		totalCredit = totalCredit.Add(l.Debit)
 	}
 
 	if len(lines) == 0 {
@@ -642,31 +641,20 @@ func (e *Engine) resolveAccount(
 	ctx context.Context,
 	tenantID uuid.UUID,
 	code, name string,
-	accType accdomain.AccountType,
 ) (*accdomain.LedgerAccount, error) {
+	// ساخت خودکار عمداً حذف شد: حسابی که اینجا ساخته می‌شد ریشه‌ای و بیرون از
+	// کدینگ چهارسطحی بود. این حساب‌ها در کدینگ پیش‌فرض (rsv) هستند؛ اگر کاربر
+	// حذفشان کرده باشد، باید آگاهانه دوباره تعریفشان کند.
 	acc, err := e.accounts.GetByCode(ctx, tenantID, code)
-	if err == nil && acc != nil {
-		return acc, nil
-	}
-	// Try to create it
-	in := &accdomain.CreateAccountInput{
-		TenantID:    tenantID,
-		Code:        code,
-		Name:        name,
-		AccountType: accType,
-		Nature:      accdomain.NatureCredit,
-		IsPostable:  true,
-		IsSystem:    true,
-	}
-	if accType == accdomain.AccountTypeExpense || accType == accdomain.AccountTypeAsset {
-		in.Nature = accdomain.NatureDebit
-	}
-	created, err := e.accounts.Create(ctx, in)
-	if err != nil {
+	if err != nil || acc == nil {
 		return nil, apperror.New("MISSING_SYSTEM_ACCOUNT",
-			fmt.Sprintf("حساب سیستمی %s (%s) موجود نیست و قابل ایجاد خودکار هم نبود: %s", name, code, err.Error()), 500)
+			fmt.Sprintf("معین «%s» با کد %s در سرفصل‌ها نیست. آن را در سرفصل‌های حسابداری با همین کد تعریف کنید و دوباره تلاش کنید", name, code), 400)
 	}
-	return created, nil
+	if !acc.IsPostable {
+		return nil, apperror.New("SYSTEM_ACCOUNT_NOT_POSTABLE",
+			fmt.Sprintf("سرفصل %s (%s) معین قابل ثبت نیست", name, code), 400)
+	}
+	return acc, nil
 }
 
 // ── Preview Methods ────────────────────────────────────────────
@@ -700,7 +688,7 @@ func (e *Engine) PreviewCloseRevenueExpense(
 		return nil, err
 	}
 
-	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری", accdomain.AccountTypeEquity)
+	currentPL, err := e.resolveAccount(ctx, tenantID, AccCodeCurrentProfitLoss, "سود/زیان جاری")
 	if err != nil {
 		return nil, err
 	}
@@ -839,6 +827,7 @@ func (e *Engine) PreviewCloseBalanceSheet(
 	}
 
 	closing, _ := e.accounts.GetByCode(ctx, tenantID, AccCodeClosingBalance)
+	opening, _ := e.accounts.GetByCode(ctx, tenantID, AccCodeOpeningBalance)
 	if closing == nil {
 		return nil, apperror.New("MISSING_SYSTEM_ACCOUNT", "حساب اختتامیه یافت نشد", 400)
 	}
@@ -856,10 +845,10 @@ func (e *Engine) PreviewCloseBalanceSheet(
 	totalC := decimal.Zero
 
 	for _, row := range rows {
-		if !row.AccountType.IsBalanceSheet() {
+		if !row.AccountType.IsCarriedForward() {
 			continue
 		}
-		if row.AccountID == closing.ID {
+		if row.AccountID == closing.ID || (opening != nil && row.AccountID == opening.ID) {
 			continue
 		}
 		debit := row.OpeningDebit.Add(row.PeriodDebit)
