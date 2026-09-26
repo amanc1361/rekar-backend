@@ -13,6 +13,9 @@ type AccountRepository interface {
 	Create(ctx context.Context, in *CreateAccountInput) (*LedgerAccount, error)
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*LedgerAccount, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*LedgerAccount, error)
+	// SeedDefaultChart — کدینگ چهارسطحی پیش‌فرض (تابع SQL seed_default_chart_of_accounts).
+	// بی‌اثر اگر شرکت سرفصل داشته باشد؛ تعداد ردیف ساخته‌شده را برمی‌گرداند.
+	SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateAccountInput) (*LedgerAccount, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	List(ctx context.Context, tenantID uuid.UUID, filter AccountFilter) ([]*LedgerAccount, error)

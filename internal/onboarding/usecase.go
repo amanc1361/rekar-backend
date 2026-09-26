@@ -115,8 +115,10 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	res := &Result{UIMode: uiMode}
 
 	// ── ۱. کدینگ ──
-	if _, err := uc.accounts.GetByCode(ctx, in.TenantID, codeCash); err != nil {
-		// حساب پایه نیست → کدینگ خالی است → seed
+	// گروه «۱ — دارایی‌های جاری» در کدینگ پیش‌فرض همیشه هست؛ نبودنش یعنی
+	// شرکت هنوز سرفصل ندارد. (seed خودش هم تکرارپذیر است.)
+	if _, err := uc.accounts.GetByCode(ctx, in.TenantID, "1"); err != nil {
+		// کدینگ خالی است → seed
 		if err := uc.seeder.Execute(ctx, in.TenantID); err != nil {
 			return nil, err
 		}

@@ -194,3 +194,5 @@ func TestImportAccountsAuto_NoFlattening(t *testing.T) {
 		t.Errorf("فقط برگ (1011) باید postable باشد؛ 101 نباید")
 	}
 }
+
+func (r *fakeAccountRepo) SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error) { return 0, nil }

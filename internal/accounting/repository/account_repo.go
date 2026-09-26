@@ -381,3 +381,14 @@ func (r *accountRepo) NextChildCode(
 	format := fmt.Sprintf("%%s%%0%dd", suffixLen)
 	return fmt.Sprintf(format, prefix, nextNum), nil
 }
+
+// SeedDefaultChart — کدینگ پیش‌فرض از تنها منبعش: تابع SQL.
+// تریگر ثبت شرکت، onboarding و دکمه‌ی «بارگذاری سرفصل‌های پیش‌فرض» همه
+// از همین مسیر می‌آیند تا دو کدینگ متفاوت هیچ‌وقت کنار هم ساخته نشوند.
+func (r *accountRepo) SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	var n int
+	if err := r.db.QueryRow(ctx, `SELECT seed_default_chart_of_accounts($1)`, tenantID).Scan(&n); err != nil {
+		return 0, apperror.ErrInternal.Wrap(err)
+	}
+	return n, nil
+}

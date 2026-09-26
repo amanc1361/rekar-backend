@@ -64,8 +64,9 @@ func NewEngine(
 // این حساب‌ها باید در chart of accounts موجود باشند
 
 const (
-	AccCodeCurrentProfitLoss = "3032" // سود/زیان جاری
-	AccCodeRetainedEarnings  = "3031" // سود/زیان انباشته
+	// کدینگ چهارسطحی (migration 098): کل ۵۰۲ «سود (زیان) انباشته»
+	AccCodeCurrentProfitLoss = "50202" // سود(زیان) دوره جاری
+	AccCodeRetainedEarnings  = "50201" // سود(زیان) سنواتی
 	AccCodeClosingBalance    = "811"  // اختتامیه
 	AccCodeOpeningBalance    = "821"  // افتتاحیه
 )
