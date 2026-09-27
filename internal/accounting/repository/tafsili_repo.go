@@ -152,15 +152,15 @@ func (r *tafsiliRepo) ListAccessibleForMoen(
 	return collectTafsilis(rows)
 }
 
-func (r *tafsiliRepo) AccessibleIDs(
+func (r *tafsiliRepo) AccessibleTypes(
 	ctx context.Context, tenantID, moenID uuid.UUID, ids []uuid.UUID,
-) (map[uuid.UUID]bool, error) {
-	out := make(map[uuid.UUID]bool, len(ids))
+) (map[uuid.UUID]int16, error) {
+	out := make(map[uuid.UUID]int16, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT t.id FROM tafsili_accounts t
+		SELECT t.id, t.type_id FROM tafsili_accounts t
 		 WHERE t.tenant_id = $1 AND t.is_active AND t.id = ANY($3) AND `+moenAccessCond,
 		tenantID, moenID, ids)
 	if err != nil {
@@ -169,10 +169,11 @@ func (r *tafsiliRepo) AccessibleIDs(
 	defer rows.Close()
 	for rows.Next() {
 		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var typ int16
+		if err := rows.Scan(&id, &typ); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
-		out[id] = true
+		out[id] = typ
 	}
 	return out, rows.Err()
 }

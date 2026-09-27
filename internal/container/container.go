@@ -681,6 +681,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	// پیوست فایل روی خط فاکتور (طرح بنر / مشخصات سفارش)
 	c.SalesHandler.SetAttachments(fileStorage, salesrepo.NewAttachmentRepo(db))
+	// پیوست سند حسابداری — همان ذخیره‌ساز مشترک
+	c.AccountingHandler.SetJournalAttachments(fileStorage, accountingrepo.NewJournalAttachmentRepo(db), journalRepo)
 	// تفصیلی مشتری on-demand برای انتخاب‌گر تفصیلی سند دستی
 	c.SalesHandler.SetEnsureSubUseCase(
 		salescustomers.NewEnsureSubUseCase(salesCustomerRepo, dimTypeRepo, floatingSubRepo),

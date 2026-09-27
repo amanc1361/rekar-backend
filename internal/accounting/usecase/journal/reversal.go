@@ -125,7 +125,7 @@ func (uc *ReverseEntryUseCase) Execute(
 
 	// validate نه چندان لازم چون داریم از سند معتبر کپی می‌کنیم
 	// ولی برای اطمینان دوباره بررسی می‌کنیم
-	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines, rulesFor(domain.SourceReversal)); err != nil {
 		return nil, apperror.New("REVERSAL_VALIDATION_FAILED",
 			"reversal validation failed: "+err.Error(), 500)
 	}

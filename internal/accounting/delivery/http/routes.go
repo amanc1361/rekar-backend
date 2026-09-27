@@ -50,6 +50,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal", h.CreateJournal)
 		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/bulk-promote", h.BulkPromoteJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}", h.GetJournal)
+		// پیوست سند: فهرست و دانلود با مجوز خواندن؛ افزودن و حذف با مجوز ویرایش
+		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}/attachments", h.ListJournalAttachments)
+		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}/attachments/{attId}", h.DownloadJournalAttachment)
+		r.With(middleware.RequirePermission("acc:journal:update")).Post("/accounting/journal/{id}/attachments", h.UploadJournalAttachment)
+		r.With(middleware.RequirePermission("acc:journal:update")).Delete("/accounting/journal/{id}/attachments/{attId}", h.DeleteJournalAttachment)
 		r.With(middleware.RequirePermission("acc:journal:update")).Put("/accounting/journal/{id}", h.UpdateJournal)
 		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/journal/{id}", h.DeleteJournal)
 		r.With(middleware.RequirePermission("acc:journal:promote")).Post("/accounting/journal/{id}/promote-temp", h.PromoteJournalToTemp)

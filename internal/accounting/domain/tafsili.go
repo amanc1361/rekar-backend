@@ -88,8 +88,8 @@ type TafsiliRepository interface {
 	// ListAccessibleForMoen — تفصیلی‌هایی که روی این معین قابل ثبت‌اند:
 	// وابسته‌های خودش + نوع‌دارهایی که نوعشان در انواع مجاز معین است.
 	ListAccessibleForMoen(ctx context.Context, tenantID, moenID uuid.UUID, search string, limit int) ([]*Tafsili, error)
-	// AccessibleIDs — از میان ids، کدام‌ها روی این معین مجازند (یک کوئری)
-	AccessibleIDs(ctx context.Context, tenantID, moenID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)
+	// AccessibleTypes — از میان ids، کدام‌ها روی این معین مجازند و نوع هر کدام (یک کوئری)
+	AccessibleTypes(ctx context.Context, tenantID, moenID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int16, error)
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Tafsili, error)
 	Create(ctx context.Context, in *CreateTafsiliInput) (*Tafsili, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, name string, isActive bool) (*Tafsili, error)

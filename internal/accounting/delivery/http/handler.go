@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"github.com/saas-accounting/backend/pkg/storage"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -100,6 +101,10 @@ type Handler struct {
 	// ── حفظ‌شده از مخزن ──
 	floatingSubLedger *reports.FloatingSubLedgerUseCase
 	tafsilis          domain.TafsiliRepository // SetTafsilis — سرفصل تفصیلی
+	// پیوست سند — SetJournalAttachments (nil-safe)
+	attStorage  storage.Storage
+	attachments domain.JournalAttachmentRepository
+	journalRepo domain.JournalRepository
 }
 
 func NewHandler(

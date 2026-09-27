@@ -22,10 +22,10 @@ func validateLines(
 	tafsilis domain.TafsiliRepository,
 	tenantID uuid.UUID,
 	lines []domain.CreateLineInput,
-	// systemEntry — سند اختتامیه/افتتاحیه: مانده‌های موجود را منتقل می‌کند، پس
-	// تفصیلی غیرفعال یا خارج از انواع فعلیِ معین هم باید بتواند منتقل شود.
-	systemEntry bool,
+	opts lineRules,
 ) error {
+	// انواع مجاز هر معین — یک‌بار برای هر معین در این سند
+	moenTypes := map[uuid.UUID][]int16{}
 	if len(lines) < 2 {
 		return apperror.New("INVALID_LINES", "سند حسابداری باید حداقل ۲ ردیف داشته باشد", 400)
 	}
@@ -54,27 +54,55 @@ func validateLines(
 				lineErr(idx, "account is not active"), 400)
 		}
 
-		// قاعده ۳: تفصیلی‌ها — بدون تکرار و مجاز روی این معین
-		if len(line.TafsiliIDs) > 0 {
-			seen := make(map[uuid.UUID]bool, len(line.TafsiliIDs))
-			for _, id := range line.TafsiliIDs {
-				if seen[id] {
-					return apperror.New("DUPLICATE_TAFSILI",
-						lineErr(idx, "یک تفصیلی دو بار در این ردیف آمده است"), 400)
-				}
-				seen[id] = true
+		// قاعده ۳: تفصیلی‌ها
+		seen := make(map[uuid.UUID]bool, len(line.TafsiliIDs))
+		for _, id := range line.TafsiliIDs {
+			if seen[id] {
+				return apperror.New("DUPLICATE_TAFSILI",
+					lineErr(idx, "یک تفصیلی دو بار در این ردیف آمده است"), 400)
 			}
-			if systemEntry {
-				continue // تفصیلی‌ها از ردیف‌های ثبت‌شده‌ی همین شرکت آمده‌اند
-			}
-			ok, err := tafsilis.AccessibleIDs(ctx, tenantID, line.AccountID, line.TafsiliIDs)
+			seen[id] = true
+		}
+		if !opts.System {
+			// مجاز بودن روی معین + حداکثر یکی از هر نوع
+			typesByID, err := tafsilis.AccessibleTypes(ctx, tenantID, line.AccountID, line.TafsiliIDs)
 			if err != nil {
 				return err
 			}
+			perType := map[int16]bool{}
 			for _, id := range line.TafsiliIDs {
-				if !ok[id] {
+				t, ok := typesByID[id]
+				if !ok {
 					return apperror.New("TAFSILI_NOT_ALLOWED",
 						lineErr(idx, "تفصیلی انتخاب‌شده روی این معین مجاز نیست یا غیرفعال است"), 400)
+				}
+				if perType[t] {
+					return apperror.New("TAFSILI_TYPE_REPEATED",
+						lineErr(idx, "از هر نوع تفصیلی حداکثر یکی در هر ردیف مجاز است"), 400)
+				}
+				perType[t] = true
+			}
+			// سند دستی: اگر معین نوع تفصیلی دارد، دست‌کم یک تفصیلی از همان انواع
+			if opts.RequireTafsili {
+				types, ok := moenTypes[line.AccountID]
+				if !ok {
+					if types, err = tafsilis.MoenTypes(ctx, tenantID, line.AccountID); err != nil {
+						return err
+					}
+					moenTypes[line.AccountID] = types
+				}
+				if len(types) > 0 {
+					has := false
+					for _, t := range types {
+						if perType[t] {
+							has = true
+							break
+						}
+					}
+					if !has {
+						return apperror.New("TAFSILI_REQUIRED",
+							lineErr(idx, "این معین تفصیلی دارد؛ انتخاب یک تفصیلی از انواع مجاز آن الزامی است"), 400)
+					}
 				}
 			}
 		}
@@ -120,4 +148,28 @@ func intToStr(n int) string {
 		digits = append([]byte{'-'}, digits...)
 	}
 	return string(digits)
+}
+
+// lineRules — قواعد تفصیلی بسته به منبع سند:
+//
+//	دستی، کپی           → Require (اجباری اگر معین نوع دارد) + قواعد عادی
+//	خودکار ماژول‌ها       → قواعد عادی (مجاز بودن، یکی از هر نوع)؛ اجباری نیست
+//	                        تا هر ماژول هنگام اتصالش به تفصیلی آن را بگیرد
+//	معکوس، تجمیعی،
+//	اختتامیه،
+//	افتتاحیه             → System: قرینه/انتقال ردیف‌های ثبت‌شده؛ بدون بررسی
+type lineRules struct {
+	System         bool
+	RequireTafsili bool
+}
+
+// rulesFor — قواعد تفصیلی برای منبع سند
+func rulesFor(src domain.JournalSource) lineRules {
+	switch src {
+	case domain.SourceClosing, domain.SourceOpening, domain.SourceReversal, domain.SourceAggregated:
+		return lineRules{System: true}
+	case domain.SourceManual, domain.SourceCopy:
+		return lineRules{RequireTafsili: true}
+	}
+	return lineRules{}
 }

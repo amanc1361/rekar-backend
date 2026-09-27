@@ -66,7 +66,7 @@ func (uc *UpdateDraftUseCase) Execute(
 	}
 
 	// validate
-	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, in.Lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, in.Lines, rulesFor(existing.Source)); err != nil {
 		return nil, err
 	}
 
