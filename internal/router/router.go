@@ -180,11 +180,11 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	//     می‌شود و URLها مستقیم به باکت می‌خورند و این مسیر بی‌استفاده می‌ماند.
 	if rootDir := c.FileStorageRootDir(); rootDir != "" {
 		fileServer := http.FileServer(http.Dir(rootDir))
-		r.Get("/static/uploads/*", func(w http.ResponseWriter, req *http.Request) {
+		r.Get("/static/uploads/*", privateUploadsGuard(func(w http.ResponseWriter, req *http.Request) {
 			http.StripPrefix("/static/uploads/", fileServer).ServeHTTP(w, req)
-		})
+		}))
 	} else if fs := c.FileStorage(); fs != nil {
-		r.Get("/static/uploads/*", streamStoredFile(fs))
+		r.Get("/static/uploads/*", privateUploadsGuard(streamStoredFile(fs)))
 	}
 
 	return r
@@ -260,5 +260,21 @@ func streamStoredFile(fs storage.Storage) http.HandlerFunc {
 		if _, err := io.Copy(w, body); err != nil {
 			return
 		}
+	}
+}
+
+// privateUploadsGuard — پوشه‌های خصوصی روی مسیر عمومی /static/uploads سرو
+// نمی‌شوند. پیوست سند حسابداری فقط از endpoint احرازشده‌ی خودش (با مجوز
+// خواندن سند) دانلود می‌شود؛ کلیدش هیچ‌جا به کاربر داده نمی‌شود و حدس‌زدنی
+// نیست، ولی این لایه‌ی دفاعی دوم است. مسیر پیش از بررسی پاک‌سازی می‌شود تا
+// ترفندهایی مثل ../ از آن عبور نکنند.
+func privateUploadsGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		clean := path.Clean("/" + req.URL.Path)
+		if strings.Contains(clean, "/journal-attachments/") || strings.HasSuffix(clean, "/journal-attachments") {
+			http.NotFound(w, req)
+			return
+		}
+		next(w, req)
 	}
 }
