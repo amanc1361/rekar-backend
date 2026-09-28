@@ -38,6 +38,8 @@ type BulkPromoteInput struct {
 	ToNumber     *int                 // تا شماره سند (اختیاری)
 	FromDate     *time.Time           // از تاریخ (اختیاری)
 	ToDate       *time.Time           // تا تاریخ (اختیاری)
+	// EntryIDs — اسناد انتخاب‌شده؛ اگر داده شود جای بازه‌ها را می‌گیرد
+	EntryIDs []uuid.UUID
 }
 
 // BulkPromoteResult — نتیجه
@@ -77,7 +79,27 @@ func (uc *BulkPromoteUseCase) Execute(
 
 	// جمع‌آوری اسناد در وضعیت‌های مبدأ
 	entries := []*domain.JournalEntry{}
+	if len(in.EntryIDs) > 0 {
+		// اسناد انتخاب‌شده در فهرست: فقط آن‌هایی که در سال مالی و وضعیت مبدأ مجازند
+		allowed := map[domain.JournalStatus]bool{}
+		for _, st := range sourceStatuses {
+			allowed[st] = true
+		}
+		for _, id := range in.EntryIDs {
+			e, err := uc.journals.GetByID(ctx, tenantID, id)
+			if err != nil {
+				result.Errors = append(result.Errors, BulkPromoteError{Message: "سند " + id.String()[:8] + " پیدا نشد"})
+				continue
+			}
+			if e.FiscalYearID == in.FiscalYearID && allowed[e.Status] && e.DeletedAt == nil {
+				entries = append(entries, e)
+			}
+		}
+	}
 	for i := range sourceStatuses {
+		if len(in.EntryIDs) > 0 {
+			break
+		}
 		st := sourceStatuses[i]
 		filter := domain.JournalFilter{
 			FiscalYearID: &in.FiscalYearID,

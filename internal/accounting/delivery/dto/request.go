@@ -157,12 +157,16 @@ type CreateRecurringRequest struct {
 // ── Phase 2 — Aggregation ────────────────────────────────────────
 
 type AggregateRequest struct {
-	FiscalYearID  string `json:"fiscal_year_id" validate:"required,uuid"`
-	FromDate      string `json:"from_date"      validate:"required"`
-	ToDate        string `json:"to_date"        validate:"required"`
-	Period        string `json:"period"         validate:"required,oneof=daily weekly monthly"`
-	Description   string `json:"description"    validate:"required,min=2,max=500"`
-	OnlyAccountID string `json:"only_account_id" validate:"omitempty,uuid"`
+	FiscalYearID string `json:"fiscal_year_id" validate:"required,uuid"`
+	// یکی از سه حالت: بازه‌ی تاریخ، بازه‌ی شماره، یا فهرست دلخواه
+	FromDate      string   `json:"from_date"`
+	ToDate        string   `json:"to_date"`
+	FromNumber    *int     `json:"from_number"`
+	ToNumber      *int     `json:"to_number"`
+	EntryIDs      []string `json:"entry_ids"`
+	Period        string   `json:"period"         validate:"required,oneof=daily weekly monthly"`
+	Description   string   `json:"description"    validate:"required,min=2,max=500"`
+	OnlyAccountID string   `json:"only_account_id" validate:"omitempty,uuid"`
 }
 
 // ════════════════════════════════════════════════════════════

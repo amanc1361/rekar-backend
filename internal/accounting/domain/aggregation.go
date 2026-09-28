@@ -25,6 +25,12 @@ type AggregateEntriesInput struct {
 	Description  string // مثلاً "ادغام فروش‌های روز ۱۴۰۳/۰۱/۱۵"
 	// اگر مشخص شد، فقط اسناد این سرفصل خاص ادغام می‌شوند (مثلاً همه فروش‌ها)
 	OnlyAccountID *uuid.UUID
+	// سه حالت انتخاب اسناد (دقیقاً یکی): بازه‌ی تاریخ (FromDate/ToDate)،
+	// بازه‌ی شماره (FromNumber/ToNumber)، یا فهرست دلخواه (EntryIDs).
+	// در دو حالت اخیر FromDate/ToDate از اسناد انتخاب‌شده پر می‌شود.
+	FromNumber *int
+	ToNumber   *int
+	EntryIDs   []uuid.UUID
 }
 
 // JournalAggregation مرجع سند ادغامی به سندهای اصلی

@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -43,6 +45,7 @@ func (h *Handler) CreateJournal(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	h.settleStatus(r.Context(), tenantID, userID, created)
 	response.Created(w, dto.ToJournalResponse(created))
 }
 
@@ -78,6 +81,7 @@ func (h *Handler) UpdateJournal(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	h.settleStatus(r.Context(), tenantID, userID, updated)
 	response.OK(w, dto.ToJournalResponse(updated))
 }
 
@@ -341,6 +345,8 @@ type BulkPromoteRequest struct {
 	ToNumber     *int    `json:"to_number"`   // تا شماره سند (اختیاری)
 	FromDate     *string `json:"from_date"`   // از تاریخ میلادی YYYY-MM-DD (اختیاری)
 	ToDate       *string `json:"to_date"`     // تا تاریخ میلادی (اختیاری)
+	// EntryIDs — اسناد انتخاب‌شده در فهرست؛ اگر داده شود، بازه‌ها نادیده گرفته می‌شوند
+	EntryIDs []string `json:"entry_ids"`
 }
 
 // BulkPromoteJournals POST /accounting/journal/bulk-promote
@@ -367,6 +373,12 @@ func (h *Handler) BulkPromoteJournals(w http.ResponseWriter, r *http.Request) {
 		FromNumber:   req.FromNumber,
 		ToNumber:     req.ToNumber,
 	}
+	ids, err := parseUUIDs(req.EntryIDs)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	in.EntryIDs = ids
 	if req.FromDate != nil && *req.FromDate != "" {
 		if t, err := time.Parse("2006-01-02", *req.FromDate); err == nil {
 			in.FromDate = &t
@@ -384,4 +396,89 @@ func (h *Handler) BulkPromoteJournals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, result)
+}
+
+// settleStatus — قاعده‌ی مالک محصول برای سند دستی: پس از ذخیره، سند تراز
+// «موقت» می‌شود و سند ناتراز «پیش‌نویس». سند موقتی که با ویرایش ناتراز
+// شود به پیش‌نویس برمی‌گردد. شکست تغییر وضعیت ذخیره را برنمی‌گرداند: سند
+// ذخیره شده و با وضعیت واقعی‌اش در پاسخ می‌آید.
+func (h *Handler) settleStatus(ctx context.Context, tenantID, userID uuid.UUID, e *domain.JournalEntry) {
+	if e.Source != domain.SourceManual && e.Source != domain.SourceCopy {
+		return
+	}
+	switch {
+	case e.Status == domain.StatusDraft && e.IsBalanced() && e.TotalDebit.IsPositive():
+		if h.promoteTemp.Execute(ctx, tenantID, e.ID, userID) == nil {
+			e.Status = domain.StatusTemp
+		}
+	case e.Status == domain.StatusTemp && !e.IsBalanced():
+		if h.downgradeDraft.Execute(ctx, tenantID, e.ID, userID) == nil {
+			e.Status = domain.StatusDraft
+		}
+	}
+}
+
+// parseUUIDs — فهرست شناسه‌ها از درخواست؛ حداکثر ۵۰۰ مورد در هر عملیات گروهی
+func parseUUIDs(raw []string) ([]uuid.UUID, error) {
+	if len(raw) > 500 {
+		return nil, apperror.New("TOO_MANY_ENTRIES", "حداکثر ۵۰۰ سند در هر عملیات گروهی", 400)
+	}
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, v := range raw {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return nil, apperror.ErrInvalidID
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+type bulkDeleteRequest struct {
+	EntryIDs []string `json:"entry_ids"`
+	Reason   string   `json:"reason"`
+}
+
+type bulkDeleteError struct {
+	EntryID uuid.UUID `json:"entry_id"`
+	Message string    `json:"message"`
+}
+
+// BulkDeleteJournals POST /accounting/journal/bulk-delete
+// حذف نرم گروهی؛ هر سند جدا — سند دائم و سند سیستمی رد و در خطاها گزارش می‌شوند
+func (h *Handler) BulkDeleteJournals(w http.ResponseWriter, r *http.Request) {
+	tenantID := contextkey.TenantID(r.Context())
+	userID := contextkey.UserID(r.Context())
+	var req bulkDeleteRequest
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	ids, err := parseUUIDs(req.EntryIDs)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if len(ids) == 0 {
+		response.Error(w, apperror.New("NO_ENTRIES", "سندی انتخاب نشده", 400))
+		return
+	}
+	deleted := 0
+	errs := []bulkDeleteError{}
+	for _, id := range ids {
+		err := h.softDelete.Execute(r.Context(), journal.SoftDeleteInput{
+			TenantID: tenantID, EntryID: id, UserID: userID, Reason: req.Reason,
+		})
+		if err != nil {
+			var ae *apperror.AppError
+			msg := "حذف ناموفق بود"
+			if errors.As(err, &ae) {
+				msg = ae.Message
+			}
+			errs = append(errs, bulkDeleteError{EntryID: id, Message: msg})
+			continue
+		}
+		deleted++
+	}
+	response.OK(w, map[string]any{"deleted": deleted, "errors": errs})
 }

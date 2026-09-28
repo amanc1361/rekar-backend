@@ -49,6 +49,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal", h.ListJournals)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal", h.CreateJournal)
 		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/bulk-promote", h.BulkPromoteJournals)
+		r.With(middleware.RequirePermission("acc:journal:delete")).Post("/accounting/journal/bulk-delete", h.BulkDeleteJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}", h.GetJournal)
 		// پیوست سند: فهرست و دانلود با مجوز خواندن؛ افزودن و حذف با مجوز ویرایش
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}/attachments", h.ListJournalAttachments)

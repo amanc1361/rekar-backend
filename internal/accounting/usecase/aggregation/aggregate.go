@@ -71,23 +71,52 @@ func (uc *AggregateUseCase) Execute(
 
 	// مرحله ۲: گرفتن اسناد در دوره
 	finalStatus := domain.StatusFinal
-	filter := domain.JournalFilter{
-		FiscalYearID: &in.FiscalYearID,
-		Status:       &finalStatus,
-		FromDate:     &in.FromDate,
-		ToDate:       &in.ToDate,
-		AccountID:    in.OnlyAccountID,
-	}
-	entries, _, err := uc.journals.List(ctx, in.TenantID, filter, 1, 1000)
-	if err != nil {
-		return nil, err
+	var entries []*domain.JournalEntry
+	switch {
+	case len(in.EntryIDs) > 0:
+		// اسناد دلخواه انتخاب‌شده در فهرست
+		for _, id := range in.EntryIDs {
+			e, err := uc.journals.GetByID(ctx, in.TenantID, id)
+			if err != nil {
+				return nil, err
+			}
+			if e.FiscalYearID != in.FiscalYearID || e.DeletedAt != nil {
+				return nil, apperror.New("ENTRY_OUT_OF_SCOPE",
+					fmt.Sprintf("سند %d در این سال مالی نیست یا حذف شده است", e.DocumentNumber), 400)
+			}
+			if e.Status != domain.StatusFinal {
+				return nil, apperror.New("ENTRY_NOT_FINAL",
+					fmt.Sprintf("سند %d دائم نیست؛ فقط اسناد دائم ادغام می‌شوند", e.DocumentNumber), 400)
+			}
+			entries = append(entries, e)
+		}
+	default:
+		// بازه‌ی تاریخ یا بازه‌ی شماره
+		filter := domain.JournalFilter{FiscalYearID: &in.FiscalYearID, Status: &finalStatus, AccountID: in.OnlyAccountID}
+		if !in.FromDate.IsZero() {
+			filter.FromDate = &in.FromDate
+		}
+		if !in.ToDate.IsZero() {
+			filter.ToDate = &in.ToDate
+		}
+		list, _, err := uc.journals.List(ctx, in.TenantID, filter, 1, 1000)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range list {
+			if in.FromNumber != nil && e.DocumentNumber < *in.FromNumber {
+				continue
+			}
+			if in.ToNumber != nil && e.DocumentNumber > *in.ToNumber {
+				continue
+			}
+			entries = append(entries, e)
+		}
 	}
 	if len(entries) == 0 {
 		return nil, apperror.New("NO_ENTRIES_TO_AGGREGATE",
-			"سند نهایی در بازه‌ی داده‌شده یافت نشد", 400)
+			"سند دائمی با این انتخاب یافت نشد", 400)
 	}
-
-	// مرحله ۳: فیلتر کردن اسنادی که قبلاً ادغام شده‌اند
 	candidates := []*domain.JournalEntry{}
 	for _, e := range entries {
 		// نکته: source = aggregated یا source = reversal اسنادی هستند که خودشان از ادغام آمدند
@@ -111,6 +140,18 @@ func (uc *AggregateUseCase) Execute(
 	}
 
 	// مرحله ۴: گرفتن full entries with lines (List فقط headers می‌دهد)
+	// در حالت شماره یا دلخواه، بازه‌ی تاریخ (برای تاریخ سند ادغامی و کلید
+	// دوره) از کمترین و بیشترین تاریخ اسناد انتخاب‌شده گرفته می‌شود
+	if in.FromDate.IsZero() || in.ToDate.IsZero() {
+		for _, e := range candidates {
+			if in.FromDate.IsZero() || e.EntryDate.Before(in.FromDate) {
+				in.FromDate = e.EntryDate
+			}
+			if in.ToDate.IsZero() || e.EntryDate.After(in.ToDate) {
+				in.ToDate = e.EntryDate
+			}
+		}
+	}
 	fullEntries := make([]*domain.JournalEntry, 0, len(candidates))
 	for _, e := range candidates {
 		full, err := uc.journals.GetByID(ctx, in.TenantID, e.ID)
