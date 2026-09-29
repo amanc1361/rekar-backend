@@ -7,8 +7,8 @@
 --    شرکت resolve می‌شوند. تابع seed هم حالا از همین کاتالوگ می‌خواند —
 --    یک منبع واحد برای کدینگ پیش‌فرض.
 -- ۲. دوره‌ی مالی (fiscal_years، در UI «دوره مالی»): طول دلخواه از قبل
---    پشتیبانی می‌شد؛ ولی دوره‌های هم‌پوشان مجاز بودند. حالا با قید EXCLUDE
---    در دیتابیس منع می‌شوند.
+--    پشتیبانی می‌شد؛ ولی دوره‌های هم‌پوشان مجاز بودند. حالا با trigger در
+--    دیتابیس منع می‌شوند.
 -- ۳. جدول‌های موتور: نوع سند، فیلدهای ثبت، قرارداد، ردیف‌های قالب،
 --    override هر شرکت.
 -- ۴. ردیابی مبدأ روی سند و idempotency با قید یکتا.
@@ -486,7 +486,6 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- ═══ ۲. دوره‌ی مالی: منع هم‌پوشانی ═════════════════════════════════════
-CREATE EXTENSION IF NOT EXISTS btree_gist;
 DO $$
 DECLARE r RECORD;
 BEGIN
@@ -500,8 +499,24 @@ BEGIN
             r.tenant_id, r.a_name, r.b_name;
     END IF;
 END $$;
-ALTER TABLE fiscal_years ADD CONSTRAINT fiscal_years_no_overlap
-    EXCLUDE USING gist (tenant_id WITH =, daterange(start_date, end_date, '[]') WITH &&);
+-- منع هم‌پوشانی با trigger (بدون نیاز به افزونه‌ی btree_gist و مجوز نصبش).
+-- قفل advisory برای هر شرکت، ثبت هم‌زمان دو دوره را هم سریالی می‌کند.
+-- کد خطای 23P01 (exclusion_violation) همان است که repository به پیام خوانا
+-- (FISCAL_YEAR_DATE_CONFLICT) تبدیل می‌کند.
+CREATE OR REPLACE FUNCTION fiscal_years_no_overlap() RETURNS trigger AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('fiscal_years:' || NEW.tenant_id::text));
+    IF EXISTS (SELECT 1 FROM fiscal_years f
+                WHERE f.tenant_id = NEW.tenant_id AND f.id <> NEW.id
+                  AND f.start_date <= NEW.end_date AND NEW.start_date <= f.end_date) THEN
+        RAISE EXCEPTION 'دوره‌ی مالی با دوره‌ی دیگری هم‌پوشانی دارد' USING ERRCODE = '23P01';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER trg_fiscal_years_no_overlap
+    BEFORE INSERT OR UPDATE OF tenant_id, start_date, end_date ON fiscal_years
+    FOR EACH ROW EXECUTE FUNCTION fiscal_years_no_overlap();
 
 -- ═══ ۳. موتور ثبت سند ═══════════════════════════════════════════════════
 -- فیلدهای ثبت: AmountKey و DetailKey — قرارداد پایدار بین حسابداری و ماژول‌ها
