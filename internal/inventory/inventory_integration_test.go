@@ -91,7 +91,9 @@ func TestInventoryRevision(t *testing.T) {
 	if _, err := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "300", Name: "لوازم یدکی", ProductType: domain.ProductTypeSpareParts, BaseUnit: "عدد", TrackStock: true}); err != nil {
 		t.Errorf("نوع تازه‌ی «قطعات یدکی» باید ذخیره شود: %v", err)
 	}
-	_, _ = pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "900", Name: "نصب", ProductType: domain.ProductTypeService, BaseUnit: "خدمت"})
+	if _, err := products.NewCRUDUseCase(pRepo).Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "900", Name: "نصب", ProductType: "service", BaseUnit: "خدمت"}); code(err) != "INVALID_PRODUCT_TYPE" {
+		t.Errorf("خدمات در انبار تعریف نمی‌شوند: %v", err)
+	}
 	if _, err := products.NewCRUDUseCase(pRepo).Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "999", Name: "نامعتبر", ProductType: "unknown", BaseUnit: "عدد"}); code(err) != "INVALID_PRODUCT_TYPE" {
 		t.Errorf("نوع نامعتبر باید رد شود: %v", err)
 	}
@@ -174,7 +176,7 @@ func TestInventoryRevision(t *testing.T) {
 	}
 
 	// ── پیشنهاد واحد: واحدهای کالاهای همین شرکت ──
-	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || strings.Join(units, ",") != strings.Join([]string{"بسته", "خدمت", "عدد", "لیتر"}, ",") {
+	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || strings.Join(units, ",") != strings.Join([]string{"بسته", "عدد", "لیتر"}, ",") {
 		t.Errorf("واحدهای شرکت: %v %v", err, units)
 	}
 

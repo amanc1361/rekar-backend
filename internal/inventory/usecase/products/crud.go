@@ -89,11 +89,6 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 	if !domain.ValidProductType(in.ProductType) {
 		return nil, apperror.New("INVALID_PRODUCT_TYPE", "نوع کالا نامعتبر است", 400)
 	}
-	// خدمات track stock نمی‌شوند
-	if in.ProductType == domain.ProductTypeService {
-		in.TrackStock = false
-		in.TrackingMode = domain.TrackingNone
-	}
 	return uc.products.Create(ctx, in)
 }
 

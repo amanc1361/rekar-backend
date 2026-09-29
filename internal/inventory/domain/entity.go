@@ -27,8 +27,8 @@ type ProductCategory struct {
 
 type ProductType string
 
-// ProductType — نوع کالا. نُه نوع موجودی انبار، و «خدمات» که به انبار ربطی
-// ندارد (موجودی ندارد و در لیست و گزارش‌های انبار نمی‌آید).
+// ProductType — نوع کالا: نُه نوع موجودی انبار. خدمات در انبار تعریف نمی‌شوند
+// (بعداً در ماژول فروشگاه)؛ migration 105 آن‌ها را حذف کرد.
 const (
 	ProductTypeGoods          ProductType = "goods"          // کالای آماده‌ی فروش
 	ProductTypeFinishedGoods  ProductType = "finished_goods" // کالای ساخته‌شده
@@ -39,18 +39,14 @@ const (
 	ProductTypeConsignedOut   ProductType = "consigned_out"  // مواد و کالای امانی نزد دیگران
 	ProductTypeConsignedIn    ProductType = "consigned_in"   // کالای امانی دیگران
 	ProductTypeOtherInventory ProductType = "other_inventory" // سایر موجودی‌ها
-	ProductTypeService        ProductType = "service"        // خدمات — بیرون از انبار
 )
 
-// IsInventory — نوع موجودی انبار (همه جز خدمات)
-func (t ProductType) IsInventory() bool { return t != ProductTypeService && t != "" }
-
-// ValidProductType — یکی از ده نوع تعریف‌شده
+// ValidProductType — یکی از نُه نوع موجودی
 func ValidProductType(t ProductType) bool {
 	switch t {
 	case ProductTypeGoods, ProductTypeFinishedGoods, ProductTypeSemiFinished, ProductTypeRawMaterial,
 		ProductTypeSupplies, ProductTypeSpareParts, ProductTypeConsignedOut, ProductTypeConsignedIn,
-		ProductTypeOtherInventory, ProductTypeService:
+		ProductTypeOtherInventory:
 		return true
 	}
 	return false

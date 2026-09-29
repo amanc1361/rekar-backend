@@ -41,7 +41,7 @@ func NewProductListRepo(db *pgxpool.Pool) domain.ProductListRepository {
 //   - انبارهای انتخاب‌شده: هر کالا × هر انبار انتخابی (موجودی صفر هم)
 //   - همه‌ی انبارها: ردیف‌های موجودی واقعی + یک ردیف برای کالای بدون موجودی
 //
-// خدمات و کالای مادرِ دارای گونه (موجودی ندارند؛ گونه‌ها دارند) نمی‌آیند.
+// کالای مادرِ دارای گونه (موجودی ندارد؛ گونه‌ها دارند) نمی‌آید.
 func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, warehouseIDs []uuid.UUID, q *listquery.Query) ([]*domain.ProductStockRow, int64, error) {
 	args := []any{tenantID}
 	var rowsSQL string
@@ -89,7 +89,7 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			       COALESCE(p.base_price, 0) AS sale_price, COALESCE(p.barcode, '') AS barcode, p.is_active
 			  FROM products p
 			  LEFT JOIN cat ON cat.id = p.category_id
-			 WHERE p.tenant_id = $1 AND p.product_type <> 'service' AND NOT p.has_variants
+			 WHERE p.tenant_id = $1 AND NOT p.has_variants
 		),
 		x AS (` + rowsSQL + `)
 		SELECT x.product_id, x.code, x.name, x.unit, x.category, x.stock, x.sale_price, x.barcode,
