@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -62,9 +63,28 @@ func (r *fiscalYearRepo) Create(ctx context.Context, in *domain.CreateFiscalYear
 		in.TenantID, in.Name, in.StartDate, in.EndDate)
 	fy, err := scanFY(row)
 	if err != nil {
+		if e := fiscalYearConflict(err); e != nil {
+			return nil, e
+		}
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create fiscal year: %w", err))
 	}
 	return fy, nil
+}
+
+// fiscalYearConflict — قید دیتابیس (migration 103) دوره‌های هم‌پوشان و نام یا
+// شروع تکراری را رد می‌کند؛ پیام خوانا به‌جای خطای خام دیتابیس.
+func fiscalYearConflict(err error) error {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		return nil
+	}
+	switch pe.Code {
+	case "23P01": // exclusion_violation — fiscal_years_no_overlap
+		return apperror.ErrFiscalYearDateConflict
+	case "23505":
+		return apperror.New("FISCAL_YEAR_DUPLICATE", "دوره‌ی مالی با همین نام یا تاریخ شروع وجود دارد", 409)
+	}
+	return nil
 }
 
 func (r *fiscalYearRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.FiscalYear, error) {
@@ -146,6 +166,9 @@ func (r *fiscalYearRepo) Update(
 		name, startDate, endDate, id, tenantID)
 	fy, err := scanFY(row)
 	if err != nil {
+		if e := fiscalYearConflict(err); e != nil {
+			return nil, e
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
 		}

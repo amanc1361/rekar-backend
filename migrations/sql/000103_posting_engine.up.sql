@@ -618,3 +618,18 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
  WHERE r.is_system = TRUE AND r.name = 'accountant' AND p.code = 'acc:posting:read'
 ON CONFLICT DO NOTHING;
+
+-- ═══ ۶. تفصیلی هر موجودیت، مستقیم روی خود موجودیت ═══════════════════
+-- رابطه‌ی یک‌به‌یک و طبیعی؛ بدون جدول نگاشت. ماژول هنگام ثبت سند همین
+-- شناسه را در درخواست موتور می‌فرستد (بدون جست‌وجو). RESTRICT: تفصیلیِ
+-- متصل به موجودیت حذف نمی‌شود. UNIQUE: یک تفصیلی به دو موجودیت وصل نمی‌شود.
+ALTER TABLE customers      ADD COLUMN accounting_detail_id UUID REFERENCES tafsili_accounts(id) ON DELETE RESTRICT;
+ALTER TABLE suppliers      ADD COLUMN accounting_detail_id UUID REFERENCES tafsili_accounts(id) ON DELETE RESTRICT;
+ALTER TABLE bank_accounts  ADD COLUMN accounting_detail_id UUID REFERENCES tafsili_accounts(id) ON DELETE RESTRICT;
+ALTER TABLE cash_boxes     ADD COLUMN accounting_detail_id UUID REFERENCES tafsili_accounts(id) ON DELETE RESTRICT;
+ALTER TABLE pay_employees  ADD COLUMN accounting_detail_id UUID REFERENCES tafsili_accounts(id) ON DELETE RESTRICT;
+CREATE UNIQUE INDEX uq_customers_detail     ON customers (accounting_detail_id)     WHERE accounting_detail_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_suppliers_detail     ON suppliers (accounting_detail_id)     WHERE accounting_detail_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_bank_accounts_detail ON bank_accounts (accounting_detail_id) WHERE accounting_detail_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_cash_boxes_detail    ON cash_boxes (accounting_detail_id)    WHERE accounting_detail_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_pay_employees_detail ON pay_employees (accounting_detail_id) WHERE accounting_detail_id IS NOT NULL;

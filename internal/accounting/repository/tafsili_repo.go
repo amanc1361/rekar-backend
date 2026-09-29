@@ -223,37 +223,49 @@ func (r *tafsiliRepo) nextCode(ctx context.Context, tx pgx.Tx, in *domain.Create
 }
 
 func (r *tafsiliRepo) Create(ctx context.Context, in *domain.CreateTafsiliInput) (*domain.Tafsili, error) {
-	if (in.TypeID == domain.TafsiliTypeDependent) != (in.MoenID != nil) {
-		return nil, errTafsiliScope
-	}
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := r.CreateTx(ctx, tx, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return r.GetByID(ctx, in.TenantID, id)
+}
 
+// CreateTx — ساخت تفصیلی داخل تراکنش فراخوان (مثلاً ساخت مشتری)، تا موجودیت
+// و تفصیلی‌اش با هم commit یا با هم rollback شوند. کد بعدی با قفل advisory
+// داخل همان تراکنش گرفته می‌شود تا دو ثبت هم‌زمان یک کد نگیرند.
+func (r *tafsiliRepo) CreateTx(ctx context.Context, tx pgx.Tx, in *domain.CreateTafsiliInput) (uuid.UUID, error) {
+	if (in.TypeID == domain.TafsiliTypeDependent) != (in.MoenID != nil) {
+		return uuid.Nil, errTafsiliScope
+	}
 	if in.MoenID != nil {
 		if err := ensureMoen(ctx, tx, in.TenantID, *in.MoenID); err != nil {
-			return nil, err
+			return uuid.Nil, err
 		}
 	}
-
-	// قفل سبک روی دامنه‌ی کد، تا دو ثبت هم‌زمان یک کد نگیرند
 	lockKey := in.TenantID.String() + fmt.Sprint(in.TypeID)
 	if in.MoenID != nil {
 		lockKey = in.MoenID.String()
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "tafsili:"+lockKey); err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
 	}
 	code := strings.TrimSpace(in.Code)
 	if code == "" {
+		var err error
 		if code, err = r.nextCode(ctx, tx, in); err != nil {
-			return nil, err
+			return uuid.Nil, err
 		}
 	}
 	var id uuid.UUID
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		INSERT INTO tafsili_accounts (tenant_id, type_id, moen_id, code, name, rsv)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
 		in.TenantID, in.TypeID, in.MoenID, code, strings.TrimSpace(in.Name), in.Rsv).Scan(&id)
@@ -262,17 +274,14 @@ func (r *tafsiliRepo) Create(ctx context.Context, in *domain.CreateTafsiliInput)
 		if errors.As(err, &pe) {
 			switch pe.Code {
 			case "23505":
-				return nil, errTafsiliCodeTaken
+				return uuid.Nil, errTafsiliCodeTaken
 			case "23514":
-				return nil, apperror.New("TAFSILI_INVALID", "کد تفصیلی باید هفت رقم باشد", 400)
+				return uuid.Nil, apperror.New("TAFSILI_INVALID", "کد تفصیلی باید هفت رقم باشد", 400)
 			}
 		}
-		return nil, apperror.ErrInternal.Wrap(err)
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	return r.GetByID(ctx, in.TenantID, id)
+	return id, nil
 }
 
 func (r *tafsiliRepo) Update(ctx context.Context, tenantID, id uuid.UUID, name string, isActive bool) (*domain.Tafsili, error) {

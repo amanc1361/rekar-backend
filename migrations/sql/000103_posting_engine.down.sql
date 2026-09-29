@@ -1,3 +1,8 @@
+ALTER TABLE customers DROP COLUMN IF EXISTS accounting_detail_id;
+ALTER TABLE suppliers DROP COLUMN IF EXISTS accounting_detail_id;
+ALTER TABLE bank_accounts DROP COLUMN IF EXISTS accounting_detail_id;
+ALTER TABLE cash_boxes DROP COLUMN IF EXISTS accounting_detail_id;
+ALTER TABLE pay_employees DROP COLUMN IF EXISTS accounting_detail_id;
 ALTER TABLE journal_lines DROP COLUMN IF EXISTS template_line_id;
 DROP INDEX IF EXISTS uq_journal_source_document;
 ALTER TABLE journal_entries

@@ -310,3 +310,70 @@ func TestEngine_OverrideMultiCompanyAndGlobal(t *testing.T) {
 		t.Errorf("قالب باید فقط یک‌بار (سراسری) وجود داشته باشد: %d", copies)
 	}
 }
+
+func TestDetailProvisioning_AtomicWithEntity(t *testing.T) {
+	it := setup(t)
+	tn := it.company(t)
+	prov := NewDetailProvisioning(repository.NewTafsiliRepo(it.db))
+	count := func() int {
+		var n int
+		_ = it.db.QueryRow(it.ctx, `SELECT count(*) FROM tafsili_accounts WHERE tenant_id = $1 AND type_id = 11 AND name = 'مشتری آزمون'`, tn).Scan(&n)
+		return n
+	}
+	// ساخت مشتری شکست خورد (rollback): تفصیلی هم نماند
+	tx, _ := it.db.Begin(it.ctx)
+	if _, err := prov.Provision(it.ctx, tx, tn, EntityCustomer, "مشتری آزمون"); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Rollback(it.ctx)
+	if count() != 0 {
+		t.Error("rollback ساخت موجودیت باید تفصیلی را هم برگرداند")
+	}
+	// ساخت موفق: تفصیلی با کد خودکار، وصل به مشتری با FK
+	tx, _ = it.db.Begin(it.ctx)
+	defer func() { _ = tx.Rollback(it.ctx) }() // اگر آزمون وسط راه متوقف شد، اتصال آزاد شود
+	detailID, err := prov.Provision(it.ctx, tx, tn, EntityCustomer, "مشتری آزمون")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var custID uuid.UUID
+	if err := tx.QueryRow(it.ctx, `INSERT INTO customers (tenant_id, code, name, accounting_detail_id) VALUES ($1, 'C-1', 'مشتری آزمون', $2) RETURNING id`,
+		tn, detailID).Scan(&custID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(it.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	_ = it.db.QueryRow(it.ctx, `SELECT code FROM tafsili_accounts WHERE id = $1`, detailID).Scan(&code)
+	if count() != 1 || code != "1100003" {
+		t.Errorf("تفصیلی با کد خودکار بعدی (۱۱۰۰۰۰۳) انتظار می‌رفت: %d تفصیلی، کد %s", count(), code)
+	}
+	// تفصیلیِ وصل به موجودیت حذف نمی‌شود
+	if _, err := it.db.Exec(it.ctx, `DELETE FROM tafsili_accounts WHERE id = $1`, detailID); err == nil {
+		t.Error("تفصیلی متصل به مشتری نباید حذف شود")
+	}
+	// یک تفصیلی به دو موجودیت وصل نمی‌شود
+	if _, err := it.db.Exec(it.ctx, `INSERT INTO customers (tenant_id, code, name, accounting_detail_id) VALUES ($1, 'C-2', 'دوم', $2)`, tn, detailID); err == nil {
+		t.Error("یک تفصیلی نباید به دو مشتری وصل شود")
+	}
+	// و مستقیم در درخواست موتور قابل استفاده است
+	if _, err := it.eng.Post(it.ctx, nil, tn, it.user, it.req(detailID, "D1", 1090, 1000, 90, 0)); err != nil {
+		t.Errorf("تفصیلی ساخته‌شده باید در سند قابل استفاده باشد: %v", err)
+	}
+}
+
+func TestFiscalYearOverlap_FriendlyError(t *testing.T) {
+	it := setup(t)
+	tn := it.company(t) // دوره‌ی ۲۰۲۶-۰۳-۲۱ تا ۲۰۲۷-۰۳-۲۰
+	fyRepo := repository.NewFiscalYearRepo(it.db)
+	_, err := fyRepo.Create(it.ctx, &domain.CreateFiscalYearInput{TenantID: tn, Name: "هم‌پوشان",
+		StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)})
+	if code(err) != "FISCAL_YEAR_DATE_CONFLICT" {
+		t.Errorf("دوره‌ی هم‌پوشان باید پیام خوانا بدهد: %v", err)
+	}
+	if _, err := fyRepo.Create(it.ctx, &domain.CreateFiscalYearInput{TenantID: tn, Name: "۱۴۰۶ کوتاه",
+		StartDate: time.Date(2027, 3, 21, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 9, 20, 0, 0, 0, 0, time.UTC)}); err != nil {
+		t.Errorf("دوره‌ی ۶ ماهه‌ی پیوسته باید مجاز باشد: %v", err)
+	}
+}
