@@ -26,6 +26,8 @@ type Handler struct {
 	billing BillingUC // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 	renewal RenewalUC // SetRenewal (nil-safe)
 	moduleStats ModuleStatsProvider // SetModuleStats (nil-safe)
+	// protectedRoutes — مسیرهای ماژول‌های دیگر پشت همان AdminMW
+	protectedRoutes []func(chi.Router)
 }
 
 func NewHandler(uc *usecase.AdminUseCase, catalog *usecase.CatalogUseCase, jwtSvc *jwt.Service) *Handler {
@@ -667,4 +669,9 @@ func (h *Handler) SetModulePrice(w http.ResponseWriter, r *http.Request) {
 type setPriceReq struct {
 	PriceIRR        int64   `json:"price_irr"`
 	DiscountPercent float64 `json:"discount_percent"`
+}
+
+// AddProtectedRoutes — ثبت مسیرهای یک ماژول دیگر پشت محافظ مدیر پلتفرم
+func (h *Handler) AddProtectedRoutes(register func(chi.Router)) {
+	h.protectedRoutes = append(h.protectedRoutes, register)
 }

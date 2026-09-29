@@ -70,6 +70,7 @@ import (
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/accounting/posting"
 	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
@@ -191,6 +192,8 @@ type Container struct {
 
 	AuthHandler             *authhttp.Handler
 	AccountingHandler       *accountinghttp.Handler
+	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
+	PostingEngine *posting.Engine
 	AccountingImportHandler *accountinghttp.ImportHandler
 	InventoryHandler        *inventoryhttp.Handler
 	InventoryImportHandler  *inventoryhttp.ImportHandler
@@ -858,6 +861,17 @@ func Build(cfg *config.Config) (*Container, error) {
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
+
+	// موتور ثبت سند حسابداری: قالب‌های سراسری (مدیر پلتفرم) + override شرکت
+	postingRepo := accountingrepo.NewPostingRepo(db)
+	c.PostingEngine = posting.NewEngine(postingRepo)
+	postingHandler := accountinghttp.NewPostingHandler(
+		posting.NewAdmin(postingRepo, c.PostingEngine),
+		posting.NewCompany(postingRepo, c.PostingEngine, auditRepo),
+		c.PostingEngine,
+	)
+	c.PlatformAdminHandler.AddProtectedRoutes(postingHandler.RegisterPlatformRoutes)
+	c.AccountingHandler.AddRoutes(postingHandler.RegisterTenantRoutes)
 	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
 	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
 		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))

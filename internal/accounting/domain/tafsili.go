@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
@@ -92,6 +93,8 @@ type TafsiliRepository interface {
 	AccessibleTypes(ctx context.Context, tenantID, moenID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int16, error)
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Tafsili, error)
 	Create(ctx context.Context, in *CreateTafsiliInput) (*Tafsili, error)
+	// CreateTx — ساخت داخل تراکنش فراخوان؛ commit با فراخوان است
+	CreateTx(ctx context.Context, tx pgx.Tx, in *CreateTafsiliInput) (uuid.UUID, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, name string, isActive bool) (*Tafsili, error)
 	// Delete — اگر در سندی استفاده شده باشد رد می‌شود
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
