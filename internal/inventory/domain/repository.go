@@ -74,7 +74,9 @@ type ListProductOptions struct {
 
 type WarehouseRepository interface {
 	Create(ctx context.Context, in *CreateWarehouseInput) (*Warehouse, error)
-	Update(ctx context.Context, tenantID, id uuid.UUID, name, desc, addr string, isActive bool) (*Warehouse, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateWarehouseInput) (*Warehouse, error)
+	// NextCode — کد پیشنهادی انبار تازه: بزرگ‌ترین کد عددی + ۱
+	NextCode(ctx context.Context, tenantID uuid.UUID) (string, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Warehouse, error)
 	List(ctx context.Context, tenantID uuid.UUID) ([]*Warehouse, error)
@@ -104,7 +106,6 @@ type StockBalanceRow struct {
 	Quantity      decimal.Decimal
 	AvgCost       decimal.Decimal
 	TotalValue    decimal.Decimal
-	MinStockLevel decimal.Decimal
 	ReorderPoint  *decimal.Decimal
 }
 
@@ -179,18 +180,6 @@ type MovementRepository interface {
 	GoodsMovementReport(ctx context.Context, tenantID uuid.UUID, filter GoodsMovementFilter) ([]*GoodsMovementRow, error)
 }
 
-// ── ValuationLayerRepository ─────────────────────────────────────
-
-type ValuationLayerRepository interface {
-	Create(ctx context.Context, layer *ValuationLayer) error
-	// ConsumeFIFO — لایه‌های قدیمی را به ترتیب FIFO consume می‌کند و
-	// مجموع cost برای quantity درخواستی را برمی‌گرداند
-	ConsumeFIFO(ctx context.Context, tenantID, productID, warehouseID uuid.UUID, quantity decimal.Decimal) (decimal.Decimal, error)
-	// ListRemaining — لایه‌های فعال (با remaining > 0) برای گزارش
-	ListRemaining(ctx context.Context, tenantID, productID, warehouseID uuid.UUID) ([]*ValuationLayer, error)
-	// DeleteByMovement — حذف لایه‌های ساخته شده از یک movement (برای undo)
-	DeleteByMovement(ctx context.Context, movementID uuid.UUID) error
-}
 
 // DocumentLineRepository — مدیریت سطرهای سند انبار
 type DocumentLineRepository interface {

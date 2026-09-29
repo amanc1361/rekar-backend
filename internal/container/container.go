@@ -492,10 +492,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	docRepo := inventoryrepo.NewDocumentRepo(db)
 	docLineRepo := inventoryrepo.NewDocumentLineRepo(db)
 	movementRepo := inventoryrepo.NewMovementRepo(db)
-	layerRepo := inventoryrepo.NewValuationLayerRepo(db)
 	invSettingsRepo := inventoryrepo.NewSettingsRepo(db)
 
-	valuationEngine := invvaluation.NewEngine(stockRepo, layerRepo, productRepo)
+	valuationEngine := invvaluation.NewEngine(stockRepo, productRepo)
 
 	// Posting engine — wires inventory documents to accounting journal
 	postingEngine := invposting.NewPostingEngine(

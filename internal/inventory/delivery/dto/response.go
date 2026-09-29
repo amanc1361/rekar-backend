@@ -38,14 +38,11 @@ type ProductResponse struct {
 	Description        string     `json:"description"`
 	ProductType        string     `json:"product_type"`
 	BaseUnit           string     `json:"base_unit"`
-	ValuationMethod    string     `json:"valuation_method"`
 	TrackStock         bool       `json:"track_stock"`
 	TrackingMode       string     `json:"tracking_mode"`
-	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`
 	Barcode            string     `json:"barcode"`
-	SKU                string     `json:"sku"`
 	ImageURL           string     `json:"image_url"`
 	TaxRate            string     `json:"tax_rate"`
 	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
@@ -107,10 +104,10 @@ func ToProductResponse(p *domain.Product) *ProductResponse {
 	}
 	return &ProductResponse{
 		ID: p.ID, CategoryID: p.CategoryID, Code: p.Code, Name: p.Name, Description: p.Description,
-		ProductType: string(p.ProductType), BaseUnit: p.BaseUnit, ValuationMethod: string(p.ValuationMethod),
-		TrackStock: p.TrackStock, TrackingMode: string(p.TrackingMode), MinStockLevel: p.MinStockLevel.String(),
+		ProductType: string(p.ProductType), BaseUnit: p.BaseUnit,
+		TrackStock: p.TrackStock, TrackingMode: string(p.TrackingMode),
 		MaxStockLevel: maxStock, ReorderPoint: reorder,
-		Barcode: p.Barcode, SKU: p.SKU, ImageURL: p.ImageURL, TaxRate: p.TaxRate.String(),
+		Barcode: p.Barcode, ImageURL: p.ImageURL, TaxRate: p.TaxRate.String(),
 		InventoryAccountID: p.InventoryAccountID, COGSAccountID: p.COGSAccountID, RevenueAccountID: p.RevenueAccountID,
 		IsActive:  p.IsActive,
 		CreatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
@@ -153,6 +150,8 @@ type WarehouseResponse struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Address     string    `json:"address"`
+	KeeperName  string    `json:"keeper_name"`
+	Phone       string    `json:"phone"`
 	IsDefault   bool      `json:"is_default"`
 	IsActive    bool      `json:"is_active"`
 	CreatedAt   string    `json:"created_at"`
@@ -161,7 +160,7 @@ type WarehouseResponse struct {
 func ToWarehouseResponse(w *domain.Warehouse) *WarehouseResponse {
 	return &WarehouseResponse{
 		ID: w.ID, Code: w.Code, Name: w.Name, Description: w.Description,
-		Address: w.Address, IsDefault: w.IsDefault, IsActive: w.IsActive,
+		Address: w.Address, KeeperName: w.KeeperName, Phone: w.Phone, IsDefault: w.IsDefault, IsActive: w.IsActive,
 		CreatedAt: w.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }
@@ -239,7 +238,6 @@ type StockBalanceResponse struct {
 	Quantity      string    `json:"quantity"`
 	AvgCost       string    `json:"avg_cost"`
 	TotalValue    string    `json:"total_value"`
-	MinStockLevel string    `json:"min_stock_level"`
 	ReorderPoint  *string   `json:"reorder_point"`
 }
 
@@ -254,7 +252,7 @@ func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
 		BaseUnit:    r.BaseUnit,
 		WarehouseID: r.WarehouseID, WarehouseName: r.WarehouseName,
 		Quantity: r.Quantity.String(), AvgCost: r.AvgCost.String(), TotalValue: r.TotalValue.String(),
-		MinStockLevel: r.MinStockLevel.String(), ReorderPoint: reorder,
+		ReorderPoint: reorder,
 	}
 }
 

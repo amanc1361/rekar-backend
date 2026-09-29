@@ -88,7 +88,7 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 		SELECT si.product_id, p.code, p.name, p.base_unit,
 		       si.warehouse_id, w.name,
 		       si.quantity, si.avg_cost, si.total_value,
-		       p.min_stock_level, p.reorder_point
+		       p.reorder_point
 		FROM stock_items si
 		JOIN products p ON p.id = si.product_id
 		JOIN warehouses w ON w.id = si.warehouse_id
@@ -112,7 +112,7 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 			&b.ProductID, &b.ProductCode, &b.ProductName, &b.BaseUnit,
 			&b.WarehouseID, &b.WarehouseName,
 			&b.Quantity, &b.AvgCost, &b.TotalValue,
-			&b.MinStockLevel, &b.ReorderPoint,
+			&b.ReorderPoint,
 		)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)

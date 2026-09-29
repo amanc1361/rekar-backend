@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"strings"
+	"fmt"
 	"context"
 	"errors"
 
@@ -17,11 +19,11 @@ func NewWarehouseRepo(db *pgxpool.Pool) domain.WarehouseRepository {
 	return &warehouseRepo{db: db}
 }
 
-const warehouseCols = "id, tenant_id, code, name, COALESCE(description, ''), COALESCE(address, ''), manager_id, is_default, is_active, created_at, updated_at"
+const warehouseCols = "id, tenant_id, code, name, COALESCE(description, ''), COALESCE(address, ''), COALESCE(keeper_name, ''), COALESCE(phone, ''), is_default, is_active, created_at, updated_at"
 
 func (r *warehouseRepo) scan(row pgx.Row) (*domain.Warehouse, error) {
 	w := &domain.Warehouse{}
-	err := row.Scan(&w.ID, &w.TenantID, &w.Code, &w.Name, &w.Description, &w.Address, &w.ManagerID, &w.IsDefault, &w.IsActive, &w.CreatedAt, &w.UpdatedAt)
+	err := row.Scan(&w.ID, &w.TenantID, &w.Code, &w.Name, &w.Description, &w.Address, &w.KeeperName, &w.Phone, &w.IsDefault, &w.IsActive, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -44,12 +46,15 @@ func (r *warehouseRepo) Create(ctx context.Context, in *domain.CreateWarehouseIn
 	}
 
 	row := tx.QueryRow(ctx, `
-		INSERT INTO warehouses (tenant_id, code, name, description, address, is_default)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO warehouses (tenant_id, code, name, description, address, keeper_name, phone, is_default)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+warehouseCols,
-		in.TenantID, in.Code, in.Name, in.Description, in.Address, in.IsDefault)
+		in.TenantID, in.Code, in.Name, in.Description, in.Address, in.KeeperName, in.Phone, in.IsDefault)
 	w, err := r.scan(row)
 	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			return nil, apperror.New("DUPLICATE_WAREHOUSE_CODE", "کد انبار تکراری است", 409)
+		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 
@@ -59,17 +64,21 @@ func (r *warehouseRepo) Create(ctx context.Context, in *domain.CreateWarehouseIn
 	return w, nil
 }
 
-func (r *warehouseRepo) Update(ctx context.Context, tenantID, id uuid.UUID, name, desc, addr string, isActive bool) (*domain.Warehouse, error) {
+func (r *warehouseRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateWarehouseInput) (*domain.Warehouse, error) {
 	row := r.db.QueryRow(ctx, `
 		UPDATE warehouses
-		SET name = $1, description = $2, address = $3, is_active = $4, updated_at = NOW()
-		WHERE id = $5 AND tenant_id = $6
+		SET code = $1, name = $2, description = $3, address = $4, keeper_name = $5, phone = $6,
+		    is_active = $7, updated_at = NOW()
+		WHERE id = $8 AND tenant_id = $9
 		RETURNING `+warehouseCols,
-		name, desc, addr, isActive, id, tenantID)
+		in.Code, in.Name, in.Description, in.Address, in.KeeperName, in.Phone, in.IsActive, id, tenantID)
 	w, err := r.scan(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperror.New("WAREHOUSE_NOT_FOUND", "انبار یافت نشد", 404)
+		}
+		if strings.Contains(err.Error(), "duplicate key") {
+			return nil, apperror.New("DUPLICATE_WAREHOUSE_CODE", "کد انبار تکراری است", 409)
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -152,4 +161,15 @@ func (r *warehouseRepo) HasMovements(ctx context.Context, tenantID, id uuid.UUID
 		return false, apperror.ErrInternal.Wrap(err)
 	}
 	return exists, nil
+}
+
+// NextCode — بزرگ‌ترین کد تمام‌عددی + ۱، دست‌کم دو رقم (۰۱، ۰۲، …)
+func (r *warehouseRepo) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var next int64
+	if err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(MAX(code::bigint), 0) + 1 FROM warehouses
+		 WHERE tenant_id = $1 AND code ~ '^[0-9]{1,15}$'`, tenantID).Scan(&next); err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	return fmt.Sprintf("%02d", next), nil
 }

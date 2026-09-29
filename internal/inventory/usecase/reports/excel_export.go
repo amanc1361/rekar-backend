@@ -122,10 +122,10 @@ func ExportKardex(in KardexExcelInput) (*bytes.Buffer, error) {
 	return xlsxreport.Build(t)
 }
 
-// need — مقدار کسری تا نقطه‌ی سفارش (یا حداقل موجودی)
+// need — مقدار کسری تا نقطه‌ی سفارش
 func need(r *domain.StockBalanceRow) decimal.Decimal {
-	target := r.MinStockLevel
-	if r.ReorderPoint != nil && r.ReorderPoint.GreaterThan(target) {
+	target := decimal.Zero
+	if r.ReorderPoint != nil {
 		target = *r.ReorderPoint
 	}
 	if d := target.Sub(r.Quantity); d.IsPositive() {
@@ -152,7 +152,6 @@ func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string) (*byte
 			{Header: "انبار", Kind: xlsxreport.KindText},
 			{Header: "واحد", Kind: xlsxreport.KindCenter, Width: 10},
 			{Header: "موجودی فعلی", Kind: xlsxreport.KindQty},
-			{Header: "حداقل موجودی", Kind: xlsxreport.KindQty},
 			{Header: "نقطه سفارش", Kind: xlsxreport.KindQty},
 			{Header: "مقدار مورد نیاز", Kind: xlsxreport.KindQty},
 		},
@@ -165,11 +164,11 @@ func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string) (*byte
 		}
 		t.Rows = append(t.Rows, []any{
 			r.ProductCode, r.ProductName, r.WarehouseName, r.BaseUnit,
-			r.Quantity, r.MinStockLevel, reorder, need(r),
+			r.Quantity, reorder, need(r),
 		})
 		totalNeed = totalNeed.Add(need(r))
 	}
-	t.Totals = []any{"جمع", "", "", "", nil, nil, nil, totalNeed}
+	t.Totals = []any{"جمع", "", "", "", nil, nil, totalNeed}
 	return xlsxreport.Build(t)
 }
 

@@ -15,25 +15,21 @@ import (
 //
 //   - ورود (Incoming): unit_cost از کاربر می‌آید، آنرا نگه می‌داریم،
 //     stock_items.avg_cost به‌روزرسانی می‌شود (weighted/moving avg)
-//     برای FIFO: یک valuation_layer جدید ساخته می‌شود
 //
-//   - خروج (Outgoing): unit_cost محاسبه می‌شود بر اساس valuation_method
+//   - خروج (Outgoing): unit_cost = میانگین موزون متحرک فعلی
 //
-//   - FIFO: لایه‌های قدیمی‌تر consume می‌شوند
 //
 //   - Weighted/Moving Avg: avg_cost فعلی استفاده می‌شود
 type Engine struct {
 	stock    domain.StockRepository
-	layers   domain.ValuationLayerRepository
 	products domain.ProductRepository
 }
 
 func NewEngine(
 	stock domain.StockRepository,
-	layers domain.ValuationLayerRepository,
 	products domain.ProductRepository,
 ) *Engine {
-	return &Engine{stock: stock, layers: layers, products: products}
+	return &Engine{stock: stock, products: products}
 }
 
 // IncomingResult نتیجه‌ی محاسبه برای حرکت ورودی
@@ -43,10 +39,10 @@ type IncomingResult struct {
 	NewTotalValue decimal.Decimal
 }
 
-// ApplyIncoming — اعمال یک حرکت ورودی روی stock_items و در صورت FIFO، layer جدید
+// ApplyIncoming — اعمال یک حرکت ورودی روی stock_items (میانگین موزون متحرک)
 //
 // قبل از فراخوانی این متد، movement باید در DB ثبت شده باشد (movement.ID نباید خالی باشد)
-// چون valuation_layer به movement reference دارد
+// (movementID برای ردیابی حرکت نگه داشته می‌شود)
 func (e *Engine) ApplyIncoming(
 	ctx context.Context,
 	tenantID, productID, warehouseID uuid.UUID,
@@ -54,7 +50,7 @@ func (e *Engine) ApplyIncoming(
 	movementID uuid.UUID,
 	movementDate interface{}, // time.Time
 ) (*IncomingResult, error) {
-	product, err := e.products.GetByID(ctx, tenantID, productID)
+	_, err := e.products.GetByID(ctx, tenantID, productID) // کالا باید وجود داشته باشد
 	if err != nil {
 		return nil, err
 	}
@@ -85,14 +81,6 @@ func (e *Engine) ApplyIncoming(
 		return nil, err
 	}
 
-	// برای FIFO یک لایه‌ی جدید بساز
-	if product.ValuationMethod == domain.ValuationFIFO {
-		layerDate, _ := movementDate.(interface{ Date() (int, int, int) })
-		_ = layerDate // not strictly used; we just pass through
-		// In Go, we need a time.Time directly. Caller passes time.Time
-		// We avoid importing time here; cast in caller
-	}
-
 	return &IncomingResult{
 		NewQuantity:   newQty,
 		NewAvgCost:    newAvg,
@@ -110,7 +98,7 @@ type OutgoingResult struct {
 
 // CalculateOutgoingCost — محاسبه‌ی cost برای خروج
 //
-// برای FIFO: لایه‌های قدیمی consume می‌شوند و total cost برمی‌گردد
+// بها = میانگین موزون متحرک فعلی × مقدار
 // برای Avg: avg_cost فعلی استفاده می‌شود
 func (e *Engine) CalculateOutgoingCost(
 	ctx context.Context,
@@ -118,7 +106,7 @@ func (e *Engine) CalculateOutgoingCost(
 	quantity decimal.Decimal,
 	allowNegative bool,
 ) (*OutgoingResult, error) {
-	product, err := e.products.GetByID(ctx, tenantID, productID)
+	_, err := e.products.GetByID(ctx, tenantID, productID) // کالا باید وجود داشته باشد
 	if err != nil {
 		return nil, err
 	}
@@ -144,44 +132,11 @@ func (e *Engine) CalculateOutgoingCost(
 			"موجودی کافی نیست", 400)
 	}
 
-	var totalCost, unitCost decimal.Decimal
-	switch product.ValuationMethod {
-	case domain.ValuationFIFO:
-		// در حالت منفی، ممکن است لایه‌ی کافی نباشد؛ هر چه هست مصرف می‌شود
-		// و باقی‌مانده با avg_cost فعلی قیمت‌گذاری می‌شود.
-		if allowNegative && current.Quantity.LessThan(quantity) {
-			available := current.Quantity
-			if available.IsNegative() {
-				available = decimal.Zero
-			}
-			var consumedCost decimal.Decimal
-			if available.IsPositive() {
-				consumedCost, err = e.layers.ConsumeFIFO(ctx, tenantID, productID, warehouseID, available)
-				if err != nil {
-					return nil, err
-				}
-			}
-			// باقی‌مانده‌ی منفی با avg_cost قیمت‌گذاری می‌شود
-			shortfall := quantity.Sub(available)
-			fallbackCost := current.AvgCost.Mul(shortfall)
-			totalCost = consumedCost.Add(fallbackCost)
-			if !quantity.IsZero() {
-				unitCost = totalCost.Div(quantity).Round(4)
-			}
-		} else {
-			totalCost, err = e.layers.ConsumeFIFO(ctx, tenantID, productID, warehouseID, quantity)
-			if err != nil {
-				return nil, err
-			}
-			if !quantity.IsZero() {
-				unitCost = totalCost.Div(quantity).Round(4)
-			}
-		}
-	default: // weighted_average, moving_average
-		unitCost = current.AvgCost
-		totalCost = unitCost.Mul(quantity)
-	}
-
+	// بهای خروج: میانگین موزون متحرک برای همه‌ی کالاها. روش دفاتر رسمی در
+	// سطح شرکت، همراه اتصال انبار به حسابداری تصمیم‌گیری می‌شود؛ گزارش‌ها
+	// روش‌های دیگر را از روی تراکنش‌ها حساب می‌کنند.
+	unitCost := current.AvgCost
+	totalCost := unitCost.Mul(quantity)
 	// به‌روزرسانی stock
 	newQty := current.Quantity.Sub(quantity)
 	// avg_cost برای روش‌های avg دست‌نخورده می‌ماند (موجودی صرفاً کم می‌شود)

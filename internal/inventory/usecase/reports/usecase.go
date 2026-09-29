@@ -87,7 +87,7 @@ func (uc *UseCase) GoodsMovement(
 	return uc.movements.GoodsMovementReport(ctx, tenantID, filter)
 }
 
-// LowStock — کالاهایی که موجودی‌شان زیر min_stock_level است
+// LowStock — کالاهای رسیده به نقطه سفارش (موجودی ≤ نقطه سفارش)
 func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockBalanceRow, error) {
 	all, err := uc.stock.ListAll(ctx, tenantID, nil)
 	if err != nil {
@@ -95,7 +95,7 @@ func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.
 	}
 	result := []*domain.StockBalanceRow{}
 	for _, row := range all {
-		if row.Quantity.LessThan(row.MinStockLevel) {
+		if row.ReorderPoint != nil && row.ReorderPoint.IsPositive() && row.Quantity.LessThanOrEqual(*row.ReorderPoint) {
 			result = append(result, row)
 		}
 	}

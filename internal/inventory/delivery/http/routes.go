@@ -51,6 +51,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 
 		// Warehouses
 		r.With(middleware.RequirePermission("inv:warehouse:read")).Get("/inventory/warehouses", h.ListWarehouses)
+		r.With(middleware.RequirePermission("inv:warehouse:create")).Get("/inventory/warehouses/next-code", h.NextWarehouseCode)
 		r.With(middleware.RequirePermission("inv:warehouse:read")).Get("/inventory/warehouses/{id}", h.GetWarehouse)
 		r.With(middleware.RequirePermission("inv:warehouse:create")).Post("/inventory/warehouses", h.CreateWarehouse)
 		r.With(middleware.RequirePermission("inv:warehouse:update")).Put("/inventory/warehouses/{id}", h.UpdateWarehouse)

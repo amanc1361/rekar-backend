@@ -20,8 +20,17 @@ func NewCRUDUseCase(warehouses domain.WarehouseRepository) *CRUDUseCase {
 func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateWarehouseInput) (*domain.Warehouse, error) {
 	in.Code = strings.TrimSpace(in.Code)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Code == "" || in.Name == "" {
-		return nil, apperror.New("INVALID_INPUT", "کد و نام الزامی هستند", 400)
+	in.KeeperName, in.Phone = strings.TrimSpace(in.KeeperName), strings.TrimSpace(in.Phone)
+	if in.Name == "" {
+		return nil, apperror.New("INVALID_INPUT", "نام انبار الزامی است", 400)
+	}
+	// کد خودکار، قابل تغییر: اگر کاربر کدی نداد، بزرگ‌ترین کد عددی + ۱
+	if in.Code == "" {
+		code, err := uc.warehouses.NextCode(ctx, in.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		in.Code = code
 	}
 
 	// اگر اولین انبار است، به‌صورت پیش‌فرض default شود
@@ -33,12 +42,13 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateWarehouseInp
 	return uc.warehouses.Create(ctx, in)
 }
 
-func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, name, desc, addr string, isActive bool) (*domain.Warehouse, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, apperror.New("INVALID_INPUT", "نام الزامی است", 400)
+func (uc *CRUDUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateWarehouseInput) (*domain.Warehouse, error) {
+	in.Code, in.Name = strings.TrimSpace(in.Code), strings.TrimSpace(in.Name)
+	in.KeeperName, in.Phone = strings.TrimSpace(in.KeeperName), strings.TrimSpace(in.Phone)
+	if in.Name == "" || in.Code == "" {
+		return nil, apperror.New("INVALID_INPUT", "کد و نام انبار الزامی‌اند", 400)
 	}
-	return uc.warehouses.Update(ctx, tenantID, id, name, desc, addr, isActive)
+	return uc.warehouses.Update(ctx, tenantID, id, in)
 }
 
 func (uc *CRUDUseCase) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
@@ -63,4 +73,9 @@ func (uc *CRUDUseCase) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain
 
 func (uc *CRUDUseCase) List(ctx context.Context, tenantID uuid.UUID) ([]*domain.Warehouse, error) {
 	return uc.warehouses.List(ctx, tenantID)
+}
+
+// NextCode — کد پیشنهادی برای فرم انبار تازه
+func (uc *CRUDUseCase) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	return uc.warehouses.NextCode(ctx, tenantID)
 }

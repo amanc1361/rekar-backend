@@ -67,7 +67,6 @@ SELECT
   COALESCE(sd.qty, 0)                                   AS sold_qty,
   (COALESCE(sd.qty, 0) / $2::numeric)                   AS daily_rate,
   COALESCE(p.reorder_point, 0)                          AS reorder_point,
-  COALESCE(p.min_stock_level, 0)                        AS min_level,
   ls.supplier_id,
   COALESCE(ls.supplier_name, '')                        AS supplier_name,
   COALESCE(ls.unit_price, 0)                            AS last_price
@@ -103,7 +102,7 @@ ORDER BY
 		x := &domain.ReorderRow{}
 		if err := rows.Scan(
 			&x.ProductID, &x.ProductCode, &x.ProductName, &x.BaseUnit,
-			&x.OnHand, &x.SoldQty, &x.DailyRate, &x.ReorderPoint, &x.MinLevel,
+			&x.OnHand, &x.SoldQty, &x.DailyRate, &x.ReorderPoint,
 			&x.SupplierID, &x.SupplierName, &x.LastPrice,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)

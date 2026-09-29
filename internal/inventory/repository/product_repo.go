@@ -24,9 +24,9 @@ func NewProductRepo(db *pgxpool.Pool) domain.ProductRepository {
 
 const productCols = `
 	id, tenant_id, category_id, code, name, COALESCE(description, ''),
-	product_type, base_unit, valuation_method,
-	track_stock, COALESCE(tracking_mode, 'none'), min_stock_level, max_stock_level, reorder_point,
-	COALESCE(barcode, ''), COALESCE(sku, ''), COALESCE(image_url, ''), tax_rate,
+	product_type, base_unit,
+	track_stock, COALESCE(tracking_mode, 'none'), max_stock_level, reorder_point,
+	COALESCE(barcode, ''), COALESCE(image_url, ''), tax_rate,
 	inventory_account_id, cogs_account_id, revenue_account_id,
 	is_active, created_at, updated_at,
 	COALESCE(pricing_mode,'fixed'), COALESCE(base_price,0), COALESCE(pricing_unit_label,''),
@@ -38,9 +38,9 @@ func (r *productRepo) scan(row pgx.Row) (*domain.Product, error) {
 	var attrsJSON string
 	err := row.Scan(
 		&p.ID, &p.TenantID, &p.CategoryID, &p.Code, &p.Name, &p.Description,
-		&p.ProductType, &p.BaseUnit, &p.ValuationMethod,
-		&p.TrackStock, &p.TrackingMode, &p.MinStockLevel, &p.MaxStockLevel, &p.ReorderPoint,
-		&p.Barcode, &p.SKU, &p.ImageURL, &p.TaxRate,
+		&p.ProductType, &p.BaseUnit,
+		&p.TrackStock, &p.TrackingMode, &p.MaxStockLevel, &p.ReorderPoint,
+		&p.Barcode, &p.ImageURL, &p.TaxRate,
 		&p.InventoryAccountID, &p.COGSAccountID, &p.RevenueAccountID,
 		&p.IsActive, &p.CreatedAt, &p.UpdatedAt,
 		&p.PricingMode, &p.BasePrice, &p.PricingUnitLabel,
@@ -60,16 +60,16 @@ func (r *productRepo) Create(ctx context.Context, in *domain.CreateProductInput)
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO products
 		  (tenant_id, category_id, code, name, description,
-		   product_type, base_unit, valuation_method,
-		   track_stock, tracking_mode, min_stock_level, max_stock_level, reorder_point,
-		   barcode, sku, tax_rate,
+		   product_type, base_unit,
+		   track_stock, tracking_mode, max_stock_level, reorder_point,
+		   barcode, tax_rate,
 		   inventory_account_id, cogs_account_id, revenue_account_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		RETURNING `+productCols,
 		in.TenantID, in.CategoryID, in.Code, in.Name, in.Description,
-		in.ProductType, in.BaseUnit, in.ValuationMethod,
-		in.TrackStock, normalizeTrackingMode(in.TrackingMode), in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
-		nullableStr(in.Barcode), nullableStr(in.SKU), in.TaxRate,
+		in.ProductType, in.BaseUnit,
+		in.TrackStock, normalizeTrackingMode(in.TrackingMode), in.MaxStockLevel, in.ReorderPoint,
+		nullableStr(in.Barcode), in.TaxRate,
 		in.InventoryAccountID, in.COGSAccountID, in.RevenueAccountID,
 	)
 	p, err := r.scan(row)
@@ -86,16 +86,16 @@ func (r *productRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 	row := r.db.QueryRow(ctx, `
 		UPDATE products
 		SET category_id = $1, name = $2, description = $3, base_unit = $4,
-		    min_stock_level = $5, max_stock_level = $6, reorder_point = $7,
-		    barcode = $8, sku = $9, tax_rate = $10,
-		    inventory_account_id = $11, cogs_account_id = $12, revenue_account_id = $13,
-		    is_active = $14, tracking_mode = $17,
-		    code = COALESCE(NULLIF($18, ''), code), updated_at = NOW()
-		WHERE id = $15 AND tenant_id = $16
+		    max_stock_level = $5, reorder_point = $6,
+		    barcode = $7, tax_rate = $8,
+		    inventory_account_id = $9, cogs_account_id = $10, revenue_account_id = $11,
+		    is_active = $12, tracking_mode = $15,
+		    code = COALESCE(NULLIF($16, ''), code), updated_at = NOW()
+		WHERE id = $13 AND tenant_id = $14
 		RETURNING `+productCols,
 		in.CategoryID, in.Name, in.Description, in.BaseUnit,
-		in.MinStockLevel, in.MaxStockLevel, in.ReorderPoint,
-		nullableStr(in.Barcode), nullableStr(in.SKU), in.TaxRate,
+		in.MaxStockLevel, in.ReorderPoint,
+		nullableStr(in.Barcode), in.TaxRate,
 		in.InventoryAccountID, in.COGSAccountID, in.RevenueAccountID,
 		in.IsActive, id, tenantID, normalizeTrackingMode(in.TrackingMode), in.Code)
 	p, err := r.scan(row)
@@ -293,7 +293,7 @@ func (r *productRepo) Search(ctx context.Context, tenantID uuid.UUID, query stri
 	rows, err := r.db.Query(ctx, `
 		SELECT `+productCols+` FROM products
 		WHERE tenant_id = $1 AND is_active = TRUE AND has_variants = FALSE
-		  AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2 OR sku ILIKE $2 OR variant_label ILIKE $2)
+		  AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2 OR variant_label ILIKE $2)
 		ORDER BY name
 		LIMIT $3`,
 		tenantID, "%"+query+"%", limit)
@@ -416,17 +416,17 @@ func (r *productRepo) CreateVariant(ctx context.Context, parent *domain.Product,
 
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO products
-		  (tenant_id, category_id, code, name, description, product_type, base_unit, valuation_method,
-		   track_stock, tracking_mode, min_stock_level, max_stock_level, reorder_point,
-		   barcode, sku, image_url, tax_rate, inventory_account_id, cogs_account_id, revenue_account_id, is_active,
+		  (tenant_id, category_id, code, name, description, product_type, base_unit,
+		   track_stock, tracking_mode, max_stock_level, reorder_point,
+		   barcode, image_url, tax_rate, inventory_account_id, cogs_account_id, revenue_account_id, is_active,
 		   pricing_mode, base_price, pricing_unit_label,
 		   parent_product_id, has_variants, variant_attrs, variant_label)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),NULL,$15,$16,$17,$18,$19,$20,
-		        $21,$22,$23,$24,FALSE,$25::jsonb,$26)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14,$15,$16,$17,$18,
+		        $19,$20,$21,$22,FALSE,$23::jsonb,$24)
 		ON CONFLICT (tenant_id, code) DO UPDATE SET variant_attrs = EXCLUDED.variant_attrs, variant_label = EXCLUDED.variant_label, updated_at = NOW()
 		RETURNING `+productCols,
-		parent.TenantID, parent.CategoryID, code, name, parent.Description, string(parent.ProductType), parent.BaseUnit, string(parent.ValuationMethod),
-		parent.TrackStock, string(parent.TrackingMode), parent.MinStockLevel, parent.MaxStockLevel, parent.ReorderPoint,
+		parent.TenantID, parent.CategoryID, code, name, parent.Description, string(parent.ProductType), parent.BaseUnit,
+		parent.TrackStock, string(parent.TrackingMode), parent.MaxStockLevel, parent.ReorderPoint,
 		spec.Barcode, parent.ImageURL, parent.TaxRate, parent.InventoryAccountID, parent.COGSAccountID, parent.RevenueAccountID, spec.IsActive,
 		string(parent.PricingMode), parent.BasePrice, parent.PricingUnitLabel,
 		parent.ID, string(attrs), label,

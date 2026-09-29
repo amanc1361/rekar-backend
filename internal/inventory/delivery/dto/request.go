@@ -11,14 +11,11 @@ type CreateProductRequest struct {
 	Description        string     `json:"description"`
 	ProductType        string     `json:"product_type"     validate:"omitempty,oneof=goods service raw_material semi_finished finished_goods"`
 	BaseUnit           string     `json:"base_unit"`
-	ValuationMethod    string     `json:"valuation_method" validate:"omitempty,oneof=fifo weighted_average moving_average"`
 	TrackStock         bool       `json:"track_stock"`
 	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
-	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`
 	Barcode            string     `json:"barcode"`
-	SKU                string     `json:"sku"`
 	ImageURL           string     `json:"image_url"`
 	TaxRate            string     `json:"tax_rate"`
 	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
@@ -34,11 +31,9 @@ type UpdateProductRequest struct {
 	BaseUnit           string     `json:"base_unit"`
 	TrackStock         bool       `json:"track_stock"`
 	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
-	MinStockLevel      string     `json:"min_stock_level"`
 	MaxStockLevel      *string    `json:"max_stock_level"`
 	ReorderPoint       *string    `json:"reorder_point"`
 	Barcode            string     `json:"barcode"`
-	SKU                string     `json:"sku"`
 	ImageURL           string     `json:"image_url"`
 	TaxRate            string     `json:"tax_rate"`
 	IsActive           bool       `json:"is_active"`
@@ -65,17 +60,22 @@ type UpdateCategoryRequest struct {
 // ── Warehouse DTOs ──────────────────────────────────────────────
 
 type CreateWarehouseRequest struct {
-	Code        string `json:"code"        validate:"required,min=1,max=50"`
+	Code        string `json:"code"        validate:"omitempty,max=50"` // خالی = خودکار
 	Name        string `json:"name"        validate:"required,min=1,max=200"`
 	Description string `json:"description"`
 	Address     string `json:"address"`
+	KeeperName  string `json:"keeper_name" validate:"omitempty,max=200"`
+	Phone       string `json:"phone"       validate:"omitempty,max=30"`
 	IsDefault   bool   `json:"is_default"`
 }
 
 type UpdateWarehouseRequest struct {
+	Code        string `json:"code"        validate:"required,min=1,max=50"`
 	Name        string `json:"name"        validate:"required,min=1,max=200"`
 	Description string `json:"description"`
 	Address     string `json:"address"`
+	KeeperName  string `json:"keeper_name" validate:"omitempty,max=200"`
+	Phone       string `json:"phone"       validate:"omitempty,max=30"`
 	IsActive    bool   `json:"is_active"`
 }
 

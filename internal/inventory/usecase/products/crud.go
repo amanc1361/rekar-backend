@@ -86,8 +86,8 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 	if in.ProductType == "" {
 		in.ProductType = domain.ProductTypeGoods
 	}
-	if in.ValuationMethod == "" {
-		in.ValuationMethod = domain.ValuationWeightedAvg
+	if !domain.ValidProductType(in.ProductType) {
+		return nil, apperror.New("INVALID_PRODUCT_TYPE", "نوع کالا نامعتبر است", 400)
 	}
 	// خدمات track stock نمی‌شوند
 	if in.ProductType == domain.ProductTypeService {

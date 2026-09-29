@@ -67,7 +67,7 @@ var domainTables = map[string][]purgeTable{
 	},
 	"inventory": {
 		{"stock_count_lines", false}, {"stock_counts", false},
-		{"valuation_layers", false}, {"stock_movements", false},
+		{"stock_movements", false},
 		{"inventory_serials", false}, {"inventory_batches", false},
 		{"inventory_documents", true}, {"inv_document_sequences", true},
 		{"stock_items", false}, {"product_units", false},

@@ -549,7 +549,7 @@ func (uc *CRUDUseCase) applyOutbound(
 	}
 	_ = stock
 
-	// محاسبه قیمت تمام‌شده (و بروزرسانی valuation_layers)
+	// محاسبه قیمت تمام‌شده (میانگین موزون متحرک)
 	result, err := uc.valuation.CalculateOutgoingCost(ctx, doc.TenantID, line.ProductID, warehouseID, line.Quantity, allowNegative)
 	if err != nil {
 		return err
