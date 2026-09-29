@@ -176,9 +176,9 @@ func (r *movementRepo) GoodsMovementReport(
 	i := 2
 
 	whCond := ""
-	if filter.WarehouseID != nil {
-		whCond = fmt.Sprintf(" AND m.warehouse_id = $%d", i)
-		args = append(args, *filter.WarehouseID)
+	if len(filter.WarehouseIDs) > 0 {
+		whCond = fmt.Sprintf(" AND m.warehouse_id = ANY($%d)", i)
+		args = append(args, filter.WarehouseIDs)
 		i++
 	}
 
@@ -202,7 +202,10 @@ func (r *movementRepo) GoodsMovementReport(
 		i++
 	}
 
-	openingDateCond := ""
+	// بدون تاریخ شروع، همه‌ی حرکات «در بازه»اند و مانده‌ی اول دوره صفر است.
+	// (پیش‌تر در این حالت opening هم همه‌ی حرکات را می‌گرفت و همه‌چیز دو بار
+	// شمرده می‌شد: مانده‌ی پایان = دو برابر مقدار واقعی.)
+	openingDateCond := " AND FALSE"
 	if fromIdx > 0 {
 		openingDateCond = fmt.Sprintf(" AND m.movement_date < $%d", fromIdx)
 	}
@@ -307,4 +310,50 @@ func (r *movementRepo) OpeningBalanceAt(
 		return decimal.Zero, decimal.Zero, apperror.ErrInternal.Wrap(err)
 	}
 	return qty, value, nil
+}
+
+func (r *movementRepo) KardexMulti(ctx context.Context, tenantID uuid.UUID, productIDs, warehouseIDs []uuid.UUID, from, to *time.Time, limit int) ([]*domain.StockMovement, error) {
+	query := `
+		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
+		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       balance_after_qty, balance_after_value, avg_cost_after, created_at
+		FROM stock_movements
+		WHERE tenant_id = $1`
+	args := []any{tenantID}
+	i := 2
+	if len(productIDs) > 0 {
+		query += fmt.Sprintf(" AND product_id = ANY($%d)", i)
+		args = append(args, productIDs)
+		i++
+	}
+	if len(warehouseIDs) > 0 {
+		query += fmt.Sprintf(" AND warehouse_id = ANY($%d)", i)
+		args = append(args, warehouseIDs)
+		i++
+	}
+	if from != nil {
+		query += fmt.Sprintf(" AND movement_date >= $%d", i)
+		args = append(args, *from)
+		i++
+	}
+	if to != nil {
+		query += fmt.Sprintf(" AND movement_date <= $%d", i)
+		args = append(args, *to)
+		i++
+	}
+	query += fmt.Sprintf(" ORDER BY product_id, movement_date, created_at LIMIT $%d", i)
+	args = append(args, limit+1)
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out, err := scanMovements(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > limit {
+		return nil, apperror.New("REPORT_TOO_LARGE", "حرکات این بازه بیش از حد است؛ بازه‌ی تاریخ یا فیلترها را محدودتر کنید", 400)
+	}
+	return out, nil
 }

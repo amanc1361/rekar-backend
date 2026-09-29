@@ -77,8 +77,8 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 	// کالاها
 	run(func() []SearchHit {
 		return r.queryHits(ctx, "product",
-			`SELECT id, name, COALESCE(NULLIF(code,''), sku, '') FROM products
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR sku ILIKE $2 OR barcode ILIKE $2)
+			`SELECT id, name, code FROM products
+			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// حساب‌ها (کدینگ)

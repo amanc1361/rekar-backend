@@ -27,21 +27,35 @@ type ProductCategory struct {
 
 type ProductType string
 
+// ProductType — نوع کالا. نُه نوع موجودی انبار، و «خدمات» که به انبار ربطی
+// ندارد (موجودی ندارد و در لیست و گزارش‌های انبار نمی‌آید).
 const (
-	ProductTypeGoods         ProductType = "goods"
-	ProductTypeService       ProductType = "service"
-	ProductTypeRawMaterial   ProductType = "raw_material"
-	ProductTypeSemiFinished  ProductType = "semi_finished"
-	ProductTypeFinishedGoods ProductType = "finished_goods"
+	ProductTypeGoods          ProductType = "goods"          // کالای آماده‌ی فروش
+	ProductTypeFinishedGoods  ProductType = "finished_goods" // کالای ساخته‌شده
+	ProductTypeSemiFinished   ProductType = "semi_finished"  // کالای نیمه‌ساخته
+	ProductTypeRawMaterial    ProductType = "raw_material"   // مواد اولیه‌ی مستقیم
+	ProductTypeSupplies       ProductType = "supplies"       // مواد کمکی و بسته‌بندی
+	ProductTypeSpareParts     ProductType = "spare_parts"    // قطعات و لوازم یدکی
+	ProductTypeConsignedOut   ProductType = "consigned_out"  // مواد و کالای امانی نزد دیگران
+	ProductTypeConsignedIn    ProductType = "consigned_in"   // کالای امانی دیگران
+	ProductTypeOtherInventory ProductType = "other_inventory" // سایر موجودی‌ها
+	ProductTypeService        ProductType = "service"        // خدمات — بیرون از انبار
 )
 
-type ValuationMethod string
+// IsInventory — نوع موجودی انبار (همه جز خدمات)
+func (t ProductType) IsInventory() bool { return t != ProductTypeService && t != "" }
 
-const (
-	ValuationFIFO        ValuationMethod = "fifo"
-	ValuationWeightedAvg ValuationMethod = "weighted_average"
-	ValuationMovingAvg   ValuationMethod = "moving_average"
-)
+// ValidProductType — یکی از ده نوع تعریف‌شده
+func ValidProductType(t ProductType) bool {
+	switch t {
+	case ProductTypeGoods, ProductTypeFinishedGoods, ProductTypeSemiFinished, ProductTypeRawMaterial,
+		ProductTypeSupplies, ProductTypeSpareParts, ProductTypeConsignedOut, ProductTypeConsignedIn,
+		ProductTypeOtherInventory, ProductTypeService:
+		return true
+	}
+	return false
+}
+
 
 type Product struct {
 	ID                 uuid.UUID
@@ -52,14 +66,11 @@ type Product struct {
 	Description        string
 	ProductType        ProductType
 	BaseUnit           string
-	ValuationMethod    ValuationMethod
 	TrackStock         bool
 	TrackingMode       TrackingMode
-	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
 	Barcode            string
-	SKU                string
 	ImageURL           string
 	TaxRate            decimal.Decimal
 	InventoryAccountID *uuid.UUID
@@ -143,11 +154,12 @@ type Warehouse struct {
 	Name        string
 	Description string
 	Address     string
-	ManagerID   *uuid.UUID
 	IsDefault   bool
 	IsActive    bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	KeeperName  string // انباردار — متن آزاد؛ لزوماً کاربر سیستم نیست
+	Phone       string
 }
 
 // ── Stock Item ───────────────────────────────────────────────────
@@ -291,20 +303,6 @@ type StockMovement struct {
 	CreatedAt         time.Time
 }
 
-// ── Valuation Layer (برای FIFO) ──────────────────────────────────
-
-type ValuationLayer struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	ProductID         uuid.UUID
-	WarehouseID       uuid.UUID
-	SourceMovementID  uuid.UUID
-	OriginalQuantity  decimal.Decimal
-	RemainingQuantity decimal.Decimal
-	UnitCost          decimal.Decimal
-	LayerDate         time.Time
-	CreatedAt         time.Time
-}
 
 // ── Tracking mode ────────────────────────────────────────────────
 
@@ -400,14 +398,11 @@ type CreateProductInput struct {
 	Description        string
 	ProductType        ProductType
 	BaseUnit           string
-	ValuationMethod    ValuationMethod
 	TrackStock         bool
 	TrackingMode       TrackingMode
-	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
 	Barcode            string
-	SKU                string
 	TaxRate            decimal.Decimal
 	InventoryAccountID *uuid.UUID
 	COGSAccountID      *uuid.UUID
@@ -421,11 +416,9 @@ type UpdateProductInput struct {
 	Description        string
 	BaseUnit           string
 	TrackingMode       TrackingMode
-	MinStockLevel      decimal.Decimal
 	MaxStockLevel      *decimal.Decimal
 	ReorderPoint       *decimal.Decimal
 	Barcode            string
-	SKU                string
 	TaxRate            decimal.Decimal
 	InventoryAccountID *uuid.UUID
 	COGSAccountID      *uuid.UUID
@@ -435,10 +428,12 @@ type UpdateProductInput struct {
 
 type CreateWarehouseInput struct {
 	TenantID    uuid.UUID
-	Code        string
+	Code        string // خالی = کد خودکار
 	Name        string
 	Description string
 	Address     string
+	KeeperName  string
+	Phone       string
 	IsDefault   bool
 }
 
@@ -572,4 +567,15 @@ type CountLineInput struct {
 	ProductID       uuid.UUID
 	CountedQuantity decimal.Decimal
 	Note            string
+}
+
+// UpdateWarehouseInput — ویرایش انبار؛ کد هم قابل تغییر است
+type UpdateWarehouseInput struct {
+	Code        string
+	Name        string
+	Description string
+	Address     string
+	KeeperName  string
+	Phone       string
+	IsActive    bool
 }

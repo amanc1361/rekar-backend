@@ -18,7 +18,6 @@ type ProductRow struct {
 	Name        string // نام کالا (ضروری)
 	BaseUnit    string // واحد اصلی (مثلاً عدد، کیلوگرم)
 	Barcode     string // بارکد (اختیاری)
-	SKU         string // SKU (اختیاری)
 	Description string // توضیحات (اختیاری)
 }
 
@@ -96,19 +95,16 @@ func (uc *ImportUseCase) Import(
 		}
 
 		in := &domain.CreateProductInput{
-			TenantID:        tenantID,
-			Code:            code,
-			Name:            name,
-			Description:     normalizeFa(strings.TrimSpace(row.Description)),
-			ProductType:     domain.ProductTypeGoods,
-			BaseUnit:        baseUnit,
-			ValuationMethod: domain.ValuationWeightedAvg,
-			TrackStock:      true,
-			TrackingMode:    domain.TrackingNone,
-			MinStockLevel:   decimal.Zero,
-			Barcode:         strings.TrimSpace(row.Barcode),
-			SKU:             strings.TrimSpace(row.SKU),
-			TaxRate:         decimal.Zero,
+			TenantID:     tenantID,
+			Code:         code,
+			Name:         name,
+			Description:  normalizeFa(strings.TrimSpace(row.Description)),
+			ProductType:  domain.ProductTypeGoods,
+			BaseUnit:     baseUnit,
+			TrackStock:   true,
+			TrackingMode: domain.TrackingNone,
+			Barcode:      strings.TrimSpace(row.Barcode),
+			TaxRate:      decimal.Zero,
 		}
 		_, err := uc.products.Create(ctx, in)
 		if err != nil {

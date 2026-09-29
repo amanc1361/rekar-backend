@@ -56,7 +56,7 @@ func (h *Handler) CreateWarehouse(w http.ResponseWriter, r *http.Request) {
 
 	wh, err := h.warehouses.Create(r.Context(), &domain.CreateWarehouseInput{
 		TenantID: tenantID, Code: req.Code, Name: req.Name,
-		Description: req.Description, Address: req.Address, IsDefault: req.IsDefault,
+		Description: req.Description, Address: req.Address, KeeperName: req.KeeperName, Phone: req.Phone, IsDefault: req.IsDefault,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -83,7 +83,10 @@ func (h *Handler) UpdateWarehouse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wh, err := h.warehouses.Update(r.Context(), tenantID, id, req.Name, req.Description, req.Address, req.IsActive)
+	wh, err := h.warehouses.Update(r.Context(), tenantID, id, &domain.UpdateWarehouseInput{
+		Code: req.Code, Name: req.Name, Description: req.Description, Address: req.Address,
+		KeeperName: req.KeeperName, Phone: req.Phone, IsActive: req.IsActive,
+	})
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -117,4 +120,14 @@ func (h *Handler) SetDefaultWarehouse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.NoContent(w)
+}
+
+// NextWarehouseCode GET /inventory/warehouses/next-code — کد پیشنهادی فرم انبار تازه
+func (h *Handler) NextWarehouseCode(w http.ResponseWriter, r *http.Request) {
+	code, err := h.warehouses.NextCode(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"code": code})
 }

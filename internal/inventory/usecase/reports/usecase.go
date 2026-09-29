@@ -87,7 +87,7 @@ func (uc *UseCase) GoodsMovement(
 	return uc.movements.GoodsMovementReport(ctx, tenantID, filter)
 }
 
-// LowStock — کالاهایی که موجودی‌شان زیر min_stock_level است
+// LowStock — کالاهای رسیده به نقطه سفارش (موجودی ≤ نقطه سفارش)
 func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockBalanceRow, error) {
 	all, err := uc.stock.ListAll(ctx, tenantID, nil)
 	if err != nil {
@@ -95,7 +95,7 @@ func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.
 	}
 	result := []*domain.StockBalanceRow{}
 	for _, row := range all {
-		if row.Quantity.LessThan(row.MinStockLevel) {
+		if row.ReorderPoint != nil && row.ReorderPoint.IsPositive() && row.Quantity.LessThanOrEqual(*row.ReorderPoint) {
 			result = append(result, row)
 		}
 	}
@@ -163,4 +163,70 @@ func (uc *UseCase) KardexOpening(
 		return o.OpeningBalanceAt(ctx, tenantID, productID, warehouseID, before)
 	}
 	return decimal.Zero, decimal.Zero, nil
+}
+
+// ── کارت حسابداری موجودی کالا ────────────────────────────────────
+
+// AccountingKardexLine — یک حرکت با مانده‌ی جاری مقدار و ریال
+type AccountingKardexLine struct {
+	Date         time.Time
+	MovementType string
+	DocumentID   uuid.UUID
+	WarehouseID  uuid.UUID
+	InQty        decimal.Decimal
+	OutQty       decimal.Decimal
+	UnitCost     decimal.Decimal
+	InValue      decimal.Decimal
+	OutValue     decimal.Decimal
+	BalanceQty   decimal.Decimal
+	BalanceValue decimal.Decimal
+}
+
+// AccountingKardexGroup — کاردکس ریالی یک کالا در بازه
+type AccountingKardexGroup struct {
+	Summary *domain.GoodsMovementRow // اول دوره، ورود، خروج، پایان
+	Lines   []*AccountingKardexLine
+}
+
+// maxKardexMovements — سقف حرکات کارت حسابداری در یک درخواست
+const maxKardexMovements = 20000
+
+var inMovementTypes = map[string]bool{"in": true, "opening": true, "transfer_in": true, "adjustment_in": true}
+
+// AccountingKardex — کاردکس ریالی چند کالا: مانده‌ی اول دوره، هر حرکت با
+// بها، و مانده‌ی جاری. ارزش همان بهای ثبت‌شده روی هر حرکت است (میانگین
+// موزون متحرک در زمان حرکت).
+func (uc *UseCase) AccountingKardex(ctx context.Context, tenantID uuid.UUID, filter domain.GoodsMovementFilter) ([]*AccountingKardexGroup, error) {
+	summary, err := uc.movements.GoodsMovementReport(ctx, tenantID, filter)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := uc.movements.KardexMulti(ctx, tenantID, filter.ProductIDs, filter.WarehouseIDs, filter.From, filter.To, maxKardexMovements)
+	if err != nil {
+		return nil, err
+	}
+	byProduct := map[uuid.UUID][]*domain.StockMovement{}
+	for _, m := range moves {
+		byProduct[m.ProductID] = append(byProduct[m.ProductID], m)
+	}
+	out := make([]*AccountingKardexGroup, 0, len(summary))
+	for _, s := range summary {
+		g := &AccountingKardexGroup{Summary: s, Lines: []*AccountingKardexLine{}}
+		qty, val := s.OpeningQty, s.OpeningValue
+		for _, m := range byProduct[s.ProductID] {
+			l := &AccountingKardexLine{Date: m.MovementDate, MovementType: string(m.MovementType), DocumentID: m.DocumentID,
+				WarehouseID: m.WarehouseID, UnitCost: m.UnitCost}
+			if inMovementTypes[string(m.MovementType)] {
+				l.InQty, l.InValue = m.Quantity, m.TotalCost
+				qty, val = qty.Add(m.Quantity), val.Add(m.TotalCost)
+			} else {
+				l.OutQty, l.OutValue = m.Quantity.Neg(), m.TotalCost
+				qty, val = qty.Add(m.Quantity), val.Sub(m.TotalCost)
+			}
+			l.BalanceQty, l.BalanceValue = qty, val
+			g.Lines = append(g.Lines, l)
+		}
+		out = append(out, g)
+	}
+	return out, nil
 }

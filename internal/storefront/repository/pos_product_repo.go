@@ -29,7 +29,7 @@ func NewPOSProductRepo(db *pgxpool.Pool) domain.POSProductRepository {
 const posProductBaseQuery = `
 SELECT
 	p.id, p.tenant_id, p.code, p.name,
-	COALESCE(p.barcode, ''), COALESCE(p.sku, ''),
+	COALESCE(p.barcode, ''),
 	COALESCE(p.image_url, ''), p.base_unit, p.tax_rate,
 	-- قیمت فروش — زنجیره‌ی اولویت (همان منطقی که فاکتور فروش استفاده می‌کند):
 	--   ۱) لیست قیمت پیش‌فرض فعال مستأجر (absolute یا فرمول روی بهای تمام‌شده)
@@ -77,7 +77,7 @@ func scanPOSProduct(row pgx.Row) (*domain.POSProduct, error) {
 	var trackStock bool
 	err := row.Scan(
 		&p.ID, &p.TenantID, &p.Code, &p.Name,
-		&p.Barcode, &p.SKU, &p.ImageURL, &p.BaseUnit, &p.TaxRate,
+		&p.Barcode, &p.ImageURL, &p.BaseUnit, &p.TaxRate,
 		&p.SalePrice, &p.StockOnHand, &trackStock,
 		&p.CategoryID, &p.CategoryName, &p.UpdatedAt,
 	)
@@ -108,18 +108,6 @@ func (r *posProductRepo) List(
 	if f.CategoryID != nil {
 		add("p.category_id = $%d", *f.CategoryID)
 	}
-	if s := strings.TrimSpace(f.Search); s != "" {
-		// جستجو در name/code/barcode/sku — case-insensitive
-		add(`(
-			p.name ILIKE '%%' || $%d || '%%'
-			OR p.code ILIKE '%%' || $%d || '%%'
-			OR p.barcode ILIKE '%%' || $%d || '%%'
-			OR p.sku ILIKE '%%' || $%d || '%%'
-		)`, s)
-		// چون 4 جا $%d داریم، args را 3 بار dup می‌کنیم
-		args = append(args, s, s, s)
-		// ولی add فقط idx را 1 می‌برد. باید تنظیم کنیم:
-	}
 
 	limit := f.Limit
 	if limit <= 0 || limit > 500 {
@@ -130,7 +118,8 @@ func (r *posProductRepo) List(
 		offset = 0
 	}
 
-	// به دلیل پیچیدگی search، query را بازنویسی می‌کنم
+	// جست‌وجو در نام، کد و بارکد: شرط‌ها و آرگومان‌ها از نو ساخته می‌شوند
+	// (یک پارامتر که سه بار در شرط استفاده می‌شود)
 	if s := strings.TrimSpace(f.Search); s != "" {
 		// reset to simple build
 		args = []interface{}{f.TenantID}
@@ -142,8 +131,8 @@ func (r *posProductRepo) List(
 			idx++
 		}
 		conds = append(conds, fmt.Sprintf(
-			`(p.name ILIKE '%%' || $%d || '%%' OR p.code ILIKE '%%' || $%d || '%%' OR p.barcode ILIKE '%%' || $%d || '%%' OR p.sku ILIKE '%%' || $%d || '%%')`,
-			idx, idx, idx, idx,
+			`(p.name ILIKE '%%' || $%d || '%%' OR p.code ILIKE '%%' || $%d || '%%' OR p.barcode ILIKE '%%' || $%d || '%%')`,
+			idx, idx, idx,
 		))
 		args = append(args, s)
 		idx++
@@ -181,7 +170,7 @@ func (r *posProductRepo) List(
 
 // ─── LookupByCode ──────────────────────────────────────────────────
 //
-// جستجو دقیق با code، barcode، یا sku — تک نتیجه برمی‌گرداند.
+// جستجو دقیق با code یا barcode — تک نتیجه برمی‌گرداند.
 // مناسب برای اسکن بارکد در POS.
 func (r *posProductRepo) LookupByCode(
 	ctx context.Context, tenantID uuid.UUID, code string,
@@ -194,7 +183,7 @@ func (r *posProductRepo) LookupByCode(
 	q := posProductBaseQuery + `
 		WHERE p.tenant_id = $1
 		  AND p.is_active = TRUE
-		  AND (p.code = $2 OR p.barcode = $2 OR p.sku = $2)
+		  AND (p.code = $2 OR p.barcode = $2)
 		GROUP BY p.id, c.name
 		LIMIT 1`
 

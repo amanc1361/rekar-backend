@@ -23,7 +23,6 @@ type POSProduct struct {
 	Code         string
 	Name         string
 	Barcode      string
-	SKU          string
 	ImageURL     string
 	BaseUnit     string
 	TaxRate      decimal.Decimal
@@ -52,7 +51,7 @@ type POSProductFilter struct {
 	CategoryID *uuid.UUID
 	// اگر true، فقط محصولاتی که قابل فروش هستند (track_stock=false یا موجودی>0)
 	SellableOnly bool
-	Search       string // برای جستجو در name/code/barcode/sku
+	Search       string // برای جستجو در name/code/barcode
 	// TopSelling — مرتب‌سازی بر اساس فروش ۳۰ روز اخیر (برای دکمه‌های سریع صندوق:
 	// نان، میوه و کالاهای بدون بارکد که اسکن نمی‌شوند)
 	TopSelling bool
@@ -63,6 +62,6 @@ type POSProductFilter struct {
 // POSProductRepository
 type POSProductRepository interface {
 	List(ctx context.Context, f POSProductFilter) ([]*POSProduct, error)
-	// LookupByCode — جستجو دقیق بر اساس code/barcode/sku (تک نتیجه)
+	// LookupByCode — جستجو دقیق بر اساس code/barcode (تک نتیجه)
 	LookupByCode(ctx context.Context, tenantID uuid.UUID, code string) (*POSProduct, error)
 }

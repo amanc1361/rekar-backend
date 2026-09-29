@@ -43,7 +43,6 @@ type LowStockRow struct {
 	WarehouseID   uuid.UUID
 	WarehouseName string
 	Quantity      decimal.Decimal
-	MinStockLevel decimal.Decimal
 	ReorderPoint  *decimal.Decimal
 	NeedQuantity  decimal.Decimal
 }
@@ -61,15 +60,13 @@ func (uc *ReportsUseCase) LowStock(
 
 	result := []*LowStockRow{}
 	for _, r := range rows {
-		// reorder point یا min stock level
-		threshold := r.MinStockLevel
-		if r.ReorderPoint != nil && r.ReorderPoint.GreaterThan(threshold) {
-			threshold = *r.ReorderPoint
-		}
-		if threshold.IsZero() {
+		// کالاهای رسیده به نقطه سفارش: موجودی ≤ نقطه سفارش (همان شرط
+		// گزارش پیشنهاد سفارش). کالای بدون نقطه سفارش در این گزارش نیست.
+		if r.ReorderPoint == nil || !r.ReorderPoint.IsPositive() {
 			continue
 		}
-		if r.Quantity.LessThan(threshold) {
+		threshold := *r.ReorderPoint
+		if r.Quantity.LessThanOrEqual(threshold) {
 			result = append(result, &LowStockRow{
 				ProductID:     r.ProductID,
 				ProductCode:   r.ProductCode,
@@ -78,7 +75,6 @@ func (uc *ReportsUseCase) LowStock(
 				WarehouseID:   r.WarehouseID,
 				WarehouseName: r.WarehouseName,
 				Quantity:      r.Quantity,
-				MinStockLevel: r.MinStockLevel,
 				ReorderPoint:  r.ReorderPoint,
 				NeedQuantity:  threshold.Sub(r.Quantity),
 			})

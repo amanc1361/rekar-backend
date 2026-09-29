@@ -289,7 +289,7 @@ func (uc *SubmissionUseCase) loadSalesData(
 
 	// لود ردیف‌ها
 	rows, err := uc.db.Query(ctx, `
-		SELECT l.line_no, p.name, COALESCE(NULLIF(p.code,''), COALESCE(p.sku,'')),
+		SELECT l.line_no, p.name, p.code,
 		       COALESCE(NULLIF(p.base_unit,''), 'عدد'),
 		       l.quantity, l.unit_price, l.discount_amount,
 		       l.tax_rate, l.tax_amount, l.line_total

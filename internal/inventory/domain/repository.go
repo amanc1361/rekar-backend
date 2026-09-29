@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,8 @@ type CategoryRepository interface {
 // ── ProductRepository ────────────────────────────────────────────
 
 type ProductRepository interface {
+	// IDsInCategoryTree — کالاهای یک دسته و همه‌ی زیرشاخه‌هایش
+	IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error)
 	Create(ctx context.Context, in *CreateProductInput) (*Product, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateProductInput) (*Product, error)
 	UpdateImageURL(ctx context.Context, tenantID, id uuid.UUID, imageURL string) error // Phase 4.2
@@ -74,7 +77,9 @@ type ListProductOptions struct {
 
 type WarehouseRepository interface {
 	Create(ctx context.Context, in *CreateWarehouseInput) (*Warehouse, error)
-	Update(ctx context.Context, tenantID, id uuid.UUID, name, desc, addr string, isActive bool) (*Warehouse, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateWarehouseInput) (*Warehouse, error)
+	// NextCode — کد پیشنهادی انبار تازه: بزرگ‌ترین کد عددی + ۱
+	NextCode(ctx context.Context, tenantID uuid.UUID) (string, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Warehouse, error)
 	List(ctx context.Context, tenantID uuid.UUID) ([]*Warehouse, error)
@@ -104,7 +109,6 @@ type StockBalanceRow struct {
 	Quantity      decimal.Decimal
 	AvgCost       decimal.Decimal
 	TotalValue    decimal.Decimal
-	MinStockLevel decimal.Decimal
 	ReorderPoint  *decimal.Decimal
 }
 
@@ -127,10 +131,11 @@ type GoodsMovementRow struct {
 
 // GoodsMovementFilter — فیلترهای گزارش گردش کالا
 type GoodsMovementFilter struct {
-	From        *time.Time
-	To          *time.Time
-	WarehouseID *uuid.UUID
-	ProductIDs  []uuid.UUID // اگر خالی باشد، همه‌ی کالاها
+	From *time.Time
+	To   *time.Time
+	// WarehouseIDs — خالی = همه‌ی انبارها
+	WarehouseIDs []uuid.UUID
+	ProductIDs   []uuid.UUID // اگر خالی باشد، همه‌ی کالاها
 }
 
 // ── DocumentRepository ───────────────────────────────────────────
@@ -166,6 +171,9 @@ type ListDocumentOptions struct {
 
 type MovementRepository interface {
 	Create(ctx context.Context, m *StockMovement) error
+	// KardexMulti — حرکات چند کالا در چند انبار (کارت حسابداری)، به ترتیب
+	// کالا و تاریخ؛ حداکثر limit ردیف (بیشتر ← خطای «بازه را کوچک‌تر کنید»)
+	KardexMulti(ctx context.Context, tenantID uuid.UUID, productIDs, warehouseIDs []uuid.UUID, from, to *time.Time, limit int) ([]*StockMovement, error)
 	UpdateBalance(ctx context.Context, movementID uuid.UUID, qty, value, avgCost decimal.Decimal) error
 	ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*StockMovement, error)
 	// Kardex — همه حرکت‌های یک کالا در یک انبار به ترتیب تاریخ
@@ -177,19 +185,6 @@ type MovementRepository interface {
 	LastPurchasePrice(ctx context.Context, tenantID, productID uuid.UUID) (decimal.Decimal, *time.Time, bool, error)
 	// GoodsMovementReport — گزارش گردش کالا: خلاصه‌ی حرکات کالاها در یک بازه.
 	GoodsMovementReport(ctx context.Context, tenantID uuid.UUID, filter GoodsMovementFilter) ([]*GoodsMovementRow, error)
-}
-
-// ── ValuationLayerRepository ─────────────────────────────────────
-
-type ValuationLayerRepository interface {
-	Create(ctx context.Context, layer *ValuationLayer) error
-	// ConsumeFIFO — لایه‌های قدیمی را به ترتیب FIFO consume می‌کند و
-	// مجموع cost برای quantity درخواستی را برمی‌گرداند
-	ConsumeFIFO(ctx context.Context, tenantID, productID, warehouseID uuid.UUID, quantity decimal.Decimal) (decimal.Decimal, error)
-	// ListRemaining — لایه‌های فعال (با remaining > 0) برای گزارش
-	ListRemaining(ctx context.Context, tenantID, productID, warehouseID uuid.UUID) ([]*ValuationLayer, error)
-	// DeleteByMovement — حذف لایه‌های ساخته شده از یک movement (برای undo)
-	DeleteByMovement(ctx context.Context, movementID uuid.UUID) error
 }
 
 // DocumentLineRepository — مدیریت سطرهای سند انبار
@@ -229,4 +224,35 @@ type SerialRepository interface {
 	GetByNumber(ctx context.Context, tenantID, productID uuid.UUID, serialNumber string) (*Serial, error)
 	List(ctx context.Context, tenantID, productID uuid.UUID, status *SerialStatus) ([]*Serial, error)
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status SerialStatus, warehouseID *uuid.UUID) error
+}
+
+// ProductStockRow — یک ردیف لیست کالاها: کالا × انبار
+type ProductStockRow struct {
+	ProductID   uuid.UUID
+	Code        string
+	Name        string
+	Unit        string
+	Category    string // مسیر کامل: «لبنیات / پنیر»
+	Stock       decimal.Decimal
+	SalePrice   decimal.Decimal
+	Barcode     string
+	WarehouseID *uuid.UUID // nil = کالا در هیچ انباری موجودی ندارد
+	Warehouse   string
+	Location    string
+	IsActive    bool
+}
+
+// ProductListRepository — لیست کالاها با صفحه‌بندی و فیلتر سمت سرور
+type ProductListRepository interface {
+	// StockList — warehouseIDs خالی = همه‌ی انبارها
+	StockList(ctx context.Context, tenantID uuid.UUID, warehouseIDs []uuid.UUID, q *listquery.Query) ([]*ProductStockRow, int64, error)
+	// DistinctUnits — واحدهای استفاده‌شده در کالاهای شرکت
+	DistinctUnits(ctx context.Context, tenantID uuid.UUID) ([]string, error)
+}
+
+// ProductLocationRepository — موقعیت کالا در انبار
+type ProductLocationRepository interface {
+	// Set — location خالی = حذف موقعیت
+	Set(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, location string, by uuid.UUID) error
+	Get(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (string, error)
 }

@@ -315,7 +315,6 @@ type POSProductResponse struct {
 	Code         string    `json:"code"`
 	Name         string    `json:"name"`
 	Barcode      string    `json:"barcode,omitempty"`
-	SKU          string    `json:"sku,omitempty"`
 	ImageURL     string    `json:"image_url,omitempty"`
 	BaseUnit     string    `json:"base_unit"`
 	TaxRate      string    `json:"tax_rate"`
@@ -333,7 +332,6 @@ func ConvertPOSProduct(p *domain.POSProduct) POSProductResponse {
 		Code:         p.Code,
 		Name:         p.Name,
 		Barcode:      p.Barcode,
-		SKU:          p.SKU,
 		ImageURL:     p.ImageURL,
 		BaseUnit:     p.BaseUnit,
 		TaxRate:      p.TaxRate.StringFixed(2),

@@ -86,8 +86,8 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateProductInput
 	if in.ProductType == "" {
 		in.ProductType = domain.ProductTypeGoods
 	}
-	if in.ValuationMethod == "" {
-		in.ValuationMethod = domain.ValuationWeightedAvg
+	if !domain.ValidProductType(in.ProductType) {
+		return nil, apperror.New("INVALID_PRODUCT_TYPE", "نوع کالا نامعتبر است", 400)
 	}
 	// خدمات track stock نمی‌شوند
 	if in.ProductType == domain.ProductTypeService {
@@ -402,4 +402,9 @@ func (uc *CRUDUseCase) UpdateProductionMode(ctx context.Context, tenantID, produ
 		return apperror.New("INVALID_INPUT", "مبنای مقدار نامعتبر است", 400)
 	}
 	return uc.products.UpdateProductionMode(ctx, tenantID, productID, mode, src)
+}
+
+// IDsInCategoryTree — کالاهای یک دسته و همه‌ی زیرشاخه‌هایش (فیلتر گزارش‌ها)
+func (uc *CRUDUseCase) IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error) {
+	return uc.products.IDsInCategoryTree(ctx, tenantID, categoryID)
 }

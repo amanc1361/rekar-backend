@@ -123,18 +123,14 @@ func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	in := &domain.CreateProductInput{
 		TenantID: tenantID, CategoryID: req.CategoryID,
 		Code: req.Code, Name: req.Name, Description: req.Description,
-		ProductType:     domain.ProductType(req.ProductType),
-		BaseUnit:        req.BaseUnit,
-		ValuationMethod: domain.ValuationMethod(req.ValuationMethod),
-		TrackStock:      req.TrackStock,
-		TrackingMode:    domain.TrackingMode(req.TrackingMode),
-		Barcode:         req.Barcode, SKU: req.SKU,
+		ProductType:        domain.ProductType(req.ProductType),
+		BaseUnit:           req.BaseUnit,
+		TrackStock:         req.TrackStock,
+		TrackingMode:       domain.TrackingMode(req.TrackingMode),
+		Barcode:            req.Barcode,
 		InventoryAccountID: req.InventoryAccountID,
 		COGSAccountID:      req.CogsAccountID,
 		RevenueAccountID:   req.RevenueAccountID,
-	}
-	if v, err := decimal.NewFromString(req.MinStockLevel); err == nil {
-		in.MinStockLevel = v
 	}
 	if req.MaxStockLevel != nil {
 		if v, err := decimal.NewFromString(*req.MaxStockLevel); err == nil {
@@ -178,16 +174,13 @@ func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	in := &domain.UpdateProductInput{
 		CategoryID: req.CategoryID, Code: req.Code, Name: req.Name, Description: req.Description,
-		BaseUnit:     req.BaseUnit,
-		TrackingMode: domain.TrackingMode(req.TrackingMode),
-		Barcode:      req.Barcode, SKU: req.SKU,
+		BaseUnit:           req.BaseUnit,
+		TrackingMode:       domain.TrackingMode(req.TrackingMode),
+		Barcode:            req.Barcode,
 		InventoryAccountID: req.InventoryAccountID,
 		COGSAccountID:      req.CogsAccountID,
 		RevenueAccountID:   req.RevenueAccountID,
 		IsActive:           req.IsActive,
-	}
-	if v, err := decimal.NewFromString(req.MinStockLevel); err == nil {
-		in.MinStockLevel = v
 	}
 	if req.MaxStockLevel != nil {
 		if v, err := decimal.NewFromString(*req.MaxStockLevel); err == nil {

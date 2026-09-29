@@ -29,7 +29,6 @@ type ReorderRow struct {
 	SoldQty      decimal.Decimal // فروش در بازه
 	DailyRate    decimal.Decimal // سرعت فروش روزانه
 	ReorderPoint decimal.Decimal
-	MinLevel     decimal.Decimal
 	SupplierID   *uuid.UUID
 	SupplierName string
 	LastPrice    decimal.Decimal
@@ -57,11 +56,8 @@ func (r *ReorderRow) ComputeSuggestion(coverageDays int) {
 		r.DaysLeft = decimal.NewFromInt(9999)
 	}
 
-	// حداقل تا نقطه‌ی سفارش (یا حداقل موجودی) پر شود
+	// حداقل تا نقطه‌ی سفارش پر شود
 	target := r.ReorderPoint
-	if r.MinLevel.GreaterThan(target) {
-		target = r.MinLevel
-	}
 	if gap := target.Sub(r.OnHand); gap.GreaterThan(r.SuggestedQty) {
 		r.SuggestedQty = gap.Ceil()
 	}

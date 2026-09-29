@@ -108,7 +108,6 @@ type ProductColumnMapping struct {
 	Name        *int `json:"name"`
 	BaseUnit    *int `json:"base_unit"`
 	Barcode     *int `json:"barcode"`
-	SKU         *int `json:"sku"`
 	Description *int `json:"description"`
 }
 
@@ -196,7 +195,6 @@ func parseProductsWithMapping(xl *excelize.File, sheet string, m ProductColumnMa
 			Name:        name,
 			BaseUnit:    cell(row, m.BaseUnit),
 			Barcode:     cell(row, m.Barcode),
-			SKU:         cell(row, m.SKU),
 			Description: cell(row, m.Description),
 		})
 	}
@@ -208,8 +206,6 @@ func normalizeProductHeader(h string) string {
 	switch {
 	case strings.Contains(h, "barcode") || strings.Contains(h, "بارکد") || strings.Contains(h, "بارکُد"):
 		return "barcode"
-	case strings.Contains(h, "sku"):
-		return "sku"
 	case strings.Contains(h, "baseunit") || strings.Contains(h, "base_unit") || strings.Contains(h, "واحد") || strings.Contains(h, "unit"):
 		return "base_unit"
 	case strings.Contains(h, "description") || strings.Contains(h, "توضیح") || strings.Contains(h, "شرح"):

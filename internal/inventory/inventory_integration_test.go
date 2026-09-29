@@ -1,0 +1,229 @@
+package inventory_test
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/inventory/repository"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/products"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
+	"github.com/shopspring/decimal"
+)
+
+// آزمون یکپارچه‌ی بازبینی انبار (مرحله‌ی اول) روی PostgreSQL:
+//
+//	REKAR_TEST_DB='postgres:///fresh?host=/tmp&port=5433&user=postgres' go test ./internal/inventory/
+func code(err error) string {
+	if ae, ok := err.(*apperror.AppError); ok {
+		return ae.Code
+	}
+	return ""
+}
+
+func TestInventoryRevision(t *testing.T) {
+	dsn := os.Getenv("REKAR_TEST_DB")
+	if dsn == "" {
+		t.Skip("REKAR_TEST_DB تنظیم نشده")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer db.Close()
+	var tn, other, user, fy uuid.UUID
+	_ = db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&user)
+	mk := func() uuid.UUID {
+		var id uuid.UUID
+		_ = db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('انبار', $1, $2) RETURNING id`, "inv-"+uuid.NewString()[:8], user).Scan(&id)
+		return id
+	}
+	tn, other = mk(), mk()
+	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20') RETURNING id`, tn).Scan(&fy)
+
+	whRepo, pRepo := repository.NewWarehouseRepo(db), repository.NewProductRepo(db)
+	stockRepo, moveRepo := repository.NewStockRepo(db), repository.NewMovementRepo(db)
+
+	// ── انبار: کد خودکار قابل تغییر، انباردار و تلفن ──
+	whUC := warehouses.NewCRUDUseCase(whRepo)
+	w1, err := whUC.Create(ctx, &domain.CreateWarehouseInput{TenantID: tn, Name: "مرکزی", KeeperName: "رضایی", Phone: "021-1"})
+	if err != nil || w1.Code != "01" || w1.KeeperName != "رضایی" || !w1.IsDefault {
+		t.Fatalf("انبار اول: کد خودکار ۰۱ و پیش‌فرض انتظار می‌رفت: %v %+v", err, w1)
+	}
+	w2, _ := whUC.Create(ctx, &domain.CreateWarehouseInput{TenantID: tn, Name: "شعبه"})
+	w3, _ := whUC.Create(ctx, &domain.CreateWarehouseInput{TenantID: tn, Code: "A1", Name: "انبار سوم"})
+	if w2.Code != "02" || w3.Code != "A1" {
+		t.Errorf("کد خودکار دوم ۰۲ و کد دستی A1: %s %s", w2.Code, w3.Code)
+	}
+	if _, err := whUC.Create(ctx, &domain.CreateWarehouseInput{TenantID: tn, Code: "01", Name: "تکراری"}); code(err) != "DUPLICATE_WAREHOUSE_CODE" {
+		t.Errorf("کد تکراری باید پیام خوانا بدهد: %v", err)
+	}
+	w3, err = whUC.Update(ctx, tn, w3.ID, &domain.UpdateWarehouseInput{Code: "03", Name: "انبار سوم", KeeperName: "کریمی", Phone: "0912", IsActive: true})
+	if err != nil || w3.Code != "03" || w3.Phone != "0912" {
+		t.Errorf("ویرایش کد و تلفن انبار: %v %+v", err, w3)
+	}
+
+	// ── کالا: انواع تازه، خدمات، دسته‌ی دوسطحی ──
+	var catParent, catChild, catEmpty uuid.UUID
+	_ = db.QueryRow(ctx, `INSERT INTO product_categories (tenant_id, name, code) VALUES ($1, 'لبنیات', 'C1') RETURNING id`, tn).Scan(&catParent)
+	_ = db.QueryRow(ctx, `INSERT INTO product_categories (tenant_id, parent_id, name, code) VALUES ($1, $2, 'پنیر', 'C2') RETURNING id`, tn, catParent).Scan(&catChild)
+	_ = db.QueryRow(ctx, `INSERT INTO product_categories (tenant_id, name, code) VALUES ($1, 'خالی', 'C3') RETURNING id`, tn).Scan(&catEmpty)
+	ten := decimal.NewFromInt(10)
+	p1, err := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, CategoryID: &catChild, Code: "100", Name: "پنیر سفید",
+		ProductType: domain.ProductTypeGoods, BaseUnit: "بسته", TrackStock: true, ReorderPoint: &ten, Barcode: "B1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.Exec(ctx, `UPDATE products SET base_price = 50000 WHERE id = $1`, p1.ID)
+	_, _ = pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "200", Name: "شیر خام", ProductType: domain.ProductTypeRawMaterial, BaseUnit: "لیتر", TrackStock: true})
+	if _, err := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "300", Name: "لوازم یدکی", ProductType: domain.ProductTypeSpareParts, BaseUnit: "عدد", TrackStock: true}); err != nil {
+		t.Errorf("نوع تازه‌ی «قطعات یدکی» باید ذخیره شود: %v", err)
+	}
+	_, _ = pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "900", Name: "نصب", ProductType: domain.ProductTypeService, BaseUnit: "خدمت"})
+	if _, err := products.NewCRUDUseCase(pRepo).Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "999", Name: "نامعتبر", ProductType: "unknown", BaseUnit: "عدد"}); code(err) != "INVALID_PRODUCT_TYPE" {
+		t.Errorf("نوع نامعتبر باید رد شود: %v", err)
+	}
+	// ساخت گونه — دستور SQL بازنویسی‌شده (۲۴ پارامتر)
+	p4, _ := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "400", Name: "تیشرت", ProductType: domain.ProductTypeGoods, BaseUnit: "عدد", TrackStock: true})
+	if v, err := pRepo.CreateVariant(ctx, p4, domain.VariantSpec{Attrs: map[string]string{"رنگ": "قرمز"}, CodeSuffix: "R", IsActive: true}); err != nil || v.ParentProductID == nil {
+		t.Errorf("ساخت گونه: %v", err)
+	}
+	_ = pRepo.SetHasVariants(ctx, tn, p4.ID, true)
+
+	// ── رسید و حواله‌ی واقعی (موتور ارزش‌گذاری: میانگین موزون متحرک) ──
+	docUC := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), moveRepo, stockRepo, pRepo,
+		whRepo, repository.NewSettingsRepo(db), valuation.NewEngine(stockRepo, pRepo), nil)
+	d := func(day int) time.Time { return time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC) }
+	post := func(typ domain.InvDocType, date time.Time, src, dst *uuid.UUID, qty, cost int64) {
+		doc, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy, DocumentType: typ, DocumentDate: date,
+			SourceWarehouseID: src, DestinationWarehouseID: dst, CreatedBy: user,
+			Lines: []domain.DocumentLineInput{{ProductID: p1.ID, Quantity: decimal.NewFromInt(qty), UnitCost: decimal.NewFromInt(cost)}}}, user)
+		if err != nil {
+			t.Fatalf("سند %s: %v", typ, err)
+		}
+		if _, err := docUC.Confirm(ctx, tn, doc.ID, user); err != nil {
+			t.Fatalf("تأیید %s: %v", typ, err)
+		}
+	}
+	post(domain.DocTypeReceipt, d(1), nil, &w1.ID, 20, 1000)
+	post(domain.DocTypeReceipt, d(2), nil, &w1.ID, 20, 1600) // میانگین ← ۱۳۰۰
+	post(domain.DocTypeReceipt, d(2), nil, &w2.ID, 5, 1300)
+	post(domain.DocTypeIssue, d(3), &w1.ID, nil, 28, 0) // بها = ۱۳۰۰ × ۲۸ = ۳۶۴۰۰
+
+	// ── لیست کالا ──
+	listRepo := repository.NewProductListRepo(db)
+	list := func(raw string, whs ...uuid.UUID) ([]*domain.ProductStockRow, int64) {
+		v, _ := url.ParseQuery(raw)
+		q, err := listquery.Parse(v, repository.ProductStockListSpec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, total, err := listRepo.StockList(ctx, tn, whs, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows, total
+	}
+	rows, total := list("")
+	// P1@مرکزی ۱۲، P1@شعبه ۵، P2 بدون موجودی، ۳۰۰ بدون موجودی، گونه‌ی ۴۰۰-R بدون موجودی؛ خدمت و کالای مادر نه
+	if total != 5 || rows[0].Code != "100" || rows[len(rows)-1].Code != "400-R" {
+		codes := []string{}
+		for _, r := range rows {
+			codes = append(codes, r.Code+"@"+r.Warehouse)
+		}
+		t.Fatalf("همه‌ی انبارها: ۵ ردیف به ترتیب کد انتظار می‌رفت: %d %v", total, codes)
+	}
+	var p1w1 *domain.ProductStockRow
+	for _, r := range rows {
+		if r.Code == "100" && r.Warehouse == "مرکزی" {
+			p1w1 = r
+		}
+		if r.Code == "900" || r.Code == "400" {
+			t.Errorf("خدمت و کالای مادرِ دارای گونه نباید در لیست باشند: %s", r.Code)
+		}
+		if r.Code == "200" && r.WarehouseID != nil {
+			t.Error("کالای بدون موجودی در حالت «همه» باید بدون انبار بیاید")
+		}
+	}
+	if p1w1 == nil || !p1w1.Stock.Equal(decimal.NewFromInt(12)) || p1w1.Category != "لبنیات / پنیر" || !p1w1.SalePrice.Equal(decimal.NewFromInt(50000)) {
+		t.Errorf("ردیف پنیر در مرکزی: %+v", p1w1)
+	}
+	if _, total := list("", w1.ID, w3.ID); total != 8 { // ۴ کالا × ۲ انبار انتخابی
+		t.Errorf("انبارهای انتخابی: هر کالا × هر انبار (۸ ردیف) انتظار می‌رفت: %d", total)
+	}
+	if rows, total := list("f.stock.min=6"); total != 1 || rows[0].Warehouse != "مرکزی" {
+		t.Errorf("فیلتر موجودی ≥ ۶: %d", total)
+	}
+	if _, total := list("f.category=پنیر"); total != 2 {
+		t.Errorf("فیلتر دسته‌بندی: %d", total)
+	}
+	if rows, total := list("sort=code&dir=desc&page=2&page_size=2"); total != 5 || len(rows) != 2 || rows[0].Code != "200" {
+		t.Errorf("صفحه‌بندی و مرتب‌سازی نزولی: %d %d", total, len(rows))
+	}
+
+	// ── پیشنهاد واحد: واحدهای کالاهای همین شرکت ──
+	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || strings.Join(units, ",") != strings.Join([]string{"بسته", "خدمت", "عدد", "لیتر"}, ",") {
+		t.Errorf("واحدهای شرکت: %v %v", err, units)
+	}
+
+	// ── موقعیت ──
+	locRepo := repository.NewProductLocationRepo(db)
+	if err := locRepo.Set(ctx, tn, w1.ID, p1.ID, "قفسه A، ردیف ۳", user); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := list("f.location=قفسه"); len(rows) != 1 || rows[0].Location != "قفسه A، ردیف ۳" {
+		t.Error("موقعیت باید در لیست بیاید و فیلترپذیر باشد")
+	}
+	var otherWh uuid.UUID
+	_ = db.QueryRow(ctx, `INSERT INTO warehouses (tenant_id, code, name) VALUES ($1, '01', 'دیگر') RETURNING id`, other).Scan(&otherWh)
+	if err := locRepo.Set(ctx, tn, otherWh, p1.ID, "نفوذ", user); code(err) != "NOT_FOUND" {
+		t.Errorf("انبار شرکت دیگر باید رد شود: %v", err)
+	}
+	_ = locRepo.Set(ctx, tn, w1.ID, p1.ID, "  ", user)
+	if loc, _ := locRepo.Get(ctx, tn, w1.ID, p1.ID); loc != "" {
+		t.Error("موقعیت خالی باید حذف کند")
+	}
+
+	// ── کالاهای رسیده به نقطه سفارش (فقط نقطه سفارش = ۱۰) ──
+	repUC := reports.NewUseCase(stockRepo, moveRepo)
+	low, err := repUC.LowStock(ctx, tn)
+	if err != nil || len(low) != 1 || low[0].WarehouseID != w2.ID {
+		t.Errorf("فقط پنیر در شعبه (۵ ≤ ۱۰) انتظار می‌رفت؛ مرکزی (۱۲) نه: %v %d", err, len(low))
+	}
+
+	// ── دسته‌بندی درختی و کارت حسابداری ──
+	if ids, _ := pRepo.IDsInCategoryTree(ctx, tn, catParent); len(ids) != 1 || ids[0] != p1.ID {
+		t.Errorf("کالاهای زیرشاخه‌ی لبنیات: %v", ids)
+	}
+	if ids, _ := pRepo.IDsInCategoryTree(ctx, tn, catEmpty); len(ids) != 0 {
+		t.Error("دسته‌ی خالی نباید کالایی برگرداند")
+	}
+	from := d(2)
+	groups, err := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{ProductIDs: []uuid.UUID{p1.ID}, WarehouseIDs: []uuid.UUID{w1.ID}, From: &from})
+	if err != nil || len(groups) != 1 {
+		t.Fatalf("کارت حسابداری: %v %d", err, len(groups))
+	}
+	g := groups[0]
+	last := g.Lines[len(g.Lines)-1]
+	if !g.Summary.OpeningQty.Equal(decimal.NewFromInt(20)) || !g.Summary.OpeningValue.Equal(decimal.NewFromInt(20000)) ||
+		len(g.Lines) != 2 || !last.OutValue.Equal(decimal.NewFromInt(36400)) ||
+		!last.BalanceQty.Equal(decimal.NewFromInt(12)) || !last.BalanceValue.Equal(decimal.NewFromInt(15600)) {
+		t.Errorf("کاردکس ریالی: اول دوره ۲۰/۲۰۰۰۰، خروج ۳۶۴۰۰، مانده ۱۲/۱۵۶۰۰ انتظار می‌رفت: %+v %+v", g.Summary, last)
+	}
+	multi, _ := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{WarehouseIDs: []uuid.UUID{w1.ID, w2.ID}})
+	if len(multi) != 1 || !multi[0].Summary.ClosingQty.Equal(decimal.NewFromInt(17)) || !strings.HasPrefix(multi[0].Summary.ProductCode, "100") {
+		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", *multi[0].Summary)
+	}
+}
