@@ -294,3 +294,34 @@ func WriteHTTP(w http.ResponseWriter, filename string, buf *bytes.Buffer) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes())
 }
+
+// WithoutMoney — همان جدول بدون ستون‌های مبلغی (سلول‌ها و جمع‌هایشان هم
+// حذف می‌شوند). برای خروجی کاربرانی که مجاز به دیدن ارزش ریالی نیستند.
+func (t Table) WithoutMoney() Table {
+	keep := make([]int, 0, len(t.Columns))
+	cols := make([]Column, 0, len(t.Columns))
+	for i, c := range t.Columns {
+		if c.Kind != KindMoney {
+			keep = append(keep, i)
+			cols = append(cols, c)
+		}
+	}
+	pick := func(row []any) []any {
+		if row == nil {
+			return nil
+		}
+		out := make([]any, 0, len(keep))
+		for _, i := range keep {
+			if i < len(row) {
+				out = append(out, row[i])
+			}
+		}
+		return out
+	}
+	rows := make([][]any, 0, len(t.Rows))
+	for _, r := range t.Rows {
+		rows = append(rows, pick(r))
+	}
+	t.Columns, t.Rows, t.Totals = cols, rows, pick(t.Totals)
+	return t
+}

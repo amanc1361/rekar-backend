@@ -47,6 +47,8 @@ type KardexExcelInput struct {
 	OpeningValue  decimal.Decimal
 	Movements     []*domain.StockMovement
 	// DateLabels — تاریخ جلالی هر حرکت (هم‌ترتیب با Movements)
+	// HideMoney — بدون ستون‌های مبلغی (کاربر بدون مجوز حسابداری)
+	HideMoney bool
 	DateLabels []string
 }
 
@@ -119,7 +121,7 @@ func ExportKardex(in KardexExcelInput) (*bytes.Buffer, error) {
 		"", "جمع دوره", totalIn, totalOut, nil,
 		totalInVal.Sub(totalOutVal), closingQty, closingVal,
 	}
-	return xlsxreport.Build(t)
+	return buildReport(t, in.HideMoney)
 }
 
 // need — مقدار کسری تا نقطه‌ی سفارش
@@ -135,7 +137,7 @@ func need(r *domain.StockBalanceRow) decimal.Decimal {
 }
 
 // ExportLowStock — کالاهای زیر نقطه‌ی سفارش
-func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string) (*bytes.Buffer, error) {
+func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string, hideMoney bool) (*bytes.Buffer, error) {
 	sub := []string{}
 	if warehouseName != "" {
 		sub = append(sub, "انبار: "+warehouseName)
@@ -169,11 +171,11 @@ func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string) (*byte
 		totalNeed = totalNeed.Add(need(r))
 	}
 	t.Totals = []any{"جمع", "", "", "", nil, nil, totalNeed}
-	return xlsxreport.Build(t)
+	return buildReport(t, hideMoney)
 }
 
 // ExportValuation — ارزش ریالی موجودی به تفکیک کالا و انبار
-func ExportValuation(rows []*domain.StockBalanceRow, asOfLabel string) (*bytes.Buffer, error) {
+func ExportValuation(rows []*domain.StockBalanceRow, asOfLabel string, hideMoney bool) (*bytes.Buffer, error) {
 	sub := []string{}
 	if asOfLabel != "" {
 		sub = append(sub, "تاریخ: "+asOfLabel)
@@ -201,11 +203,11 @@ func ExportValuation(rows []*domain.StockBalanceRow, asOfLabel string) (*bytes.B
 		totalValue = totalValue.Add(r.TotalValue)
 	}
 	t.Totals = []any{"جمع کل", "", "", "", nil, nil, totalValue}
-	return xlsxreport.Build(t)
+	return buildReport(t, hideMoney)
 }
 
 // ExportValuationSummary — خلاصه‌ی ارزش موجودی به تفکیک انبار
-func ExportValuationSummary(rows []*InventoryValuationRow) (*bytes.Buffer, error) {
+func ExportValuationSummary(rows []*InventoryValuationRow, hideMoney bool) (*bytes.Buffer, error) {
 	t := xlsxreport.Table{
 		SheetName: "خلاصه ارزش",
 		Title:     "خلاصه ارزش موجودی به تفکیک انبار",
@@ -225,11 +227,11 @@ func ExportValuationSummary(rows []*InventoryValuationRow) (*bytes.Buffer, error
 		totalValue = totalValue.Add(r.TotalValue)
 	}
 	t.Totals = []any{"جمع کل", totalCount, totalQty, totalValue}
-	return xlsxreport.Build(t)
+	return buildReport(t, hideMoney)
 }
 
 // ExportGoodsMovement — گردش کالا در یک بازه
-func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouseName string) (*bytes.Buffer, error) {
+func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouseName string, hideMoney bool) (*bytes.Buffer, error) {
 	sub := []string{}
 	if warehouseName != "" {
 		sub = append(sub, "انبار: "+warehouseName)
@@ -268,12 +270,12 @@ func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouse
 		tCQ, tCV = tCQ.Add(r.ClosingQty), tCV.Add(r.ClosingValue)
 	}
 	t.Totals = []any{"جمع کل", "", "", tOQ, tOV, tIQ, tIV, tUQ, tUV, tCQ, tCV}
-	return xlsxreport.Build(t)
+	return buildReport(t, hideMoney)
 }
 
 
 // ExportReorderSuggestions — پیشنهاد سفارش خرید
-func ExportReorderSuggestions(rows []*domain.ReorderRow, lookbackDays, coverageDays int) (*bytes.Buffer, error) {
+func ExportReorderSuggestions(rows []*domain.ReorderRow, lookbackDays, coverageDays int, hideMoney bool) (*bytes.Buffer, error) {
 	t := xlsxreport.Table{
 		SheetName: "پیشنهاد سفارش",
 		Title:     "پیشنهاد سفارش خرید",
@@ -309,5 +311,13 @@ func ExportReorderSuggestions(rows []*domain.ReorderRow, lookbackDays, coverageD
 		totalAmount = totalAmount.Add(r.EstimatedAmount)
 	}
 	t.Totals = []any{"جمع", "", "", nil, nil, nil, nil, nil, "", nil, totalAmount}
+	return buildReport(t, hideMoney)
+}
+
+// buildReport — ساخت فایل؛ برای کاربر بدون مجوز حسابداری بدون ستون‌های مبلغی
+func buildReport(t xlsxreport.Table, hideMoney bool) (*bytes.Buffer, error) {
+	if hideMoney {
+		t = t.WithoutMoney()
+	}
 	return xlsxreport.Build(t)
 }

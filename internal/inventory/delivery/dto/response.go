@@ -236,8 +236,9 @@ type StockBalanceResponse struct {
 	WarehouseID   uuid.UUID `json:"warehouse_id"`
 	WarehouseName string    `json:"warehouse_name"`
 	Quantity      string    `json:"quantity"`
-	AvgCost       string    `json:"avg_cost"`
-	TotalValue    string    `json:"total_value"`
+	// مبالغ فقط برای کاربر با مجوز حسابداری (خالی = پنهان)
+	AvgCost       string    `json:"avg_cost,omitempty"`
+	TotalValue    string    `json:"total_value,omitempty"`
 	ReorderPoint  *string   `json:"reorder_point"`
 }
 
@@ -264,11 +265,12 @@ type StockMovementResponse struct {
 	ProductID         uuid.UUID `json:"product_id"`
 	WarehouseID       uuid.UUID `json:"warehouse_id"`
 	Quantity          string    `json:"quantity"`
-	UnitCost          string    `json:"unit_cost"`
-	TotalCost         string    `json:"total_cost"`
+	// مبالغ فقط برای کاربر با مجوز حسابداری (خالی = پنهان)
+	UnitCost          string    `json:"unit_cost,omitempty"`
+	TotalCost         string    `json:"total_cost,omitempty"`
 	BalanceAfterQty   string    `json:"balance_after_qty"`
-	BalanceAfterValue string    `json:"balance_after_value"`
-	AvgCostAfter      string    `json:"avg_cost_after"`
+	BalanceAfterValue string    `json:"balance_after_value,omitempty"`
+	AvgCostAfter      string    `json:"avg_cost_after,omitempty"`
 	CreatedAt         string    `json:"created_at"`
 }
 
@@ -408,4 +410,12 @@ func ToPriceQuoteResponse(b *domain.PriceBreakdown) PriceQuoteResponse {
 		Mode: string(b.Mode), BaseUnits: b.BaseUnits.String(), BasePrice: b.BasePrice.String(),
 		BaseAmount: b.BaseAmount.String(), Adjustments: adj, UnitPrice: b.UnitPrice.String(), Summary: b.Summary,
 	}
+}
+
+// HideMoney — پاک کردن مبالغ برای کاربر بدون مجوز حسابداری
+func (r *StockBalanceResponse) HideMoney() { r.AvgCost, r.TotalValue = "", "" }
+
+// HideMoney — پاک کردن مبالغ برای کاربر بدون مجوز حسابداری
+func (r *StockMovementResponse) HideMoney() {
+	r.UnitCost, r.TotalCost, r.BalanceAfterValue, r.AvgCostAfter = "", "", "", ""
 }

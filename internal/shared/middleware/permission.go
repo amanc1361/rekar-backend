@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -21,24 +22,9 @@ import (
 func RequirePermission(codes ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// IsOwner را اول چک کن — مالک همه چی را دارد
-			if contextkey.IsOwner(r.Context()) {
+			if Allowed(r.Context(), codes...) {
 				next.ServeHTTP(w, r)
 				return
-			}
-
-			perms := contextkey.Permissions(r.Context())
-			permSet := make(map[string]struct{}, len(perms))
-			for _, p := range perms {
-				permSet[p] = struct{}{}
-			}
-
-			// منطق OR — اگر یکی از permissions حاضر باشد، اجازه می‌دهیم
-			for _, code := range codes {
-				if _, ok := permSet[code]; ok {
-					next.ServeHTTP(w, r)
-					return
-				}
 			}
 
 			response.Error(w, apperror.New(
@@ -96,4 +82,23 @@ func RequireOwner() func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Allowed — همان منطق RequirePermission برای تصمیم داخل handler (مثلاً
+// نمایش یا پنهان کردن ارزش ریالی): مالک شرکت همه‌چیز را دارد؛ از میان
+// کدها داشتن یکی کافی است (OR). یک منطق واحد تا middleware و handler هرگز
+// از هم جدا نشوند.
+func Allowed(ctx context.Context, codes ...string) bool {
+	if contextkey.IsOwner(ctx) {
+		return true
+	}
+	perms := contextkey.Permissions(ctx)
+	for _, p := range perms {
+		for _, c := range codes {
+			if p == c {
+				return true
+			}
+		}
+	}
+	return false
 }
