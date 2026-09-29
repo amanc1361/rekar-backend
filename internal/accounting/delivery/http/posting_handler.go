@@ -63,6 +63,22 @@ func (h *PostingHandler) RegisterTenantRoutes(r chi.Router) {
 	r.With(middleware.RequirePermission("acc:posting:manage")).Delete("/accounting/posting/settings/{lineId}", h.ResetOverride)
 	r.With(middleware.RequirePermission("acc:posting:read")).Get("/accounting/posting/contracts/{code}", h.Contract)
 	r.With(middleware.RequirePermission("acc:posting:read")).Post("/accounting/posting/preview", h.Preview)
+	r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/posting/source-voucher", h.SourceVoucher)
+}
+
+// SourceVoucher — سند خودکار یک مدرک مبدأ: ?module=&document_type=&document_id=
+func (h *PostingHandler) SourceVoucher(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("module") == "" || q.Get("document_type") == "" || q.Get("document_id") == "" {
+		response.Error(w, apperror.New("INVALID_SOURCE", "module، document_type و document_id الزامی‌اند", 400))
+		return
+	}
+	v, err := h.engine.FindVoucher(r.Context(), contextkey.TenantID(r.Context()), q.Get("module"), q.Get("document_type"), q.Get("document_id"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"voucher": v})
 }
 
 func pathID(r *http.Request, name string) (uuid.UUID, error) {

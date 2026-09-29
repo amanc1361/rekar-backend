@@ -143,6 +143,18 @@ type JournalEntryResponse struct {
 	PostedBy        *uuid.UUID             `json:"posted_by"`
 	VoidedAt        *time.Time             `json:"voided_at"`
 	VoidReason      string                 `json:"void_reason"`
+	// PostingSource — فقط برای سند خودکار موتور؛ سند در فرم دستی قفل است
+	PostingSource *PostingSourceResponse `json:"posting_source,omitempty"`
+}
+
+// PostingSourceResponse — مدرک مبدأ سند خودکار
+type PostingSourceResponse struct {
+	DocumentTypeTitle string `json:"document_type_title"`
+	Module            string `json:"module"`
+	DocumentType      string `json:"document_type"`
+	DocumentID        string `json:"document_id"`
+	DocumentNumber    string `json:"document_number"`
+	Revision          int64  `json:"revision,omitempty"`
 }
 
 type JournalLineResponse struct {
@@ -183,6 +195,12 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 		CreatedAt:   e.CreatedAt, CreatedBy: e.CreatedBy,
 		PostedAt: e.PostedAt, PostedBy: e.PostedBy,
 		VoidedAt: e.VoidedAt, VoidReason: e.VoidReason,
+	}
+	if e.IsEngineGenerated() {
+		resp.PostingSource = &PostingSourceResponse{
+			DocumentTypeTitle: e.PostingDocumentTypeTitle, Module: e.SourceModule, DocumentType: e.SourceDocumentType,
+			DocumentID: e.SourceDocumentID, DocumentNumber: e.SourceDocumentNumber, Revision: e.SourceRevision,
+		}
 	}
 	for _, l := range e.Lines {
 		ll := &JournalLineResponse{

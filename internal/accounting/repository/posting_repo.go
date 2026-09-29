@@ -726,3 +726,18 @@ func (r *postingRepo) LogAdmin(ctx context.Context, adminID uuid.UUID, entityTyp
 	_, _ = r.db.Exec(ctx, `INSERT INTO posting_admin_audit (admin_id, entity_type, entity_id, action, detail) VALUES ($1, $2, $3, $4, $5)`,
 		adminID, entityType, entityID, action, detail)
 }
+
+func (r *postingRepo) FindVoucherBySource(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {
+	v := &domain.PostingVoucherRef{}
+	err := r.db.QueryRow(ctx, `
+		SELECT id, document_number, status, entry_date FROM journal_entries
+		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4
+		   AND deleted_at IS NULL`, tenantID, module, documentType, documentID).Scan(&v.VoucherID, &v.DocumentNumber, &v.Status, &v.EntryDate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return v, nil
+}

@@ -46,6 +46,9 @@ func (uc *UpdateDraftUseCase) Execute(
 		return nil, err
 	}
 
+	if err := ensureNotEngineVoucher(existing, "ویرایش"); err != nil {
+		return nil, err
+	}
 	if !existing.IsEditable() {
 		return nil, apperror.New("ENTRY_NOT_EDITABLE",
 			"این سند نهایی یا ابطال‌شده است — به‌جای آن سند برگشتی صادر کنید", 400)

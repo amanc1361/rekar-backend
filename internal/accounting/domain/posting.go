@@ -212,6 +212,8 @@ type PostingRepository interface {
 	PersistVoucher(ctx context.Context, tx pgx.Tx, h *PostingVoucherHeader, lines []*PostingVoucherLine) (*PostingPersistResult, error)
 	// Begin — تراکنش تازه وقتی فراخوان تراکنشی ندارد
 	Begin(ctx context.Context) (pgx.Tx, error)
+	// FindVoucherBySource — سند فعال یک مدرک مبدأ (nil اگر ندارد)
+	FindVoucherBySource(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*PostingVoucherRef, error)
 
 	// ── مدیریت پلتفرم ──
 	ListFields(ctx context.Context) ([]*PostingField, error)
@@ -263,4 +265,12 @@ type DefaultChartTafsili struct {
 	MoenCode *string
 	Code     string
 	Name     string
+}
+
+// PostingVoucherRef — سند خودکار یک مدرک مبدأ
+type PostingVoucherRef struct {
+	VoucherID      uuid.UUID `json:"voucher_id"`
+	DocumentNumber int       `json:"document_number"`
+	Status         string    `json:"status"`
+	EntryDate      time.Time `json:"entry_date"`
 }

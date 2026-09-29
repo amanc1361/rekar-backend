@@ -130,6 +130,12 @@ func (e *Engine) Contract(ctx context.Context, code string) (*ContractView, erro
 	return v, nil
 }
 
+// FindVoucher — سند خودکار یک مدرک مبدأ؛ ماژول‌ها برای پیدا کردن سند
+// مدرک خودشان (مثلاً نمایش «سند حسابداری» روی فاکتور). nil اگر ندارد.
+func (e *Engine) FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {
+	return e.repo.FindVoucherBySource(ctx, tenantID, module, documentType, documentID)
+}
+
 // InvalidateTemplate — پس از هر تغییر مدیر پلتفرم در نوع سند
 func (e *Engine) InvalidateTemplate(code string) { e.cache.dropTemplate(code) }
 

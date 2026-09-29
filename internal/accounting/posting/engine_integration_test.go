@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	"github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	"github.com/shopspring/decimal"
 )
 
@@ -375,5 +376,116 @@ func TestFiscalYearOverlap_FriendlyError(t *testing.T) {
 	if _, err := fyRepo.Create(it.ctx, &domain.CreateFiscalYearInput{TenantID: tn, Name: "۱۴۰۶ کوتاه",
 		StartDate: time.Date(2027, 3, 21, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 9, 20, 0, 0, 0, 0, time.UTC)}); err != nil {
 		t.Errorf("دوره‌ی ۶ ماهه‌ی پیوسته باید مجاز باشد: %v", err)
+	}
+}
+
+func TestEngineVoucher_LockedAndTraceable(t *testing.T) {
+	it := setup(t)
+	tn := it.company(t)
+	c := it.customer(t, tn)
+	res, err := it.eng.Post(it.ctx, nil, tn, it.user, it.req(c, "L1", 1090, 1000, 90, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jr, acc, taf := repository.NewJournalRepo(it.db), repository.NewAccountRepo(it.db), repository.NewTafsiliRepo(it.db)
+	fyr, au := repository.NewFiscalYearRepo(it.db), repository.NewAuditLogRepo(it.db)
+
+	// ردیابی: مبدأ در خواندن سند
+	e, err := jr.GetByID(it.ctx, tn, res.VoucherID)
+	if err != nil || !e.IsEngineGenerated() || e.SourceDocumentNumber != "INV-L1" || e.PostingDocumentTypeTitle != "فاکتور فروش" || e.SourceRevision != 1 {
+		t.Fatalf("مبدأ سند باید خوانده شود: %v %+v", err, e)
+	}
+	// و ماژول سندش را پیدا می‌کند
+	if v, err := it.eng.FindVoucher(it.ctx, tn, "sales", "SALE_INVOICE", "L1"); err != nil || v == nil || v.VoucherID != res.VoucherID {
+		t.Errorf("FindVoucher: %v %+v", err, v)
+	}
+	if v, _ := it.eng.FindVoucher(it.ctx, tn, "sales", "SALE_INVOICE", "no-such"); v != nil {
+		t.Error("مدرک بدون سند باید nil بدهد")
+	}
+
+	// قفل: ویرایش، حذف پیش‌نویس و حذف نرم از مسیرهای واقعی
+	upd := journal.NewUpdateDraftUseCase(jr, acc, taf, fyr, au)
+	_, err = upd.Execute(it.ctx, tn, res.VoucherID, &domain.CreateJournalInput{TenantID: tn, EntryDate: e.EntryDate, Description: "دستکاری", Source: domain.SourceManual}, it.user)
+	if code(err) != "AUTO_VOUCHER_LOCKED" {
+		t.Errorf("ویرایش دستی سند خودکار باید رد شود: %v", err)
+	}
+	if err := journal.NewDeleteDraftUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user); code(err) != "AUTO_VOUCHER_LOCKED" {
+		t.Errorf("حذف سند خودکار باید رد شود: %v", err)
+	}
+	if err := journal.NewSoftDeleteUseCase(jr, fyr, au).Execute(it.ctx, journal.SoftDeleteInput{TenantID: tn, EntryID: res.VoucherID, UserID: it.user, Reason: "حذف آزمایشی"}); code(err) != "AUTO_VOUCHER_LOCKED" {
+		t.Errorf("حذف نرم سند خودکار باید رد شود: %v", err)
+	}
+	if err := journal.NewVoidUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user, "ابطال آزمایشی"); code(err) != "AUTO_VOUCHER_LOCKED" {
+		t.Errorf("ابطال دستی سند خودکار باید رد شود: %v", err)
+	}
+	// ولی روند عادی حسابداری مجاز است: دائم کردن و سند معکوس
+	if err := jr.PostFinal(it.ctx, tn, res.VoucherID, it.user); err != nil {
+		t.Errorf("دائم کردن سند خودکار باید مجاز باشد: %v", err)
+	}
+	rev, err := journal.NewReverseEntryUseCase(jr, acc, taf, fyr, au).Execute(it.ctx, tn,
+		&journal.ReverseEntryInput{SourceEntryID: res.VoucherID, ReversalDate: e.EntryDate, Reason: "ابطال فاکتور"}, it.user)
+	if err != nil || rev == nil {
+		t.Errorf("سند معکوس سند خودکار باید مجاز باشد: %v", err)
+	}
+	// سند معکوس خودش دستی است و قفل نیست
+	if rev != nil && rev.IsEngineGenerated() {
+		t.Error("سند معکوس نباید به‌عنوان سند خودکار موتور قفل شود")
+	}
+}
+
+func TestCacheInvalidation_ThroughRealPaths(t *testing.T) {
+	it := setup(t)
+	a, b := it.company(t), it.company(t)
+	ca, cb := it.customer(t, a), it.customer(t, b)
+	admin := NewAdmin(it.repo, it.eng)
+	company := NewCompany(it.repo, it.eng, repository.NewAuditLogRepo(it.db))
+
+	if _, err := it.eng.Preview(it.ctx, a, it.req(ca, "X", 1090, 1000, 90, 0)); err != nil {
+		t.Fatal(err) // قالب و نگاشت A در کش
+	}
+	// غیرفعال‌سازی از راه usecase مدیر پلتفرم: بلافاصله اثر کند، بدون باطل‌سازی دستی
+	if err := admin.Deactivate(it.ctx, it.user, it.doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := it.eng.Preview(it.ctx, a, it.req(ca, "X", 1090, 1000, 90, 0)); code(err) != pc.ErrTemplateNotActive {
+		t.Errorf("پس از غیرفعال‌سازی از پنل، کش کهنه نباید ثبت را ممکن کند: %v", err)
+	}
+	if issues, err := admin.Activate(it.ctx, it.user, it.doc.ID); err != nil {
+		t.Fatalf("فعال‌سازی دوباره: %v %+v", err, issues)
+	}
+	salesMoen := func(tn, c uuid.UUID) string {
+		r, err := it.eng.Preview(it.ctx, tn, it.req(c, "X", 1090, 1000, 90, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Lines[1].MoenCode
+	}
+	if salesMoen(a, ca) != "60101" || salesMoen(b, cb) != "60101" {
+		t.Fatal("پیش‌فرض هر دو شرکت باید ۶۰۱۰۱ باشد")
+	}
+	// override شرکت B از راه usecase شرکت: فقط B عوض شود
+	lines, _ := it.repo.ListTemplateLines(it.ctx, it.doc.ID, false)
+	var alt uuid.UUID
+	_ = it.db.QueryRow(it.ctx, `SELECT id FROM ledger_accounts WHERE tenant_id = $1 AND code = '60102'`, b).Scan(&alt)
+	if err := company.SetOverride(it.ctx, b, it.user, lines[1].ID, alt, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := salesMoen(b, cb); got != "60102" {
+		t.Errorf("override شرکت B باید بلافاصله اثر کند: %s", got)
+	}
+	if got := salesMoen(a, ca); got != "60101" {
+		t.Errorf("override شرکت B نباید روی A اثر کند: %s", got)
+	}
+	// override با معین شرکت دیگر رد شود
+	var aMoen uuid.UUID
+	_ = it.db.QueryRow(it.ctx, `SELECT id FROM ledger_accounts WHERE tenant_id = $1 AND code = '60102'`, a).Scan(&aMoen)
+	if err := company.SetOverride(it.ctx, b, it.user, lines[1].ID, aMoen, nil); code(err) != "ACCOUNT_NOT_FOUND" {
+		t.Errorf("معین شرکت A در override شرکت B باید رد شود: %v", err)
+	}
+	if err := company.ResetOverride(it.ctx, b, it.user, lines[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := salesMoen(b, cb); got != "60101" {
+		t.Errorf("بازگشت به پیش‌فرض باید بلافاصله اثر کند: %s", got)
 	}
 }

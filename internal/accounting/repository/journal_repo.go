@@ -30,7 +30,11 @@ const entrySelectCols = `
 	je.created_at, je.created_by, je.updated_at, je.updated_by,
 	je.posted_at, je.posted_by, je.voided_at, je.voided_by,
 	COALESCE(je.void_reason,''), je.locked,
-	je.deleted_at, je.deleted_by, COALESCE(je.delete_reason,'')
+	je.deleted_at, je.deleted_by, COALESCE(je.delete_reason,''),
+	je.posting_document_type_id,
+	COALESCE((SELECT pdt.title FROM posting_document_types pdt WHERE pdt.id = je.posting_document_type_id), ''),
+	COALESCE(je.source_module,''), COALESCE(je.source_document_type,''), COALESCE(je.source_document_id,''),
+	COALESCE(je.source_document_number,''), COALESCE(je.source_revision, 0)
 `
 
 func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
@@ -45,6 +49,9 @@ func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
 		&e.PostedAt, &e.PostedBy, &e.VoidedAt, &e.VoidedBy,
 		&e.VoidReason, &e.Locked,
 		&e.DeletedAt, &e.DeletedBy, &e.DeleteReason,
+		&e.PostingDocumentTypeID, &e.PostingDocumentTypeTitle,
+		&e.SourceModule, &e.SourceDocumentType, &e.SourceDocumentID,
+		&e.SourceDocumentNumber, &e.SourceRevision,
 	)
 	if err != nil {
 		return nil, err

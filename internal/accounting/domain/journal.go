@@ -73,6 +73,16 @@ type JournalEntry struct {
 	DeletedBy    *uuid.UUID
 	DeleteReason string
 	Metadata     map[string]any
+
+	// مبدأ سند خودکار موتور ثبت سند (migration 103). PostingDocumentTypeID
+	// غیر nil یعنی سند را موتور ساخته: اصلاحش فقط از مدرک مبدأ، نه فرم سند.
+	PostingDocumentTypeID    *uuid.UUID
+	PostingDocumentTypeTitle string
+	SourceModule             string
+	SourceDocumentType       string
+	SourceDocumentID         string
+	SourceDocumentNumber     string
+	SourceRevision           int64
 }
 
 // JournalLine ردیف سند
@@ -189,3 +199,6 @@ type ImportBatchSummary struct {
 	MinDocumentNumber int       `json:"min_document_number"`
 	MaxDocumentNumber int       `json:"max_document_number"`
 }
+
+// IsEngineGenerated — سند را موتور ثبت سند از یک مدرک مبدأ ساخته است
+func (e *JournalEntry) IsEngineGenerated() bool { return e.PostingDocumentTypeID != nil }
