@@ -186,39 +186,15 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 // گزارش گردش کالا — خلاصه‌ی حرکات کالاها در یک بازه (اول دوره، ورود، خروج، پایان دوره).
 func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
-
-	var warehouseID *uuid.UUID
-	if v := r.URL.Query().Get("warehouse_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil {
-			warehouseID = &id
-		}
+	filter, empty, err := h.movementFilter(r)
+	if err != nil {
+		response.Error(w, err)
+		return
 	}
-	var fromDate, toDate *time.Time
-	if v := r.URL.Query().Get("from_date"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
-			fromDate = &t
-		}
+	rows := []*invdomain.GoodsMovementRow{}
+	if !empty {
+		rows, err = h.reports.GoodsMovement(r.Context(), tenantID, filter)
 	}
-	if v := r.URL.Query().Get("to_date"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
-			toDate = &t
-		}
-	}
-	var productIDs []uuid.UUID
-	if v := r.URL.Query().Get("product_ids"); v != "" {
-		for _, part := range strings.Split(v, ",") {
-			if id, err := uuid.Parse(strings.TrimSpace(part)); err == nil {
-				productIDs = append(productIDs, id)
-			}
-		}
-	}
-
-	rows, err := h.reports.GoodsMovement(r.Context(), tenantID, invdomain.GoodsMovementFilter{
-		From:        fromDate,
-		To:          toDate,
-		WarehouseID: warehouseID,
-		ProductIDs:  productIDs,
-	})
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -410,4 +386,136 @@ func atoiDefault(s string, def int) int {
 		return def
 	}
 	return n
+}
+
+// movementFilter — فیلترهای مشترک گزارش‌های حرکت کالا:
+//
+//	warehouse_ids=a,b (یا warehouse_id قدیمی)  خالی = همه‌ی انبارها
+//	category_id                                  کالاهای دسته و زیرشاخه‌هایش
+//	product_ids=a,b                              کالاهای مشخص
+//	from_date, to_date                           YYYY-MM-DD
+//
+// empty=true یعنی فیلتر هیچ کالایی را نمی‌گیرد (مثلاً دسته‌ی بدون کالا) —
+// فهرست خالیِ کالاها در repository معنای «همه» دارد، پس اینجا جدا می‌شود.
+func (h *Handler) movementFilter(r *http.Request) (f invdomain.GoodsMovementFilter, empty bool, err error) {
+	q := r.URL.Query()
+	parseIDs := func(raw string) ([]uuid.UUID, error) {
+		var out []uuid.UUID
+		for _, part := range strings.Split(raw, ",") {
+			if part = strings.TrimSpace(part); part == "" {
+				continue
+			}
+			id, err := uuid.Parse(part)
+			if err != nil {
+				return nil, apperror.ErrInvalidID
+			}
+			out = append(out, id)
+		}
+		return out, nil
+	}
+	if f.WarehouseIDs, err = parseIDs(q.Get("warehouse_ids") + "," + q.Get("warehouse_id")); err != nil {
+		return f, false, err
+	}
+	if f.ProductIDs, err = parseIDs(q.Get("product_ids")); err != nil {
+		return f, false, err
+	}
+	for key, dst := range map[string]**time.Time{"from_date": &f.From, "to_date": &f.To} {
+		if v := q.Get(key); v != "" {
+			t, perr := time.Parse("2006-01-02", v)
+			if perr != nil {
+				return f, false, apperror.New("INVALID_DATE", "تاریخ نامعتبر است", 400)
+			}
+			*dst = &t
+		}
+	}
+	if v := q.Get("category_id"); v != "" {
+		catID, perr := uuid.Parse(v)
+		if perr != nil {
+			return f, false, apperror.ErrInvalidID
+		}
+		inCat, cerr := h.products.IDsInCategoryTree(r.Context(), contextkey.TenantID(r.Context()), catID)
+		if cerr != nil {
+			return f, false, cerr
+		}
+		if len(f.ProductIDs) > 0 { // اشتراک با کالاهای مشخص
+			want := map[uuid.UUID]bool{}
+			for _, id := range inCat {
+				want[id] = true
+			}
+			keep := f.ProductIDs[:0]
+			for _, id := range f.ProductIDs {
+				if want[id] {
+					keep = append(keep, id)
+				}
+			}
+			f.ProductIDs = keep
+		} else {
+			f.ProductIDs = inCat
+		}
+		if len(f.ProductIDs) == 0 {
+			return f, true, nil
+		}
+	}
+	return f, false, nil
+}
+
+// AccountingKardex GET /inventory/reports/accounting-kardex — کارت حسابداری
+// موجودی کالا: کاردکس ریالی کالاها با مانده‌ی اول دوره و مانده‌ی جاری.
+// فقط با مجوز حسابداری (در مسیر).
+func (h *Handler) AccountingKardex(w http.ResponseWriter, r *http.Request) {
+	filter, empty, err := h.movementFilter(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	type lineResp struct {
+		Date         string `json:"date"`
+		MovementType string `json:"movement_type"`
+		DocumentID   string `json:"document_id"`
+		WarehouseID  string `json:"warehouse_id"`
+		InQty        string `json:"in_qty"`
+		OutQty       string `json:"out_qty"`
+		UnitCost     string `json:"unit_cost"`
+		InValue      string `json:"in_value"`
+		OutValue     string `json:"out_value"`
+		BalanceQty   string `json:"balance_qty"`
+		BalanceValue string `json:"balance_value"`
+	}
+	type groupResp struct {
+		ProductID    string     `json:"product_id"`
+		ProductCode  string     `json:"product_code"`
+		ProductName  string     `json:"product_name"`
+		BaseUnit     string     `json:"base_unit"`
+		OpeningQty   string     `json:"opening_qty"`
+		OpeningValue string     `json:"opening_value"`
+		InQty        string     `json:"in_qty"`
+		InValue      string     `json:"in_value"`
+		OutQty       string     `json:"out_qty"`
+		OutValue     string     `json:"out_value"`
+		ClosingQty   string     `json:"closing_qty"`
+		ClosingValue string     `json:"closing_value"`
+		Lines        []lineResp `json:"lines"`
+	}
+	out := []groupResp{}
+	if !empty {
+		groups, err := h.reports.AccountingKardex(r.Context(), contextkey.TenantID(r.Context()), filter)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		for _, g := range groups {
+			s := g.Summary
+			gr := groupResp{ProductID: s.ProductID.String(), ProductCode: s.ProductCode, ProductName: s.ProductName, BaseUnit: s.BaseUnit,
+				OpeningQty: s.OpeningQty.String(), OpeningValue: s.OpeningValue.String(), InQty: s.InQty.String(), InValue: s.InValue.String(),
+				OutQty: s.OutQty.String(), OutValue: s.OutValue.String(), ClosingQty: s.ClosingQty.String(), ClosingValue: s.ClosingValue.String(),
+				Lines: make([]lineResp, 0, len(g.Lines))}
+			for _, l := range g.Lines {
+				gr.Lines = append(gr.Lines, lineResp{l.Date.Format("2006-01-02"), l.MovementType, l.DocumentID.String(), l.WarehouseID.String(),
+					l.InQty.String(), l.OutQty.String(), l.UnitCost.String(), l.InValue.String(), l.OutValue.String(),
+					l.BalanceQty.String(), l.BalanceValue.String()})
+			}
+			out = append(out, gr)
+		}
+	}
+	response.OK(w, out)
 }

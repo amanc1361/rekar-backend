@@ -69,13 +69,19 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 
 		// Stock + Reports
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock", h.ListStock)
+		// لیست کالاها (کالا × انبار) و موقعیت کالا در انبار
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/stock-list", h.ProductStockList)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/product-locations", h.GetProductLocation)
+		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/product-locations", h.SetProductLocation)
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock/products/{id}", h.ProductStock)
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{id}/last-purchase-price", h.LastPurchasePrice)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/kardex/{productId}", h.Kardex)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/goods-movement", h.GoodsMovement)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/low-stock", h.LowStock)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/reorder-suggestions", h.ReorderSuggestions)
-		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/valuation", h.Valuation)
+		// ارزش‌گذاری و کارت حسابداری: علاوه بر گزارش انبار، مجوز حسابداری لازم است
+		r.With(middleware.RequirePermission("inv:report:read"), middleware.RequirePermission("acc:report:read")).Get("/inventory/reports/valuation", h.Valuation)
+		r.With(middleware.RequirePermission("inv:report:read"), middleware.RequirePermission("acc:report:read")).Get("/inventory/reports/accounting-kardex", h.AccountingKardex)
 
 		// Settings
 		r.With(middleware.RequirePermission("inv:settings:read")).Get("/inventory/settings", h.GetSettings)

@@ -570,6 +570,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		invsettings.NewUseCase(invSettingsRepo),
 		fileStorage,
 	)
+	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
 	// بچ/سری ساخت و شماره سریال
 	batchRepo := inventoryrepo.NewBatchRepo(db)
 	serialRepo := inventoryrepo.NewSerialRepo(db)

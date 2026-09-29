@@ -30,6 +30,9 @@ type Handler struct {
 	stockCount *stockcount.UseCase // اختیاری — انبارگردانی
 	storage    storage.Storage   // nil-safe: اگر نباشد، آپلود غیرفعال است
 	images     domain.ProductImageRepository // nil-safe — SetImageRepo
+	// لیست کالاها و موقعیت — SetProductList
+	productList      domain.ProductListRepository
+	productLocations domain.ProductLocationRepository
 }
 
 // SetTrackingUseCase — تزریق use case بچ/سریال (پس از ساخت Handler)

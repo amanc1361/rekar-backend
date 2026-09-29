@@ -403,3 +403,8 @@ func (uc *CRUDUseCase) UpdateProductionMode(ctx context.Context, tenantID, produ
 	}
 	return uc.products.UpdateProductionMode(ctx, tenantID, productID, mode, src)
 }
+
+// IDsInCategoryTree — کالاهای یک دسته و همه‌ی زیرشاخه‌هایش (فیلتر گزارش‌ها)
+func (uc *CRUDUseCase) IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error) {
+	return uc.products.IDsInCategoryTree(ctx, tenantID, categoryID)
+}

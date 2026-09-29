@@ -481,3 +481,26 @@ func (r *productRepo) UpdateProductionMode(ctx context.Context, tenantID, id uui
 	}
 	return nil
 }
+
+func (r *productRepo) IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.db.Query(ctx, `
+		WITH RECURSIVE tree AS (
+			SELECT id FROM product_categories WHERE tenant_id = $1 AND id = $2
+			UNION ALL
+			SELECT c.id FROM product_categories c JOIN tree t ON c.parent_id = t.id WHERE c.tenant_id = $1
+		)
+		SELECT p.id FROM products p JOIN tree t ON p.category_id = t.id WHERE p.tenant_id = $1`, tenantID, categoryID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
