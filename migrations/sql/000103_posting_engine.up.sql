@@ -587,3 +587,6 @@ CREATE UNIQUE INDEX uq_journal_source_document
 
 ALTER TABLE journal_lines
     ADD COLUMN template_line_id UUID REFERENCES posting_template_lines(id);
+-- «ردیف قالب در سندی استفاده شده؟» — بدون این، فهرست قالب‌ها کل ردیف‌ها را اسکن می‌کرد
+CREATE INDEX idx_journal_lines_template_line ON journal_lines (template_line_id) WHERE template_line_id IS NOT NULL;
+CREATE INDEX idx_journal_entries_posting_type ON journal_entries (posting_document_type_id) WHERE posting_document_type_id IS NOT NULL;
