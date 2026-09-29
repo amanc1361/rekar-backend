@@ -165,3 +165,26 @@ func (r *productLocationRepo) Get(ctx context.Context, tenantID, warehouseID, pr
 	}
 	return loc, nil
 }
+
+// DistinctUnits — واحدهای استفاده‌شده در کالاهای شرکت (واحد اصلی و واحدهای فرعی)؛
+// برای پیشنهاد در ورودی قابل تایپ واحد
+func (r *productListRepo) DistinctUnits(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT u FROM (
+			SELECT btrim(base_unit) AS u FROM products WHERE tenant_id = $1
+			UNION SELECT btrim(unit_name) FROM product_units WHERE tenant_id = $1
+		) x WHERE u <> '' ORDER BY u LIMIT 500`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}

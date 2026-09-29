@@ -173,6 +173,11 @@ func TestInventoryRevision(t *testing.T) {
 		t.Errorf("صفحه‌بندی و مرتب‌سازی نزولی: %d %d", total, len(rows))
 	}
 
+	// ── پیشنهاد واحد: واحدهای کالاهای همین شرکت ──
+	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || strings.Join(units, ",") != strings.Join([]string{"بسته", "خدمت", "عدد", "لیتر"}, ",") {
+		t.Errorf("واحدهای شرکت: %v %v", err, units)
+	}
+
 	// ── موقعیت ──
 	locRepo := repository.NewProductLocationRepo(db)
 	if err := locRepo.Set(ctx, tn, w1.ID, p1.ID, "قفسه A، ردیف ۳", user); err != nil {

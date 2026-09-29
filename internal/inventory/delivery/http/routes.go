@@ -71,6 +71,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock", h.ListStock)
 		// لیست کالاها (کالا × انبار) و موقعیت کالا در انبار
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/stock-list", h.ProductStockList)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/units", h.ProductUnits)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/product-locations", h.GetProductLocation)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/product-locations", h.SetProductLocation)
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock/products/{id}", h.ProductStock)

@@ -246,6 +246,8 @@ type ProductStockRow struct {
 type ProductListRepository interface {
 	// StockList — warehouseIDs خالی = همه‌ی انبارها
 	StockList(ctx context.Context, tenantID uuid.UUID, warehouseIDs []uuid.UUID, q *listquery.Query) ([]*ProductStockRow, int64, error)
+	// DistinctUnits — واحدهای استفاده‌شده در کالاهای شرکت
+	DistinctUnits(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 }
 
 // ProductLocationRepository — موقعیت کالا در انبار

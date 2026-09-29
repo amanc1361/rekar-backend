@@ -115,3 +115,17 @@ func (h *Handler) SetProductLocation(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, map[string]bool{"saved": true})
 }
+
+// ProductUnits GET /inventory/products/units — پیشنهاد واحد در فرم کالا
+func (h *Handler) ProductUnits(w http.ResponseWriter, r *http.Request) {
+	if h.productList == nil {
+		response.OK(w, []string{})
+		return
+	}
+	units, err := h.productList.DistinctUnits(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, units)
+}
