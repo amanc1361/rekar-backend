@@ -4,7 +4,8 @@ ALTER TABLE journal_entries
     DROP COLUMN IF EXISTS posting_document_type_id, DROP COLUMN IF EXISTS source_module,
     DROP COLUMN IF EXISTS source_document_type, DROP COLUMN IF EXISTS source_document_id,
     DROP COLUMN IF EXISTS source_document_number, DROP COLUMN IF EXISTS source_revision;
-DROP TABLE IF EXISTS company_posting_overrides, posting_template_lines, posting_contract_fields,
+DELETE FROM permissions WHERE code IN ('acc:posting:read', 'acc:posting:manage');
+DROP TABLE IF EXISTS posting_admin_audit, company_posting_overrides, posting_template_lines, posting_contract_fields,
     posting_document_types, posting_field_definitions;
 ALTER TABLE fiscal_years DROP CONSTRAINT IF EXISTS fiscal_years_no_overlap;
 -- تابع seed و کاتالوگ برگشت داده نمی‌شوند (تابع قبلی در migration 101 است).

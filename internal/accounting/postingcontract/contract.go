@@ -71,15 +71,15 @@ type ProposedLine struct {
 
 // Result — نتیجه‌ی ثبت یا پیش‌نمایش. خطاها ساخت‌یافته‌اند (کدهای زیر).
 type Result struct {
-	VoucherID        uuid.UUID      `json:"voucher_id,omitempty"`
-	DocumentNumber   int            `json:"document_number,omitempty"`
-	Operation        Operation      `json:"operation"`
-	DocumentTypeCode string         `json:"document_type_code"`
-	Description      string         `json:"description"`
+	VoucherID        uuid.UUID       `json:"voucher_id,omitempty"`
+	DocumentNumber   int             `json:"document_number,omitempty"`
+	Operation        Operation       `json:"operation"`
+	DocumentTypeCode string          `json:"document_type_code"`
+	Description      string          `json:"description"`
 	TotalDebit       decimal.Decimal `json:"total_debit"`
 	TotalCredit      decimal.Decimal `json:"total_credit"`
-	Lines            []ProposedLine `json:"lines"`
-	Warnings         []string       `json:"warnings"`
+	Lines            []ProposedLine  `json:"lines"`
+	Warnings         []string        `json:"warnings"`
 }
 
 // کدهای خطای معنایی — پایدار؛ UI بر اساس آن‌ها پیام فارسی نشان می‌دهد.

@@ -717,3 +717,12 @@ func (r *postingRepo) DeleteOverride(ctx context.Context, tenantID, templateLine
 	}
 	return nil
 }
+
+// LogAdmin — ممیزی اقدام مدیر پلتفرم روی قالب‌ها
+func (r *postingRepo) LogAdmin(ctx context.Context, adminID uuid.UUID, entityType string, entityID uuid.UUID, action string, detail map[string]any) {
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	_, _ = r.db.Exec(ctx, `INSERT INTO posting_admin_audit (admin_id, entity_type, entity_id, action, detail) VALUES ($1, $2, $3, $4, $5)`,
+		adminID, entityType, entityID, action, detail)
+}

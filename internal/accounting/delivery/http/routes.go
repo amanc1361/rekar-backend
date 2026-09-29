@@ -11,6 +11,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 	r.Group(func(r chi.Router) {
 		r.Use(authMW)
 		r.Use(tenantMW)
+		// مسیرهای موتور ثبت سند (و هر زیربخش دیگر) داخل همین گروه احراز و شرکت
+		for _, register := range h.extraRoutes {
+			register(r)
+		}
 
 		// ── Chart of Accounts ──────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:account:read")).Get("/accounting/accounts", h.ListAccounts)

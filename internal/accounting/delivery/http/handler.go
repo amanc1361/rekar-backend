@@ -105,6 +105,8 @@ type Handler struct {
 	attStorage  storage.Storage
 	attachments domain.JournalAttachmentRepository
 	journalRepo domain.JournalRepository
+	// extraRoutes — مسیرهای زیربخش‌ها داخل گروه احراز و شرکت حسابداری
+	extraRoutes []func(chi.Router)
 }
 
 func NewHandler(
@@ -200,4 +202,9 @@ func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 		return uuid.Nil, apperror.ErrInvalidID
 	}
 	return id, nil
+}
+
+// AddRoutes — ثبت مسیرهای یک زیربخش داخل گروه احراز و شرکت حسابداری
+func (h *Handler) AddRoutes(register func(chi.Router)) {
+	h.extraRoutes = append(h.extraRoutes, register)
 }

@@ -18,6 +18,11 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.AdminMW)
 
+		// مسیرهای محافظت‌شده‌ی ماژول‌های دیگر (مثل قالب‌های ثبت سند حسابداری)
+		for _, register := range h.protectedRoutes {
+			register(r)
+		}
+
 		r.Get("/platform-admin/me", h.Me)
 		r.Put("/platform-admin/password", h.ChangePassword)
 		r.Get("/platform-admin/dashboard", h.Dashboard)

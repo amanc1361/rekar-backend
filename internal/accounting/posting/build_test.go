@@ -19,11 +19,11 @@ import (
 //	فروش      (NET_SALES، بستانکار، بدون تفصیلی)
 //	ارزش افزوده (VAT_AMOUNT، بستانکار، تفصیلی ثابت)
 type fixture struct {
-	c                          *Compiled
-	mapping                    map[uuid.UUID]*domain.ResolvedLineAccount
-	recv, sales, vat           *domain.PostingTemplateLine
+	c                            *Compiled
+	mapping                      map[uuid.UUID]*domain.ResolvedLineAccount
+	recv, sales, vat             *domain.PostingTemplateLine
 	recvMoen, salesMoen, vatMoen uuid.UUID
-	vatTafsili, customer       uuid.UUID
+	vatTafsili, customer         uuid.UUID
 }
 
 func newFixture() *fixture {
@@ -165,14 +165,30 @@ func TestValidateAccounts(t *testing.T) {
 		want string
 	}{
 		{"همه معتبر", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {}, ""},
-		{"معین در شرکت نیست", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { delete(a, f.salesMoen) }, pc.ErrAccountNotFound},
-		{"معین غیرفعال", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { a[f.salesMoen].IsActive = false }, pc.ErrAccountInactive},
-		{"غیرقابل ثبت", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { a[f.salesMoen].IsPostable = false }, pc.ErrAccountNotPostable},
-		{"تفصیلی شرکت دیگر", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { delete(t, f.customer) }, pc.ErrInvalidDetail},
-		{"تفصیلی غیرفعال", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { t[f.customer].IsActive = false }, pc.ErrInvalidDetail},
-		{"نوع تفصیلی نامجاز روی معین", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { t[f.customer].TypeID = 21 }, pc.ErrInvalidDetail},
-		{"تفصیلی وابسته‌ی معین دیگر", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { t[f.vatTafsili].MoenID = &f.recvMoen }, pc.ErrInvalidDetail},
-		{"معین نوع‌دار بدون تفصیلی", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) { a[f.salesMoen].TafsiliTypes = []int16{31} }, pc.ErrDetailRequiredForAccount},
+		{"معین در شرکت نیست", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			delete(a, f.salesMoen)
+		}, pc.ErrAccountNotFound},
+		{"معین غیرفعال", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			a[f.salesMoen].IsActive = false
+		}, pc.ErrAccountInactive},
+		{"غیرقابل ثبت", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			a[f.salesMoen].IsPostable = false
+		}, pc.ErrAccountNotPostable},
+		{"تفصیلی شرکت دیگر", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			delete(t, f.customer)
+		}, pc.ErrInvalidDetail},
+		{"تفصیلی غیرفعال", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			t[f.customer].IsActive = false
+		}, pc.ErrInvalidDetail},
+		{"نوع تفصیلی نامجاز روی معین", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			t[f.customer].TypeID = 21
+		}, pc.ErrInvalidDetail},
+		{"تفصیلی وابسته‌ی معین دیگر", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			t[f.vatTafsili].MoenID = &f.recvMoen
+		}, pc.ErrInvalidDetail},
+		{"معین نوع‌دار بدون تفصیلی", func(a map[uuid.UUID]*domain.PostingAccountInfo, t map[uuid.UUID]*domain.PostingTafsiliInfo) {
+			a[f.salesMoen].TafsiliTypes = []int16{31}
+		}, pc.ErrDetailRequiredForAccount},
 	}
 	for _, tc := range cases {
 		lines, _, _, err := build(f.c, f.mapping, f.request(1090, 1000, 90))

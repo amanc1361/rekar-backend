@@ -572,6 +572,18 @@ CREATE TABLE company_posting_overrides (
     UNIQUE (tenant_id, template_line_id)
 );
 
+-- ممیزی اقدام‌های مدیر پلتفرم روی قالب‌ها (ممیزی حسابداری به شرکت گره خورده)
+CREATE TABLE posting_admin_audit (
+    id          BIGSERIAL PRIMARY KEY,
+    admin_id    UUID,
+    entity_type VARCHAR(30) NOT NULL,
+    entity_id   UUID,
+    action      VARCHAR(30) NOT NULL,
+    detail      JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_posting_admin_audit_entity ON posting_admin_audit (entity_type, entity_id, created_at DESC);
+
 -- ═══ ۴. ردیابی مبدأ و idempotency ═════════════════════════════════════
 ALTER TABLE journal_entries
     ADD COLUMN posting_document_type_id UUID REFERENCES posting_document_types(id),
@@ -590,3 +602,19 @@ ALTER TABLE journal_lines
 -- «ردیف قالب در سندی استفاده شده؟» — بدون این، فهرست قالب‌ها کل ردیف‌ها را اسکن می‌کرد
 CREATE INDEX idx_journal_lines_template_line ON journal_lines (template_line_id) WHERE template_line_id IS NOT NULL;
 CREATE INDEX idx_journal_entries_posting_type ON journal_entries (posting_document_type_id) WHERE posting_document_type_id IS NOT NULL;
+
+-- ═══ ۵. مجوزهای تنظیم حساب قالب‌ها در شرکت ═══════════════════════════
+INSERT INTO permissions (code, module_code, resource, action, description) VALUES
+  ('acc:posting:read',   'ACC', 'posting', 'read',   'مشاهده‌ی تنظیم حساب قالب‌های ثبت سند خودکار'),
+  ('acc:posting:manage', 'ACC', 'posting', 'manage', 'تغییر حساب قالب‌های ثبت سند خودکار برای شرکت')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+ WHERE r.is_system = TRUE AND r.name = 'admin' AND p.code IN ('acc:posting:read', 'acc:posting:manage')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+ WHERE r.is_system = TRUE AND r.name = 'accountant' AND p.code = 'acc:posting:read'
+ON CONFLICT DO NOTHING;

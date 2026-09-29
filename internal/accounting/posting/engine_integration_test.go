@@ -116,8 +116,8 @@ func (it *itest) req(customer uuid.UUID, sourceID string, total, net, vat int64,
 		DocumentTypeCode: "SALE_" + s, DocumentDate: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
 		SourceModule: "sales", SourceDocumentType: "SALE_INVOICE", SourceDocumentID: sourceID, SourceDocumentNumber: "INV-" + sourceID,
 		SourceRevision: rev,
-		Amounts: map[string]decimal.Decimal{"TOTAL_" + s: decimal.NewFromInt(total), "NET_" + s: decimal.NewFromInt(net), "VAT_" + s: decimal.NewFromInt(vat)},
-		Details: map[string]uuid.UUID{"CUSTOMER_" + s: customer},
+		Amounts:        map[string]decimal.Decimal{"TOTAL_" + s: decimal.NewFromInt(total), "NET_" + s: decimal.NewFromInt(net), "VAT_" + s: decimal.NewFromInt(vat)},
+		Details:        map[string]uuid.UUID{"CUSTOMER_" + s: customer},
 	}
 }
 

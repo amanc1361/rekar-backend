@@ -101,13 +101,13 @@ type PostingTemplateLine struct {
 	DefaultKolCode  string
 	DefaultKolName  string
 
-	DetailSource            DetailSource
-	DefaultTafsiliID        *uuid.UUID // DetailSourceFixed
-	DefaultTafsiliCode      string
-	DefaultTafsiliName      string
-	DefaultTafsiliMoenCode  string // فقط تفصیلی وابسته
-	DetailFieldID           *uuid.UUID // DetailSourceFromRequest
-	DetailKey               string
+	DetailSource           DetailSource
+	DefaultTafsiliID       *uuid.UUID // DetailSourceFixed
+	DefaultTafsiliCode     string
+	DefaultTafsiliName     string
+	DefaultTafsiliMoenCode string     // فقط تفصیلی وابسته
+	DetailFieldID          *uuid.UUID // DetailSourceFromRequest
+	DetailKey              string
 
 	DescriptionTemplate string
 	IsActive            bool
@@ -243,6 +243,9 @@ type PostingRepository interface {
 	ListOverrides(ctx context.Context, tenantID uuid.UUID) ([]*CompanyPostingOverride, error)
 	UpsertOverride(ctx context.Context, o *CompanyPostingOverride) error
 	DeleteOverride(ctx context.Context, tenantID, templateLineID uuid.UUID) error
+
+	// LogAdmin — ممیزی اقدام مدیر پلتفرم (شکستش عملیات را برنمی‌گرداند)
+	LogAdmin(ctx context.Context, adminID uuid.UUID, entityType string, entityID uuid.UUID, action string, detail map[string]any)
 }
 
 // DefaultChartAccount — سرفصل کاتالوگ سراسری کدینگ پیش‌فرض
