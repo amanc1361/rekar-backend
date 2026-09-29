@@ -18,7 +18,6 @@ import (
 //
 //   - خروج (Outgoing): unit_cost = میانگین موزون متحرک فعلی
 //
-//
 //   - Weighted/Moving Avg: avg_cost فعلی استفاده می‌شود
 type Engine struct {
 	stock    domain.StockRepository

@@ -95,16 +95,16 @@ func (uc *ImportUseCase) Import(
 		}
 
 		in := &domain.CreateProductInput{
-			TenantID:        tenantID,
-			Code:            code,
-			Name:            name,
-			Description:     normalizeFa(strings.TrimSpace(row.Description)),
-			ProductType:     domain.ProductTypeGoods,
-			BaseUnit:        baseUnit,
-			TrackStock:      true,
-			TrackingMode:    domain.TrackingNone,
-			Barcode:         strings.TrimSpace(row.Barcode),
-			TaxRate:         decimal.Zero,
+			TenantID:     tenantID,
+			Code:         code,
+			Name:         name,
+			Description:  normalizeFa(strings.TrimSpace(row.Description)),
+			ProductType:  domain.ProductTypeGoods,
+			BaseUnit:     baseUnit,
+			TrackStock:   true,
+			TrackingMode: domain.TrackingNone,
+			Barcode:      strings.TrimSpace(row.Barcode),
+			TaxRate:      decimal.Zero,
 		}
 		_, err := uc.products.Create(ctx, in)
 		if err != nil {

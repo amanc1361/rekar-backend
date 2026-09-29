@@ -180,7 +180,6 @@ type MovementRepository interface {
 	GoodsMovementReport(ctx context.Context, tenantID uuid.UUID, filter GoodsMovementFilter) ([]*GoodsMovementRow, error)
 }
 
-
 // DocumentLineRepository — مدیریت سطرهای سند انبار
 type DocumentLineRepository interface {
 	Create(ctx context.Context, line *DocumentLine) error
