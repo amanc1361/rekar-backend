@@ -1,5 +1,5 @@
-.PHONY: run build tidy test test-cover migrate-up migrate-down migrate-create migrate-status \
-        docker-up docker-down docker-build docker-migrate fmt lint help
+.PHONY: run build tidy test test-cover \
+        docker-up docker-down docker-build fmt lint help new-migration
 
 # ── خواندن خودکار .env ────────────────────────────────────────────
 ifneq (,$(wildcard ./.env))
@@ -8,7 +8,6 @@ ifneq (,$(wildcard ./.env))
 endif
 
 BINARY=bin/server
-MIGRATIONS=migrations/sql
 
 # پیش‌فرض‌ها — اگر .env تنظیم نشده باشد
 DB_USER     ?= postgres
@@ -19,7 +18,7 @@ DB_NAME     ?= rekar
 DB_SSLMODE  ?= disable
 
 # ── DB URL هوشمند ─────────────────────────────────────────────────
-# وقتی روی host اجرا می‌کنیم (make run, make migrate-up):
+# وقتی روی host اجرا می‌کنیم (make run):
 #   DB_HOST=postgres از .env یعنی نام سرویس داخل docker network
 #   ولی host به آن دسترسی ندارد — باید localhost استفاده کنیم
 # پس اگر DB_HOST=postgres یا redis بود، به localhost عوض می‌کنیم
@@ -40,7 +39,7 @@ DB_URL=postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST_RESOLVED):$(DB_PORT)/$(DB_
 help: ## نمایش راهنما
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-run: ## اجرای سرور به صورت local (نیاز به docker-up و migrate-up)
+run: ## اجرای سرور به صورت local (نیاز به docker-up؛ migrationها خودکار)
 	@DB_HOST=$(DB_HOST_RESOLVED) REDIS_HOST=$(REDIS_HOST_RESOLVED) go run ./cmd/server/main.go
 
 build: ## build باینری
@@ -63,17 +62,8 @@ fmt: ## فرمت کد
 lint: ## بررسی کد (نیاز به golangci-lint)
 	golangci-lint run ./...
 
-migrate-up: ## اجرای همه migration ها (روی host)
-	migrate -path $(MIGRATIONS) -database "$(DB_URL)" up
 
-migrate-down: ## بازگشت یک migration
-	migrate -path $(MIGRATIONS) -database "$(DB_URL)" down 1
 
-migrate-create: ## ایجاد migration جدید (NAME=...)
-	migrate create -ext sql -dir $(MIGRATIONS) -seq $(NAME)
-
-migrate-status: ## نمایش وضعیت migration
-	migrate -path $(MIGRATIONS) -database "$(DB_URL)" version
 
 docker-up: ## اجرای postgres + redis (برای dev)
 	docker compose up -d postgres redis
@@ -86,8 +76,10 @@ docker-remove: ## توقف همه containers
 docker-build: ## build کامل با docker
 	docker compose build
 
-docker-migrate: ## اجرای migration درون docker (وقتی app در docker اجرا می‌شود)
-	docker compose --profile migrate up migrate
 
 docker-all: ## اجرای کل stack (db + redis + app)
 	docker compose up -d
+
+new-migration: ## فایل migration تازه (NAME=...)؛ برنامه هنگام شروع خودش اجرایش می‌کند
+	@n=$$(ls migrations/sql | sed -E 's/^([0-9]+)_.*/\1/' | sort -n | tail -1); \
+	 n=$$((10#$$n > 105 ? 10#$$n : 105)); f=migrations/sql/$$(printf '%06d' $$((n + 1)))_$(NAME).up.sql; touch $$f; echo "ساخته شد: $$f"

@@ -108,20 +108,6 @@ services:
     ports:
       - "${APP_PORT:-8080}:8080"
 
-  # سرویس migration — یکبار اجرا می‌شود
-  migrate:
-    image: migrate/migrate:v4.17.1
-    profiles: ["migrate"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    volumes:
-      - ./migrations/sql:/migrations
-    command:
-      - "-path=/migrations"
-      - "-database=postgres://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@postgres:5432/${DB_NAME:-rekar}?sslmode=disable"
-      - "up"
-
 volumes:
   rekar_pg_data:
   rekar_redis_data:

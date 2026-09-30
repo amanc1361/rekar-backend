@@ -63,7 +63,7 @@ cp .env.example .env
 make docker-up
 
 # ۳. اجرای migration ها
-make migrate-up
+# migrationها را خود برنامه هنگام شروع اجرا می‌کند (schema پایه: migrations/sql/000001_schema.up.sql)
 
 # ۴. اجرای سرور
 make run
@@ -260,7 +260,7 @@ cp .env.example .env
 make docker-all
 
 # یکبار migration
-make docker-migrate
+# migrationها را خود برنامه هنگام شروع اجرا می‌کند
 ```
 
 سرور روی پورت `8080` بالا می‌آید. حتماً پشت reverse proxy (nginx/caddy) با SSL بگذارید.
@@ -290,12 +290,10 @@ make run             # اجرای local
 make build           # build باینری
 make test            # اجرای تست‌ها
 make tidy            # مرتب کردن go.mod
-make migrate-up      # اجرای migration ها
-make migrate-down    # بازگشت یک migration
-make migrate-create  # ایجاد migration جدید: make migrate-create NAME=add_xyz
+make new-migration NAME=add_xyz  # فایل migration تازه؛ برنامه هنگام شروع اجرایش می‌کند
 make docker-up       # postgres + redis
 make docker-all      # کل stack
-make docker-migrate  # migration در docker
+# migrationها خودکار هنگام شروع برنامه اجرا می‌شوند  # migration در docker
 ```
 
 ---
@@ -317,7 +315,7 @@ make docker-migrate  # migration در docker
 
 ```bash
 # ۱. اجرای migration های جدید
-make migrate-up
+# migrationها خودکار هنگام شروع برنامه اجرا می‌شوند
 
 # ۲. اضافه کردن dependency جدید (shopspring/decimal)
 go mod tidy

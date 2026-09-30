@@ -588,7 +588,7 @@ func (r *postingRepo) CreateTemplateLine(ctx context.Context, l *domain.PostingT
 		return nil, templateLineErr(err)
 	}
 	if _, err := r.db.Exec(ctx, `UPDATE posting_document_types SET revision = revision + 1, updated_at = NOW() WHERE id = $1`, l.DocumentTypeID); err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, templateLineErr(err)
 	}
 	return r.GetTemplateLine(ctx, id)
 }
@@ -605,7 +605,7 @@ func (r *postingRepo) UpdateTemplateLine(ctx context.Context, l *domain.PostingT
 		return nil, templateLineErr(err)
 	}
 	if _, err := r.db.Exec(ctx, `UPDATE posting_document_types SET revision = revision + 1, updated_at = NOW() WHERE id = $1`, l.DocumentTypeID); err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, templateLineErr(err)
 	}
 	return r.GetTemplateLine(ctx, l.ID)
 }
@@ -633,7 +633,19 @@ func templateLineErr(err error) error {
 		case "23514":
 			return apperror.New(pc.ErrTemplateIncomplete, "قاعده‌ی تفصیلی ردیف ناقص است (منبع تفصیلی با فیلد یا تفصیلی ثابت نمی‌خواند)", 400)
 		case "23503":
+			switch pe.ConstraintName {
+			case "posting_template_lines_default_moen_code_fkey":
+				return apperror.New("INVALID_REFERENCE", "حساب انتخاب‌شده در کدینگ پیش‌فرض نیست", 400)
+			case "posting_template_lines_default_tafsili_id_fkey":
+				return apperror.New("INVALID_REFERENCE", "تفصیلی انتخاب‌شده در کدینگ پیش‌فرض نیست", 400)
+			case "posting_template_lines_amount_field_id_fkey":
+				return apperror.New("INVALID_REFERENCE", "فیلد مبلغ انتخاب‌شده وجود ندارد", 400)
+			case "posting_template_lines_detail_field_id_fkey":
+				return apperror.New("INVALID_REFERENCE", "کلید تفصیلی انتخاب‌شده وجود ندارد", 400)
+			}
 			return apperror.New("INVALID_REFERENCE", "حساب، تفصیلی یا فیلد انتخاب‌شده معتبر نیست", 400)
+		case "22P02", "22001":
+			return apperror.New("INVALID_TEMPLATE_LINE", "مقدار نامعتبر در ردیف قالب: "+pe.Message, 400)
 		}
 	}
 	return apperror.ErrInternal.Wrap(err)
