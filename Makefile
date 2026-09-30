@@ -81,5 +81,6 @@ docker-all: ## اجرای کل stack (db + redis + app)
 	docker compose up -d
 
 new-migration: ## فایل migration تازه (NAME=...)؛ برنامه هنگام شروع خودش اجرایش می‌کند
-	@n=$$(ls migrations/sql | sed -E 's/^([0-9]+)_.*/\1/' | sort -n | tail -1); \
-	 n=$$((10#$$n > 105 ? 10#$$n : 105)); f=migrations/sql/$$(printf '%06d' $$((n + 1)))_$(NAME).up.sql; touch $$f; echo "ساخته شد: $$f"
+	@n=$$(ls migrations/sql | sed -nE 's/^0*([0-9]+)_.*/\1/p' | sort -n | tail -1); \
+	[ "$${n:-0}" -gt 105 ] || n=105; \
+	f=migrations/sql/$$(printf '%06d' $$((n + 1)))_$(NAME).up.sql; touch $$f; echo "ساخته شد: $$f"

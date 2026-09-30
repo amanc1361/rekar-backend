@@ -65,14 +65,13 @@ type FloatingSubRepository interface {
 	ListDescendants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*FloatingSub, error)
 }
 
-// CostCenterRepository
+// CostCenterRepository — ساخت، ویرایش و حذف مرکز همراه تفصیلی‌اش در یک تراکنش
 type CostCenterRepository interface {
-	CreateDetails(ctx context.Context, details *CostCenterDetails) error
-	GetDetails(ctx context.Context, tenantID, subID uuid.UUID) (*CostCenterDetails, error)
-	UpdateDetails(ctx context.Context, tenantID, subID uuid.UUID, in *UpdateCostCenterInput) error
-	DeleteDetails(ctx context.Context, tenantID, subID uuid.UUID) error
-	ListCostCenters(ctx context.Context, tenantID uuid.UUID, centerType *CostCenterType) ([]*CostCenter, error)
-	GetCostCenter(ctx context.Context, tenantID, subID uuid.UUID) (*CostCenter, error)
+	Create(ctx context.Context, tenantID uuid.UUID, in *CostCenterInput) (*CostCenter, error)
+	Update(ctx context.Context, tenantID, id uuid.UUID, in *CostCenterInput) (*CostCenter, error)
+	Delete(ctx context.Context, tenantID, id uuid.UUID) error
+	Get(ctx context.Context, tenantID, id uuid.UUID) (*CostCenter, error)
+	List(ctx context.Context, tenantID uuid.UUID, centerType *CostCenterType) ([]*CostCenter, error)
 }
 
 // DimensionBudgetRepository

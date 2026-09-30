@@ -75,7 +75,6 @@ var SystemDimensionTypes = []struct {
 	{"supplier", "تأمین‌کننده", 2},
 	{"employee", "پرسنل", 3},
 	{"bank_account", "حساب بانکی", 4},
-	{"cost_center", "مرکز هزینه", 5},
 	{"project", "پروژه", 6},
 	{"shareholder", "سهامدار", 7},
 	{"warehouse", "انبار", 8},

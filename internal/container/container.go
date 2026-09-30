@@ -341,7 +341,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	dimTypeRepo := accountingrepo.NewDimensionTypeRepo(db)
 	floatingSubRepo := accountingrepo.NewFloatingSubRepo(db)
 	tafsiliRepo := accountingrepo.NewTafsiliRepo(db)
-	costCenterRepo := accountingrepo.NewCostCenterRepo(db)
+	costCenterRepo := accountingrepo.NewCostCenterRepo(db, tafsiliRepo)
 	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
 	budgetRepo := accountingrepo.NewBudgetRepo(db)
 	bankRepo := accountingrepo.NewBankRepo(db)
@@ -456,7 +456,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewAccountBalanceUseCase(reportRepo),
 		accountingreports.NewExcelExporter(),
 		// Cost Centers
-		accountingcostcenter.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, costCenterRepo),
+		accountingcostcenter.NewCRUDUseCase(costCenterRepo),
 		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, tafsiliRepo),
 		// Currencies + FX
 		accountingcurrency.NewCRUDUseCase(currencyRepo),

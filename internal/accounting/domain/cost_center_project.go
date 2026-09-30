@@ -8,63 +8,52 @@ import (
 )
 
 // ── Cost Center ──────────────────────────────────────────────────
+//
+// مرکز هزینه یک موجودیت مستقل است (نه تفصیلی شناور) با سه نوع؛ هر مرکز یک
+// تفصیلی نوع‌دار دارد که در accounting_detail_id نگه داشته می‌شود و در
+// سند حسابداری با آن ثبت می‌شود.
 
-// CostCenterType
+// CostCenterType — نوع مرکز هزینه
 type CostCenterType string
 
 const (
-	CostCenterBranch      CostCenterType = "branch"       // شعبه
-	CostCenterDepartment  CostCenterType = "department"   // بخش
-	CostCenterTeam        CostCenterType = "team"         // تیم
-	CostCenterMachine     CostCenterType = "machine"      // ماشین/تجهیز
-	CostCenterProductLine CostCenterType = "product_line" // خط تولید
-	CostCenterOther       CostCenterType = "other"
+	CostCenterNonProduction CostCenterType = "non_production" // مرکز هزینه غیرتولیدی — تفصیلی نوع ۳۱
+	CostCenterProduction    CostCenterType = "production"     // مرکز هزینه تولیدی — تفصیلی نوع ۳۲
+	CostCenterService       CostCenterType = "service"        // مرکز هزینه خدماتی — تفصیلی نوع ۳۳
 )
 
-// CostCenterDetails اطلاعات تخصصی مرکز هزینه
-type CostCenterDetails struct {
-	FloatingSubID uuid.UUID
-	TenantID      uuid.UUID
-	CenterType    CostCenterType
-	AnnualBudget  decimal.Decimal
-	ManagerUserID *uuid.UUID
-	Address       string
-	Notes         string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+// TafsiliType — نوع تفصیلی متناظر (همان تابع SQL cost_center_tafsili_type)
+func (t CostCenterType) TafsiliType() (int16, bool) {
+	switch t {
+	case CostCenterNonProduction:
+		return 31, true
+	case CostCenterProduction:
+		return 32, true
+	case CostCenterService:
+		return 33, true
+	}
+	return 0, false
 }
 
-// CostCenter — نمای کامل مرکز هزینه
+// CostCenter — مرکز هزینه با تفصیلی‌اش
 type CostCenter struct {
-	FloatingSub
-	Details *CostCenterDetails
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	Name               string
+	CenterType         CostCenterType
+	AccountingDetailID uuid.UUID
+	DetailCode         string // کد تفصیلی (مثلاً ۳۲۰۰۰۰۱) — کد نمایشی مرکز
+	Description        string
+	IsActive           bool
+	InUse              bool // تفصیلی‌اش در سند آمده؛ نوع قابل تغییر نیست و حذف نمی‌شود
+	CreatedAt          time.Time
 }
 
-// CreateCostCenterInput
-type CreateCostCenterInput struct {
-	TenantID      uuid.UUID
-	Code          string
-	Name          string
-	Description   string
-	ParentID      *uuid.UUID
-	CenterType    CostCenterType
-	AnnualBudget  decimal.Decimal
-	ManagerUserID *uuid.UUID
-	Address       string
-	Notes         string
-}
-
-// UpdateCostCenterInput
-type UpdateCostCenterInput struct {
-	Name          string
-	Description   string
-	ParentID      *uuid.UUID
-	CenterType    CostCenterType
-	AnnualBudget  decimal.Decimal
-	ManagerUserID *uuid.UUID
-	Address       string
-	Notes         string
-	IsActive      bool
+type CostCenterInput struct {
+	Name        string
+	CenterType  CostCenterType
+	Description string
+	IsActive    bool
 }
 
 // ── Dimension Budget ─────────────────────────────────────────────

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"time"
 
@@ -19,40 +20,31 @@ import (
 
 // ════════════════════════════════════════════════════════════════
 // Cost Center Handlers
-// ════════════════════════════════════════════════════════════════
-
 func (h *Handler) ListCostCenters(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	q := r.URL.Query()
-
-	var centerType *domain.CostCenterType
-	if s := q.Get("center_type"); s != "" {
-		ct := domain.CostCenterType(s)
-		centerType = &ct
+	var ct *domain.CostCenterType
+	if v := r.URL.Query().Get("center_type"); v != "" {
+		t := domain.CostCenterType(v)
+		ct = &t
 	}
-
-	ccs, err := h.costCenterCRUD.List(r.Context(), tenantID, centerType)
+	ccs, err := h.costCenterCRUD.List(r.Context(), contextkey.TenantID(r.Context()), ct)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-
-	items := make([]*dto.CostCenterResponse, len(ccs))
-	for i, c := range ccs {
-		items[i] = dto.ToCostCenterResponse(c)
+	out := make([]*dto.CostCenterResponse, 0, len(ccs))
+	for _, c := range ccs {
+		out = append(out, dto.ToCostCenterResponse(c))
 	}
-	response.OK(w, items)
+	response.OK(w, out)
 }
 
 func (h *Handler) GetCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		response.Error(w, err)
+		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Get(r.Context(), tenantID, id)
+	c, err := h.costCenterCRUD.Get(r.Context(), contextkey.TenantID(r.Context()), id)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -60,36 +52,33 @@ func (h *Handler) GetCostCenter(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, dto.ToCostCenterResponse(c))
 }
 
+// CreateCostCenter — مرکز و تفصیلی نوع‌دارش (غیرتولیدی ۳۱، تولیدی ۳۲، خدماتی ۳۳)
 func (h *Handler) CreateCostCenter(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateCostCenterRequest
+	var req dto.CostCenterRequest
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Create(r.Context(), req.ToDomain(tenantID))
+	c, err := h.costCenterCRUD.Create(r.Context(), contextkey.TenantID(r.Context()), req.ToDomain())
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToCostCenterResponse(c))
+	response.Created(w, dto.ToCostCenterResponse(c))
 }
 
 func (h *Handler) UpdateCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		response.Error(w, err)
+		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	var req dto.UpdateCostCenterRequest
+	var req dto.CostCenterRequest
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Update(r.Context(), tenantID, id, req.ToDomain())
+	c, err := h.costCenterCRUD.Update(r.Context(), contextkey.TenantID(r.Context()), id, req.ToDomain())
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -98,23 +87,17 @@ func (h *Handler) UpdateCostCenter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	if err := h.costCenterCRUD.Delete(r.Context(), contextkey.TenantID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	if err := h.costCenterCRUD.Delete(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"deleted": true})
+	response.OK(w, map[string]bool{"deleted": true})
 }
-
-// ════════════════════════════════════════════════════════════════
-// Dimensional P&L Report
-// ════════════════════════════════════════════════════════════════
 
 func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())

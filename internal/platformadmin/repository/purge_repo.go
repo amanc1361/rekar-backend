@@ -104,10 +104,10 @@ var domainTables = map[string][]purgeTable{
 		{"dimension_budgets", true}, {"account_budgets", true},
 		{"account_balances", true}, {"period_locks", true},
 		{"journal_sequences", true}, {"posting_rules", false},
-		{"cost_center_details", false}, {"exchange_rates", false},
+		{"exchange_rates", false},
 		{"journal_entries", true},
 		{"floating_subs", false}, {"floating_sub_groups", false},
-		{"dimension_types", false}, {"moen_tafsili_types", false}, {"tafsili_accounts", false},
+		{"dimension_types", false}, {"moen_tafsili_types", false}, {"cost_centers", false}, {"tafsili_accounts", false},
 		{"ledger_accounts", false},
 		// fiscal_years فقط در reset کامل و در انتها حذف می‌شود (پایین دستی)
 	},

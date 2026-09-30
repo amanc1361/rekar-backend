@@ -192,34 +192,18 @@ func (r *tafsiliRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*dom
 // nextCode — کد بعدی:
 //   - نوع‌دار: دو رقم نوع + پنج رقم سریال (مثل ۱۱۰۰۰۰۳)
 //   - وابسته: سریال هفت‌رقمی داخل همان معین (مثل ۰۰۰۰۰۱۰)
+//
+// nextCode — تابع SQL next_tafsili_code تنها منبع الگوریتم کد است (ساخت
+// پیش‌فرض‌ها در SQL هم همان را صدا می‌زند)
 func (r *tafsiliRepo) nextCode(ctx context.Context, tx pgx.Tx, in *domain.CreateTafsiliInput) (string, error) {
-	var max *string
-	var err error
-	if in.TypeID == domain.TafsiliTypeDependent {
-		err = tx.QueryRow(ctx,
-			`SELECT MAX(code) FROM tafsili_accounts WHERE moen_id = $1 AND type_id = 0`, *in.MoenID).Scan(&max)
-	} else {
-		err = tx.QueryRow(ctx,
-			`SELECT MAX(code) FROM tafsili_accounts WHERE tenant_id = $1 AND type_id = $2`, in.TenantID, in.TypeID).Scan(&max)
-	}
-	if err != nil {
+	var code *string
+	if err := tx.QueryRow(ctx, `SELECT next_tafsili_code($1, $2, $3)`, in.TenantID, in.TypeID, in.MoenID).Scan(&code); err != nil {
 		return "", apperror.ErrInternal.Wrap(err)
 	}
-	var n int
-	if max != nil {
-		fmt.Sscanf(*max, "%d", &n)
-	}
-	if in.TypeID == domain.TafsiliTypeDependent {
-		return fmt.Sprintf("%07d", n+1), nil
-	}
-	base := int(in.TypeID) * 100000
-	if n < base {
-		n = base
-	}
-	if n+1 >= base+100000 {
+	if code == nil {
 		return "", apperror.New("TAFSILI_CODE_EXHAUSTED", "ظرفیت کد این نوع تفصیلی پر شده است", 409)
 	}
-	return fmt.Sprintf("%07d", n+1), nil
+	return *code, nil
 }
 
 func (r *tafsiliRepo) Create(ctx context.Context, in *domain.CreateTafsiliInput) (*domain.Tafsili, error) {
