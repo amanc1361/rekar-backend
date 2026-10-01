@@ -21,14 +21,14 @@ func NewStockCountRepo(db *pgxpool.Pool) *stockCountRepo {
 }
 
 const countCols = `id, tenant_id, warehouse_id, count_number, count_date, status,
-	COALESCE(description,''), adjustment_in_doc_id, adjustment_out_doc_id,
+	COALESCE(description,''), surplus_transaction_id, shortage_transaction_id,
 	created_by, completed_at, created_at, updated_at`
 
 func (r *stockCountRepo) scanCount(row pgx.Row) (*domain.StockCount, error) {
 	c := &domain.StockCount{}
 	err := row.Scan(
 		&c.ID, &c.TenantID, &c.WarehouseID, &c.CountNumber, &c.CountDate, &c.Status,
-		&c.Description, &c.AdjustmentInDocID, &c.AdjustmentOutDocID,
+		&c.Description, &c.SurplusTransactionID, &c.ShortageTransactionID,
 		&c.CreatedBy, &c.CompletedAt, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err != nil {
@@ -161,16 +161,23 @@ func (r *stockCountRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUI
 	return err
 }
 
-// MarkCompleted — وضعیت را completed می‌کند و اسناد تعدیل را ثبت می‌کند.
-func (r *stockCountRepo) MarkCompleted(ctx context.Context, tenantID, id uuid.UUID, inDoc, outDoc *uuid.UUID) error {
-	_, err := r.db.Exec(ctx, `
-		UPDATE stock_counts
-		SET status='completed', completed_at=NOW(),
-		    adjustment_in_doc_id=$3, adjustment_out_doc_id=$4, updated_at=NOW()
-		WHERE tenant_id=$1 AND id=$2`,
-		tenantID, id, inDoc, outDoc)
+// LinkTransactions — شناسه‌ی پیش‌نویس‌های فزونی و کسری، پیش از قطعی‌سازی؛
+// تلاش دوباره همان سندها را ادامه می‌دهد، نه سند تکراری
+func (r *stockCountRepo) LinkTransactions(ctx context.Context, tenantID, id uuid.UUID, surplus, shortage *uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `UPDATE stock_counts SET surplus_transaction_id = COALESCE($3, surplus_transaction_id),
+	                          shortage_transaction_id = COALESCE($4, shortage_transaction_id), updated_at = NOW()
+	                          WHERE id = $1 AND tenant_id = $2`, id, tenantID, surplus, shortage)
 	if err != nil {
-		return apperror.Wrap(err, "DB_ERROR", "خطا در نهایی‌سازی")
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// MarkCompleted — انبارگردانی تمام شد
+func (r *stockCountRepo) MarkCompleted(ctx context.Context, tenantID, id uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `UPDATE stock_counts SET status = 'completed', completed_at = NOW(), updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, id, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }

@@ -65,13 +65,15 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:warehouse:update")).Post("/inventory/warehouses/{id}/set-default", h.SetDefaultWarehouse)
 
 		// Documents
-		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/documents", h.ListDocuments)
-		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/documents/{id}", h.GetDocument)
-		r.With(middleware.RequirePermission("inv:document:create")).Post("/inventory/documents", h.CreateDocument)
-		r.With(middleware.RequirePermission("inv:document:update")).Put("/inventory/documents/{id}", h.UpdateDocument)
-		r.With(middleware.RequirePermission("inv:document:delete")).Delete("/inventory/documents/{id}", h.DeleteDocument)
-		r.With(middleware.RequirePermission("inv:document:confirm")).Post("/inventory/documents/{id}/confirm", h.ConfirmDocument)
-		r.With(middleware.RequirePermission("inv:document:void")).Post("/inventory/documents/{id}/void", h.VoidDocument)
+		// رسید و حواله (مجوزهای inv:document:* موجود)
+		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transaction-types", h.ListTransactionTypes)
+		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transactions", h.ListTransactions)
+		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transactions/{id}", h.GetTransaction)
+		r.With(middleware.RequirePermission("inv:document:create")).Post("/inventory/transactions", h.CreateTransaction)
+		r.With(middleware.RequirePermission("inv:document:update")).Put("/inventory/transactions/{id}", h.UpdateTransaction)
+		r.With(middleware.RequirePermission("inv:document:delete")).Delete("/inventory/transactions/{id}", h.DeleteTransaction)
+		r.With(middleware.RequirePermission("inv:document:confirm")).Post("/inventory/transactions/{id}/finalize", h.FinalizeTransaction)
+		r.With(middleware.RequirePermission("inv:document:void")).Post("/inventory/transactions/{id}/cancel", h.CancelTransaction)
 
 		// Stock + Reports
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock", h.ListStock)

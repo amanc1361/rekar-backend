@@ -293,12 +293,6 @@ func (h *ImportHandler) ImportOpeningStock(w http.ResponseWriter, r *http.Reques
 	dryRun := r.FormValue("dry_run") == "true"
 
 	// حساب طرف مقابل (معمولاً حقوق صاحبان سهام) — برای سند حسابداری افتتاحیه
-	var counterpartyAccountID *uuid.UUID
-	if v := r.FormValue("counterparty_account_id"); v != "" {
-		if id, e := uuid.Parse(v); e == nil {
-			counterpartyAccountID = &id
-		}
-	}
 
 	rows, err := parseOpeningStockWithMapping(xl, sheet, mapping)
 	if err != nil {
@@ -310,7 +304,7 @@ func (h *ImportHandler) ImportOpeningStock(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	result, err := h.openingUC.Import(r.Context(), tenantID, fyID, whID, userID, counterpartyAccountID, docDate, rows, dryRun)
+	result, err := h.openingUC.Import(r.Context(), tenantID, fyID, whID, userID, docDate, rows, dryRun)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -424,13 +418,6 @@ func (h *ImportHandler) ImportWarehouseDocs(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var counterpartyAccountID *uuid.UUID
-	if v := r.FormValue("counterparty_account_id"); v != "" {
-		if id, e := uuid.Parse(v); e == nil {
-			counterpartyAccountID = &id
-		}
-	}
-
 	sheet := r.FormValue("sheet")
 	dryRun := r.FormValue("dry_run") == "true"
 
@@ -444,7 +431,7 @@ func (h *ImportHandler) ImportWarehouseDocs(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	result, err := h.warehouseDoc.Import(r.Context(), tenantID, fyID, whID, userID, kind, counterpartyAccountID, rows, dryRun)
+	result, err := h.warehouseDoc.Import(r.Context(), tenantID, fyID, whID, userID, kind, rows, dryRun)
 	if err != nil {
 		response.Error(w, err)
 		return

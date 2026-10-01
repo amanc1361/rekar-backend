@@ -959,3 +959,19 @@ func wrap(err error) error {
 	}
 	return apperror.ErrInternal.Wrap(err)
 }
+
+// TypeID — نوع عملیات فعال با کد (برای انبارگردانی و ورود از اکسل)
+func (s *Service) TypeID(ctx context.Context, code string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.db.QueryRow(ctx, `SELECT id FROM inventory_transaction_types WHERE code = $1 AND is_active`, code).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, bad("TRANSACTION_TYPE_NOT_FOUND", "نوع عملیات انبار «"+code+"» تعریف یا فعال نیست")
+	}
+	return id, wrap(err)
+}
+
+// FinalizeDraft — Finalize بدون نتیجه (برای فراخوان‌هایی که فقط موفقیت می‌خواهند)
+func (s *Service) FinalizeDraft(ctx context.Context, tenantID, userID, id uuid.UUID) error {
+	_, err := s.Finalize(ctx, tenantID, userID, id)
+	return err
+}

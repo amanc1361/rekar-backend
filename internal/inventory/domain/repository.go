@@ -111,22 +111,6 @@ type GoodsMovementFilter struct {
 
 // ── DocumentRepository ───────────────────────────────────────────
 
-type DocumentRepository interface {
-	Create(ctx context.Context, doc *InventoryDocument) (*InventoryDocument, error)
-	Update(ctx context.Context, doc *InventoryDocument) error
-	Delete(ctx context.Context, tenantID, id uuid.UUID) error
-	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*InventoryDocument, error)
-	List(ctx context.Context, tenantID uuid.UUID, opts ListDocumentOptions) ([]*InventoryDocument, error)
-
-	// NextDocumentNumber — استفاده با SELECT FOR UPDATE برای atomic numbering
-	NextDocumentNumber(ctx context.Context, tenantID, fiscalYearID uuid.UUID, docType InvDocType) (int, error)
-
-	// Confirm — تغییر status به confirmed
-	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status InvDocStatus, byUser uuid.UUID) error
-	SetJournalEntryID(ctx context.Context, tenantID, id, journalID uuid.UUID) error
-	SetReversalJournalEntryID(ctx context.Context, tenantID, id, journalID uuid.UUID) error
-}
-
 type ListDocumentOptions struct {
 	FiscalYearID *uuid.UUID
 	DocumentType *InvDocType
@@ -156,14 +140,6 @@ type MovementRepository interface {
 	LastPurchasePrice(ctx context.Context, tenantID, productID uuid.UUID) (decimal.Decimal, *time.Time, bool, error)
 	// GoodsMovementReport — گزارش گردش کالا: خلاصه‌ی حرکات کالاها در یک بازه.
 	GoodsMovementReport(ctx context.Context, tenantID uuid.UUID, filter GoodsMovementFilter) ([]*GoodsMovementRow, error)
-}
-
-// DocumentLineRepository — مدیریت سطرهای سند انبار
-type DocumentLineRepository interface {
-	Create(ctx context.Context, line *DocumentLine) error
-	UpdateCost(ctx context.Context, lineID uuid.UUID, unitCost, totalCost decimal.Decimal) error
-	ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*DocumentLine, error)
-	DeleteByDocument(ctx context.Context, documentID uuid.UUID) error
 }
 
 // ── SettingsRepository ─────────────────────────────────────────────

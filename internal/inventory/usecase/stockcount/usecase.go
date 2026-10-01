@@ -9,7 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/inventory/domain"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
@@ -20,26 +20,26 @@ type repo interface {
 	List(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockCount, error)
 	SetCountedQuantity(ctx context.Context, tenantID, countID, productID uuid.UUID, qty decimal.Decimal, note string) error
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status domain.StockCountStatus) error
-	MarkCompleted(ctx context.Context, tenantID, id uuid.UUID, inDoc, outDoc *uuid.UUID) error
+	LinkTransactions(ctx context.Context, tenantID, id uuid.UUID, surplus, shortage *uuid.UUID) error
+	MarkCompleted(ctx context.Context, tenantID, id uuid.UUID) error
 }
 
-// fiscalYearResolver — برای یافتن سال مالی جاری هنگام ساخت سند تعدیل
-type fiscalYearResolver func(ctx context.Context, tenantID uuid.UUID, date time.Time) (uuid.UUID, error)
 
-// settingsReader — برای بررسی پیش‌نیاز حساب‌های تعدیل قبل از نهایی‌سازی
-type settingsReader interface {
-	Get(ctx context.Context, tenantID uuid.UUID) (*domain.InventorySettings, error)
+
+// transactionService — رسید و حواله (قطعی‌سازی اتمی با سند حسابداری)
+type transactionService interface {
+	CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput) (uuid.UUID, error)
+	Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) (*transactions.FinalizeResult, error)
 }
 
 type UseCase struct {
-	repo      repo
-	docs      *documents.CRUDUseCase
-	settings  settingsReader
-	resolveFY fiscalYearResolver
+	repo   repo
+	tx     transactionService
+	typeID func(ctx context.Context, code string) (uuid.UUID, error)
 }
 
-func NewUseCase(r repo, docs *documents.CRUDUseCase, settings settingsReader, resolveFY fiscalYearResolver) *UseCase {
-	return &UseCase{repo: r, docs: docs, settings: settings, resolveFY: resolveFY}
+func NewUseCase(r repo, tx transactionService, typeID func(ctx context.Context, code string) (uuid.UUID, error)) *UseCase {
+	return &UseCase{repo: r, tx: tx, typeID: typeID}
 }
 
 func (uc *UseCase) Start(ctx context.Context, in *domain.CreateStockCountInput) (*domain.StockCount, error) {
@@ -96,97 +96,52 @@ func (uc *UseCase) Finalize(ctx context.Context, tenantID, id uuid.UUID, userID 
 		return nil, apperror.New("INVALID_STATUS", "این انبارگردانی قابل نهایی‌سازی نیست", 409)
 	}
 
-	var inLines, outLines []domain.DocumentLineInput
+	// مغایرت مثبت ← رسید «فزونی انبار» به بهای میانگین؛ منفی ← حواله‌ی «کسری انبار»
+	var surplus, shortage []domain.TransactionLineInput
 	for _, l := range c.Lines {
 		v := l.Variance()
 		if v.IsZero() || l.CountedQuantity == nil {
 			continue
 		}
-		line := domain.DocumentLineInput{
-			VariantID:   l.VariantID,
-			UnitCost:    l.UnitCost,
-			Description: "تعدیل انبارگردانی " + c.CountNumber,
-		}
+		line := domain.TransactionLineInput{VariantID: l.VariantID, UnitCost: l.UnitCost, Description: "انبارگردانی " + c.CountNumber}
 		if v.IsPositive() {
 			line.Quantity = v
-			inLines = append(inLines, line)
+			surplus = append(surplus, line)
 		} else {
 			line.Quantity = v.Abs()
-			outLines = append(outLines, line)
+			shortage = append(shortage, line)
 		}
 	}
-
-	fyID, err := uc.resolveFY(ctx, tenantID, time.Now())
-	if err != nil {
-		return nil, err
+	// پیش‌نویس‌ها یک بار ساخته و به انبارگردانی وصل می‌شوند؛ قطعی‌سازی هر کدام
+	// اتمی و idempotent است، پس تلاش دوباره پس از خطا امن است
+	for _, x := range []struct {
+		code  string
+		lines []domain.TransactionLineInput
+		id    **uuid.UUID
+	}{{"INV_R_SURPLUS", surplus, &c.SurplusTransactionID}, {"INV_I_SHORTAGE", shortage, &c.ShortageTransactionID}} {
+		if len(x.lines) == 0 {
+			continue
+		}
+		if *x.id == nil {
+			typeID, err := uc.typeID(ctx, x.code)
+			if err != nil {
+				return nil, err
+			}
+			txID, err := uc.tx.CreateDraft(ctx, tenantID, userID, &domain.SaveTransactionInput{TypeID: typeID, WarehouseID: c.WarehouseID,
+				DocumentDate: time.Now(), Description: "انبارگردانی " + c.CountNumber, Lines: x.lines})
+			if err != nil {
+				return nil, err
+			}
+			*x.id = &txID
+			if err := uc.repo.LinkTransactions(ctx, tenantID, id, c.SurplusTransactionID, c.ShortageTransactionID); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := uc.tx.Finalize(ctx, tenantID, userID, **x.id); err != nil {
+			return nil, err
+		}
 	}
-
-	// pre-flight: حساب‌های تعدیل لازم را قبل از هر تغییری بررسی کن
-	// تا اگر پیکربندی ناقص است، هیچ موجودی نیمه‌تغییر نکند.
-	if len(inLines) > 0 || len(outLines) > 0 {
-		settings, err := uc.settings.Get(ctx, tenantID)
-		if err != nil {
-			return nil, err
-		}
-		if len(inLines) > 0 && settings.DefaultInventoryGainAccountID == nil {
-			return nil, apperror.New("MISSING_GAIN_ACCOUNT",
-				"برای ثبت اضافات انبارگردانی، ابتدا «حساب اضافات انبار» را در تنظیمات انبار تعریف کنید", 400)
-		}
-		if len(outLines) > 0 && settings.DefaultInventoryLossAccountID == nil {
-			return nil, apperror.New("MISSING_LOSS_ACCOUNT",
-				"برای ثبت کسری انبارگردانی، ابتدا «حساب کسری انبار» را در تنظیمات انبار تعریف کنید", 400)
-		}
-	}
-
-	var inDocID, outDocID *uuid.UUID
-
-	// سند تعدیل ورودی (اضافات)
-	if len(inLines) > 0 {
-		whID := c.WarehouseID
-		doc, err := uc.docs.Create(ctx, &domain.CreateDocumentInput{
-			TenantID:               tenantID,
-			FiscalYearID:           fyID,
-			DocumentType:           domain.DocTypeAdjustmentIn,
-			DocumentDate:           time.Now(),
-			DestinationWarehouseID: &whID,
-			Reference:              c.CountNumber,
-			Description:            "تعدیل اضافات انبارگردانی " + c.CountNumber,
-			Lines:                  inLines,
-			CreatedBy:              userID,
-		}, userID)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := uc.docs.Confirm(ctx, tenantID, doc.ID, userID); err != nil {
-			return nil, err
-		}
-		inDocID = &doc.ID
-	}
-
-	// سند تعدیل خروجی (کسورات)
-	if len(outLines) > 0 {
-		whID := c.WarehouseID
-		doc, err := uc.docs.Create(ctx, &domain.CreateDocumentInput{
-			TenantID:          tenantID,
-			FiscalYearID:      fyID,
-			DocumentType:      domain.DocTypeAdjustmentOut,
-			DocumentDate:      time.Now(),
-			SourceWarehouseID: &whID,
-			Reference:         c.CountNumber,
-			Description:       "تعدیل کسورات انبارگردانی " + c.CountNumber,
-			Lines:             outLines,
-			CreatedBy:         userID,
-		}, userID)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := uc.docs.Confirm(ctx, tenantID, doc.ID, userID); err != nil {
-			return nil, err
-		}
-		outDocID = &doc.ID
-	}
-
-	if err := uc.repo.MarkCompleted(ctx, tenantID, id, inDocID, outDocID); err != nil {
+	if err := uc.repo.MarkCompleted(ctx, tenantID, id); err != nil {
 		return nil, err
 	}
 	return uc.repo.GetByID(ctx, tenantID, id)

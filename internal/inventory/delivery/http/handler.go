@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/saas-accounting/backend/internal/inventory/usecase/categories"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/settings"
@@ -22,7 +22,7 @@ type Handler struct {
 	catalog    *catalog.Service
 	variants   domain.VariantLookup
 	warehouses *warehouses.CRUDUseCase
-	documents  *documents.CRUDUseCase
+	transactions *transactions.Service // SetTransactions
 	stock      *stock.UseCase
 	reports    *reports.UseCase
 	settings   *settings.UseCase
@@ -44,7 +44,6 @@ func NewHandler(
 	catalog *catalog.Service,
 	variants domain.VariantLookup,
 	warehouses *warehouses.CRUDUseCase,
-	documents *documents.CRUDUseCase,
 	stock *stock.UseCase,
 	reports *reports.UseCase,
 	settings *settings.UseCase,
@@ -52,7 +51,7 @@ func NewHandler(
 ) *Handler {
 	return &Handler{
 		categories: categories, catalog: catalog, variants: variants, warehouses: warehouses,
-		documents: documents, stock: stock, reports: reports, settings: settings,
+		stock: stock, reports: reports, settings: settings,
 		storage: storage,
 	}
 }

@@ -31,10 +31,12 @@ type OpeningStockResult struct {
 	Errors     []ProductImportErr `json:"errors"`
 }
 
-// DocumentCreator — اینترفیس ساخت + تأیید سند انبار (تزریق CRUDUseCase)
+// DocumentCreator — رسید و حواله: پیش‌نویس و قطعی‌سازی اتمی با سند حسابداری،
+// و یافتن نوع عملیات با کد
 type DocumentCreator interface {
-	Create(ctx context.Context, in *domain.CreateDocumentInput, userID uuid.UUID) (*domain.InventoryDocument, error)
-	Confirm(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID) (*domain.InventoryDocument, error)
+	CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput) (uuid.UUID, error)
+	FinalizeDraft(ctx context.Context, tenantID, userID, id uuid.UUID) error
+	TypeID(ctx context.Context, code string) (uuid.UUID, error)
 }
 
 // OpeningStockUseCase — ایمپورت موجودی اولیه از طریق سند انبار «opening»
@@ -51,7 +53,6 @@ func NewOpeningStockUseCase(products domain.VariantLookup, docs DocumentCreator)
 func (uc *OpeningStockUseCase) Import(
 	ctx context.Context,
 	tenantID, fiscalYearID, warehouseID, userID uuid.UUID,
-	counterpartyAccountID *uuid.UUID,
 	docDate time.Time,
 	rows []OpeningStockRow,
 	dryRun bool,
@@ -76,7 +77,7 @@ func (uc *OpeningStockUseCase) Import(
 		return p.VariantID, nil
 	}
 
-	lines := []domain.DocumentLineInput{}
+	lines := []domain.TransactionLineInput{}
 	for _, row := range rows {
 		code := strings.TrimSpace(row.ProductCode)
 		if code == "" {
@@ -99,7 +100,7 @@ func (uc *OpeningStockUseCase) Import(
 			})
 			continue
 		}
-		lines = append(lines, domain.DocumentLineInput{
+		lines = append(lines, domain.TransactionLineInput{
 			VariantID: pid,
 			Quantity:  qty,
 			UnitCost:  parseDecimal(row.UnitCost),
@@ -115,17 +116,12 @@ func (uc *OpeningStockUseCase) Import(
 		return result, nil
 	}
 
-	doc, err := uc.docs.Create(ctx, &domain.CreateDocumentInput{
-		TenantID:               tenantID,
-		FiscalYearID:           fiscalYearID,
-		DocumentType:           domain.DocTypeOpening,
-		DocumentDate:           docDate,
-		DestinationWarehouseID: &warehouseID,
-		CounterpartyAccountID:  counterpartyAccountID,
-		Description:            "موجودی اولیه (ایمپورت از Excel)",
-		Lines:                  lines,
-		CreatedBy:              userID,
-	}, userID)
+	typeID, err := uc.docs.TypeID(ctx, "INV_R_OPENING")
+	if err != nil {
+		return nil, err
+	}
+	docID, err := uc.docs.CreateDraft(ctx, tenantID, userID, &domain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID,
+		DocumentDate: docDate, Description: "موجودی اول دوره (ورود از اکسل)", Lines: lines})
 	if err != nil {
 		// در صورت خطای ساخت سند، همه‌ی ردیف‌ها ناموفق محسوب می‌شوند
 		result.Failed += result.LinesAdded
@@ -135,10 +131,10 @@ func (uc *OpeningStockUseCase) Import(
 		})
 		return result, nil
 	}
-	result.DocumentID = doc.ID.String()
+	result.DocumentID = docID.String()
 
-	// تأیید خودکار سند تا موجودی بلافاصله اعمال شود
-	if _, err := uc.docs.Confirm(ctx, tenantID, doc.ID, userID); err != nil {
+	// قطعی‌سازی (اتمی با سند حسابداری)؛ در خطا سند پیش‌نویس می‌ماند
+	if err := uc.docs.FinalizeDraft(ctx, tenantID, userID, docID); err != nil {
 		result.Errors = append(result.Errors, ProductImportErr{
 			Code: "", Title: "تأیید سند",
 			Message: "سند ساخته شد اما تأیید نشد (به‌صورت پیش‌نویس باقی ماند): " + err.Error(),

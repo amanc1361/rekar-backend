@@ -133,47 +133,7 @@ const (
 	DocStatusVoided    InvDocStatus = "voided"
 )
 
-type InventoryDocument struct {
-	ID                     uuid.UUID
-	TenantID               uuid.UUID
-	FiscalYearID           uuid.UUID
-	DocumentType           InvDocType
-	DocumentNumber         int
-	Status                 InvDocStatus
-	DocumentDate           time.Time
-	SourceWarehouseID      *uuid.UUID
-	DestinationWarehouseID *uuid.UUID
-	Reference              string
-	CounterpartyID         *uuid.UUID
-	CounterpartyAccountID  *uuid.UUID
-	Description            string
-	JournalEntryID         *uuid.UUID
-	ReversalJournalEntryID *uuid.UUID
-	ConfirmedAt            *time.Time
-	ConfirmedBy            *uuid.UUID
-	VoidedAt               *time.Time
-	VoidedBy               *uuid.UUID
-	VoidReason             string
-	CreatedAt              time.Time
-	CreatedBy              uuid.UUID
-	UpdatedAt              time.Time
-	Lines                  []*DocumentLine
-}
 
-type DocumentLine struct {
-	ID          uuid.UUID
-	DocumentID  uuid.UUID
-	LineNo      int
-	VariantID   uuid.UUID
-	Quantity    decimal.Decimal
-	UnitCost    decimal.Decimal
-	TotalCost   decimal.Decimal
-	Description string
-	// فقط خواندنی — از view گونه
-	ProductCode string
-	ProductName string // نام نمایشی گونه («تی‌شرت (مشکی / M)»)
-	BaseUnit    string
-}
 
 // ── Stock Movement ───────────────────────────────────────────────
 
@@ -273,27 +233,7 @@ type CreateWarehouseInput struct {
 	IsDefault   bool
 }
 
-type CreateDocumentInput struct {
-	TenantID               uuid.UUID
-	FiscalYearID           uuid.UUID
-	DocumentType           InvDocType
-	DocumentDate           time.Time
-	SourceWarehouseID      *uuid.UUID
-	DestinationWarehouseID *uuid.UUID
-	Reference              string
-	CounterpartyID         *uuid.UUID
-	CounterpartyAccountID  *uuid.UUID
-	Description            string
-	Lines                  []DocumentLineInput
-	CreatedBy              uuid.UUID
-}
 
-type DocumentLineInput struct {
-	VariantID   uuid.UUID
-	Quantity    decimal.Decimal
-	UnitCost    decimal.Decimal
-	Description string
-}
 
 // ── Inventory Settings ──────────────────────────────────────────
 
@@ -360,8 +300,8 @@ type StockCount struct {
 	CountDate          time.Time
 	Status             StockCountStatus
 	Description        string
-	AdjustmentInDocID  *uuid.UUID
-	AdjustmentOutDocID *uuid.UUID
+	SurplusTransactionID  *uuid.UUID // رسید «فزونی انبار»
+	ShortageTransactionID *uuid.UUID // حواله‌ی «کسری انبار»
 	CreatedBy          *uuid.UUID
 	CompletedAt        *time.Time
 	CreatedAt          time.Time

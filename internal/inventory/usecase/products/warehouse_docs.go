@@ -59,7 +59,6 @@ func (uc *WarehouseDocUseCase) Import(
 	ctx context.Context,
 	tenantID, fiscalYearID, warehouseID, userID uuid.UUID,
 	kind WarehouseDocKind,
-	counterpartyAccountID *uuid.UUID,
 	rows []WarehouseDocRow,
 	dryRun bool,
 ) (*WarehouseDocResult, error) {
@@ -68,15 +67,14 @@ func (uc *WarehouseDocUseCase) Import(
 		Errors:    []ProductImportErr{},
 	}
 
-	// نوع سند انبار
-	var docType domain.InvDocType
-	switch kind {
-	case KindReceipt:
-		docType = domain.DocTypeReceipt
-	case KindIssue:
-		docType = domain.DocTypeIssue
-	default:
+	// نوع عملیات: رسید عمومی «سایر»، حواله‌ی عمومی «مصرف»
+	typeCode := map[WarehouseDocKind]string{KindReceipt: "INV_R_OTHER", KindIssue: "INV_I_CONSUMPTION"}[kind]
+	if typeCode == "" {
 		return nil, fmt.Errorf("نوع سند نامعتبر است")
+	}
+	typeID, err := uc.docs.TypeID(ctx, typeCode)
+	if err != nil {
+		return nil, err
 	}
 
 	// کش کد کالا → product_id
@@ -123,7 +121,7 @@ func (uc *WarehouseDocUseCase) Import(
 		}
 
 		// ساخت ریز اقلام
-		lines := []domain.DocumentLineInput{}
+		lines := []domain.TransactionLineInput{}
 		lineErr := ""
 		for _, dr := range docRows {
 			code := strings.TrimSpace(dr.ProductCode)
@@ -139,7 +137,7 @@ func (uc *WarehouseDocUseCase) Import(
 				lineErr = err.Error()
 				break
 			}
-			lines = append(lines, domain.DocumentLineInput{
+			lines = append(lines, domain.TransactionLineInput{
 				VariantID:   pid,
 				Quantity:    qty,
 				UnitCost:    parseDecimal(dr.UnitCost),
@@ -168,25 +166,12 @@ func (uc *WarehouseDocUseCase) Import(
 			continue
 		}
 
-		in := &domain.CreateDocumentInput{
-			TenantID:              tenantID,
-			FiscalYearID:          fiscalYearID,
-			DocumentType:          docType,
-			DocumentDate:          entryDate,
-			Reference:             docNum,
-			CounterpartyAccountID: counterpartyAccountID,
-			Description:           normalizeFa(strings.TrimSpace(first.Description)),
-			Lines:                 lines,
-			CreatedBy:             userID,
+		desc := normalizeFa(strings.TrimSpace(first.Description))
+		if docNum != "" {
+			desc = strings.TrimSpace("سند اکسل " + docNum + " — " + desc)
 		}
-		// رسید → ورود (مقصد)، حواله → خروج (مبدأ)
-		if kind == KindReceipt {
-			in.DestinationWarehouseID = &warehouseID
-		} else {
-			in.SourceWarehouseID = &warehouseID
-		}
-
-		doc, err := uc.docs.Create(ctx, in, userID)
+		docID, err := uc.docs.CreateDraft(ctx, tenantID, userID, &domain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID,
+			DocumentDate: entryDate, Description: desc, Lines: lines})
 		if err != nil {
 			result.Failed++
 			result.Errors = append(result.Errors, ProductImportErr{
@@ -194,8 +179,8 @@ func (uc *WarehouseDocUseCase) Import(
 			})
 			continue
 		}
-		// تأیید خودکار تا موجودی اعمال شود
-		if _, err := uc.docs.Confirm(ctx, tenantID, doc.ID, userID); err != nil {
+		// قطعی‌سازی (اتمی با سند حسابداری)؛ در خطا سند پیش‌نویس می‌ماند
+		if err := uc.docs.FinalizeDraft(ctx, tenantID, userID, docID); err != nil {
 			result.Errors = append(result.Errors, ProductImportErr{
 				Code: docNum, Title: "",
 				Message: "سند ساخته شد اما تأیید نشد: " + err.Error(),

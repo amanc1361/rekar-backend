@@ -154,16 +154,13 @@ import (
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
 	invcategories "github.com/saas-accounting/backend/internal/inventory/usecase/categories"
-	invdocuments "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	invdocuments2 "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	invposting "github.com/saas-accounting/backend/internal/inventory/usecase/posting"
 	invcatalog "github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
+	invtransactions "github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
-	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
 	// Phase 5 (Storefront/POS)
@@ -182,7 +179,7 @@ import (
 	paymentrepo "github.com/saas-accounting/backend/internal/payment/repository"
 	paymentuc "github.com/saas-accounting/backend/internal/payment/usecase"
 
-	"github.com/shopspring/decimal"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
 // Container نگهداری تمام dependencies
@@ -485,6 +482,12 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountinguc.NewJournalPromoter(journalPromoteTemp, journalPostFinal),
 	)
 
+	// موتور ثبت سند حسابداری: قالب‌های سراسری (مدیر پلتفرم) + override شرکت.
+	// یک نمونه برای همه (cache قالب‌ها با پنل پلتفرم باطل می‌شود)؛ پیش از
+	// ماژول‌هایی ساخته می‌شود که سند خودکار می‌زنند.
+	postingRepo := accountingrepo.NewPostingRepo(db)
+	c.PostingEngine = posting.NewEngine(postingRepo)
+
 	// ── Inventory module ─────────────────────────────────────────
 	categoryRepo := inventoryrepo.NewCategoryRepo(db)
 	// کاتالوگ کالا: کالا، گونه، واحد، ویژگی، بارکد، مالیات، قیمت
@@ -493,22 +496,13 @@ func Build(cfg *config.Config) (*Container, error) {
 	catalogService := invcatalog.NewService(catalogRepo).WithOptions(inventoryrepo.NewProductOptionRepo(db))
 	warehouseRepo := inventoryrepo.NewWarehouseRepo(db)
 	stockRepo := inventoryrepo.NewStockRepo(db)
-	docRepo := inventoryrepo.NewDocumentRepo(db)
-	docLineRepo := inventoryrepo.NewDocumentLineRepo(db)
 	movementRepo := inventoryrepo.NewMovementRepo(db)
 	invSettingsRepo := inventoryrepo.NewSettingsRepo(db)
 
-	valuationEngine := invvaluation.NewEngine(stockRepo, variantLookup)
+	// رسید و حواله: قطعی‌سازی اتمی با موتور ثبت سند حسابداری
+	invTransactions := invtransactions.NewService(db, c.PostingEngine)
 
 	// Posting engine — wires inventory documents to accounting journal
-	postingEngine := invposting.NewPostingEngine(
-		invSettingsRepo,
-		variantLookup,
-		journalCreateDraft,
-		journalPromoteTemp,
-		journalPostFinal,
-		journalReverseEntry,
-	)
 
 	// Phase 4.2: Storage برای upload عکس‌ها
 	// Provider configurable: "local" (default) یا "s3"
@@ -542,14 +536,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	c.fileStorage = fileStorage
 
-	importDocsUC := invdocuments.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
 	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
 		invproducts.NewImportUseCase(catalogService, variantLookup),
-		invproducts.NewOpeningStockUseCase(variantLookup, importDocsUC),
-		invproducts.NewWarehouseDocUseCase(variantLookup, importDocsUC),
+		invproducts.NewOpeningStockUseCase(variantLookup, invTransactions),
+		invproducts.NewWarehouseDocUseCase(variantLookup, invTransactions),
 	)
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
@@ -561,10 +551,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		catalogService,
 		variantLookup,
 		invwarehouses.NewCRUDUseCase(warehouseRepo),
-		invdocuments.NewCRUDUseCase(
-			docRepo, docLineRepo, movementRepo, stockRepo,
-			variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-		),
+
 		invstock.NewUseCase(stockRepo, movementRepo),
 		invReportsUseCase,
 		invsettings.NewUseCase(invSettingsRepo),
@@ -572,22 +559,11 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
 	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
+	c.InventoryHandler.SetTransactions(invTransactions)
 	// انبارگردانی
 	stockCountRepo := inventoryrepo.NewStockCountRepo(db)
-	invDocsUC := invdocuments.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
 	c.InventoryHandler.SetStockCountUseCase(
-		invstockcount.NewUseCase(stockCountRepo, invDocsUC, invSettingsRepo,
-			func(ctx context.Context, tenantID uuid.UUID, _ time.Time) (uuid.UUID, error) {
-				fy, err := fiscalYearRepo.GetActive(ctx, tenantID)
-				if err != nil {
-					return uuid.Nil, err
-				}
-				return fy.ID, nil
-			},
-		),
+		invstockcount.NewUseCase(stockCountRepo, invTransactions, invTransactions.TypeID),
 	)
 
 	// ── Sales module ─────────────────────────────────────────────
@@ -603,11 +579,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	// Inventory integration adapter for sales — wraps inventory doc use case
-	invDocUseCase := invdocuments2.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
-	invAdapter := &inventoryAdapter{inv: invDocUseCase}
+	invAdapter := &inventoryAdapter{}
 
 	// ── Pricing (Phase 1: Price Lists & Coupons) ───────────────────
 	// قبل از sales init می‌شود تا بتوانیم adapter را به sales پاس بدهیم.
@@ -701,7 +673,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	purchSettingsRepo := purchasesrepo.NewPurchasesSettingsRepo(db)
 
 	// purchases inventory adapter — creates receipt docs (incoming inventory)
-	purchInvAdapter := &purchasesInventoryAdapter{inv: invDocUseCase}
+	purchInvAdapter := &purchasesInventoryAdapter{}
 
 	purchPostingEngine := purchasesposting.NewPostingEngine(
 		purchSettingsRepo, purchSupplierRepo, purchInvAdapter,
@@ -856,15 +828,14 @@ func Build(cfg *config.Config) (*Container, error) {
 	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 
-	// موتور ثبت سند حسابداری: قالب‌های سراسری (مدیر پلتفرم) + override شرکت
-	postingRepo := accountingrepo.NewPostingRepo(db)
-	c.PostingEngine = posting.NewEngine(postingRepo)
 	postingHandler := accountinghttp.NewPostingHandler(
 		posting.NewAdmin(postingRepo, c.PostingEngine),
 		posting.NewCompany(postingRepo, c.PostingEngine, auditRepo),
 		c.PostingEngine,
 	)
 	c.PlatformAdminHandler.AddProtectedRoutes(postingHandler.RegisterPlatformRoutes)
+	// انواع عملیات انبار و نگاشت حسابداری (کنار قالب‌های سند)
+	c.PlatformAdminHandler.AddProtectedRoutes(inventoryhttp.NewTypesAdminHandler(invTransactions).RegisterPlatformRoutes)
 	c.AccountingHandler.AddRoutes(postingHandler.RegisterTenantRoutes)
 	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
 	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
@@ -1245,9 +1216,13 @@ func (v *verifiedChecker) IsUserVerified(ctx context.Context, userID uuid.UUID) 
 // ── Inventory Integration Adapter ─────────────────────────────────
 // adapts inventory.CRUDUseCase to sales documents.InventoryIntegration
 
-type inventoryAdapter struct {
-	inv *invdocuments2.CRUDUseCase
-}
+// errInventoryLinkPending — فاکتور فروش و خرید هنوز به رسید و حواله‌ی تازه وصل
+// نیست (بازنویسی آن ماژول‌ها). خطای صریح، نه موفقیت بی‌صدا: تأیید فاکتوری که
+// کالا را از انبار کم نکند موجودی را بی‌صدا غلط می‌کرد.
+var errInventoryLinkPending = apperror.New("INVENTORY_LINK_PENDING",
+	"اتصال فاکتور به انبار در بازنویسی ماژول فروش و خرید انجام می‌شود؛ فعلاً رسید یا حواله را در انبار ثبت کنید", 501)
+
+type inventoryAdapter struct{}
 
 func (a *inventoryAdapter) CreateAndConfirmIssue(
 	ctx context.Context,
@@ -1256,45 +1231,11 @@ func (a *inventoryAdapter) CreateAndConfirmIssue(
 	reference string,
 	lines []salesdocuments.IssueLineInput,
 ) (uuid.UUID, error) {
-	docDate, err := time.Parse("2006-01-02", documentDate)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
-	for _, l := range lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			VariantID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
-		})
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:          tenantID,
-		FiscalYearID:      fiscalYearID,
-		DocumentType:      invdomain.DocTypeIssue,
-		DocumentDate:      docDate,
-		SourceWarehouseID: &warehouseID,
-		Reference:         reference,
-		CounterpartyID:    &customerID,
-		Lines:             invLines,
-		CreatedBy:         userID,
-	}
-
-	doc, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, tenantID, doc.ID, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return confirmed.ID, nil
+	return uuid.Nil, errInventoryLinkPending
 }
 
 func (a *inventoryAdapter) ReverseIssue(ctx context.Context, tenantID, invDocID, userID uuid.UUID, reason string) error {
-	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
+	return errInventoryLinkPending
 }
 
 // CreateAndConfirmReceipt — برای برگشت از فروش (Phase 2): موجودی را افزایش می‌دهد
@@ -1305,41 +1246,7 @@ func (a *inventoryAdapter) CreateAndConfirmReceipt(
 	reference string,
 	lines []salesdocuments.IssueLineInput,
 ) (uuid.UUID, error) {
-	docDate, err := time.Parse("2006-01-02", documentDate)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
-	for _, l := range lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			VariantID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
-		})
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:               tenantID,
-		FiscalYearID:           fiscalYearID,
-		DocumentType:           invdomain.DocTypeReceipt,
-		DocumentDate:           docDate,
-		DestinationWarehouseID: &warehouseID,
-		Reference:              reference,
-		CounterpartyID:         &customerID,
-		Lines:                  invLines,
-		CreatedBy:              userID,
-	}
-
-	doc, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, tenantID, doc.ID, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return confirmed.ID, nil
+	return uuid.Nil, errInventoryLinkPending
 }
 
 // ── Purchases Inventory Adapter ───────────────────────────────────
@@ -1347,65 +1254,14 @@ func (a *inventoryAdapter) CreateAndConfirmReceipt(
 // — purchase invoice creates an inventory RECEIPT (incoming stock)
 // — purchase return creates an inventory ISSUE (outgoing stock back to supplier)
 
-type purchasesInventoryAdapter struct {
-	inv *invdocuments2.CRUDUseCase
-}
+type purchasesInventoryAdapter struct{}
 
 func (a *purchasesInventoryAdapter) CreateDocFromPurchase(
 	ctx context.Context,
 	doc *purchasesdomain.PurchaseDocument,
 	userID uuid.UUID,
 ) (*uuid.UUID, error) {
-	if doc.WarehouseID == nil {
-		return nil, nil
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(doc.Lines))
-	for _, l := range doc.Lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			VariantID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  l.UnitPrice, // purchase price IS the unit cost
-		})
-	}
-
-	var docType invdomain.InvDocType
-	var warehouseField *uuid.UUID
-	switch doc.DocumentType {
-	case purchasesdomain.PurchaseDocInvoice:
-		docType = invdomain.DocTypeReceipt // incoming
-		warehouseField = doc.WarehouseID
-	case purchasesdomain.PurchaseDocReturn:
-		docType = invdomain.DocTypeIssue // outgoing back to supplier
-	default:
-		return nil, nil
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:       doc.TenantID,
-		FiscalYearID:   doc.FiscalYearID,
-		DocumentType:   docType,
-		DocumentDate:   doc.DocumentDate,
-		Reference:      doc.Reference,
-		CounterpartyID: &doc.SupplierID,
-		Lines:          invLines,
-		CreatedBy:      userID,
-	}
-	if docType == invdomain.DocTypeReceipt {
-		in.DestinationWarehouseID = warehouseField
-	} else {
-		in.SourceWarehouseID = doc.WarehouseID
-	}
-
-	created, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, doc.TenantID, created.ID, userID)
-	if err != nil {
-		return nil, err
-	}
-	return &confirmed.ID, nil
+	return nil, errInventoryLinkPending
 }
 
 func (a *purchasesInventoryAdapter) ReverseDoc(
@@ -1413,7 +1269,7 @@ func (a *purchasesInventoryAdapter) ReverseDoc(
 	tenantID, invDocID, userID uuid.UUID,
 	reason string,
 ) error {
-	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
+	return errInventoryLinkPending
 }
 
 // FileStorage — خودِ storage، برای استریم کردن فایل‌ها از router

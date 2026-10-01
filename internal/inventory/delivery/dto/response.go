@@ -55,67 +55,8 @@ func ToWarehouseResponse(w *domain.Warehouse) *WarehouseResponse {
 
 // ── Document ────────────────────────────────────────────────────
 
-type DocumentLineResponse struct {
-	ID          uuid.UUID `json:"id"`
-	LineNo      int       `json:"line_no"`
-	VariantID   uuid.UUID `json:"variant_id"`
-	ProductCode string    `json:"product_code"`
-	ProductName string    `json:"product_name"`
-	BaseUnit    string    `json:"base_unit"`
-	Quantity    string    `json:"quantity"`
-	UnitCost    string    `json:"unit_cost"`
-	TotalCost   string    `json:"total_cost"`
-	Description string    `json:"description"`
-}
 
-type DocumentResponse struct {
-	ID                     uuid.UUID               `json:"id"`
-	FiscalYearID           uuid.UUID               `json:"fiscal_year_id"`
-	DocumentType           string                  `json:"document_type"`
-	DocumentNumber         int                     `json:"document_number"`
-	Status                 string                  `json:"status"`
-	DocumentDate           string                  `json:"document_date"`
-	SourceWarehouseID      *uuid.UUID              `json:"source_warehouse_id"`
-	DestinationWarehouseID *uuid.UUID              `json:"destination_warehouse_id"`
-	Reference              string                  `json:"reference"`
-	CounterpartyID         *uuid.UUID              `json:"counterparty_id"`
-	CounterpartyAccountID  *uuid.UUID              `json:"counterparty_account_id"`
-	ReversalJournalEntryID *uuid.UUID              `json:"reversal_journal_entry_id"`
-	Description            string                  `json:"description"`
-	JournalEntryID         *uuid.UUID              `json:"journal_entry_id"`
-	ConfirmedAt            *string                 `json:"confirmed_at"`
-	CreatedAt              string                  `json:"created_at"`
-	CreatedBy              uuid.UUID               `json:"created_by"`
-	Lines                  []*DocumentLineResponse `json:"lines"`
-}
 
-func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
-	var confirmedAt *string
-	if d.ConfirmedAt != nil {
-		s := d.ConfirmedAt.Format("2006-01-02T15:04:05Z")
-		confirmedAt = &s
-	}
-	lines := make([]*DocumentLineResponse, 0, len(d.Lines))
-	for _, l := range d.Lines {
-		lines = append(lines, &DocumentLineResponse{
-			ID: l.ID, LineNo: l.LineNo, VariantID: l.VariantID, ProductCode: l.ProductCode, ProductName: l.ProductName, BaseUnit: l.BaseUnit,
-			Quantity: l.Quantity.String(), UnitCost: l.UnitCost.String(),
-			TotalCost: l.TotalCost.String(), Description: l.Description,
-		})
-	}
-	return &DocumentResponse{
-		ID: d.ID, FiscalYearID: d.FiscalYearID, DocumentType: string(d.DocumentType),
-		DocumentNumber: d.DocumentNumber, Status: string(d.Status),
-		DocumentDate:      d.DocumentDate.Format("2006-01-02"),
-		SourceWarehouseID: d.SourceWarehouseID, DestinationWarehouseID: d.DestinationWarehouseID,
-		Reference: d.Reference, CounterpartyID: d.CounterpartyID, CounterpartyAccountID: d.CounterpartyAccountID,
-		ReversalJournalEntryID: d.ReversalJournalEntryID, Description: d.Description,
-		JournalEntryID: d.JournalEntryID, ConfirmedAt: confirmedAt,
-		CreatedAt: d.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		CreatedBy: d.CreatedBy,
-		Lines:     lines,
-	}
-}
 
 // ── Stock & Movement ────────────────────────────────────────────
 
