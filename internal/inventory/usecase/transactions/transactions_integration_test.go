@@ -345,8 +345,8 @@ func TestPostingRequestFromMapping(t *testing.T) {
 		t.Fatal(code(err))
 	}
 	r := spy.last
-	if r.DocumentTypeCode != "INV_I_PROJECT_CONSUMPTION" || r.SourceModule != "INVENTORY" || r.SourceDocumentType != "INV_I_PROJECT_CONSUMPTION" ||
-		r.SourceDocumentID != id.String() || !r.Amounts["INVENTORY_VALUE"].Equal(d(7500)) || r.Details["PROJECT_DETAIL"] != project {
+	if r.DocumentTypeCode != "PROJECT_CONSUMPTION_ISSUE" || r.SourceModule != "INVENTORY" || r.SourceDocumentType != "INV_I_PROJECT_CONSUMPTION" ||
+		r.SourceDocumentID != id.String() || !r.Amounts["GOODS_AMOUNT"].Equal(d(7500)) || r.Details["PROJECT_TAFS"] != project {
 		t.Errorf("درخواست ثبت از نوع و نگاشت: %+v", r)
 	}
 }
