@@ -378,14 +378,12 @@ func (r *catalogRepo) syncVariants(ctx context.Context, tx pgx.Tx, tenantID, pro
 	if update {
 		if _, err := tx.Exec(ctx, `
 			UPDATE product_variants v SET is_active = FALSE, is_default = FALSE, updated_at = NOW()
-			 WHERE v.product_id = $1 AND NOT (v.id = ANY($2))
-			   AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.id)`, productID, keep); err != nil {
+			 WHERE v.product_id = $1 AND NOT (v.id = ANY($2)) AND `+variantInUse, productID, keep); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
 			DELETE FROM product_variants v
-			 WHERE v.product_id = $1 AND NOT (v.id = ANY($2))
-			   AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.id)`, productID, keep); err != nil {
+			 WHERE v.product_id = $1 AND NOT (v.id = ANY($2)) AND NOT `+variantInUse, productID, keep); err != nil {
 			return err
 		}
 	}
@@ -479,11 +477,19 @@ func nullIfBlank(s *string) *string {
 	return &t
 }
 
+// variantInUse — گونه‌ی «استفاده‌شده» (شرط SQL روی v.id): هر ارجاع، نه فقط حرکت
+// انبار — سند انبار (حتی پیش‌نویس)، انبارگردانی، ردیف موجودی. گونه‌ی استفاده‌شده
+// حذف نمی‌شود (فقط غیرفعال)؛ همین تعریف در فرم «دارای گردش» را نشان می‌دهد.
+const variantInUse = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.id)
+	OR EXISTS (SELECT 1 FROM inventory_transaction_lines l WHERE l.variant_id = v.id)
+	OR EXISTS (SELECT 1 FROM stock_count_lines c WHERE c.variant_id = v.id)
+	OR EXISTS (SELECT 1 FROM stock_items i WHERE i.variant_id = v.id))`
+
 func productHasTransactions(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, productID uuid.UUID) (bool, error) {
 	var has bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_movements m JOIN product_variants v ON v.id = m.variant_id WHERE v.product_id = $1)`,
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = $1 AND `+variantInUse+`)`,
 		productID).Scan(&has)
 	return has, err
 }
@@ -496,7 +502,7 @@ func (r *catalogRepo) DeleteProduct(ctx context.Context, tenantID, productID uui
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if hasTx {
-		return apperror.New("PRODUCT_HAS_TRANSACTIONS", "کالا گردش انبار دارد و حذف نمی‌شود؛ آن را غیرفعال کنید", 409)
+		return apperror.New("PRODUCT_HAS_TRANSACTIONS", "کالا در اسناد انبار یا انبارگردانی استفاده شده و حذف نمی‌شود؛ آن را غیرفعال کنید", 409)
 	}
 	tag, err := r.db.Exec(ctx, `DELETE FROM products WHERE id = $1 AND tenant_id = $2`, productID, tenantID)
 	if err != nil {
@@ -521,8 +527,7 @@ func (r *catalogRepo) GetProductDetail(ctx context.Context, tenantID, productID 
 	          WHERE x.product_id = $1 ORDER BY x.sequence`, productID)
 	b.Queue(`SELECT v.id, v.attribute_id, v.code, v.value, v.sort_order, v.is_active FROM product_attribute_values v
 	          WHERE v.attribute_id IN (SELECT attribute_id FROM product_attribute_assignments WHERE product_id = $1) ORDER BY v.sort_order, v.value`, productID)
-	b.Queue(`SELECT v.id, v.sku, v.is_default, v.is_active, v.sort_order,
-	                EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.id)
+	b.Queue(`SELECT v.id, v.sku, v.is_default, v.is_active, v.sort_order, `+variantInUse+`
 	           FROM product_variants v WHERE v.product_id = $1 ORDER BY v.sort_order, v.created_at`, productID)
 	b.Queue(`SELECT x.variant_id, x.attribute_id, x.value_id FROM product_variant_attribute_values x WHERE x.product_id = $1`, productID)
 	b.Queue(`SELECT b.id, b.variant_id, b.product_unit_id, b.barcode, b.is_primary, b.is_active

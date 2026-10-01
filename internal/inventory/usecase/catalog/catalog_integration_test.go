@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/inventory/invtest"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/shopspring/decimal"
@@ -440,5 +441,59 @@ func TestProductList(t *testing.T) {
 	rows, total, _ = e.svc.ListProducts(e.ctx, tn, q)
 	if total != 3 || rows[0].Code != "A1" || rows[2].Code != "C3" {
 		t.Errorf("مرتب‌سازی پیش‌فرض بر اساس کد: %d", total)
+	}
+}
+
+// TestVariantRemoval — حذف تک‌گونه از کالای متغیر: بدون ارجاع ← حذف؛
+// استفاده‌شده (حتی فقط در سند پیش‌نویس) ← غیرفعال، بدون خطا
+func TestVariantRemoval(t *testing.T) {
+	e := setup(t)
+	tn := e.tenant()
+	color, cv := e.attribute(tn, "COLOR", "مشکی", "سفید", "قرمز")
+	variants := catalog.GenerateCombinations([]catalog.AttributeSelection{{AttributeID: color, ValueIDs: cv}}, nil)
+	in := &domain.SaveProductInput{Code: "RM", Name: "پیراهن", ProductType: domain.ProductTypeGoods, BaseUnitID: e.unit(tn, "عدد"),
+		StructureType: domain.StructureVariable, TrackingType: domain.TrackingNone, IsActive: true,
+		AttributeIDs: []uuid.UUID{color}, Variants: variants}
+	id, err := e.svc.CreateProduct(e.ctx, tn, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	det, _ := e.svc.GetProduct(e.ctx, tn, id)
+	black, white, red := det.Variants[0], det.Variants[1], det.Variants[2]
+
+	// «سفید» فقط در یک حواله‌ی پیش‌نویس (بدون حرکت انبار)
+	var wh uuid.UUID
+	_, _ = e.db.Exec(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, 'آزمون', '2026-03-21', '2027-03-20')`, tn)
+	_ = e.db.QueryRow(e.ctx, `INSERT INTO warehouses (tenant_id, code, name) VALUES ($1, 'W', 'مرکزی') RETURNING id`, tn).Scan(&wh)
+	tx := transactions.NewService(e.db, invtest.NoopPoster{})
+	typeID, _ := tx.TypeID(e.ctx, "INV_R_OTHER")
+	if _, err := tx.CreateDraft(e.ctx, tn, e.user, &domain.SaveTransactionInput{TypeID: typeID, WarehouseID: wh,
+		DocumentDate: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), Lines: []domain.TransactionLineInput{{VariantID: white.ID, Quantity: d(1), UnitCost: d(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	det, _ = e.svc.GetProduct(e.ctx, tn, id)
+	if !det.Variants[1].HasTransactions || det.Variants[0].HasTransactions {
+		t.Errorf("فقط «سفید» (در سند پیش‌نویس) باید «استفاده‌شده» باشد: %v %v", det.Variants[0].HasTransactions, det.Variants[1].HasTransactions)
+	}
+
+	// فقط «قرمز» می‌ماند: مشکی (بدون ارجاع) حذف، سفید (پیش‌نویس) غیرفعال
+	keep := func(v domain.ProductVariant) domain.VariantInput {
+		vid := v.ID
+		return domain.VariantInput{ID: &vid, IsActive: v.IsActive, Values: v.Values}
+	}
+	in.Variants = []domain.VariantInput{keep(*red)}
+	if err := e.svc.UpdateProduct(e.ctx, tn, id, in); err != nil {
+		t.Fatalf("حذف گونه‌ی استفاده‌شده در پیش‌نویس نباید خطای داخلی بدهد: %v", err)
+	}
+	var blackExists, whiteActive bool
+	_ = e.db.QueryRow(e.ctx, `SELECT EXISTS (SELECT 1 FROM product_variants WHERE id = $1)`, black.ID).Scan(&blackExists)
+	_ = e.db.QueryRow(e.ctx, `SELECT is_active FROM product_variants WHERE id = $1`, white.ID).Scan(&whiteActive)
+	if blackExists || whiteActive {
+		t.Errorf("مشکی باید حذف و سفید غیرفعال شود: مشکی موجود=%v سفید فعال=%v", blackExists, whiteActive)
+	}
+	// آخرین گونه حذف نمی‌شود
+	in.Variants = nil
+	if err := e.svc.UpdateProduct(e.ctx, tn, id, in); code(err) != "NO_VARIANTS" {
+		t.Errorf("کالای متغیر بدون گونه نمی‌ماند: %v", err)
 	}
 }

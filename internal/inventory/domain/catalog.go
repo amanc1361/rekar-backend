@@ -122,7 +122,7 @@ type ProductVariant struct {
 	Values    []VariantValue
 	// Label — برچسب نمایشی («مشکی / M»)؛ برای گونه‌ی پیش‌فرض کالای ساده خالی
 	Label string
-	// HasTransactions — حرکت انبار دارد؛ حذف قطعی ممنوع، فقط غیرفعال‌سازی
+	// HasTransactions — «استفاده‌شده»: در حرکت، سند انبار (حتی پیش‌نویس)، انبارگردانی یا موجودی آمده؛ حذف ممنوع، فقط غیرفعال‌سازی
 	HasTransactions bool
 }
 
