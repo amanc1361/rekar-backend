@@ -85,7 +85,7 @@ func (r *stockRepo) ListByWarehouse(ctx context.Context, tenantID, warehouseID u
 
 func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID) ([]*domain.StockBalanceRow, error) {
 	query := `
-		SELECT si.variant_id, p.code, p.name, p.label, p.base_unit,
+		SELECT si.variant_id, p.product_id, p.code, p.name, p.label, p.base_unit,
 		       si.warehouse_id, w.name,
 		       si.quantity, si.avg_cost, si.total_value,
 		       p.reorder_point
@@ -109,7 +109,7 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 	for rows.Next() {
 		b := &domain.StockBalanceRow{}
 		err := rows.Scan(
-			&b.VariantID, &b.ProductCode, &b.ProductName, &b.VariantLabel, &b.BaseUnit,
+			&b.VariantID, &b.ProductID, &b.ProductCode, &b.ProductName, &b.VariantLabel, &b.BaseUnit,
 			&b.WarehouseID, &b.WarehouseName,
 			&b.Quantity, &b.AvgCost, &b.TotalValue,
 			&b.ReorderPoint,

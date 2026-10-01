@@ -19,6 +19,7 @@ func (h *Handler) SetProductList(list domain.ProductListRepository, locations do
 }
 
 type productStockRowResp struct {
+	VariantID   string  `json:"variant_id"`
 	ProductID   string  `json:"product_id"`
 	Code        string  `json:"code"`
 	Name        string  `json:"name"`
@@ -71,16 +72,16 @@ func (h *Handler) ProductStockList(w http.ResponseWriter, r *http.Request) {
 			s := x.WarehouseID.String()
 			wh = &s
 		}
-		out = append(out, productStockRowResp{x.ProductID.String(), x.Code, x.Name, x.Unit, x.Category, x.Stock.String(),
+		out = append(out, productStockRowResp{x.VariantID.String(), x.ProductID.String(), x.Code, x.Name, x.Unit, x.Category, x.Stock.String(),
 			x.SalePrice.String(), x.Barcode, wh, x.Warehouse, x.Location, x.IsActive})
 	}
 	response.OKWithMeta(w, out, &response.Meta{Page: q.Page, PerPage: q.PageSize, Total: total, TotalPages: q.TotalPages(total)})
 }
 
-// GetProductLocation GET /inventory/product-locations?warehouse_id=&product_id=
+// GetProductLocation GET /inventory/product-locations?warehouse_id=&variant_id=
 func (h *Handler) GetProductLocation(w http.ResponseWriter, r *http.Request) {
 	whID, err1 := uuid.Parse(r.URL.Query().Get("warehouse_id"))
-	pID, err2 := uuid.Parse(r.URL.Query().Get("product_id"))
+	pID, err2 := uuid.Parse(r.URL.Query().Get("variant_id"))
 	if err1 != nil || err2 != nil {
 		response.Error(w, apperror.ErrInvalidID)
 		return
@@ -97,18 +98,18 @@ func (h *Handler) GetProductLocation(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SetProductLocation(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WarehouseID uuid.UUID `json:"warehouse_id"`
-		ProductID   uuid.UUID `json:"product_id"`
+		VariantID   uuid.UUID `json:"variant_id"`
 		Location    string    `json:"location"`
 	}
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	if req.WarehouseID == uuid.Nil || req.ProductID == uuid.Nil {
+	if req.WarehouseID == uuid.Nil || req.VariantID == uuid.Nil {
 		response.Error(w, apperror.New("INVALID_INPUT", "انبار و کالا را انتخاب کنید", 400))
 		return
 	}
-	if err := h.productLocations.Set(r.Context(), contextkey.TenantID(r.Context()), req.WarehouseID, req.ProductID,
+	if err := h.productLocations.Set(r.Context(), contextkey.TenantID(r.Context()), req.WarehouseID, req.VariantID,
 		req.Location, contextkey.UserID(r.Context())); err != nil {
 		response.Error(w, err)
 		return

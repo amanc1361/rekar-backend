@@ -59,6 +59,9 @@ type DocumentLineResponse struct {
 	ID          uuid.UUID `json:"id"`
 	LineNo      int       `json:"line_no"`
 	VariantID   uuid.UUID `json:"variant_id"`
+	ProductCode string    `json:"product_code"`
+	ProductName string    `json:"product_name"`
+	BaseUnit    string    `json:"base_unit"`
 	Quantity    string    `json:"quantity"`
 	UnitCost    string    `json:"unit_cost"`
 	TotalCost   string    `json:"total_cost"`
@@ -95,7 +98,7 @@ func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
 	lines := make([]*DocumentLineResponse, 0, len(d.Lines))
 	for _, l := range d.Lines {
 		lines = append(lines, &DocumentLineResponse{
-			ID: l.ID, LineNo: l.LineNo, VariantID: l.VariantID,
+			ID: l.ID, LineNo: l.LineNo, VariantID: l.VariantID, ProductCode: l.ProductCode, ProductName: l.ProductName, BaseUnit: l.BaseUnit,
 			Quantity: l.Quantity.String(), UnitCost: l.UnitCost.String(),
 			TotalCost: l.TotalCost.String(), Description: l.Description,
 		})
@@ -118,6 +121,7 @@ func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
 
 type StockBalanceResponse struct {
 	VariantID     uuid.UUID `json:"variant_id"`
+	ProductID     uuid.UUID `json:"product_id"`
 	ProductCode   string    `json:"product_code"`
 	ProductName   string    `json:"product_name"`
 	VariantLabel  string    `json:"variant_label"`
@@ -138,7 +142,7 @@ func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
 		reorder = &s
 	}
 	return &StockBalanceResponse{
-		VariantID: r.VariantID, ProductCode: r.ProductCode, ProductName: r.ProductName, VariantLabel: r.VariantLabel,
+		VariantID: r.VariantID, ProductID: r.ProductID, ProductCode: r.ProductCode, ProductName: r.ProductName, VariantLabel: r.VariantLabel,
 		BaseUnit:    r.BaseUnit,
 		WarehouseID: r.WarehouseID, WarehouseName: r.WarehouseName,
 		Quantity: r.Quantity.String(), AvgCost: r.AvgCost.String(), TotalValue: r.TotalValue.String(),

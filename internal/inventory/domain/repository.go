@@ -69,6 +69,7 @@ type StockRepository interface {
 // StockBalanceRow — موجودی با اطلاعات کالا و انبار برای گزارش‌ها
 type StockBalanceRow struct {
 	VariantID     uuid.UUID
+	ProductID     uuid.UUID // برای پیوند به صفحه‌ی کالا
 	ProductCode   string
 	ProductName   string
 	VariantLabel  string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی

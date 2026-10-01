@@ -169,6 +169,10 @@ type DocumentLine struct {
 	UnitCost    decimal.Decimal
 	TotalCost   decimal.Decimal
 	Description string
+	// فقط خواندنی — از view گونه
+	ProductCode string
+	ProductName string // نام نمایشی گونه («تی‌شرت (مشکی / M)»)
+	BaseUnit    string
 }
 
 // ── Stock Movement ───────────────────────────────────────────────

@@ -47,11 +47,11 @@ func (r *documentLineRepo) UpdateCost(
 
 func (r *documentLineRepo) ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*domain.DocumentLine, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, document_id, line_no, variant_id, quantity, unit_cost, total_cost,
-			COALESCE(description, '')
-		FROM inventory_document_lines
-		WHERE document_id = $1
-		ORDER BY line_no`, documentID)
+		SELECT l.id, l.document_id, l.line_no, l.variant_id, l.quantity, l.unit_cost, l.total_cost,
+			COALESCE(l.description, ''), COALESCE(c.code, ''), COALESCE(c.display_name, ''), COALESCE(c.base_unit, '')
+		FROM inventory_document_lines l LEFT JOIN variant_catalog c ON c.variant_id = l.variant_id
+		WHERE l.document_id = $1
+		ORDER BY l.line_no`, documentID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -61,7 +61,8 @@ func (r *documentLineRepo) ListByDocument(ctx context.Context, documentID uuid.U
 	for rows.Next() {
 		line := &domain.DocumentLine{}
 		err := rows.Scan(&line.ID, &line.DocumentID, &line.LineNo,
-			&line.VariantID, &line.Quantity, &line.UnitCost, &line.TotalCost, &line.Description)
+			&line.VariantID, &line.Quantity, &line.UnitCost, &line.TotalCost, &line.Description,
+			&line.ProductCode, &line.ProductName, &line.BaseUnit)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
