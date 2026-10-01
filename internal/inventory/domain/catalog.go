@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 	"github.com/saas-accounting/backend/internal/shared/listquery"
+	"github.com/shopspring/decimal"
 )
 
 // ═══════════════════════════════════════════════════════════════════════

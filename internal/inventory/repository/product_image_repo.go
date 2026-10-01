@@ -16,12 +16,12 @@ func NewProductImageRepo(db *pgxpool.Pool) domain.ProductImageRepository {
 	return &productImageRepo{db: db}
 }
 
-const imageCols = `id, tenant_id, product_id, thumb_url, card_url, large_url, storage_keys::text, width, height, alt_text, sort_order, is_primary, created_at`
+const imageCols = `id, tenant_id, product_id, variant_id, thumb_url, card_url, large_url, storage_keys::text, width, height, alt_text, sort_order, is_primary, created_at`
 
 func scanImage(row interface{ Scan(dest ...any) error }) (*domain.ProductImage, error) {
 	img := &domain.ProductImage{}
 	var keysRaw string
-	if err := row.Scan(&img.ID, &img.TenantID, &img.ProductID, &img.ThumbURL, &img.CardURL, &img.LargeURL, &keysRaw,
+	if err := row.Scan(&img.ID, &img.TenantID, &img.ProductID, &img.VariantID, &img.ThumbURL, &img.CardURL, &img.LargeURL, &keysRaw,
 		&img.Width, &img.Height, &img.AltText, &img.SortOrder, &img.IsPrimary, &img.CreatedAt); err != nil {
 		return nil, err
 	}
