@@ -96,7 +96,7 @@ func (h *Handler) GetStockCount(w http.ResponseWriter, r *http.Request) {
 
 type recordCountReq struct {
 	Lines []struct {
-		ProductID       string `json:"product_id"`
+		VariantID       string `json:\"variant_id\"`
 		CountedQuantity string `json:"counted_quantity"`
 		Note            string `json:"note"`
 	} `json:"lines"`
@@ -119,12 +119,12 @@ func (h *Handler) RecordStockCount(w http.ResponseWriter, r *http.Request) {
 	}
 	lines := make([]domain.CountLineInput, 0, len(req.Lines))
 	for _, l := range req.Lines {
-		pid, err := uuid.Parse(l.ProductID)
+		pid, err := uuid.Parse(l.VariantID)
 		if err != nil {
 			continue
 		}
 		qty, _ := decimal.NewFromString(l.CountedQuantity)
-		lines = append(lines, domain.CountLineInput{ProductID: pid, CountedQuantity: qty, Note: l.Note})
+		lines = append(lines, domain.CountLineInput{VariantID: pid, CountedQuantity: qty, Note: l.Note})
 	}
 	if err := h.stockCount.RecordCount(r.Context(), tenantID, id, lines); err != nil {
 		response.Error(w, err)
@@ -197,7 +197,7 @@ func stockCountDetailResponse(c *domain.StockCount) map[string]any {
 		}
 		lines = append(lines, map[string]any{
 			"id":               l.ID,
-			"product_id":       l.ProductID,
+			"product_id":       l.VariantID,
 			"product_name":     l.ProductName,
 			"product_code":     l.ProductCode,
 			"system_quantity":  l.SystemQuantity.String(),

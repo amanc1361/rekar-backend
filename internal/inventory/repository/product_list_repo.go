@@ -28,7 +28,7 @@ var ProductStockListSpec = listquery.Spec{
 		"location":   {SQL: "x.location", Kind: listquery.Text},
 	},
 	DefaultSort: "code",
-	TieBreaker:  "x.warehouse, x.product_id",
+	TieBreaker:  "x.warehouse, x.variant_id",
 }
 
 type productListRepo struct{ db *pgxpool.Pool }
@@ -52,21 +52,21 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			       COALESCE(si.quantity, 0) AS stock, COALESCE(pl.location, '') AS location
 			  FROM prod pr
 			 CROSS JOIN warehouses w
-			  LEFT JOIN stock_items si ON si.product_id = pr.product_id AND si.warehouse_id = w.id
-			  LEFT JOIN product_locations pl ON pl.product_id = pr.product_id AND pl.warehouse_id = w.id
+			  LEFT JOIN stock_items si ON si.variant_id = pr.variant_id AND si.warehouse_id = w.id
+			  LEFT JOIN product_locations pl ON pl.variant_id = pr.variant_id AND pl.warehouse_id = w.id
 			 WHERE w.tenant_id = $1 AND w.id = ANY($2)`
 	} else {
 		rowsSQL = `
 			SELECT pr.*, w.id AS warehouse_id, w.name AS warehouse,
 			       si.quantity AS stock, COALESCE(pl.location, '') AS location
 			  FROM prod pr
-			  JOIN stock_items si ON si.product_id = pr.product_id AND si.tenant_id = $1
+			  JOIN stock_items si ON si.variant_id = pr.variant_id AND si.tenant_id = $1
 			  JOIN warehouses w ON w.id = si.warehouse_id
-			  LEFT JOIN product_locations pl ON pl.product_id = pr.product_id AND pl.warehouse_id = w.id
+			  LEFT JOIN product_locations pl ON pl.variant_id = pr.variant_id AND pl.warehouse_id = w.id
 			UNION ALL
 			SELECT pr.*, NULL::uuid, ''::text, 0::numeric, ''::text
 			  FROM prod pr
-			 WHERE NOT EXISTS (SELECT 1 FROM stock_items si WHERE si.product_id = pr.product_id)`
+			 WHERE NOT EXISTS (SELECT 1 FROM stock_items si WHERE si.variant_id = pr.variant_id)`
 	}
 	conds, fargs := q.Where(len(args) + 1)
 	args = append(args, fargs...)
@@ -85,14 +85,26 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			 WHERE c.tenant_id = $1
 		),
 		prod AS (
-			SELECT p.id AS product_id, p.code, p.name, p.base_unit AS unit, COALESCE(cat.path, '') AS category,
-			       COALESCE(p.base_price, 0) AS sale_price, COALESCE(p.barcode, '') AS barcode, p.is_active
-			  FROM products p
+			-- هر گونه یک قلم؛ فی فروش = قیمت فعال گونه در فهرست پیش‌فرض (واحد اصلی،
+			-- معتبر امروز)، بارکد = بارکد اصلی گونه
+			SELECT p.variant_id, p.product_id, p.code, p.display_name AS name, p.base_unit AS unit,
+			       COALESCE(cat.path, '') AS category,
+			       COALESCE((SELECT vp.price FROM product_variant_prices vp
+			                   JOIN price_lists dl ON dl.id = vp.price_list_id AND dl.is_default
+			                  WHERE vp.variant_id = p.variant_id AND vp.product_unit_id IS NULL AND vp.is_active
+			                    AND (vp.start_date IS NULL OR vp.start_date <= CURRENT_DATE)
+			                    AND (vp.end_date IS NULL OR vp.end_date >= CURRENT_DATE)
+			                  ORDER BY vp.start_date DESC NULLS LAST LIMIT 1), 0) AS sale_price,
+			       COALESCE((SELECT b.barcode FROM product_barcodes b
+			                  WHERE b.variant_id = p.variant_id AND b.product_unit_id IS NULL AND b.is_active
+			                  ORDER BY b.is_primary DESC LIMIT 1), '') AS barcode,
+			       p.is_active
+			  FROM variant_catalog p
 			  LEFT JOIN cat ON cat.id = p.category_id
-			 WHERE p.tenant_id = $1 AND NOT p.has_variants
+			 WHERE p.tenant_id = $1
 		),
 		x AS (` + rowsSQL + `)
-		SELECT x.product_id, x.code, x.name, x.unit, x.category, x.stock, x.sale_price, x.barcode,
+		SELECT x.variant_id, x.product_id, x.code, x.name, x.unit, x.category, x.stock, x.sale_price, x.barcode,
 		       x.warehouse_id, x.warehouse, x.location, x.is_active, count(*) OVER ()
 		  FROM x` + where + q.OrderBy() + lo
 
@@ -105,7 +117,7 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 	var total int64
 	for rows.Next() {
 		x := &domain.ProductStockRow{}
-		if err := rows.Scan(&x.ProductID, &x.Code, &x.Name, &x.Unit, &x.Category, &x.Stock, &x.SalePrice, &x.Barcode,
+		if err := rows.Scan(&x.VariantID, &x.ProductID, &x.Code, &x.Name, &x.Unit, &x.Category, &x.Stock, &x.SalePrice, &x.Barcode,
 			&x.WarehouseID, &x.Warehouse, &x.Location, &x.IsActive, &total); err != nil {
 			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
@@ -126,7 +138,7 @@ func NewProductLocationRepo(db *pgxpool.Pool) domain.ProductLocationRepository {
 func (r *productLocationRepo) Set(ctx context.Context, tenantID, warehouseID, productID uuid.UUID, location string, by uuid.UUID) error {
 	location = strings.TrimSpace(location)
 	if location == "" {
-		_, err := r.db.Exec(ctx, `DELETE FROM product_locations WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3`,
+		_, err := r.db.Exec(ctx, `DELETE FROM product_locations WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`,
 			tenantID, warehouseID, productID)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -137,11 +149,11 @@ func (r *productLocationRepo) Set(ctx context.Context, tenantID, warehouseID, pr
 		return apperror.New("LOCATION_TOO_LONG", "موقعیت حداکثر ۲۰۰ حرف است", 400)
 	}
 	cmd, err := r.db.Exec(ctx, `
-		INSERT INTO product_locations (tenant_id, warehouse_id, product_id, location, updated_by)
+		INSERT INTO product_locations (tenant_id, warehouse_id, variant_id, location, updated_by)
 		SELECT $1, w.id, p.id, $4, $5
-		  FROM warehouses w, products p
+		  FROM warehouses w, product_variants p
 		 WHERE w.id = $2 AND w.tenant_id = $1 AND p.id = $3 AND p.tenant_id = $1
-		ON CONFLICT (warehouse_id, product_id)
+		ON CONFLICT (warehouse_id, variant_id)
 		DO UPDATE SET location = EXCLUDED.location, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
 		tenantID, warehouseID, productID, location, by)
 	if err != nil {
@@ -155,7 +167,7 @@ func (r *productLocationRepo) Set(ctx context.Context, tenantID, warehouseID, pr
 
 func (r *productLocationRepo) Get(ctx context.Context, tenantID, warehouseID, productID uuid.UUID) (string, error) {
 	var loc string
-	err := r.db.QueryRow(ctx, `SELECT location FROM product_locations WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3`,
+	err := r.db.QueryRow(ctx, `SELECT location FROM product_locations WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`,
 		tenantID, warehouseID, productID).Scan(&loc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -169,11 +181,7 @@ func (r *productLocationRepo) Get(ctx context.Context, tenantID, warehouseID, pr
 // DistinctUnits — واحدهای استفاده‌شده در کالاهای شرکت (واحد اصلی و واحدهای فرعی)؛
 // برای پیشنهاد در ورودی قابل تایپ واحد
 func (r *productListRepo) DistinctUnits(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT u FROM (
-			SELECT btrim(base_unit) AS u FROM products WHERE tenant_id = $1
-			UNION SELECT btrim(unit_name) FROM product_units WHERE tenant_id = $1
-		) x WHERE u <> '' ORDER BY u LIMIT 500`, tenantID)
+	rows, err := r.db.Query(ctx, `SELECT name FROM units WHERE tenant_id = $1 AND is_active ORDER BY unit_group, name`, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

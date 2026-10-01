@@ -1083,3 +1083,136 @@ func (r *catalogRepo) RegisterSerials(ctx context.Context, tenantID, variantID u
 		return err
 	}))
 }
+
+// ── اطلاعات گونه (view variant_catalog) ─────────────────────────────────
+
+func (r *catalogRepo) GetVariant(ctx context.Context, tenantID, variantID uuid.UUID) (*domain.VariantInfo, error) {
+	v := &domain.VariantInfo{}
+	err := r.db.QueryRow(ctx, `
+		SELECT variant_id, product_id, code, name, label, display_name, base_unit, product_type, tracking_type, reorder_point, is_active
+		  FROM variant_catalog WHERE variant_id = $1 AND tenant_id = $2`, variantID, tenantID).
+		Scan(&v.VariantID, &v.ProductID, &v.Code, &v.Name, &v.Label, &v.DisplayName, &v.BaseUnit, &v.ProductType, &v.TrackingType, &v.ReorderPoint, &v.IsActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("VARIANT_NOT_FOUND", "کالا یا گونه یافت نشد", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return v, nil
+}
+
+// NewVariantLookup — همان repository کاتالوگ، با قرارداد سبک برای انبار
+func NewVariantLookup(db *pgxpool.Pool) domain.VariantLookup { return &catalogRepo{db: db} }
+
+func (r *catalogRepo) FindVariantByCode(ctx context.Context, tenantID uuid.UUID, code string) (*domain.VariantInfo, error) {
+	v := &domain.VariantInfo{}
+	err := r.db.QueryRow(ctx, `
+		SELECT variant_id, product_id, code, name, label, display_name, base_unit, product_type, tracking_type, reorder_point, is_active
+		  FROM variant_catalog
+		 WHERE tenant_id = $1 AND (sku = $2 OR (code = $2 AND is_default))
+		 ORDER BY (sku = $2) DESC NULLS LAST LIMIT 1`, tenantID, strings.TrimSpace(code)).
+		Scan(&v.VariantID, &v.ProductID, &v.Code, &v.Name, &v.Label, &v.DisplayName, &v.BaseUnit, &v.ProductType, &v.TrackingType, &v.ReorderPoint, &v.IsActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("VARIANT_NOT_FOUND", "کالایی با کد یا SKU «"+code+"» پیدا نشد (برای کالای متغیر، SKU گونه را وارد کنید)", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return v, nil
+}
+
+func (r *catalogRepo) UnitByName(ctx context.Context, tenantID uuid.UUID, name string) (*domain.Unit, error) {
+	u := &domain.Unit{}
+	err := r.db.QueryRow(ctx, `SELECT id, name, unit_group, is_active FROM units WHERE tenant_id = $1 AND name = $2`,
+		tenantID, strings.TrimSpace(name)).Scan(&u.ID, &u.Name, &u.Group, &u.IsActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return u, nil
+}
+
+func (r *catalogRepo) IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.db.Query(ctx, `
+		WITH RECURSIVE tree AS (
+			SELECT id FROM product_categories WHERE tenant_id = $1 AND id = $2
+			UNION ALL
+			SELECT c.id FROM product_categories c JOIN tree t ON c.parent_id = t.id WHERE c.tenant_id = $1
+		)
+		SELECT p.id FROM products p JOIN tree t ON p.category_id = t.id WHERE p.tenant_id = $1`, tenantID, categoryID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (r *catalogRepo) ProductExists(ctx context.Context, tenantID, productID uuid.UUID) (bool, error) {
+	var ok bool
+	err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM products WHERE id = $1 AND tenant_id = $2)`, productID, tenantID).Scan(&ok)
+	if err != nil {
+		return false, apperror.ErrInternal.Wrap(err)
+	}
+	return ok, nil
+}
+
+func (r *catalogRepo) SearchVariants(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]*domain.VariantInfo, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	q = strings.TrimSpace(q)
+	rows, err := r.db.Query(ctx, `
+		SELECT c.variant_id, c.product_id, c.code, c.name, c.label, c.display_name, c.base_unit, c.product_type, c.tracking_type, c.reorder_point, c.is_active
+		  FROM variant_catalog c
+		 WHERE c.tenant_id = $1 AND c.is_active
+		   AND ($2 = '' OR c.code ILIKE $2 || '%' OR c.display_name ILIKE '%' || $2 || '%' OR c.sku ILIKE $2 || '%'
+		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.tenant_id = $1 AND b.variant_id = c.variant_id AND b.barcode = $2))
+		 ORDER BY (c.code = $2) DESC, c.code, c.label
+		 LIMIT $3`, tenantID, q, limit)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*domain.VariantInfo{}
+	for rows.Next() {
+		v := &domain.VariantInfo{}
+		if err := rows.Scan(&v.VariantID, &v.ProductID, &v.Code, &v.Name, &v.Label, &v.DisplayName, &v.BaseUnit, &v.ProductType, &v.TrackingType, &v.ReorderPoint, &v.IsActive); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (r *catalogRepo) DefaultVariantID(ctx context.Context, tenantID, productID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.db.QueryRow(ctx, `SELECT id FROM product_variants WHERE product_id = $1 AND tenant_id = $2 AND is_active
+	                           ORDER BY is_default DESC, sort_order LIMIT 1`, productID, tenantID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, apperror.New("VARIANT_NOT_FOUND", "کالا گونه‌ی فعالی ندارد", 404)
+	}
+	if err != nil {
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
+	}
+	return id, nil
+}
+
+// NextProductCode — بزرگ‌ترین کد عددی کالا + ۱
+func (r *catalogRepo) NextProductCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var next int64
+	if err := r.db.QueryRow(ctx, `SELECT COALESCE(MAX(code::bigint), 0) + 1 FROM products WHERE tenant_id = $1 AND code ~ '^[0-9]{1,15}$'`,
+		tenantID).Scan(&next); err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	return fmt.Sprint(next), nil
+}

@@ -45,11 +45,11 @@ WITH sold AS (
   GROUP BY sl.product_id
 ),
 stock AS (
-  SELECT si.product_id, SUM(si.quantity)::numeric AS qty
+  SELECT si.variant_id, SUM(si.quantity)::numeric AS qty
   FROM stock_items si
   WHERE si.tenant_id = $1
     AND ($3::uuid IS NULL OR si.warehouse_id = $3)
-  GROUP BY si.product_id
+  GROUP BY si.variant_id
 ),
 last_supplier AS (
   SELECT DISTINCT ON (pl.product_id)
@@ -62,7 +62,7 @@ last_supplier AS (
   ORDER BY pl.product_id, pd.document_date DESC
 )
 SELECT
-  p.id, p.code, p.name, p.base_unit,
+  p.variant_id, p.code, p.name, p.label, p.base_unit,
   COALESCE(st.qty, 0)                                   AS on_hand,
   COALESCE(sd.qty, 0)                                   AS sold_qty,
   (COALESCE(sd.qty, 0) / $2::numeric)                   AS daily_rate,
@@ -70,14 +70,14 @@ SELECT
   ls.supplier_id,
   COALESCE(ls.supplier_name, '')                        AS supplier_name,
   COALESCE(ls.unit_price, 0)                            AS last_price
-FROM products p
-LEFT JOIN stock st ON st.product_id = p.id
-LEFT JOIN sold  sd ON sd.product_id = p.id
-LEFT JOIN last_supplier ls ON ls.product_id = p.id
+FROM variant_catalog p
+-- ردیف‌های فاکتور فروش و خرید (product_id) پس از بازنویسی آن ماژول‌ها
+-- شناسه‌ی گونه را نگه می‌دارند
+LEFT JOIN stock st ON st.variant_id = p.variant_id
+LEFT JOIN sold  sd ON sd.product_id = p.variant_id
+LEFT JOIN last_supplier ls ON ls.product_id = p.variant_id
 WHERE p.tenant_id = $1
   AND p.is_active = TRUE
-  AND p.track_stock = TRUE
-  AND p.has_variants = FALSE
   AND (
     -- یا زیر نقطه‌ی سفارش است
     (COALESCE(p.reorder_point, 0) > 0 AND COALESCE(st.qty, 0) <= p.reorder_point)
@@ -101,7 +101,7 @@ ORDER BY
 	for rows.Next() {
 		x := &domain.ReorderRow{}
 		if err := rows.Scan(
-			&x.ProductID, &x.ProductCode, &x.ProductName, &x.BaseUnit,
+			&x.VariantID, &x.ProductCode, &x.ProductName, &x.VariantLabel, &x.BaseUnit,
 			&x.OnHand, &x.SoldQty, &x.DailyRate, &x.ReorderPoint,
 			&x.SupplierID, &x.SupplierName, &x.LastPrice,
 		); err != nil {

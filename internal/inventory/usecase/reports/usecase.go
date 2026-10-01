@@ -207,13 +207,13 @@ func (uc *UseCase) AccountingKardex(ctx context.Context, tenantID uuid.UUID, fil
 	}
 	byProduct := map[uuid.UUID][]*domain.StockMovement{}
 	for _, m := range moves {
-		byProduct[m.ProductID] = append(byProduct[m.ProductID], m)
+		byProduct[m.VariantID] = append(byProduct[m.VariantID], m)
 	}
 	out := make([]*AccountingKardexGroup, 0, len(summary))
 	for _, s := range summary {
 		g := &AccountingKardexGroup{Summary: s, Lines: []*AccountingKardexLine{}}
 		qty, val := s.OpeningQty, s.OpeningValue
-		for _, m := range byProduct[s.ProductID] {
+		for _, m := range byProduct[s.VariantID] {
 			l := &AccountingKardexLine{Date: m.MovementDate, MovementType: string(m.MovementType), DocumentID: m.DocumentID,
 				WarehouseID: m.WarehouseID, UnitCost: m.UnitCost}
 			if inMovementTypes[string(m.MovementType)] {

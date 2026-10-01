@@ -340,3 +340,24 @@ CREATE TRIGGER trg_seed_product_defaults AFTER INSERT ON tenants
     FOR EACH ROW EXECUTE FUNCTION trg_seed_product_defaults();
 
 SELECT seed_product_defaults(id) FROM tenants;
+
+-- ── ۱۵. نمای گونه برای انبار و گزارش‌ها ─────────────────────────────
+-- همه‌ی کوئری‌های انبار نام، کد و برچسب گونه را از همین‌جا می‌خوانند (به‌جای
+-- تکرار join چندجدولی). برچسب: مقادیر ویژگی به ترتیب تخصیص («مشکی / M»)؛
+-- برای گونه‌ی پیش‌فرض کالای ساده خالی.
+CREATE VIEW variant_catalog AS
+SELECT v.id AS variant_id, v.tenant_id, v.product_id, v.sku, v.is_default,
+       v.is_active AND p.is_active AS is_active,
+       p.code, p.name, COALESCE(l.label, '') AS label,
+       CASE WHEN COALESCE(l.label, '') = '' THEN p.name ELSE p.name || ' (' || l.label || ')' END AS display_name,
+       u.name AS base_unit, p.base_unit_id, p.product_type, p.tracking_type, p.reorder_point, p.category_id
+  FROM product_variants v
+  JOIN products p ON p.id = v.product_id
+  JOIN units u ON u.id = p.base_unit_id
+  LEFT JOIN LATERAL (
+      SELECT string_agg(av.value, ' / ' ORDER BY a.sequence) AS label
+        FROM product_variant_attribute_values x
+        JOIN product_attribute_values av ON av.id = x.value_id
+        JOIN product_attribute_assignments a ON a.product_id = x.product_id AND a.attribute_id = x.attribute_id
+       WHERE x.variant_id = v.id
+  ) l ON TRUE;

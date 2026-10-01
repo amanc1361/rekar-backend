@@ -4,44 +4,6 @@ import "github.com/google/uuid"
 
 // ── Product DTOs ────────────────────────────────────────────────
 
-type CreateProductRequest struct {
-	CategoryID         *uuid.UUID `json:"category_id"`
-	Code               string     `json:"code"             validate:"omitempty,max=50"` // خالی = خودکار
-	Name               string     `json:"name"             validate:"required,min=1,max=200"`
-	Description        string     `json:"description"`
-	ProductType        string     `json:"product_type"     validate:"omitempty,oneof=goods service raw_material semi_finished finished_goods"`
-	BaseUnit           string     `json:"base_unit"`
-	TrackStock         bool       `json:"track_stock"`
-	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
-	MaxStockLevel      *string    `json:"max_stock_level"`
-	ReorderPoint       *string    `json:"reorder_point"`
-	Barcode            string     `json:"barcode"`
-	ImageURL           string     `json:"image_url"`
-	TaxRate            string     `json:"tax_rate"`
-	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
-	CogsAccountID      *uuid.UUID `json:"cogs_account_id"`
-	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
-}
-
-type UpdateProductRequest struct {
-	CategoryID         *uuid.UUID `json:"category_id"`
-	Code               string     `json:"code"             validate:"omitempty,max=50"` // خالی = بدون تغییر
-	Name               string     `json:"name"             validate:"required,min=1,max=200"`
-	Description        string     `json:"description"`
-	BaseUnit           string     `json:"base_unit"`
-	TrackStock         bool       `json:"track_stock"`
-	TrackingMode       string     `json:"tracking_mode"    validate:"omitempty,oneof=none batch serial"`
-	MaxStockLevel      *string    `json:"max_stock_level"`
-	ReorderPoint       *string    `json:"reorder_point"`
-	Barcode            string     `json:"barcode"`
-	ImageURL           string     `json:"image_url"`
-	TaxRate            string     `json:"tax_rate"`
-	IsActive           bool       `json:"is_active"`
-	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
-	CogsAccountID      *uuid.UUID `json:"cogs_account_id"`
-	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
-}
-
 // ── Category DTOs ───────────────────────────────────────────────
 
 type CreateCategoryRequest struct {
@@ -82,7 +44,7 @@ type UpdateWarehouseRequest struct {
 // ── Document DTOs ───────────────────────────────────────────────
 
 type DocumentLineRequest struct {
-	ProductID   string `json:"product_id"   validate:"required,uuid"`
+	VariantID   string `json:"variant_id"   validate:"required,uuid"`
 	Quantity    string `json:"quantity"     validate:"required"`
 	UnitCost    string `json:"unit_cost"`
 	Description string `json:"description"`
@@ -122,16 +84,6 @@ type UpdateSettingsRequest struct {
 
 // ── Product Units (واحدهای فرعی) ────────────────────────────────
 
-type ProductUnitItem struct {
-	UnitName         string `json:"unit_name" validate:"required"`
-	ConversionToBase string `json:"conversion_to_base" validate:"required"`
-	Barcode          string `json:"barcode"`
-}
-
-type ReplaceProductUnitsRequest struct {
-	Units []ProductUnitItem `json:"units"`
-}
-
 // ── محصول پارامتری ───────────────────────────────────────────────
 
 type ProductOptionValueItem struct {
@@ -160,12 +112,6 @@ type ReplaceProductOptionsRequest struct {
 	Options []ProductOptionItem `json:"options"`
 }
 
-type UpdateProductPricingRequest struct {
-	PricingMode      string `json:"pricing_mode" validate:"required,oneof=fixed per_unit per_area per_length"`
-	BasePrice        string `json:"base_price"`
-	PricingUnitLabel string `json:"pricing_unit_label"`
-}
-
 type OptionSelectionItem struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
@@ -176,14 +122,5 @@ type PriceQuoteRequest struct {
 	Selections []OptionSelectionItem `json:"selections"`
 }
 
-
 // ── واریانت ─────────────────────────────────────────────────────
 
-type GenerateVariantsRequest struct {
-	OptionKeys []string `json:"option_keys"` // خالی = همه‌ی گزینه‌های انتخابی
-}
-
-type UpdateVariantRequest struct {
-	Barcode  string `json:"barcode"`
-	IsActive bool   `json:"is_active"`
-}

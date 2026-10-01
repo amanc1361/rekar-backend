@@ -13,13 +13,13 @@ import (
 type ReportsUseCase struct {
 	stock     domain.StockRepository
 	movements domain.MovementRepository
-	products  domain.ProductRepository
+	products  domain.VariantLookup
 }
 
 func NewReportsUseCase(
 	stock domain.StockRepository,
 	movements domain.MovementRepository,
-	products domain.ProductRepository,
+	products domain.VariantLookup,
 ) *ReportsUseCase {
 	return &ReportsUseCase{stock: stock, movements: movements, products: products}
 }
@@ -36,7 +36,7 @@ func (uc *ReportsUseCase) Kardex(
 
 // LowStockRow — محصولات با موجودی پایین‌تر از حد سفارش‌گذاری
 type LowStockRow struct {
-	ProductID     uuid.UUID
+	VariantID     uuid.UUID
 	ProductCode   string
 	ProductName   string
 	BaseUnit      string
@@ -68,7 +68,7 @@ func (uc *ReportsUseCase) LowStock(
 		threshold := *r.ReorderPoint
 		if r.Quantity.LessThanOrEqual(threshold) {
 			result = append(result, &LowStockRow{
-				ProductID:     r.ProductID,
+				VariantID:     r.VariantID,
 				ProductCode:   r.ProductCode,
 				ProductName:   r.ProductName,
 				BaseUnit:      r.BaseUnit,

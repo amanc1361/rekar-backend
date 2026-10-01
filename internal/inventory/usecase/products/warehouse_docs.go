@@ -45,11 +45,11 @@ const (
 
 // WarehouseDocUseCase — ایمپورت رسید/حواله از Excel
 type WarehouseDocUseCase struct {
-	products domain.ProductRepository
+	products domain.VariantLookup
 	docs     DocumentCreator
 }
 
-func NewWarehouseDocUseCase(products domain.ProductRepository, docs DocumentCreator) *WarehouseDocUseCase {
+func NewWarehouseDocUseCase(products domain.VariantLookup, docs DocumentCreator) *WarehouseDocUseCase {
 	return &WarehouseDocUseCase{products: products, docs: docs}
 }
 
@@ -86,12 +86,12 @@ func (uc *WarehouseDocUseCase) Import(
 		if id, ok := codeCache[code]; ok {
 			return id, nil
 		}
-		p, err := uc.products.GetByCode(ctx, tenantID, code)
+		p, err := uc.products.FindVariantByCode(ctx, tenantID, code)
 		if err != nil || p == nil {
 			return uuid.Nil, fmt.Errorf("کالا با کد %s یافت نشد", code)
 		}
-		codeCache[code] = p.ID
-		return p.ID, nil
+		codeCache[code] = p.VariantID
+		return p.VariantID, nil
 	}
 
 	// گروه‌بندی ردیف‌ها بر اساس شماره سند (با حفظ ترتیب)
@@ -140,7 +140,7 @@ func (uc *WarehouseDocUseCase) Import(
 				break
 			}
 			lines = append(lines, domain.DocumentLineInput{
-				ProductID:   pid,
+				VariantID:   pid,
 				Quantity:    qty,
 				UnitCost:    parseDecimal(dr.UnitCost),
 				Description: normalizeFa(strings.TrimSpace(dr.Description)),

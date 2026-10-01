@@ -240,7 +240,7 @@ func buildCreateDocInput(tenantID, userID uuid.UUID, req *dto.CreateDocumentRequ
 
 	lines := make([]domain.DocumentLineInput, 0, len(req.Lines))
 	for _, l := range req.Lines {
-		productID, ok := parseUUIDValue(l.ProductID)
+		productID, ok := parseUUIDValue(l.VariantID)
 		if !ok {
 			return nil
 		}
@@ -256,7 +256,7 @@ func buildCreateDocInput(tenantID, userID uuid.UUID, req *dto.CreateDocumentRequ
 			}
 		}
 		lines = append(lines, domain.DocumentLineInput{
-			ProductID:   productID,
+			VariantID:   productID,
 			Quantity:    qty,
 			UnitCost:    cost,
 			Description: l.Description,

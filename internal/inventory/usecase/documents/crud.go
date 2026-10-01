@@ -29,7 +29,7 @@ type CRUDUseCase struct {
 	lines      domain.DocumentLineRepository
 	movements  domain.MovementRepository
 	stock      domain.StockRepository
-	products   domain.ProductRepository
+	products   domain.VariantLookup
 	warehouses domain.WarehouseRepository
 	settings   domain.SettingsRepository
 	valuation  *valuation.Engine
@@ -41,7 +41,7 @@ func NewCRUDUseCase(
 	lines domain.DocumentLineRepository,
 	movements domain.MovementRepository,
 	stock domain.StockRepository,
-	products domain.ProductRepository,
+	products domain.VariantLookup,
 	warehouses domain.WarehouseRepository,
 	settings domain.SettingsRepository,
 	val *valuation.Engine,
@@ -99,7 +99,7 @@ func (uc *CRUDUseCase) Create(
 				ID:          uuid.New(),
 				DocumentID:  created.ID,
 				LineNo:      i + 1,
-				ProductID:   lineInput.ProductID,
+				VariantID:   lineInput.VariantID,
 				Quantity:    lineInput.Quantity,
 				UnitCost:    lineInput.UnitCost,
 				TotalCost:   lineInput.Quantity.Mul(lineInput.UnitCost),
@@ -152,7 +152,7 @@ func (uc *CRUDUseCase) validateInput(ctx context.Context, in *domain.CreateDocum
 			return apperror.New("INVALID_COST",
 				"بهای واحد برای ردیف‌های ورودی الزامی است", 400)
 		}
-		_, err := uc.products.GetByID(ctx, in.TenantID, line.ProductID)
+		_, err := uc.products.GetVariant(ctx, in.TenantID, line.VariantID)
 		if err != nil {
 			return apperror.New("PRODUCT_NOT_FOUND", "محصول یافت نشد", 400)
 		}
@@ -219,7 +219,7 @@ func (uc *CRUDUseCase) Update(
 			ID:          uuid.New(),
 			DocumentID:  existing.ID,
 			LineNo:      i + 1,
-			ProductID:   lineInput.ProductID,
+			VariantID:   lineInput.VariantID,
 			Quantity:    lineInput.Quantity,
 			UnitCost:    lineInput.UnitCost,
 			TotalCost:   lineInput.Quantity.Mul(lineInput.UnitCost),
@@ -375,7 +375,7 @@ func (uc *CRUDUseCase) applyReverseInbound(
 	line *domain.DocumentLine,
 	warehouseID uuid.UUID,
 ) error {
-	current, err := uc.stock.GetItem(ctx, doc.TenantID, line.ProductID, warehouseID)
+	current, err := uc.stock.GetItem(ctx, doc.TenantID, line.VariantID, warehouseID)
 	if err != nil {
 		return err
 	}
@@ -390,7 +390,7 @@ func (uc *CRUDUseCase) applyReverseInbound(
 		}
 	}
 
-	if err := uc.stock.UpsertStock(ctx, doc.TenantID, line.ProductID, warehouseID, newQty, newAvg); err != nil {
+	if err := uc.stock.UpsertStock(ctx, doc.TenantID, line.VariantID, warehouseID, newQty, newAvg); err != nil {
 		return err
 	}
 
@@ -402,7 +402,7 @@ func (uc *CRUDUseCase) applyReverseInbound(
 		DocumentLineID:    &line.ID,
 		MovementType:      domain.MoveOut, // معکوس ورود = خروج
 		MovementDate:      doc.DocumentDate,
-		ProductID:         line.ProductID,
+		VariantID:         line.VariantID,
 		WarehouseID:       warehouseID,
 		Quantity:          line.Quantity.Neg(),
 		UnitCost:          line.UnitCost,
@@ -421,7 +421,7 @@ func (uc *CRUDUseCase) applyReverseOutbound(
 	line *domain.DocumentLine,
 	warehouseID uuid.UUID,
 ) error {
-	current, err := uc.stock.GetItem(ctx, doc.TenantID, line.ProductID, warehouseID)
+	current, err := uc.stock.GetItem(ctx, doc.TenantID, line.VariantID, warehouseID)
 	if err != nil {
 		return err
 	}
@@ -437,7 +437,7 @@ func (uc *CRUDUseCase) applyReverseOutbound(
 		newAvg = oldValue.Add(newValue).Div(newQty).Round(4)
 	}
 
-	if err := uc.stock.UpsertStock(ctx, doc.TenantID, line.ProductID, warehouseID, newQty, newAvg); err != nil {
+	if err := uc.stock.UpsertStock(ctx, doc.TenantID, line.VariantID, warehouseID, newQty, newAvg); err != nil {
 		return err
 	}
 
@@ -449,7 +449,7 @@ func (uc *CRUDUseCase) applyReverseOutbound(
 		DocumentLineID:    &line.ID,
 		MovementType:      domain.MoveIn, // معکوس خروج = ورود
 		MovementDate:      doc.DocumentDate,
-		ProductID:         line.ProductID,
+		VariantID:         line.VariantID,
 		WarehouseID:       warehouseID,
 		Quantity:          line.Quantity,
 		UnitCost:          line.UnitCost,
@@ -500,7 +500,7 @@ func (uc *CRUDUseCase) applyInbound(
 		DocumentLineID: &line.ID,
 		MovementType:   movType,
 		MovementDate:   doc.DocumentDate,
-		ProductID:      line.ProductID,
+		VariantID:      line.VariantID,
 		WarehouseID:    warehouseID,
 		Quantity:       line.Quantity,
 		UnitCost:       line.UnitCost,
@@ -511,7 +511,7 @@ func (uc *CRUDUseCase) applyInbound(
 		return err
 	}
 
-	result, err := uc.valuation.ApplyIncoming(ctx, doc.TenantID, line.ProductID, warehouseID,
+	result, err := uc.valuation.ApplyIncoming(ctx, doc.TenantID, line.VariantID, warehouseID,
 		line.Quantity, line.UnitCost, movement.ID, doc.DocumentDate)
 	if err != nil {
 		return err
@@ -536,7 +536,7 @@ func (uc *CRUDUseCase) applyOutbound(
 		}
 	}
 
-	stock, err := uc.stock.GetItem(ctx, doc.TenantID, line.ProductID, warehouseID)
+	stock, err := uc.stock.GetItem(ctx, doc.TenantID, line.VariantID, warehouseID)
 	if err != nil {
 		// موجودی صفر/ناموجود — اگر منفی مجاز نیست، خطا بده
 		if !allowNegative {
@@ -550,7 +550,7 @@ func (uc *CRUDUseCase) applyOutbound(
 	_ = stock
 
 	// محاسبه قیمت تمام‌شده (میانگین موزون متحرک)
-	result, err := uc.valuation.CalculateOutgoingCost(ctx, doc.TenantID, line.ProductID, warehouseID, line.Quantity, allowNegative)
+	result, err := uc.valuation.CalculateOutgoingCost(ctx, doc.TenantID, line.VariantID, warehouseID, line.Quantity, allowNegative)
 	if err != nil {
 		return err
 	}
@@ -570,7 +570,7 @@ func (uc *CRUDUseCase) applyOutbound(
 		DocumentLineID: &line.ID,
 		MovementType:   movType,
 		MovementDate:   doc.DocumentDate,
-		ProductID:      line.ProductID,
+		VariantID:      line.VariantID,
 		WarehouseID:    warehouseID,
 		Quantity:       line.Quantity.Neg(),
 		UnitCost:       line.UnitCost,

@@ -56,7 +56,7 @@ import (
 // PostingEngine — ساخت سند حسابداری از یک سند انبار قطعی‌شده
 type PostingEngine struct {
 	settings     invdomain.SettingsRepository
-	products     invdomain.ProductRepository
+	products     invdomain.VariantLookup
 	createDraft  *accjournal.CreateDraftUseCase
 	promoteTemp  *accjournal.PromoteToTempUseCase
 	postFinal    *accjournal.PostFinalUseCase
@@ -65,7 +65,7 @@ type PostingEngine struct {
 
 func NewPostingEngine(
 	settings invdomain.SettingsRepository,
-	products invdomain.ProductRepository,
+	products invdomain.VariantLookup,
 	createDraft *accjournal.CreateDraftUseCase,
 	promoteTemp *accjournal.PromoteToTempUseCase,
 	postFinal *accjournal.PostFinalUseCase,
@@ -234,7 +234,7 @@ func (e *PostingEngine) buildReceiptLines(
 	// تجمیع per inventory_account
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -288,11 +288,11 @@ func (e *PostingEngine) buildIssueLines(
 	}
 	totals := map[pair]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
-		cogsAcc, err := e.resolveCOGSAccount(ctx, doc.TenantID, line.ProductID, settings)
+		cogsAcc, err := e.resolveCOGSAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -333,7 +333,7 @@ func (e *PostingEngine) buildAdjustmentInLines(
 ) ([]accdomain.CreateLineInput, error) {
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +370,7 @@ func (e *PostingEngine) buildAdjustmentOutLines(
 ) ([]accdomain.CreateLineInput, error) {
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -408,7 +408,7 @@ func (e *PostingEngine) buildReturnInLines(
 	// فعلاً مثل receipt رفتار می‌کند ولی طرف مقابل A/R است
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -447,7 +447,7 @@ func (e *PostingEngine) buildReturnOutLines(
 ) ([]accdomain.CreateLineInput, error) {
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +486,7 @@ func (e *PostingEngine) buildOpeningLines(
 ) ([]accdomain.CreateLineInput, error) {
 	totals := map[uuid.UUID]decimal.Decimal{}
 	for _, line := range doc.Lines {
-		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.ProductID, settings)
+		invAcc, err := e.resolveInventoryAccount(ctx, doc.TenantID, line.VariantID, settings)
 		if err != nil {
 			return nil, err
 		}
@@ -523,36 +523,30 @@ func (e *PostingEngine) buildOpeningLines(
 func (e *PostingEngine) resolveInventoryAccount(
 	ctx context.Context, tenantID, productID uuid.UUID, settings *invdomain.InventorySettings,
 ) (uuid.UUID, error) {
-	product, err := e.products.GetByID(ctx, tenantID, productID)
+	product, err := e.products.GetVariant(ctx, tenantID, productID)
 	if err != nil {
 		return uuid.Nil, err
-	}
-	if product.InventoryAccountID != nil {
-		return *product.InventoryAccountID, nil
 	}
 	if settings.DefaultInventoryAccountID != nil {
 		return *settings.DefaultInventoryAccountID, nil
 	}
 	return uuid.Nil, apperror.New("MISSING_INVENTORY_ACCOUNT",
-		"product '"+product.Name+"' has no inventory_account_id and no default is configured", 400)
+		"product '"+product.DisplayName+"' — حساب پیش‌فرض موجودی در تنظیمات انبار تعریف نشده", 400)
 }
 
 // resolveCOGSAccount — حساب بهای تمام‌شده per product یا fallback
 func (e *PostingEngine) resolveCOGSAccount(
 	ctx context.Context, tenantID, productID uuid.UUID, settings *invdomain.InventorySettings,
 ) (uuid.UUID, error) {
-	product, err := e.products.GetByID(ctx, tenantID, productID)
+	product, err := e.products.GetVariant(ctx, tenantID, productID)
 	if err != nil {
 		return uuid.Nil, err
-	}
-	if product.COGSAccountID != nil {
-		return *product.COGSAccountID, nil
 	}
 	if settings.DefaultCOGSAccountID != nil {
 		return *settings.DefaultCOGSAccountID, nil
 	}
 	return uuid.Nil, apperror.New("MISSING_COGS_ACCOUNT",
-		"product '"+product.Name+"' has no cogs_account_id and no default is configured", 400)
+		"product '"+product.DisplayName+"' — حساب پیش‌فرض بهای تمام‌شده در تنظیمات انبار تعریف نشده", 400)
 }
 
 // resolveCounterpartyAccount — اول از doc.CounterpartyAccountID، سپس fallback به settings

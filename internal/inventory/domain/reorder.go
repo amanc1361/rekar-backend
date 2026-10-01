@@ -21,9 +21,10 @@ type ReorderFilter struct {
 }
 
 type ReorderRow struct {
-	ProductID    uuid.UUID
+	VariantID    uuid.UUID
 	ProductCode  string
 	ProductName  string
+	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
 	BaseUnit     string
 	OnHand       decimal.Decimal // موجودی فعلی
 	SoldQty      decimal.Decimal // فروش در بازه

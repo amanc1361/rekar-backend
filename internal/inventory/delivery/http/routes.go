@@ -21,27 +21,33 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:category:update")).Put("/inventory/categories/{id}", h.UpdateCategory)
 		r.With(middleware.RequirePermission("inv:category:delete")).Delete("/inventory/categories/{id}", h.DeleteCategory)
 
-		// Products
+		// کاتالوگ کالا: کالا، گونه، واحد، ویژگی، مالیات، فهرست قیمت، حل قیمت
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products", h.ListProducts)
-		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/search", h.SearchProducts)
 		r.With(middleware.RequirePermission("inv:product:create")).Get("/inventory/products/next-code", h.NextProductCode)
+		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/products/variants/generate", h.GenerateVariants)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}", h.GetProduct)
 		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/products", h.CreateProduct)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}", h.UpdateProduct)
 		r.With(middleware.RequirePermission("inv:product:delete")).Delete("/inventory/products/{id}", h.DeleteProduct)
-		// Phase 4.2: image upload
-		r.With(middleware.RequirePermission("inv:product:update")).Post("/inventory/products/{id}/image", h.UploadProductImage)
-		r.With(middleware.RequirePermission("inv:product:update")).Delete("/inventory/products/{id}/image", h.DeleteProductImage)
-		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}/units", h.ListProductUnits)
-		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}/units", h.ReplaceProductUnits)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}/options", h.ListProductOptions)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}/options", h.ReplaceProductOptions)
-		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}/pricing", h.UpdateProductPricing)
-		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/products/{id}/production-mode", h.UpdateProductionMode)
 		r.With(middleware.RequirePermission("inv:product:read")).Post("/inventory/products/{id}/price-quote", h.PriceQuote)
-		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}/variants", h.ListVariants)
-		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/products/{id}/variants/generate", h.GenerateVariants)
-		r.With(middleware.RequirePermission("inv:product:update")).Patch("/inventory/products/variants/{id}", h.UpdateVariant)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/variants/search", h.SearchVariants)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/variants/{id}", h.GetVariant)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/barcodes/{barcode}", h.FindBarcode)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/prices/resolve", h.ResolvePrice)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/units", h.ListUnits)
+		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/units", h.CreateUnit)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/attributes", h.ListAttributes)
+		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/attributes", h.SaveAttribute)
+		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/attributes/{id}", h.SaveAttribute)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/tax-profiles", h.ListTaxProfiles)
+		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/tax-profiles", h.SaveTaxProfile)
+		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/tax-profiles/{id}", h.SaveTaxProfile)
+		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/price-lists", h.ListPriceLists)
+		r.With(middleware.RequirePermission("inv:product:create")).Post("/inventory/price-lists", h.SavePriceList)
+		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/price-lists/{id}", h.SavePriceList)
+
 		// گالری تصاویر (بهینه‌شده: سه سایز)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/{id}/images", h.ListProductImages)
 		r.With(middleware.RequirePermission("inv:product:update")).Post("/inventory/products/{id}/images", h.UploadProductGalleryImage)
@@ -71,7 +77,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock", h.ListStock)
 		// لیست کالاها (کالا × انبار) و موقعیت کالا در انبار
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/stock-list", h.ProductStockList)
-		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/products/units", h.ProductUnits)
 		r.With(middleware.RequirePermission("inv:product:read")).Get("/inventory/product-locations", h.GetProductLocation)
 		r.With(middleware.RequirePermission("inv:product:update")).Put("/inventory/product-locations", h.SetProductLocation)
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock/products/{id}", h.ProductStock)
@@ -88,15 +93,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:settings:read")).Get("/inventory/settings", h.GetSettings)
 		r.With(middleware.RequirePermission("inv:settings:update")).Put("/inventory/settings", h.UpdateSettings)
 
-		// بچ/سری ساخت و انقضا
-		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{productId}/batches", h.ListBatches)
+		// ردیابی: بچ و سریال (زیرساخت؛ اتصال به رسید و حواله در کار بعدی)
 		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/batches", h.CreateBatch)
-		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/expiring-batches", h.ListExpiringBatches)
-
-		// شماره سریال
-		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/products/{productId}/serials", h.ListSerials)
-		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/serials", h.CreateSerials)
-		r.With(middleware.RequirePermission("inv:stock:update")).Put("/inventory/serials/{id}/status", h.UpdateSerialStatus)
+		r.With(middleware.RequirePermission("inv:stock:update")).Post("/inventory/serials", h.RegisterSerials)
 
 		// انبارگردانی
 		r.With(middleware.RequirePermission("inv:stock:read")).Get("/inventory/stock-counts", h.ListStockCounts)

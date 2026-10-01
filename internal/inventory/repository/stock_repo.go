@@ -21,16 +21,16 @@ func NewStockRepo(db *pgxpool.Pool) domain.StockRepository {
 func (r *stockRepo) GetItem(ctx context.Context, tenantID, productID, warehouseID uuid.UUID) (*domain.StockItem, error) {
 	s := &domain.StockItem{}
 	err := r.db.QueryRow(ctx, `
-		SELECT id, tenant_id, product_id, warehouse_id, quantity, avg_cost, total_value, updated_at
+		SELECT id, tenant_id, variant_id, warehouse_id, quantity, avg_cost, total_value, updated_at
 		FROM stock_items
-		WHERE tenant_id = $1 AND product_id = $2 AND warehouse_id = $3`,
+		WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3`,
 		tenantID, productID, warehouseID,
-	).Scan(&s.ID, &s.TenantID, &s.ProductID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
+	).Scan(&s.ID, &s.TenantID, &s.VariantID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// زمانی که هیچ موجودی هنوز ثبت نشده، یک StockItem خالی برمی‌گردانیم
 			return &domain.StockItem{
-				TenantID: tenantID, ProductID: productID, WarehouseID: warehouseID,
+				TenantID: tenantID, VariantID: productID, WarehouseID: warehouseID,
 				Quantity: decimal.Zero, AvgCost: decimal.Zero, TotalValue: decimal.Zero,
 			}, nil
 		}
@@ -41,9 +41,9 @@ func (r *stockRepo) GetItem(ctx context.Context, tenantID, productID, warehouseI
 
 func (r *stockRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*domain.StockItem, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, product_id, warehouse_id, quantity, avg_cost, total_value, updated_at
+		SELECT id, tenant_id, variant_id, warehouse_id, quantity, avg_cost, total_value, updated_at
 		FROM stock_items
-		WHERE tenant_id = $1 AND product_id = $2`,
+		WHERE tenant_id = $1 AND variant_id = $2`,
 		tenantID, productID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -52,7 +52,7 @@ func (r *stockRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.
 	items := []*domain.StockItem{}
 	for rows.Next() {
 		s := &domain.StockItem{}
-		err := rows.Scan(&s.ID, &s.TenantID, &s.ProductID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
+		err := rows.Scan(&s.ID, &s.TenantID, &s.VariantID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
@@ -63,7 +63,7 @@ func (r *stockRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.
 
 func (r *stockRepo) ListByWarehouse(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*domain.StockItem, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, product_id, warehouse_id, quantity, avg_cost, total_value, updated_at
+		SELECT id, tenant_id, variant_id, warehouse_id, quantity, avg_cost, total_value, updated_at
 		FROM stock_items
 		WHERE tenant_id = $1 AND warehouse_id = $2`,
 		tenantID, warehouseID)
@@ -74,7 +74,7 @@ func (r *stockRepo) ListByWarehouse(ctx context.Context, tenantID, warehouseID u
 	items := []*domain.StockItem{}
 	for rows.Next() {
 		s := &domain.StockItem{}
-		err := rows.Scan(&s.ID, &s.TenantID, &s.ProductID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
+		err := rows.Scan(&s.ID, &s.TenantID, &s.VariantID, &s.WarehouseID, &s.Quantity, &s.AvgCost, &s.TotalValue, &s.UpdatedAt)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
@@ -85,12 +85,12 @@ func (r *stockRepo) ListByWarehouse(ctx context.Context, tenantID, warehouseID u
 
 func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID) ([]*domain.StockBalanceRow, error) {
 	query := `
-		SELECT si.product_id, p.code, p.name, p.base_unit,
+		SELECT si.variant_id, p.code, p.name, p.label, p.base_unit,
 		       si.warehouse_id, w.name,
 		       si.quantity, si.avg_cost, si.total_value,
 		       p.reorder_point
 		FROM stock_items si
-		JOIN products p ON p.id = si.product_id
+		JOIN variant_catalog p ON p.variant_id = si.variant_id
 		JOIN warehouses w ON w.id = si.warehouse_id
 		WHERE si.tenant_id = $1`
 	args := []any{tenantID}
@@ -98,7 +98,7 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 		query += " AND si.warehouse_id = $2"
 		args = append(args, *warehouseID)
 	}
-	query += " ORDER BY p.code, w.name"
+	query += " ORDER BY p.code, p.label, w.name"
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
@@ -109,7 +109,7 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 	for rows.Next() {
 		b := &domain.StockBalanceRow{}
 		err := rows.Scan(
-			&b.ProductID, &b.ProductCode, &b.ProductName, &b.BaseUnit,
+			&b.VariantID, &b.ProductCode, &b.ProductName, &b.VariantLabel, &b.BaseUnit,
 			&b.WarehouseID, &b.WarehouseName,
 			&b.Quantity, &b.AvgCost, &b.TotalValue,
 			&b.ReorderPoint,
@@ -125,9 +125,9 @@ func (r *stockRepo) ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID
 func (r *stockRepo) UpsertStock(ctx context.Context, tenantID, productID, warehouseID uuid.UUID, qty, avgCost decimal.Decimal) error {
 	totalValue := qty.Mul(avgCost)
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO stock_items (tenant_id, product_id, warehouse_id, quantity, avg_cost, total_value)
+		INSERT INTO stock_items (tenant_id, variant_id, warehouse_id, quantity, avg_cost, total_value)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (tenant_id, product_id, warehouse_id) DO UPDATE
+		ON CONFLICT (tenant_id, variant_id, warehouse_id) DO UPDATE
 		SET quantity = $4, avg_cost = $5, total_value = $6, updated_at = NOW()`,
 		tenantID, productID, warehouseID, qty, avgCost, totalValue)
 	if err != nil {

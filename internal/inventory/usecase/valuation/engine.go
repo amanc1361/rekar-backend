@@ -21,12 +21,12 @@ import (
 //   - Weighted/Moving Avg: avg_cost فعلی استفاده می‌شود
 type Engine struct {
 	stock    domain.StockRepository
-	products domain.ProductRepository
+	products domain.VariantLookup
 }
 
 func NewEngine(
 	stock domain.StockRepository,
-	products domain.ProductRepository,
+	products domain.VariantLookup,
 ) *Engine {
 	return &Engine{stock: stock, products: products}
 }
@@ -49,7 +49,7 @@ func (e *Engine) ApplyIncoming(
 	movementID uuid.UUID,
 	movementDate interface{}, // time.Time
 ) (*IncomingResult, error) {
-	_, err := e.products.GetByID(ctx, tenantID, productID) // کالا باید وجود داشته باشد
+	_, err := e.products.GetVariant(ctx, tenantID, productID) // کالا باید وجود داشته باشد
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (e *Engine) CalculateOutgoingCost(
 	quantity decimal.Decimal,
 	allowNegative bool,
 ) (*OutgoingResult, error) {
-	_, err := e.products.GetByID(ctx, tenantID, productID) // کالا باید وجود داشته باشد
+	_, err := e.products.GetVariant(ctx, tenantID, productID) // کالا باید وجود داشته باشد
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (e *Engine) CalculateOutgoingCost(
 		// منفی مجاز است → با موجودی صفر کار کن
 		current = &domain.StockItem{
 			TenantID:    tenantID,
-			ProductID:   productID,
+			VariantID:   productID,
 			WarehouseID: warehouseID,
 			Quantity:    decimal.Zero,
 			AvgCost:     decimal.Zero,

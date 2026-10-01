@@ -72,9 +72,9 @@ func (r *documentRepo) Create(ctx context.Context, doc *domain.InventoryDocument
 		var lineID uuid.UUID
 		err := tx.QueryRow(ctx, `
 			INSERT INTO inventory_document_lines
-			  (document_id, line_no, product_id, quantity, unit_cost, total_cost, description)
+			  (document_id, line_no, variant_id, quantity, unit_cost, total_cost, description)
 			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			created.ID, line.LineNo, line.ProductID, line.Quantity,
+			created.ID, line.LineNo, line.VariantID, line.Quantity,
 			line.UnitCost, line.TotalCost, line.Description,
 		).Scan(&lineID)
 		if err != nil {
@@ -119,9 +119,9 @@ func (r *documentRepo) Update(ctx context.Context, doc *domain.InventoryDocument
 	}
 	for _, line := range doc.Lines {
 		_, err = tx.Exec(ctx, `
-			INSERT INTO inventory_document_lines (document_id, line_no, product_id, quantity, unit_cost, total_cost, description)
+			INSERT INTO inventory_document_lines (document_id, line_no, variant_id, quantity, unit_cost, total_cost, description)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			doc.ID, line.LineNo, line.ProductID, line.Quantity, line.UnitCost, line.TotalCost, line.Description)
+			doc.ID, line.LineNo, line.VariantID, line.Quantity, line.UnitCost, line.TotalCost, line.Description)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
 		}
@@ -159,7 +159,7 @@ func (r *documentRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*do
 
 	// Load lines
 	lineRows, err := r.db.Query(ctx, `
-		SELECT id, document_id, line_no, product_id, quantity, unit_cost, total_cost, COALESCE(description, '')
+		SELECT id, document_id, line_no, variant_id, quantity, unit_cost, total_cost, COALESCE(description, '')
 		FROM inventory_document_lines WHERE document_id = $1 ORDER BY line_no`, id)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -168,7 +168,7 @@ func (r *documentRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*do
 	d.Lines = []*domain.DocumentLine{}
 	for lineRows.Next() {
 		l := &domain.DocumentLine{}
-		err := lineRows.Scan(&l.ID, &l.DocumentID, &l.LineNo, &l.ProductID, &l.Quantity, &l.UnitCost, &l.TotalCost, &l.Description)
+		err := lineRows.Scan(&l.ID, &l.DocumentID, &l.LineNo, &l.VariantID, &l.Quantity, &l.UnitCost, &l.TotalCost, &l.Description)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}

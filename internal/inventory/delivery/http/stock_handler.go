@@ -61,7 +61,7 @@ func (h *Handler) ProductStock(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type itemResp struct {
-		ProductID   uuid.UUID `json:"product_id"`
+		VariantID   uuid.UUID `json:\"variant_id\"`
 		WarehouseID uuid.UUID `json:"warehouse_id"`
 		Quantity    string    `json:"quantity"`
 		AvgCost     string    `json:"avg_cost"`
@@ -70,7 +70,7 @@ func (h *Handler) ProductStock(w http.ResponseWriter, r *http.Request) {
 	out := make([]itemResp, 0, len(items))
 	for _, i := range items {
 		out = append(out, itemResp{
-			ProductID: i.ProductID, WarehouseID: i.WarehouseID,
+			VariantID: i.VariantID, WarehouseID: i.WarehouseID,
 			Quantity: i.Quantity.String(), AvgCost: i.AvgCost.String(),
 			TotalValue: i.TotalValue.String(),
 		})
@@ -155,8 +155,8 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 			OpeningValue:  openVal,
 			Movements:     moves,
 		}
-		if p, err := h.products.GetByID(r.Context(), tenantID, productID); err == nil {
-			in.ProductCode, in.ProductName, in.BaseUnit = p.Code, p.Name, p.BaseUnit
+		if v, err := h.variants.GetVariant(r.Context(), tenantID, productID); err == nil {
+			in.ProductCode, in.ProductName, in.BaseUnit = v.Code, v.DisplayName, v.BaseUnit
 		}
 		in.DateLabels = make([]string, len(moves))
 		for i, m := range moves {
@@ -224,7 +224,7 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type rowResp struct {
-		ProductID    string `json:"product_id"`
+		VariantID    string `json:\"variant_id\"`
 		ProductCode  string `json:"product_code"`
 		ProductName  string `json:"product_name"`
 		BaseUnit     string `json:"base_unit"`
@@ -241,7 +241,7 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 	hide := hideMoney(r) // پیش از حلقه: متغیر حلقه نامش r است
 	for _, r := range rows {
 		out = append(out, rowResp{
-			ProductID:    r.ProductID.String(),
+			VariantID:    r.VariantID.String(),
 			ProductCode:  r.ProductCode,
 			ProductName:  r.ProductName,
 			BaseUnit:     r.BaseUnit,
@@ -365,7 +365,7 @@ func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type item struct {
-		ProductID       string  `json:"product_id"`
+		VariantID       string  `json:\"variant_id\"`
 		ProductCode     string  `json:"product_code"`
 		ProductName     string  `json:"product_name"`
 		BaseUnit        string  `json:"base_unit"`
@@ -389,7 +389,7 @@ func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
 			sid = &s
 		}
 		out = append(out, item{
-			ProductID: x.ProductID.String(), ProductCode: x.ProductCode, ProductName: x.ProductName,
+			VariantID: x.VariantID.String(), ProductCode: x.ProductCode, ProductName: x.ProductName,
 			BaseUnit: x.BaseUnit, OnHand: x.OnHand.String(), SoldQty: x.SoldQty.String(),
 			DailyRate: x.DailyRate.Round(2).String(), DaysLeft: x.DaysLeft.String(),
 			SuggestedQty: x.SuggestedQty.String(), SupplierID: sid, SupplierName: x.SupplierName,
@@ -459,7 +459,7 @@ func (h *Handler) movementFilter(r *http.Request) (f invdomain.GoodsMovementFilt
 		if perr != nil {
 			return f, false, apperror.ErrInvalidID
 		}
-		inCat, cerr := h.products.IDsInCategoryTree(r.Context(), contextkey.TenantID(r.Context()), catID)
+		inCat, cerr := h.catalog.Repo().IDsInCategoryTree(r.Context(), contextkey.TenantID(r.Context()), catID)
 		if cerr != nil {
 			return f, false, cerr
 		}
@@ -508,7 +508,7 @@ func (h *Handler) AccountingKardex(w http.ResponseWriter, r *http.Request) {
 		BalanceValue string `json:"balance_value"`
 	}
 	type groupResp struct {
-		ProductID    string     `json:"product_id"`
+		VariantID    string     `json:\"variant_id\"`
 		ProductCode  string     `json:"product_code"`
 		ProductName  string     `json:"product_name"`
 		BaseUnit     string     `json:"base_unit"`
@@ -531,7 +531,7 @@ func (h *Handler) AccountingKardex(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, g := range groups {
 			s := g.Summary
-			gr := groupResp{ProductID: s.ProductID.String(), ProductCode: s.ProductCode, ProductName: s.ProductName, BaseUnit: s.BaseUnit,
+			gr := groupResp{VariantID: s.VariantID.String(), ProductCode: s.ProductCode, ProductName: s.ProductName, BaseUnit: s.BaseUnit,
 				OpeningQty: s.OpeningQty.String(), OpeningValue: s.OpeningValue.String(), InQty: s.InQty.String(), InValue: s.InValue.String(),
 				OutQty: s.OutQty.String(), OutValue: s.OutValue.String(), ClosingQty: s.ClosingQty.String(), ClosingValue: s.ClosingValue.String(),
 				Lines: make([]lineResp, 0, len(g.Lines))}

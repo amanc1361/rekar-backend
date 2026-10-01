@@ -64,7 +64,7 @@ func (uc *UseCase) RecordCount(ctx context.Context, tenantID, countID uuid.UUID,
 		return apperror.New("INVALID_STATUS", "فقط انبارگردانی در حال شمارش قابل ویرایش است", 409)
 	}
 	for _, l := range lines {
-		if err := uc.repo.SetCountedQuantity(ctx, tenantID, countID, l.ProductID, l.CountedQuantity, l.Note); err != nil {
+		if err := uc.repo.SetCountedQuantity(ctx, tenantID, countID, l.VariantID, l.CountedQuantity, l.Note); err != nil {
 			return err
 		}
 	}
@@ -103,7 +103,7 @@ func (uc *UseCase) Finalize(ctx context.Context, tenantID, id uuid.UUID, userID 
 			continue
 		}
 		line := domain.DocumentLineInput{
-			ProductID:   l.ProductID,
+			VariantID:   l.VariantID,
 			UnitCost:    l.UnitCost,
 			Description: "تعدیل انبارگردانی " + c.CountNumber,
 		}

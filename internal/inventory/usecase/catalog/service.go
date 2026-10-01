@@ -15,9 +15,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-type Service struct{ repo domain.CatalogRepository }
+type Service struct {
+	repo    domain.CatalogRepository
+	options domain.ProductOptionRepository // nil-safe: گزینه‌های پارامتری
+}
 
 func NewService(repo domain.CatalogRepository) *Service { return &Service{repo: repo} }
+
+// WithOptions — گزینه‌های محصول پارامتری (قابلیت مستقل از گونه‌ها)
+func (s *Service) WithOptions(o domain.ProductOptionRepository) *Service { s.options = o; return s }
 
 // ── اعتبارسنجی ورودی کالا ───────────────────────────────────────────────
 
@@ -324,4 +330,48 @@ func ValidateTracking(t domain.TrackingType, qty decimal.Decimal, batchID *uuid.
 		}
 	}
 	return nil
+}
+
+// ── گزینه‌ها و قیمت پارامتری (قابلیت مستقل) ────────────────────────────
+
+func (s *Service) ListOptions(ctx context.Context, tenantID, productID uuid.UUID) ([]*domain.ProductOption, error) {
+	if s.options == nil {
+		return []*domain.ProductOption{}, nil
+	}
+	return s.options.ListByProduct(ctx, tenantID, productID)
+}
+
+func (s *Service) ReplaceOptions(ctx context.Context, tenantID, productID uuid.UUID, in []domain.ProductOptionInput) error {
+	if s.options == nil {
+		return apperror.New("NOT_CONFIGURED", "گزینه‌های محصول پیکربندی نشده", 503)
+	}
+	if ok, err := s.repo.ProductExists(ctx, tenantID, productID); err != nil || !ok {
+		if err == nil {
+			err = apperror.New("PRODUCT_NOT_FOUND", "کالا یافت نشد", 404)
+		}
+		return err
+	}
+	return s.options.ReplaceForProduct(ctx, tenantID, productID, in)
+}
+
+// Quote — قیمت محصول پارامتری: قیمت پایه از سرویس حل قیمت (گونه‌ی پیش‌فرض،
+// فهرست پیش‌فرض)، الگو از قیمت‌گذاری پارامتری کالا، و گزینه‌های انتخابی
+func (s *Service) Quote(ctx context.Context, tenantID, productID uuid.UUID, sel []domain.OptionSelection) (*domain.PriceBreakdown, error) {
+	det, err := s.repo.GetProductDetail(ctx, tenantID, productID)
+	if err != nil {
+		return nil, err
+	}
+	vid, err := s.repo.DefaultVariantID(ctx, tenantID, productID)
+	if err != nil {
+		return nil, err
+	}
+	base := decimal.Zero
+	if p, err := s.ResolvePrice(ctx, tenantID, PriceRequest{VariantID: vid}); err == nil {
+		base = p.Price
+	}
+	opts, err := s.ListOptions(ctx, tenantID, productID)
+	if err != nil {
+		return nil, err
+	}
+	return domain.ComputePrice(base, det.Parametric, opts, sel)
 }

@@ -68,8 +68,8 @@ func (r *stockCountRepo) Create(ctx context.Context, in *domain.CreateStockCount
 
 	// پر کردن سطرها از موجودی فعلی انبار
 	_, err = tx.Exec(ctx, `
-		INSERT INTO stock_count_lines (tenant_id, count_id, product_id, system_quantity, unit_cost)
-		SELECT $1, $2, si.product_id, si.quantity, si.avg_cost
+		INSERT INTO stock_count_lines (tenant_id, count_id, variant_id, system_quantity, unit_cost)
+		SELECT $1, $2, si.variant_id, si.quantity, si.avg_cost
 		FROM stock_items si
 		WHERE si.tenant_id = $1 AND si.warehouse_id = $3`,
 		in.TenantID, c.ID, in.WarehouseID,
@@ -95,14 +95,14 @@ func (r *stockCountRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*
 	}
 	// سطرها با نام کالا
 	rows, err := r.db.Query(ctx, `
-		SELECT l.id, l.tenant_id, l.count_id, l.product_id,
-		       COALESCE(p.name,''), COALESCE(p.code,''),
+		SELECT l.id, l.tenant_id, l.count_id, l.variant_id,
+		       COALESCE(p.name,''), COALESCE(p.code,''), COALESCE(p.label,''),
 		       l.system_quantity, l.counted_quantity, l.unit_cost, COALESCE(l.note,''),
 		       l.created_at, l.updated_at
 		FROM stock_count_lines l
-		JOIN products p ON p.id = l.product_id
+		JOIN variant_catalog p ON p.variant_id = l.variant_id
 		WHERE l.count_id=$1
-		ORDER BY p.name`, id)
+		ORDER BY p.name, p.label`, id)
 	if err != nil {
 		return nil, apperror.Wrap(err, "DB_ERROR", "خطا در خواندن سطرها")
 	}
@@ -110,8 +110,8 @@ func (r *stockCountRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*
 	for rows.Next() {
 		l := &domain.StockCountLine{}
 		if err := rows.Scan(
-			&l.ID, &l.TenantID, &l.CountID, &l.ProductID,
-			&l.ProductName, &l.ProductCode,
+			&l.ID, &l.TenantID, &l.CountID, &l.VariantID,
+			&l.ProductName, &l.ProductCode, &l.VariantLabel,
 			&l.SystemQuantity, &l.CountedQuantity, &l.UnitCost, &l.Note,
 			&l.CreatedAt, &l.UpdatedAt,
 		); err != nil {
@@ -143,7 +143,7 @@ func (r *stockCountRepo) List(ctx context.Context, tenantID uuid.UUID) ([]*domai
 func (r *stockCountRepo) SetCountedQuantity(ctx context.Context, tenantID, countID, productID uuid.UUID, qty decimal.Decimal, note string) error {
 	cmd, err := r.db.Exec(ctx, `
 		UPDATE stock_count_lines SET counted_quantity=$4, note=$5, updated_at=NOW()
-		WHERE tenant_id=$1 AND count_id=$2 AND product_id=$3`,
+		WHERE tenant_id=$1 AND count_id=$2 AND variant_id=$3`,
 		tenantID, countID, productID, qty, note)
 	if err != nil {
 		return apperror.Wrap(err, "DB_ERROR", "خطا در ثبت شمارش")

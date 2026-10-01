@@ -76,26 +76,20 @@ func productImageTooLarge(size int64) *apperror.AppError {
 		fmt.Sprintf("حجم هر عکس حداکثر ۱۰۰ کیلوبایت است (حجم این فایل: %d کیلوبایت)", (size+1023)/1024), 413)
 }
 
-// productImageCount — تعداد عکس‌های فعلی کالا
-func (h *Handler) productImageCount(r *http.Request, prod *domain.Product) (int, error) {
-	n := 0
-	inGallery := false
-	if h.images != nil {
-		imgs, err := h.images.ListByProduct(r.Context(), prod.TenantID, prod.ID)
-		if err != nil {
-			return 0, err
-		}
-		n = len(imgs)
-		for _, im := range imgs {
-			if prod.ImageURL != "" && (im.CardURL == prod.ImageURL || im.LargeURL == prod.ImageURL || im.ThumbURL == prod.ImageURL) {
-				inGallery = true
-			}
-		}
+// productImageCount — تعداد عکس‌های فعلی کالا (کالا باید مال همین شرکت باشد)
+func (h *Handler) productImageCount(r *http.Request, tenantID, productID uuid.UUID) (int, error) {
+	ok, err := h.catalog.Repo().ProductExists(r.Context(), tenantID, productID)
+	if err != nil {
+		return 0, err
 	}
-	if prod.ImageURL != "" && !inGallery {
-		n++
+	if !ok {
+		return 0, apperror.New("PRODUCT_NOT_FOUND", "کالا یافت نشد", 404)
 	}
-	return n, nil
+	imgs, err := h.images.ListByProduct(r.Context(), tenantID, productID)
+	if err != nil {
+		return 0, err
+	}
+	return len(imgs), nil
 }
 
 // POST /inventory/products/{id}/images  (multipart: image)
@@ -111,12 +105,7 @@ func (h *Handler) UploadProductGalleryImage(w http.ResponseWriter, r *http.Reque
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	prod, err := h.products.GetByID(r.Context(), tenantID, productID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if n, err := h.productImageCount(r, prod); err != nil {
+	if n, err := h.productImageCount(r, tenantID, productID); err != nil {
 		response.Error(w, err)
 		return
 	} else if n >= maxProductImages {
@@ -181,10 +170,6 @@ func (h *Handler) UploadProductGalleryImage(w http.ResponseWriter, r *http.Reque
 		response.Error(w, err)
 		return
 	}
-	// همگام‌سازی image_url محصول (سازگاری با کد قبلی) با عکس اصلی
-	if created.IsPrimary {
-		_ = h.products.UpdateImageURL(r.Context(), tenantID, productID, created.CardURL)
-	}
 	response.OK(w, toImageResp(created))
 }
 
@@ -210,7 +195,6 @@ func (h *Handler) DeleteProductGalleryImage(w http.ResponseWriter, r *http.Reque
 			_ = h.storage.Delete(r.Context(), k)
 		}
 	}
-	h.syncPrimaryImageURL(r, tenantID, img.ProductID)
 	response.OK(w, map[string]bool{"ok": true})
 }
 
@@ -237,7 +221,6 @@ func (h *Handler) SetPrimaryProductImage(w http.ResponseWriter, r *http.Request)
 		response.Error(w, err)
 		return
 	}
-	h.syncPrimaryImageURL(r, tenantID, body.ProductID)
 	response.OK(w, map[string]bool{"ok": true})
 }
 
@@ -267,20 +250,6 @@ func (h *Handler) ReorderProductImages(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]bool{"ok": true})
 }
 
-func (h *Handler) syncPrimaryImageURL(r *http.Request, tenantID, productID uuid.UUID) {
-	imgs, err := h.images.ListByProduct(r.Context(), tenantID, productID)
-	if err != nil {
-		return
-	}
-	url := ""
-	for _, i := range imgs {
-		if i.IsPrimary {
-			url = i.CardURL
-			break
-		}
-	}
-	_ = h.products.UpdateImageURL(r.Context(), tenantID, productID, url)
-}
 
 func filepathExt(name string) string {
 	if i := strings.LastIndex(name, "."); i >= 0 {

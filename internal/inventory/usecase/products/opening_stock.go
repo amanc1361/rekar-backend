@@ -39,11 +39,11 @@ type DocumentCreator interface {
 
 // OpeningStockUseCase — ایمپورت موجودی اولیه از طریق سند انبار «opening»
 type OpeningStockUseCase struct {
-	products domain.ProductRepository
+	products domain.VariantLookup
 	docs     DocumentCreator
 }
 
-func NewOpeningStockUseCase(products domain.ProductRepository, docs DocumentCreator) *OpeningStockUseCase {
+func NewOpeningStockUseCase(products domain.VariantLookup, docs DocumentCreator) *OpeningStockUseCase {
 	return &OpeningStockUseCase{products: products, docs: docs}
 }
 
@@ -68,12 +68,12 @@ func (uc *OpeningStockUseCase) Import(
 		if id, ok := codeCache[code]; ok {
 			return id, nil
 		}
-		p, err := uc.products.GetByCode(ctx, tenantID, code)
+		p, err := uc.products.FindVariantByCode(ctx, tenantID, code)
 		if err != nil || p == nil {
 			return uuid.Nil, fmt.Errorf("کالا با کد %s یافت نشد", code)
 		}
-		codeCache[code] = p.ID
-		return p.ID, nil
+		codeCache[code] = p.VariantID
+		return p.VariantID, nil
 	}
 
 	lines := []domain.DocumentLineInput{}
@@ -100,7 +100,7 @@ func (uc *OpeningStockUseCase) Import(
 			continue
 		}
 		lines = append(lines, domain.DocumentLineInput{
-			ProductID: pid,
+			VariantID: pid,
 			Quantity:  qty,
 			UnitCost:  parseDecimal(row.UnitCost),
 		})

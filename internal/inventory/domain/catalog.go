@@ -312,12 +312,22 @@ type CatalogRepository interface {
 	GetProductDetail(ctx context.Context, tenantID, productID uuid.UUID) (*ProductDetail, error)
 	ListProducts(ctx context.Context, tenantID uuid.UUID, q *listquery.Query) ([]*ProductListRow, int64, error)
 	DeleteProduct(ctx context.Context, tenantID, productID uuid.UUID) error
+	ProductExists(ctx context.Context, tenantID, productID uuid.UUID) (bool, error)
+	NextProductCode(ctx context.Context, tenantID uuid.UUID) (string, error)
+	// SearchVariants — جست‌وجوی سبک برای انتخابگرها: کد، نام، SKU یا بارکد
+	SearchVariants(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]*VariantInfo, error)
+	// DefaultVariantID — گونه‌ی پیش‌فرض کالا (یا نخستین گونه‌ی فعال کالای متغیر)
+	DefaultVariantID(ctx context.Context, tenantID, productID uuid.UUID) (uuid.UUID, error)
 
 	// جست‌وجوی سریع
 	FindByBarcode(ctx context.Context, tenantID uuid.UUID, barcode string) (variantID uuid.UUID, productUnitID *uuid.UUID, err error)
 
 	// فهرست‌های پایه
 	ListUnits(ctx context.Context, tenantID uuid.UUID) ([]*Unit, error)
+	// UnitByName — واحد با نام (برای ورود از اکسل)؛ nil اگر نیست
+	UnitByName(ctx context.Context, tenantID uuid.UUID, name string) (*Unit, error)
+	// IDsInCategoryTree — کالاهای یک دسته و همه‌ی زیرشاخه‌هایش
+	IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error)
 	CreateUnit(ctx context.Context, tenantID uuid.UUID, name string, group UnitGroup) (*Unit, error)
 	ListTaxProfiles(ctx context.Context, tenantID uuid.UUID) ([]*TaxProfile, error)
 	SaveTaxProfile(ctx context.Context, tenantID uuid.UUID, p *TaxProfile) (*TaxProfile, error)
@@ -335,4 +345,28 @@ type CatalogRepository interface {
 	// ردیابی
 	CreateBatch(ctx context.Context, tenantID uuid.UUID, b *InventoryBatch) (*InventoryBatch, error)
 	RegisterSerials(ctx context.Context, tenantID, variantID uuid.UUID, serials []string) error
+}
+
+// ── اطلاعات گونه برای انبار ───────────────────────────────────────────
+
+// VariantInfo — آنچه بخش‌های انبار از یک قلم لازم دارند (از view variant_catalog)
+type VariantInfo struct {
+	VariantID    uuid.UUID
+	ProductID    uuid.UUID
+	Code         string
+	Name         string
+	Label        string // «مشکی / M»؛ کالای ساده خالی
+	DisplayName  string // «تی‌شرت (مشکی / M)» یا نام کالا
+	BaseUnit     string
+	ProductType  ProductType
+	TrackingType TrackingType
+	ReorderPoint decimal.Decimal
+	IsActive     bool
+}
+
+// VariantLookup — خواندن اطلاعات گونه، مقید به شرکت
+type VariantLookup interface {
+	GetVariant(ctx context.Context, tenantID, variantID uuid.UUID) (*VariantInfo, error)
+	// FindVariantByCode — کد کالای ساده ← گونه‌ی پیش‌فرض؛ یا SKU یک گونه
+	FindVariantByCode(ctx context.Context, tenantID uuid.UUID, code string) (*VariantInfo, error)
 }

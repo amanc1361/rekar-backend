@@ -24,12 +24,12 @@ func (r *movementRepo) Create(ctx context.Context, m *domain.StockMovement) erro
 	err := r.db.QueryRow(ctx, `
 		INSERT INTO stock_movements
 		  (tenant_id, document_id, document_line_id, movement_type, movement_date,
-		   product_id, warehouse_id, quantity, unit_cost, total_cost,
+		   variant_id, warehouse_id, quantity, unit_cost, total_cost,
 		   balance_after_qty, balance_after_value, avg_cost_after)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		RETURNING id`,
 		m.TenantID, m.DocumentID, m.DocumentLineID, m.MovementType, m.MovementDate,
-		m.ProductID, m.WarehouseID, m.Quantity, m.UnitCost, m.TotalCost,
+		m.VariantID, m.WarehouseID, m.Quantity, m.UnitCost, m.TotalCost,
 		m.BalanceAfterQty, m.BalanceAfterValue, m.AvgCostAfter,
 	).Scan(&m.ID)
 	if err != nil {
@@ -41,7 +41,7 @@ func (r *movementRepo) Create(ctx context.Context, m *domain.StockMovement) erro
 func (r *movementRepo) ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*domain.StockMovement, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
-		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       variant_id, warehouse_id, quantity, unit_cost, total_cost,
 		       balance_after_qty, balance_after_value, avg_cost_after, created_at
 		FROM stock_movements WHERE document_id = $1 ORDER BY created_at`,
 		documentID)
@@ -55,10 +55,10 @@ func (r *movementRepo) ListByDocument(ctx context.Context, documentID uuid.UUID)
 func (r *movementRepo) Kardex(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, from, to *time.Time) ([]*domain.StockMovement, error) {
 	query := `
 		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
-		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       variant_id, warehouse_id, quantity, unit_cost, total_cost,
 		       balance_after_qty, balance_after_value, avg_cost_after, created_at
 		FROM stock_movements
-		WHERE tenant_id = $1 AND product_id = $2`
+		WHERE tenant_id = $1 AND variant_id = $2`
 	args := []any{tenantID, productID}
 	i := 3
 	if warehouseID != nil {
@@ -120,7 +120,7 @@ func scanMovements(rows rowsScanner) ([]*domain.StockMovement, error) {
 	for rows.Next() {
 		m := &domain.StockMovement{}
 		err := rows.Scan(&m.ID, &m.TenantID, &m.DocumentID, &m.DocumentLineID, &m.MovementType,
-			&m.MovementDate, &m.ProductID, &m.WarehouseID, &m.Quantity, &m.UnitCost, &m.TotalCost,
+			&m.MovementDate, &m.VariantID, &m.WarehouseID, &m.Quantity, &m.UnitCost, &m.TotalCost,
 			&m.BalanceAfterQty, &m.BalanceAfterValue, &m.AvgCostAfter, &m.CreatedAt)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -141,7 +141,7 @@ func (r *movementRepo) LastPurchasePrice(
 		SELECT unit_cost, movement_date
 		FROM stock_movements
 		WHERE tenant_id = $1
-		  AND product_id = $2
+		  AND variant_id = $2
 		  AND movement_type IN ('in', 'opening')
 		  AND unit_cost > 0
 		ORDER BY movement_date DESC, created_at DESC
@@ -183,8 +183,8 @@ func (r *movementRepo) GoodsMovementReport(
 	}
 
 	prodCond := ""
-	if len(filter.ProductIDs) > 0 {
-		prodCond = fmt.Sprintf(" AND m.product_id = ANY($%d)", i)
+	if len(filter.ProductIDs) > 0 { // فیلتر کالا ← همه‌ی گونه‌هایش
+		prodCond = fmt.Sprintf(" AND m.variant_id IN (SELECT id FROM product_variants WHERE product_id = ANY($%d))", i)
 		args = append(args, filter.ProductIDs)
 		i++
 	}
@@ -223,39 +223,39 @@ func (r *movementRepo) GoodsMovementReport(
 
 	query := fmt.Sprintf(`
 		WITH opening AS (
-			SELECT m.product_id,
+			SELECT m.variant_id,
 			       COALESCE(SUM(m.quantity), 0)   AS qty,
 			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.total_cost
 			                         ELSE -m.total_cost END), 0) AS val
 			FROM stock_movements m
 			WHERE m.tenant_id = $1%[3]s%[4]s%[5]s
-			GROUP BY m.product_id
+			GROUP BY m.variant_id
 		),
 		inrange AS (
-			SELECT m.product_id,
+			SELECT m.variant_id,
 			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.quantity ELSE 0 END), 0)    AS in_qty,
 			       COALESCE(SUM(CASE WHEN m.movement_type IN %[1]s THEN m.total_cost ELSE 0 END), 0)  AS in_val,
 			       COALESCE(SUM(CASE WHEN m.movement_type IN %[2]s THEN -m.quantity ELSE 0 END), 0)   AS out_qty,
 			       COALESCE(SUM(CASE WHEN m.movement_type IN %[2]s THEN m.total_cost ELSE 0 END), 0)  AS out_val
 			FROM stock_movements m
 			WHERE m.tenant_id = $1%[3]s%[4]s%[6]s%[7]s
-			GROUP BY m.product_id
+			GROUP BY m.variant_id
 		),
 		prods AS (
-			SELECT DISTINCT product_id FROM (
-				SELECT product_id FROM opening
-				UNION SELECT product_id FROM inrange
+			SELECT DISTINCT variant_id FROM (
+				SELECT variant_id FROM opening
+				UNION SELECT variant_id FROM inrange
 			) u
 		)
-		SELECT p.id, p.code, p.name, p.base_unit,
+		SELECT p.variant_id, p.code, p.name, p.label, p.base_unit,
 		       COALESCE(o.qty, 0), COALESCE(o.val, 0),
 		       COALESCE(ir.in_qty, 0), COALESCE(ir.in_val, 0),
 		       COALESCE(ir.out_qty, 0), COALESCE(ir.out_val, 0)
 		FROM prods pr
-		JOIN products p ON p.id = pr.product_id
-		LEFT JOIN opening o ON o.product_id = pr.product_id
-		LEFT JOIN inrange ir ON ir.product_id = pr.product_id
-		ORDER BY p.code`,
+		JOIN variant_catalog p ON p.variant_id = pr.variant_id
+		LEFT JOIN opening o ON o.variant_id = pr.variant_id
+		LEFT JOIN inrange ir ON ir.variant_id = pr.variant_id
+		ORDER BY p.code, p.label`,
 		inTypes, outTypes, whCond, prodCond, openingDateCond, rangeFromCond, rangeToCond)
 
 	rows, err := r.db.Query(ctx, query, args...)
@@ -268,7 +268,7 @@ func (r *movementRepo) GoodsMovementReport(
 	for rows.Next() {
 		row := &domain.GoodsMovementRow{}
 		if err := rows.Scan(
-			&row.ProductID, &row.ProductCode, &row.ProductName, &row.BaseUnit,
+			&row.VariantID, &row.ProductCode, &row.ProductName, &row.VariantLabel, &row.BaseUnit,
 			&row.OpeningQty, &row.OpeningValue,
 			&row.InQty, &row.InValue,
 			&row.OutQty, &row.OutValue,
@@ -300,7 +300,7 @@ func (r *movementRepo) OpeningBalanceAt(
 		SELECT COALESCE(SUM(quantity), 0)::numeric,
 		       COALESCE(SUM(total_cost), 0)::numeric
 		FROM stock_movements
-		WHERE tenant_id = $1 AND product_id = $2 AND movement_date < $3`
+		WHERE tenant_id = $1 AND variant_id = $2 AND movement_date < $3`
 	args := []any{tenantID, productID, *before}
 	if warehouseID != nil {
 		q += " AND warehouse_id = $4"
@@ -315,14 +315,14 @@ func (r *movementRepo) OpeningBalanceAt(
 func (r *movementRepo) KardexMulti(ctx context.Context, tenantID uuid.UUID, productIDs, warehouseIDs []uuid.UUID, from, to *time.Time, limit int) ([]*domain.StockMovement, error) {
 	query := `
 		SELECT id, tenant_id, document_id, document_line_id, movement_type, movement_date,
-		       product_id, warehouse_id, quantity, unit_cost, total_cost,
+		       variant_id, warehouse_id, quantity, unit_cost, total_cost,
 		       balance_after_qty, balance_after_value, avg_cost_after, created_at
 		FROM stock_movements
 		WHERE tenant_id = $1`
 	args := []any{tenantID}
 	i := 2
 	if len(productIDs) > 0 {
-		query += fmt.Sprintf(" AND product_id = ANY($%d)", i)
+		query += fmt.Sprintf(" AND variant_id IN (SELECT id FROM product_variants WHERE product_id = ANY($%d))", i)
 		args = append(args, productIDs)
 		i++
 	}
@@ -341,7 +341,7 @@ func (r *movementRepo) KardexMulti(ctx context.Context, tenantID uuid.UUID, prod
 		args = append(args, *to)
 		i++
 	}
-	query += fmt.Sprintf(" ORDER BY product_id, movement_date, created_at LIMIT $%d", i)
+	query += fmt.Sprintf(" ORDER BY variant_id, movement_date, created_at LIMIT $%d", i)
 	args = append(args, limit+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {

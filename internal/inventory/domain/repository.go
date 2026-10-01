@@ -70,9 +70,10 @@ type StockRepository interface {
 
 // StockBalanceRow — موجودی با اطلاعات کالا و انبار برای گزارش‌ها
 type StockBalanceRow struct {
-	ProductID     uuid.UUID
+	VariantID     uuid.UUID
 	ProductCode   string
 	ProductName   string
+	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
 	BaseUnit      string
 	WarehouseID   uuid.UUID
 	WarehouseName string
@@ -85,9 +86,10 @@ type StockBalanceRow struct {
 // GoodsMovementRow — یک سطر گزارش گردش کالا (خلاصه‌ی حرکات یک کالا در یک بازه)
 // شامل موجودی اول دوره، مجموع ورودی/خروجی، و موجودی پایان دوره (تعدادی و ریالی).
 type GoodsMovementRow struct {
-	ProductID    uuid.UUID
+	VariantID    uuid.UUID
 	ProductCode  string
 	ProductName  string
+	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
 	BaseUnit     string
 	OpeningQty   decimal.Decimal // موجودی ابتدای دوره (قبل از from)
 	OpeningValue decimal.Decimal
@@ -180,7 +182,8 @@ type SettingsRepository interface {
 
 // ProductStockRow — یک ردیف لیست کالاها: کالا × انبار
 type ProductStockRow struct {
-	ProductID   uuid.UUID
+	VariantID   uuid.UUID
+	ProductID   uuid.UUID // برای پیوند به صفحه‌ی کالا
 	Code        string
 	Name        string
 	Unit        string

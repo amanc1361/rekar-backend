@@ -102,7 +102,7 @@ type Warehouse struct {
 type StockItem struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID
-	ProductID   uuid.UUID
+	VariantID   uuid.UUID
 	WarehouseID uuid.UUID
 	Quantity    decimal.Decimal
 	AvgCost     decimal.Decimal
@@ -164,7 +164,7 @@ type DocumentLine struct {
 	ID          uuid.UUID
 	DocumentID  uuid.UUID
 	LineNo      int
-	ProductID   uuid.UUID
+	VariantID   uuid.UUID
 	Quantity    decimal.Decimal
 	UnitCost    decimal.Decimal
 	TotalCost   decimal.Decimal
@@ -226,7 +226,7 @@ type StockMovement struct {
 	DocumentLineID    *uuid.UUID
 	MovementType      StockMovementType
 	MovementDate      time.Time
-	ProductID         uuid.UUID
+	VariantID         uuid.UUID
 	WarehouseID       uuid.UUID
 	Quantity          decimal.Decimal // مقدار مطلق (همیشه مثبت)
 	UnitCost          decimal.Decimal
@@ -244,26 +244,7 @@ type StockMovement struct {
 // ── Batch (بچ/سری ساخت با تاریخ انقضا) ────────────────────────────
 
 
-type CreateBatchInput struct {
-	TenantID        uuid.UUID
-	ProductID       uuid.UUID
-	WarehouseID     uuid.UUID
-	BatchNumber     string
-	ManufactureDate *time.Time
-	ExpiryDate      *time.Time
-	Quantity        decimal.Decimal
-	UnitCost        decimal.Decimal
-}
 
-type CreateSerialInput struct {
-	TenantID     uuid.UUID
-	ProductID    uuid.UUID
-	WarehouseID  *uuid.UUID
-	SerialNumber string
-	BatchID      *uuid.UUID
-	UnitCost     decimal.Decimal
-	Note         string
-}
 
 // ── Input types ──────────────────────────────────────────────────
 
@@ -304,7 +285,7 @@ type CreateDocumentInput struct {
 }
 
 type DocumentLineInput struct {
-	ProductID   uuid.UUID
+	VariantID   uuid.UUID
 	Quantity    decimal.Decimal
 	UnitCost    decimal.Decimal
 	Description string
@@ -388,8 +369,9 @@ type StockCountLine struct {
 	ID               uuid.UUID
 	TenantID         uuid.UUID
 	CountID          uuid.UUID
-	ProductID        uuid.UUID
+	VariantID        uuid.UUID
 	ProductName      string // join — فقط برای خروجی
+	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
 	ProductCode      string // join — فقط برای خروجی
 	SystemQuantity   decimal.Decimal
 	CountedQuantity  *decimal.Decimal
@@ -415,7 +397,7 @@ type CreateStockCountInput struct {
 }
 
 type CountLineInput struct {
-	ProductID       uuid.UUID
+	VariantID       uuid.UUID
 	CountedQuantity decimal.Decimal
 	Note            string
 }

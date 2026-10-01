@@ -19,9 +19,9 @@ func NewDocumentLineRepo(db *pgxpool.Pool) domain.DocumentLineRepository {
 func (r *documentLineRepo) Create(ctx context.Context, line *domain.DocumentLine) error {
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO inventory_document_lines
-			(id, document_id, line_no, product_id, quantity, unit_cost, total_cost, description)
+			(id, document_id, line_no, variant_id, quantity, unit_cost, total_cost, description)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
-		line.ID, line.DocumentID, line.LineNo, line.ProductID,
+		line.ID, line.DocumentID, line.LineNo, line.VariantID,
 		line.Quantity, line.UnitCost, line.TotalCost, line.Description)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -47,7 +47,7 @@ func (r *documentLineRepo) UpdateCost(
 
 func (r *documentLineRepo) ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*domain.DocumentLine, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, document_id, line_no, product_id, quantity, unit_cost, total_cost,
+		SELECT id, document_id, line_no, variant_id, quantity, unit_cost, total_cost,
 			COALESCE(description, '')
 		FROM inventory_document_lines
 		WHERE document_id = $1
@@ -61,7 +61,7 @@ func (r *documentLineRepo) ListByDocument(ctx context.Context, documentID uuid.U
 	for rows.Next() {
 		line := &domain.DocumentLine{}
 		err := rows.Scan(&line.ID, &line.DocumentID, &line.LineNo,
-			&line.ProductID, &line.Quantity, &line.UnitCost, &line.TotalCost, &line.Description)
+			&line.VariantID, &line.Quantity, &line.UnitCost, &line.TotalCost, &line.Description)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}

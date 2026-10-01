@@ -30,118 +30,6 @@ func ToCategoryResponse(c *domain.ProductCategory) *CategoryResponse {
 
 // ── Product ─────────────────────────────────────────────────────
 
-type ProductResponse struct {
-	ID                 uuid.UUID  `json:"id"`
-	CategoryID         *uuid.UUID `json:"category_id"`
-	Code               string     `json:"code"`
-	Name               string     `json:"name"`
-	Description        string     `json:"description"`
-	ProductType        string     `json:"product_type"`
-	BaseUnit           string     `json:"base_unit"`
-	TrackStock         bool       `json:"track_stock"`
-	TrackingMode       string     `json:"tracking_mode"`
-	MaxStockLevel      *string    `json:"max_stock_level"`
-	ReorderPoint       *string    `json:"reorder_point"`
-	Barcode            string     `json:"barcode"`
-	ImageURL           string     `json:"image_url"`
-	TaxRate            string     `json:"tax_rate"`
-	InventoryAccountID *uuid.UUID `json:"inventory_account_id"`
-	COGSAccountID      *uuid.UUID `json:"cogs_account_id"`
-	RevenueAccountID   *uuid.UUID `json:"revenue_account_id"`
-	IsActive           bool       `json:"is_active"`
-	CreatedAt          string     `json:"created_at"`
-	Units              []ProductUnitResponse `json:"units"`
-	// محصول پارامتری
-	PricingMode      string                  `json:"pricing_mode"`
-	BasePrice        string                  `json:"base_price"`
-	PricingUnitLabel string                  `json:"pricing_unit_label"`
-	Options          []ProductOptionResponse `json:"options"`
-	// واریانت
-	ParentProductID *uuid.UUID        `json:"parent_product_id"`
-	HasVariants     bool              `json:"has_variants"`
-	VariantAttrs    map[string]string `json:"variant_attrs,omitempty"`
-	VariantLabel    string            `json:"variant_label"`
-	Variants        []*ProductResponse `json:"variants,omitempty"`
-	// ساخت بر اساس سفارش
-	ProductionMode    string `json:"production_mode"`
-	MTOQuantitySource string `json:"mto_quantity_source"`
-	// جمع موجودی (فقط در فهرست کالاها)
-	StockQuantity *string `json:"stock_quantity,omitempty"`
-}
-
-// ProductUnitResponse — واحد فرعی کالا
-type ProductUnitResponse struct {
-	ID               string `json:"id"`
-	UnitName         string `json:"unit_name"`
-	ConversionToBase string `json:"conversion_to_base"`
-	Barcode          string `json:"barcode"`
-	IsActive         bool   `json:"is_active"`
-}
-
-func ToProductUnitResponse(u *domain.ProductUnit) ProductUnitResponse {
-	return ProductUnitResponse{
-		ID:               u.ID.String(),
-		UnitName:         u.UnitName,
-		ConversionToBase: u.ConversionToBase.String(),
-		Barcode:          u.Barcode,
-		IsActive:         u.IsActive,
-	}
-}
-
-func ToProductResponse(p *domain.Product) *ProductResponse {
-	var maxStock, reorder *string
-	if p.MaxStockLevel != nil {
-		s := p.MaxStockLevel.String()
-		maxStock = &s
-	}
-	if p.ReorderPoint != nil {
-		s := p.ReorderPoint.String()
-		reorder = &s
-	}
-	units := make([]ProductUnitResponse, 0, len(p.Units))
-	for _, u := range p.Units {
-		units = append(units, ToProductUnitResponse(u))
-	}
-	return &ProductResponse{
-		ID: p.ID, CategoryID: p.CategoryID, Code: p.Code, Name: p.Name, Description: p.Description,
-		ProductType: string(p.ProductType), BaseUnit: p.BaseUnit,
-		TrackStock: p.TrackStock, TrackingMode: string(p.TrackingMode),
-		MaxStockLevel: maxStock, ReorderPoint: reorder,
-		Barcode: p.Barcode, ImageURL: p.ImageURL, TaxRate: p.TaxRate.String(),
-		InventoryAccountID: p.InventoryAccountID, COGSAccountID: p.COGSAccountID, RevenueAccountID: p.RevenueAccountID,
-		IsActive:  p.IsActive,
-		CreatedAt: p.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		Units:     units,
-		PricingMode: string(p.PricingMode), BasePrice: p.BasePrice.String(), PricingUnitLabel: p.PricingUnitLabel,
-		ParentProductID: p.ParentProductID, HasVariants: p.HasVariants, VariantAttrs: p.VariantAttrs, VariantLabel: p.VariantLabel,
-		ProductionMode: string(p.ProductionMode), MTOQuantitySource: string(p.MTOQuantitySource),
-		StockQuantity: func() *string {
-			if p.StockQty == nil {
-				return nil
-			}
-			v := p.StockQty.String()
-			return &v
-		}(),
-		Variants: func() []*ProductResponse {
-			if len(p.Variants) == 0 {
-				return nil
-			}
-			out := make([]*ProductResponse, 0, len(p.Variants))
-			for _, v := range p.Variants {
-				out = append(out, ToProductResponse(v))
-			}
-			return out
-		}(),
-		Options: func() []ProductOptionResponse {
-			out := make([]ProductOptionResponse, 0, len(p.Options))
-			for _, o := range p.Options {
-				out = append(out, ToProductOptionResponse(o))
-			}
-			return out
-		}(),
-	}
-}
-
 // ── Warehouse ───────────────────────────────────────────────────
 
 type WarehouseResponse struct {
@@ -170,7 +58,7 @@ func ToWarehouseResponse(w *domain.Warehouse) *WarehouseResponse {
 type DocumentLineResponse struct {
 	ID          uuid.UUID `json:"id"`
 	LineNo      int       `json:"line_no"`
-	ProductID   uuid.UUID `json:"product_id"`
+	VariantID   uuid.UUID `json:"variant_id"`
 	Quantity    string    `json:"quantity"`
 	UnitCost    string    `json:"unit_cost"`
 	TotalCost   string    `json:"total_cost"`
@@ -207,7 +95,7 @@ func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
 	lines := make([]*DocumentLineResponse, 0, len(d.Lines))
 	for _, l := range d.Lines {
 		lines = append(lines, &DocumentLineResponse{
-			ID: l.ID, LineNo: l.LineNo, ProductID: l.ProductID,
+			ID: l.ID, LineNo: l.LineNo, VariantID: l.VariantID,
 			Quantity: l.Quantity.String(), UnitCost: l.UnitCost.String(),
 			TotalCost: l.TotalCost.String(), Description: l.Description,
 		})
@@ -229,9 +117,10 @@ func ToDocumentResponse(d *domain.InventoryDocument) *DocumentResponse {
 // ── Stock & Movement ────────────────────────────────────────────
 
 type StockBalanceResponse struct {
-	ProductID     uuid.UUID `json:"product_id"`
+	VariantID     uuid.UUID `json:"variant_id"`
 	ProductCode   string    `json:"product_code"`
 	ProductName   string    `json:"product_name"`
+	VariantLabel  string    `json:"variant_label"`
 	BaseUnit      string    `json:"base_unit"`
 	WarehouseID   uuid.UUID `json:"warehouse_id"`
 	WarehouseName string    `json:"warehouse_name"`
@@ -249,7 +138,7 @@ func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
 		reorder = &s
 	}
 	return &StockBalanceResponse{
-		ProductID: r.ProductID, ProductCode: r.ProductCode, ProductName: r.ProductName,
+		VariantID: r.VariantID, ProductCode: r.ProductCode, ProductName: r.ProductName, VariantLabel: r.VariantLabel,
 		BaseUnit:    r.BaseUnit,
 		WarehouseID: r.WarehouseID, WarehouseName: r.WarehouseName,
 		Quantity: r.Quantity.String(), AvgCost: r.AvgCost.String(), TotalValue: r.TotalValue.String(),
@@ -262,7 +151,7 @@ type StockMovementResponse struct {
 	DocumentID        uuid.UUID `json:"document_id"`
 	MovementType      string    `json:"movement_type"`
 	MovementDate      string    `json:"movement_date"`
-	ProductID         uuid.UUID `json:"product_id"`
+	VariantID         uuid.UUID `json:"variant_id"`
 	WarehouseID       uuid.UUID `json:"warehouse_id"`
 	Quantity          string    `json:"quantity"`
 	// مبالغ فقط برای کاربر با مجوز حسابداری (خالی = پنهان)
@@ -278,7 +167,7 @@ func ToStockMovementResponse(m *domain.StockMovement) *StockMovementResponse {
 	return &StockMovementResponse{
 		ID: m.ID, DocumentID: m.DocumentID, MovementType: string(m.MovementType),
 		MovementDate: m.MovementDate.Format("2006-01-02"),
-		ProductID:    m.ProductID, WarehouseID: m.WarehouseID,
+		VariantID:    m.VariantID, WarehouseID: m.WarehouseID,
 		Quantity: m.Quantity.String(), UnitCost: m.UnitCost.String(), TotalCost: m.TotalCost.String(),
 		BalanceAfterQty:   m.BalanceAfterQty.String(),
 		BalanceAfterValue: m.BalanceAfterValue.String(),

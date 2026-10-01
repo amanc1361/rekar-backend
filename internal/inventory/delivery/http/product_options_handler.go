@@ -43,7 +43,7 @@ func (h *Handler) ListProductOptions(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	opts, err := h.products.ListOptions(r.Context(), tenantID, id)
+	opts, err := h.catalog.ListOptions(r.Context(), tenantID, id)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -86,36 +86,11 @@ func (h *Handler) ReplaceProductOptions(w http.ResponseWriter, r *http.Request) 
 			AddonPriceMode: domain.PriceDeltaMode(o.AddonPriceMode), Values: vals,
 		})
 	}
-	if err := h.products.ReplaceOptions(r.Context(), tenantID, id, in); err != nil {
+	if err := h.catalog.ReplaceOptions(r.Context(), tenantID, id, in); err != nil {
 		response.Error(w, err)
 		return
 	}
 	h.ListProductOptions(w, r)
-}
-
-// PUT /inventory/products/{id}/pricing — روش قیمت‌گذاری + قیمت پایه
-func (h *Handler) UpdateProductPricing(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	var req dto.UpdateProductPricingRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.products.UpdatePricing(r.Context(), tenantID, id, domain.PricingMode(req.PricingMode), parseDec(req.BasePrice), req.PricingUnitLabel); err != nil {
-		response.Error(w, err)
-		return
-	}
-	p, err := h.products.GetByID(r.Context(), tenantID, id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToProductResponse(p))
 }
 
 // POST /inventory/products/{id}/price-quote — محاسبه‌ی قیمت با گزینه‌های انتخابی
@@ -135,7 +110,7 @@ func (h *Handler) PriceQuote(w http.ResponseWriter, r *http.Request) {
 	for _, s := range req.Selections {
 		sel = append(sel, domain.OptionSelection{Key: s.Key, Value: s.Value, Num: parseDec(s.Num)})
 	}
-	bd, err := h.products.Quote(r.Context(), tenantID, id, sel)
+	bd, err := h.catalog.Quote(r.Context(), tenantID, id, sel)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -143,98 +118,5 @@ func (h *Handler) PriceQuote(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, dto.ToPriceQuoteResponse(bd))
 }
 
-
 // ── واریانت ─────────────────────────────────────────────────────
 
-// GET /inventory/products/{id}/variants
-func (h *Handler) ListVariants(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	vs, err := h.products.ListVariants(r.Context(), tenantID, id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]*dto.ProductResponse, 0, len(vs))
-	for _, v := range vs {
-		out = append(out, dto.ToProductResponse(v))
-	}
-	response.OK(w, out)
-}
-
-// POST /inventory/products/{id}/variants/generate — ساخت همه‌ی ترکیب‌ها از گزینه‌های انتخابی
-func (h *Handler) GenerateVariants(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	var req dto.GenerateVariantsRequest
-	_ = decode(r, &req) // بدنه اختیاری
-	vs, err := h.products.GenerateVariants(r.Context(), tenantID, id, req.OptionKeys)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]*dto.ProductResponse, 0, len(vs))
-	for _, v := range vs {
-		out = append(out, dto.ToProductResponse(v))
-	}
-	response.OK(w, out)
-}
-
-// PATCH /inventory/products/variants/{id} — بارکد/فعال‌بودن یک واریانت
-func (h *Handler) UpdateVariant(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	var req dto.UpdateVariantRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.products.UpdateVariant(r.Context(), tenantID, id, req.Barcode, req.IsActive); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]bool{"ok": true})
-}
-
-
-// PUT /inventory/products/{id}/production-mode
-// «ساخت بر اساس سفارش»: با تأیید فاکتور، سفارش تولید خودکار ساخته شود.
-func (h *Handler) UpdateProductionMode(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	var req struct {
-		ProductionMode    string `json:"production_mode"     validate:"required,oneof=none on_order manual"`
-		MTOQuantitySource string `json:"mto_quantity_source" validate:"omitempty,oneof=quantity base_units"`
-	}
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.products.UpdateProductionMode(r.Context(), tenantID, id,
-		domain.ProductionMode(req.ProductionMode), domain.MTOQuantitySource(req.MTOQuantitySource)); err != nil {
-		response.Error(w, err)
-		return
-	}
-	p, err := h.products.GetByID(r.Context(), tenantID, id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToProductResponse(p))
-}
