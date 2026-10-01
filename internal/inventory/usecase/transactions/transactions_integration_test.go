@@ -1,0 +1,386 @@
+package transactions_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/accounting/posting"
+	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
+	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/inventory/repository"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/shopspring/decimal"
+)
+
+// آزمون‌های رسید و حواله (بند ۴۲ و ۴۳) با موتور ثبت سند واقعی.
+//
+//	REKAR_TEST_DB='postgres:///m109f?host=/tmp&port=5433&user=postgres'
+
+type env struct {
+	t       *testing.T
+	ctx     context.Context
+	db      *pgxpool.Pool
+	tn      uuid.UUID
+	user    uuid.UUID
+	wh      uuid.UUID
+	svc     *transactions.Service
+	engine  *posting.Engine
+	cat     *catalog.Service
+	types   map[string]uuid.UUID
+	unitIDs map[string]uuid.UUID
+}
+
+func code(err error) string {
+	var ae *apperror.AppError
+	if errors.As(err, &ae) {
+		return ae.Code
+	}
+	if err != nil {
+		return "OTHER:" + err.Error()
+	}
+	return ""
+}
+
+func d(n int64) decimal.Decimal { return decimal.NewFromInt(n) }
+
+var day = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+
+func setup(t *testing.T) *env {
+	dsn := os.Getenv("REKAR_TEST_DB")
+	if dsn == "" {
+		t.Skip("REKAR_TEST_DB تنظیم نشده")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(db.Close)
+	e := &env{t: t, ctx: ctx, db: db, types: map[string]uuid.UUID{}, unitIDs: map[string]uuid.UUID{}}
+	_ = db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&e.user)
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('انبار', $1, $2) RETURNING id`, "tx"+uuid.NewString()[:8], e.user).Scan(&e.tn))
+	_, err = db.Exec(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20')`, e.tn)
+	must(err)
+	must(db.QueryRow(ctx, `INSERT INTO warehouses (tenant_id, code, name, is_default) VALUES ($1, '1', 'مرکزی', TRUE) RETURNING id`, e.tn).Scan(&e.wh))
+	rows, _ := db.Query(ctx, `SELECT code, id FROM inventory_transaction_types`)
+	for rows.Next() {
+		var c string
+		var id uuid.UUID
+		_ = rows.Scan(&c, &id)
+		e.types[c] = id
+	}
+	rows.Close()
+	rows, _ = db.Query(ctx, `SELECT name, id FROM units WHERE tenant_id = $1`, e.tn)
+	for rows.Next() {
+		var n string
+		var id uuid.UUID
+		_ = rows.Scan(&n, &id)
+		e.unitIDs[n] = id
+	}
+	rows.Close()
+	e.engine = posting.NewEngine(accrepo.NewPostingRepo(db))
+	e.svc = transactions.NewService(db, e.engine)
+	e.cat = catalog.NewService(repository.NewCatalogRepo(db))
+	return e
+}
+
+// activate — قالب نوع سند را مثل حسابدار تعریف و فعال می‌کند (فقط برای آزمون)
+func (e *env) activate(codes ...string) {
+	for _, c := range codes {
+		_, err := e.db.Exec(e.ctx, `
+			WITH dt AS (SELECT id FROM posting_document_types WHERE code = $1),
+			     f AS (SELECT id FROM posting_field_definitions WHERE key = 'INVENTORY_VALUE')
+			INSERT INTO posting_template_lines (document_type_id, sequence, title, amount_field_id, posting_side, default_moen_code, detail_source, is_active)
+			SELECT dt.id, x.seq, x.title, f.id, x.side, x.moen, 'none', TRUE
+			  FROM dt, f, (VALUES (1, 'آزمون بدهکار', 'debit', '10506'), (2, 'آزمون بستانکار', 'credit', '10511')) AS x(seq, title, side, moen)
+			 WHERE NOT EXISTS (SELECT 1 FROM posting_template_lines WHERE document_type_id = dt.id)`, c)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if _, err := e.db.Exec(e.ctx, `UPDATE posting_document_types SET status = 'active', revision = revision + 1 WHERE code = $1`, c); err != nil {
+			e.t.Fatal(err)
+		}
+		e.engine.InvalidateTemplate(c)
+	}
+}
+
+func (e *env) product(code string, tracking domain.TrackingType) uuid.UUID {
+	id, err := e.cat.CreateProduct(e.ctx, e.tn, &domain.SaveProductInput{Code: code, Name: "کالا " + code, ProductType: domain.ProductTypeGoods,
+		BaseUnitID: e.unitIDs["عدد"], StructureType: domain.StructureSimple, TrackingType: tracking, IsActive: true,
+		Units: []domain.ProductUnitInput{{UnitID: e.unitIDs["کارتن"], ConversionFactor: d(24), IsActive: true}}})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	vid, _ := e.cat.Repo().DefaultVariantID(e.ctx, e.tn, id)
+	return vid
+}
+
+func (e *env) stock(v uuid.UUID) (qty, value decimal.Decimal) {
+	_ = e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(total_value), 0) FROM stock_items WHERE variant_id = $1`, v).Scan(&qty, &value)
+	return
+}
+
+func (e *env) count(q string, args ...any) (n int) {
+	_ = e.db.QueryRow(e.ctx, q, args...).Scan(&n)
+	return
+}
+
+func (e *env) draft(typeCode string, lines ...domain.TransactionLineInput) (uuid.UUID, error) {
+	return e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types[typeCode], WarehouseID: e.wh, DocumentDate: day, Lines: lines})
+}
+
+func TestReceiptIssueAtomic(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING", "INV_I_CONSUMPTION")
+	v := e.product("100", domain.TrackingNone)
+	carton := e.unitIDs["کارتن"]
+
+	// پیش‌نویس رسید با واحد فرعی: ۲ کارتن × ۲۴ = ۴۸ عدد، بهای هر کارتن ۲۴۰٬۰۰۰
+	rid, err := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, UnitID: &carton, Quantity: d(2), UnitCost: d(240000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := e.stock(v); !q.IsZero() || e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, rid.String()) != 0 {
+		t.Fatal("پیش‌نویس نباید اثر موجودی یا حسابداری داشته باشد")
+	}
+	tx, _ := e.svc.Get(e.ctx, e.tn, rid)
+	if !tx.Lines[0].BaseQuantity.Equal(d(48)) || !tx.TotalCost.Equal(d(480000)) {
+		t.Errorf("تبدیل واحد: مقدار پایه ۴۸ و جمع ۴۸۰٬۰۰۰: %s %s", tx.Lines[0].BaseQuantity, tx.TotalCost)
+	}
+
+	// قطعی‌سازی رسید: حرکت + موجودی + سند حسابداری موقت
+	res, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid)
+	if err != nil {
+		t.Fatal(code(err))
+	}
+	q, val := e.stock(v)
+	if !q.Equal(d(48)) || !val.Equal(d(480000)) || res.VoucherID == nil {
+		t.Fatalf("رسید باید موجودی ۴۸ و ارزش ۴۸۰٬۰۰۰ و سند حسابداری بسازد: %s %s %v", q, val, res.VoucherID)
+	}
+	var st string
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text FROM journal_entries WHERE id = $1`, *res.VoucherID).Scan(&st)
+	if st == "final" || st == "posted" || st == "" {
+		t.Errorf("سند حسابداری باید موقت باشد، نه قطعی: %q", st)
+	}
+
+	// قطعی‌سازی تکراری: بدون حرکت و سند تکراری
+	again, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid)
+	if err != nil || !again.AlreadyFinalized ||
+		e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, rid) != 1 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, rid.String()) != 1 {
+		t.Errorf("قطعی‌سازی تکراری باید بی‌اثر باشد: %v %+v", err, again)
+	}
+	if err := e.svc.UpdateDraft(e.ctx, e.tn, e.user, rid, &domain.SaveTransactionInput{TypeID: e.types["INV_R_OPENING"], WarehouseID: e.wh, DocumentDate: day,
+		Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1)}}}); code(err) != "NOT_DRAFT" {
+		t.Errorf("سند قطعی ویرایش نمی‌شود: %v", err)
+	}
+
+	// حواله: ۱۰ عدد به بهای میانگین (۱۰٬۰۰۰) ← موجودی ۳۸
+	iid, err := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err = e.svc.Finalize(e.ctx, e.tn, e.user, iid); err != nil {
+		t.Fatal(code(err))
+	}
+	q, val = e.stock(v)
+	if !q.Equal(d(38)) || !val.Equal(d(380000)) || !res.TotalCost.Equal(d(100000)) {
+		t.Errorf("حواله: موجودی ۳۸، ارزش ۳۸۰٬۰۰۰، بهای ۱۰۰٬۰۰۰: %s %s %s", q, val, res.TotalCost)
+	}
+
+	// موجودی ناکافی: رد، بدون هیچ اثری
+	big, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, UnitID: &carton, Quantity: d(2)}) // ۴۸ > ۳۸
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, big); code(err) != "INSUFFICIENT_STOCK" {
+		t.Errorf("موجودی ناکافی: %v", err)
+	}
+	if q, _ := e.stock(v); !q.Equal(d(38)) || e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, big) != 0 {
+		t.Error("رد موجودی ناکافی نباید اثری بگذارد")
+	}
+}
+
+// TestAccountingFailureRollsBackEverything — بند ۴۳: شکست حسابداری ← هیچ اثری
+func TestAccountingFailureRollsBackEverything(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING")
+	v := e.product("200", domain.TrackingNone)
+	// INV_R_SURPLUS را عمداً غیرفعال می‌کنیم ← موتور ثبت رد می‌کند
+	if _, err := e.db.Exec(e.ctx, `UPDATE posting_document_types SET status = 'draft' WHERE code = 'INV_R_SURPLUS'`); err != nil {
+		t.Fatal(err)
+	}
+	e.engine.InvalidateTemplate("INV_R_SURPLUS")
+	id, err := e.draft("INV_R_SURPLUS", domain.TransactionLineInput{VariantID: v, Quantity: d(5), UnitCost: d(1000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.Finalize(e.ctx, e.tn, e.user, id)
+	if c := code(err); c != pc.ErrTemplateNotActive && c != "POSTING_TEMPLATE_NOT_FOUND" {
+		t.Fatalf("انتظار خطای دقیق موتور ثبت: %v", err)
+	}
+	var status string
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text FROM inventory_transactions WHERE id = $1`, id).Scan(&status)
+	q, _ := e.stock(v)
+	if status != "draft" || !q.IsZero() ||
+		e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, id) != 0 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, id.String()) != 0 {
+		t.Errorf("شکست حسابداری باید همه چیز را برگرداند: وضعیت=%s موجودی=%s", status, q)
+	}
+	// پس از فعال شدن قالب، همان سند قطعی می‌شود
+	e.activate("INV_R_SURPLUS")
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, id); err != nil {
+		t.Errorf("پس از فعال‌سازی قالب: %v", code(err))
+	}
+}
+
+func TestBatchAndSerial(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING", "INV_I_CONSUMPTION")
+	bv := e.product("300", domain.TrackingBatch)
+	sv := e.product("400", domain.TrackingSerial)
+
+	if _, err := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: bv, Quantity: d(10), UnitCost: d(500)}); code(err) != "BATCH_REQUIRED" {
+		t.Errorf("بچ الزامی: %v", err)
+	}
+	exp := day.AddDate(1, 0, 0)
+	rid, err := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: bv, Quantity: d(10), UnitCost: d(500), BatchNumber: "B1", ProductionDate: &day, ExpirationDate: &exp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid); err != nil {
+		t.Fatal(code(err))
+	}
+	var batch uuid.UUID
+	_ = e.db.QueryRow(e.ctx, `SELECT id FROM inventory_batches WHERE variant_id = $1 AND batch_number = 'B1'`, bv).Scan(&batch)
+	if batch == uuid.Nil {
+		t.Fatal("رسید باید بچ را بسازد")
+	}
+	over, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: bv, Quantity: d(11), BatchID: &batch})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, over); code(err) != "INSUFFICIENT_STOCK" && code(err) != "INSUFFICIENT_BATCH_STOCK" {
+		t.Errorf("بیش از موجودی بچ: %v", err)
+	}
+
+	if _, err := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: sv, Quantity: d(2), UnitCost: d(1000), Serials: []string{"S1"}}); code(err) != "SERIAL_COUNT_MISMATCH" {
+		t.Errorf("تعداد سریال: %v", err)
+	}
+	sid, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: sv, Quantity: d(2), UnitCost: d(1000), Serials: []string{"S1", "S2"}})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, sid); err != nil {
+		t.Fatal(code(err))
+	}
+	bad, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: sv, Quantity: d(1), Serials: []string{"S9"}})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, bad); code(err) != "SERIAL_NOT_AVAILABLE" {
+		t.Errorf("سریال ناموجود: %v", err)
+	}
+	if q, _ := e.stock(sv); !q.Equal(d(2)) {
+		t.Errorf("رد سریال باید موجودی را دست نزند: %s", q)
+	}
+	ok, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: sv, Quantity: d(1), Serials: []string{"S1"}})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, ok); err != nil {
+		t.Fatal(code(err))
+	}
+	var status string
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text FROM inventory_serials WHERE tenant_id = $1 AND serial_number = 'S1'`, e.tn).Scan(&status)
+	if status != "issued" {
+		t.Errorf("سریال خارج‌شده: %s", status)
+	}
+}
+
+// spyPoster — درخواست ساخته‌شده را ثبت می‌کند (آزمون نگاشت و ساخت درخواست)
+type spyPoster struct{ last *pc.Request }
+
+func (s *spyPoster) Post(_ context.Context, _ pgx.Tx, _, _ uuid.UUID, req *pc.Request) (*pc.Result, error) {
+	s.last = req
+	return &pc.Result{VoucherID: uuid.New(), DocumentNumber: 1}, nil
+}
+
+func TestPostingRequestFromMapping(t *testing.T) {
+	e := setup(t)
+	spy := &spyPoster{}
+	svc := transactions.NewService(e.db, spy)
+	v := e.product("500", domain.TrackingNone)
+	// موجودی برای حواله‌ی پروژه
+	rid, _ := svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types["INV_R_OPENING"], WarehouseID: e.wh, DocumentDate: day,
+		Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(4), UnitCost: d(2500)}}})
+	if _, err := svc.Finalize(e.ctx, e.tn, e.user, rid); err != nil {
+		t.Fatal(code(err))
+	}
+	var project uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO tafsili_accounts (tenant_id, type_id, code, name) VALUES ($1, 51, '5100001', 'پروژه‌ی برج') RETURNING id`, e.tn).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types["INV_I_PROJECT_CONSUMPTION"], WarehouseID: e.wh,
+		DocumentDate: day, Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1)}}}); code(err) != "PROJECT_REQUIRED" {
+		t.Errorf("پروژه الزامی (از متادیتای نوع): %v", err)
+	}
+	id, err := svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types["INV_I_PROJECT_CONSUMPTION"], WarehouseID: e.wh,
+		DocumentDate: day, ProjectDetailID: &project, Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(3)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Finalize(e.ctx, e.tn, e.user, id); err != nil {
+		t.Fatal(code(err))
+	}
+	r := spy.last
+	if r.DocumentTypeCode != "INV_I_PROJECT_CONSUMPTION" || r.SourceModule != "INVENTORY" || r.SourceDocumentType != "INV_I_PROJECT_CONSUMPTION" ||
+		r.SourceDocumentID != id.String() || !r.Amounts["INVENTORY_VALUE"].Equal(d(7500)) || r.Details["PROJECT_DETAIL"] != project {
+		t.Errorf("درخواست ثبت از نوع و نگاشت: %+v", r)
+	}
+}
+
+// TestConcurrentIssues — بند ۲۸: دو حواله‌ی هم‌زمان نباید یک موجودی را دو بار مصرف کنند
+func TestConcurrentIssues(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING", "INV_I_CONSUMPTION")
+	v := e.product("600", domain.TrackingNone)
+	rid, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(10), UnitCost: d(100)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid); err != nil {
+		t.Fatal(code(err))
+	}
+	a, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(7)})
+	b, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(7)})
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, id := range []uuid.UUID{a, b} {
+		wg.Add(1)
+		go func(i int, id uuid.UUID) {
+			defer wg.Done()
+			_, errs[i] = e.svc.Finalize(e.ctx, e.tn, e.user, id)
+		}(i, id)
+	}
+	wg.Wait()
+	ok := 0
+	for _, err := range errs {
+		if err == nil {
+			ok++
+		} else if code(err) != "INSUFFICIENT_STOCK" {
+			t.Errorf("خطای غیرمنتظره: %v", err)
+		}
+	}
+	if q, _ := e.stock(v); ok != 1 || !q.Equal(d(3)) {
+		t.Errorf("دقیقاً یکی موفق و موجودی ۳: موفق=%d موجودی=%s", ok, q)
+	}
+	// قطعی‌سازی هم‌زمانِ یک سند (دابل‌کلیک): یک حرکت و یک سند حسابداری
+	c, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(1)})
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); _, _ = e.svc.Finalize(e.ctx, e.tn, e.user, c) }()
+	}
+	wg.Wait()
+	if e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, c) != 1 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, c.String()) != 1 {
+		t.Error("قطعی‌سازی هم‌زمان یک سند نباید حرکت یا سند تکراری بسازد")
+	}
+}
