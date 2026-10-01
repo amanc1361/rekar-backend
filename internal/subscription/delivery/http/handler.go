@@ -1,12 +1,12 @@
 package http
 
 import (
-	"time"
-	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"context"
 	"encoding/json"
+	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -26,11 +26,11 @@ type Handler struct {
 	config        *usecase.ConfigUseCase
 	// entitlementsFn — اختیاری: وضعیت نهایی ماژول‌های یک شرکت را برمی‌گرداند.
 	// با تابع تزریق می‌شود تا coupling مستقیم به ماژول platformadmin نباشد.
-	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
-	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
-	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
-	statusProvider SubStatusProvider // SetStatusProvider (nil-safe)
-	autoRenewSetter AutoRenewSetter // SetAutoRenewSetter (nil-safe)
+	entitlementsFn  func(ctx context.Context, tenantID uuid.UUID) (any, error)
+	modulePurchase  ModuleQuoter      // SetModulePurchase — خرید ماژولی (nil-safe)
+	moduleCatalog   ModuleCataloger   // SetModuleCatalog (nil-safe)
+	statusProvider  SubStatusProvider // SetStatusProvider (nil-safe)
+	autoRenewSetter AutoRenewSetter   // SetAutoRenewSetter (nil-safe)
 	autoRenewReader AutoRenewReader
 }
 
@@ -526,7 +526,6 @@ type ModuleCataloger interface {
 
 // SetModulePurchase — تزریق (nil-safe)
 func (h *Handler) SetModulePurchase(m ModuleQuoter) { h.modulePurchase = m }
-
 
 // ModuleQuoter — رابط لازم برای پیش‌نمایش قیمت
 type ModuleQuoter interface {

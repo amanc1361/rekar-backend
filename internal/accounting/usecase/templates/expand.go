@@ -12,12 +12,12 @@ import (
 
 // ExpandUseCase پر کردن یک قالب با مقادیر متغیرها و ساخت JournalEntry draft
 type ExpandUseCase struct {
-	templates    domain.TemplateRepository
-	journals     domain.JournalRepository
-	accounts     domain.AccountRepository
-	tafsilis     domain.TafsiliRepository
-	fiscalYears  domain.FiscalYearRepository
-	audit        domain.AuditLogRepository
+	templates   domain.TemplateRepository
+	journals    domain.JournalRepository
+	accounts    domain.AccountRepository
+	tafsilis    domain.TafsiliRepository
+	fiscalYears domain.FiscalYearRepository
+	audit       domain.AuditLogRepository
 }
 
 func NewExpandUseCase(
@@ -30,7 +30,7 @@ func NewExpandUseCase(
 ) *ExpandUseCase {
 	return &ExpandUseCase{
 		templates: templates, journals: journals, accounts: accounts,
-		tafsilis: tafsilis,
+		tafsilis:    tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }

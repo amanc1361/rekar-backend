@@ -35,7 +35,6 @@ func movementLabel(t domain.StockMovementType) string {
 	return string(t)
 }
 
-
 // KardexExcelInput — ورودی خروجی کاردکس
 type KardexExcelInput struct {
 	ProductCode   string
@@ -48,7 +47,7 @@ type KardexExcelInput struct {
 	Movements     []*domain.StockMovement
 	// DateLabels — تاریخ جلالی هر حرکت (هم‌ترتیب با Movements)
 	// HideMoney — بدون ستون‌های مبلغی (کاربر بدون مجوز حسابداری)
-	HideMoney bool
+	HideMoney  bool
 	DateLabels []string
 }
 
@@ -272,7 +271,6 @@ func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouse
 	t.Totals = []any{"جمع کل", "", "", tOQ, tOV, tIQ, tIV, tUQ, tUV, tCQ, tCV}
 	return buildReport(t, hideMoney)
 }
-
 
 // ExportReorderSuggestions — پیشنهاد سفارش خرید
 func ExportReorderSuggestions(rows []*domain.ReorderRow, lookbackDays, coverageDays int, hideMoney bool) (*bytes.Buffer, error) {

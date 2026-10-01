@@ -223,7 +223,7 @@ func TreasuryTxToResponse(t *domain.TreasuryTransaction) *TreasuryTxResponse {
 		AccountType: string(t.AccountType), Amount: t.Amount.String(), CurrencyCode: t.CurrencyCode,
 		Reference: t.Reference, Description: t.Description,
 		CounterpartyName: t.CounterpartyName,
-		IsReconciled: t.IsReconciled, IsVoided: t.IsVoided, VoidReason: t.VoidReason,
+		IsReconciled:     t.IsReconciled, IsVoided: t.IsVoided, VoidReason: t.VoidReason,
 		CreatedAt: t.CreatedAt.Format(time.RFC3339),
 	}
 	if t.CashBoxID != nil {

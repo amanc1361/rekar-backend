@@ -1,26 +1,40 @@
 package journal
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
-// ensureNotEngineVoucher — سند خودکار موتور ثبت سند در فرم دستی قفل است.
-//
-// اگر حسابدار آن را دستی تغییر دهد یا حذف کند، ثبت دوباره‌ی مدرک مبدأ
-// تغییراتش را بی‌صدا بازنویسی می‌کرد (یا عملیات مالیِ تأییدشده بدون سند
-// می‌ماند). اصلاح فقط از مدرک مبدأ. دائم کردن و سند معکوس مجازند — روند
-// عادی حسابداری‌اند و محتوای سند را عوض نمی‌کنند.
-func ensureNotEngineVoucher(e *domain.JournalEntry, action string) error {
-	if !e.IsEngineGenerated() {
+// ErrAutoVoucherConfirm — سند خودکار بدون تأیید صریح کاربر ویرایش/حذف نمی‌شود
+const ErrAutoVoucherConfirm = "AUTO_VOUCHER_CONFIRM_REQUIRED"
+
+type autoConfirmKey struct{}
+
+// WithAutoVoucherConfirmed — کاربر هشدار سند خودکار را دیده و تأیید کرده است
+func WithAutoVoucherConfirmed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, autoConfirmKey{}, true)
+}
+
+func autoVoucherConfirmed(ctx context.Context) bool {
+	v, _ := ctx.Value(autoConfirmKey{}).(bool)
+	return v
+}
+
+// ensureEngineVoucherConfirmed — سند خودکار (ساخته‌ی موتور ثبت از مدرک مبدأ مثل
+// رسید و حواله) در حسابداری قابل ویرایش، حذف و ابطال است، ولی فقط با تأیید
+// صریح کاربر: تغییر دستی آن ممکن است با مدرک مبدأ ناهماهنگ شود، و ثبت مجدد
+// مدرک مبدأ (مثلاً ویرایش رسید) سند را دوباره از قالب می‌سازد.
+func ensureEngineVoucherConfirmed(ctx context.Context, e *domain.JournalEntry, action string) error {
+	if !e.IsEngineGenerated() || autoVoucherConfirmed(ctx) {
 		return nil
 	}
 	src := e.PostingDocumentTypeTitle
 	if e.SourceDocumentNumber != "" {
 		src += " شماره " + e.SourceDocumentNumber
 	}
-	return apperror.New("AUTO_VOUCHER_LOCKED",
-		fmt.Sprintf("این سند به‌صورت خودکار از «%s» ساخته شده و %s آن در حسابداری ممکن نیست؛ مدرک مبدأ را اصلاح کنید", src, action), 409)
+	return apperror.New(ErrAutoVoucherConfirm,
+		fmt.Sprintf("این سند جزو اسناد اتوماتیک می‌باشد (از «%s»). %s آن ممکن است در سازگاری داده‌ها ناهماهنگی ایجاد کند.", src, action), 409)
 }

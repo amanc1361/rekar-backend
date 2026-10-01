@@ -1,8 +1,9 @@
 // Package usecase — منطق business پرداخت
 //
 // طراحی:
-//   InitiatePayment: order → transaction → gateway.Initiate → redirect_url
-//   VerifyPayment:   callback → gateway.Verify → order.status=paid
+//
+//	InitiatePayment: order → transaction → gateway.Initiate → redirect_url
+//	VerifyPayment:   callback → gateway.Verify → order.status=paid
 //
 // نکات:
 //   - Idempotency: اگر transaction قبلاً final شده، نتیجه‌ی موجود برمی‌گرداند

@@ -18,26 +18,26 @@ import (
 // جمع‌بندی می‌شود. در inventory.Product یک entity سنگین‌تر است
 // که شامل valuation و GL account هاست — POS به آن نیازی ندارد.
 type POSProduct struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	Code         string
-	Name         string
-	Barcode      string
-	ImageURL     string
-	BaseUnit     string
-	TaxRate      decimal.Decimal
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Code     string
+	Name     string
+	Barcode  string
+	ImageURL string
+	BaseUnit string
+	TaxRate  decimal.Decimal
 
 	// قیمت فروش پیش‌فرض (می‌تواند از price_list تغییر کند)
-	SalePrice    decimal.Decimal
+	SalePrice decimal.Decimal
 
 	// موجودی کل (جمع تمام warehouse ها)
-	StockOnHand  decimal.Decimal
+	StockOnHand decimal.Decimal
 
 	// آیا قابل فروش است (track_stock=true و موجودی>0، یا سرویس)
-	Sellable     bool
+	Sellable bool
 
 	// آیا خدماتی است (track_stock=false)
-	IsService    bool
+	IsService bool
 
 	CategoryID   *uuid.UUID
 	CategoryName string

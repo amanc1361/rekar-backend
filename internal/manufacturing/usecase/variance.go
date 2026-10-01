@@ -11,10 +11,10 @@ import (
 
 // VarianceUseCase — تحلیل انحراف برنامه‌ریزی از واقعی برای سفارش تولید
 type VarianceUseCase struct {
-	orders   domain.ProductionOrderRepository
-	boms     domain.BOMRepository
-	issues   domain.MaterialIssueRepository
-	costs    ProductionCostReader
+	orders domain.ProductionOrderRepository
+	boms   domain.BOMRepository
+	issues domain.MaterialIssueRepository
+	costs  ProductionCostReader
 }
 
 func NewVarianceUseCase(
@@ -83,11 +83,11 @@ func (uc *VarianceUseCase) Analyze(
 
 	// مصرف واقعی از حواله‌های posted
 	type actEntry struct {
-		qty       decimal.Decimal
-		cost      decimal.Decimal
-		unit      string
-		code      string
-		name      string
+		qty  decimal.Decimal
+		cost decimal.Decimal
+		unit string
+		code string
+		name string
 	}
 	actByProduct := map[uuid.UUID]*actEntry{}
 	issueList, err := uc.issues.ListByOrder(ctx, tenantID, orderID)

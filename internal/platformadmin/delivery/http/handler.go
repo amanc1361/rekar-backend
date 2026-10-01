@@ -20,11 +20,11 @@ import (
 )
 
 type Handler struct {
-	uc      *usecase.AdminUseCase
-	catalog *usecase.CatalogUseCase
-	jwtSvc  *jwt.Service
-	billing BillingUC // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
-	renewal RenewalUC // SetRenewal (nil-safe)
+	uc          *usecase.AdminUseCase
+	catalog     *usecase.CatalogUseCase
+	jwtSvc      *jwt.Service
+	billing     BillingUC           // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
+	renewal     RenewalUC           // SetRenewal (nil-safe)
 	moduleStats ModuleStatsProvider // SetModuleStats (nil-safe)
 	// protectedRoutes — مسیرهای ماژول‌های دیگر پشت همان AdminMW
 	protectedRoutes []func(chi.Router)

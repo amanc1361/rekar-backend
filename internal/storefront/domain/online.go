@@ -70,23 +70,23 @@ type ProductStorefront struct {
 
 // PublicProduct — اطلاعات لازم برای کارت محصول در فروشگاه آنلاین
 type PublicProduct struct {
-	ProductID    uuid.UUID
-	TenantID     uuid.UUID
-	Code         string
-	Name         string       // = online_title or product.name
-	ShortDesc    string
-	Description  string
-	Price        decimal.Decimal
+	ProductID     uuid.UUID
+	TenantID      uuid.UUID
+	Code          string
+	Name          string // = online_title or product.name
+	ShortDesc     string
+	Description   string
+	Price         decimal.Decimal
 	OriginalPrice *decimal.Decimal // اگر تخفیف دارد، sale_price; nil اگر تخفیف ندارد
-	ImageURL     string
-	GalleryURLs  []string
-	Stock        decimal.Decimal
-	InStock      bool
-	IsFeatured   bool
-	BaseUnit     string
-	TaxRate      decimal.Decimal
-	CategoryID   *uuid.UUID
-	CategoryName string
+	ImageURL      string
+	GalleryURLs   []string
+	Stock         decimal.Decimal
+	InStock       bool
+	IsFeatured    bool
+	BaseUnit      string
+	TaxRate       decimal.Decimal
+	CategoryID    *uuid.UUID
+	CategoryName  string
 	// واریانت: مادر HasVariants=true و Variants پر می‌شود (فقط در Get)؛ فرزند VariantLabel/Attrs دارد
 	HasVariants  bool
 	VariantLabel string
@@ -100,13 +100,13 @@ type PublicProduct struct {
 }
 
 type PublicProductFilter struct {
-	TenantID    uuid.UUID
-	CategoryID  *uuid.UUID
-	Search      string
+	TenantID     uuid.UUID
+	CategoryID   *uuid.UUID
+	Search       string
 	FeaturedOnly bool
 	InStockOnly  bool
-	Limit       int
-	Offset      int
+	Limit        int
+	Offset       int
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -137,10 +137,10 @@ func (s OrderStatus) IsValid() bool {
 type OrderPaymentMethod string
 
 const (
-	OrderPaymentCOD            OrderPaymentMethod = "cod"
-	OrderPaymentOnlineGateway  OrderPaymentMethod = "online_gateway"
-	OrderPaymentCardToCard     OrderPaymentMethod = "card_to_card"
-	OrderPaymentManual         OrderPaymentMethod = "manual"
+	OrderPaymentCOD           OrderPaymentMethod = "cod"
+	OrderPaymentOnlineGateway OrderPaymentMethod = "online_gateway"
+	OrderPaymentCardToCard    OrderPaymentMethod = "card_to_card"
+	OrderPaymentManual        OrderPaymentMethod = "manual"
 )
 
 type CustomerOrder struct {
@@ -171,7 +171,7 @@ type CustomerOrder struct {
 	// کد رهگیری پستی (هنگام ارسال توسط مالک ثبت می‌شود)
 	TrackingCode    string `json:"tracking_code"`
 	TrackingCarrier string `json:"tracking_carrier"`
-	TotalAmount    decimal.Decimal
+	TotalAmount     decimal.Decimal
 
 	PaymentMethod    *OrderPaymentMethod
 	PaymentReference string
@@ -179,11 +179,11 @@ type CustomerOrder struct {
 
 	SalesDocumentID *uuid.UUID
 
-	PlacedAt       time.Time
-	ConfirmedAt    *time.Time
-	ShippedAt      *time.Time
-	DeliveredAt    *time.Time
-	CancelledAt    *time.Time
+	PlacedAt        time.Time
+	ConfirmedAt     *time.Time
+	ShippedAt       *time.Time
+	DeliveredAt     *time.Time
+	CancelledAt     *time.Time
 	CancelledReason string
 
 	UpdatedAt time.Time
@@ -196,7 +196,7 @@ type CustomerOrderLine struct {
 	OrderID        uuid.UUID
 	LineNo         int
 	ProductID      uuid.UUID
-	ProductName    string  // snapshot
+	ProductName    string // snapshot
 	ProductCode    string
 	UnitLabel      string
 	Quantity       decimal.Decimal
@@ -296,14 +296,14 @@ const (
 type ShippingMethod struct {
 	ID            uuid.UUID        `json:"id"`
 	TenantID      uuid.UUID        `json:"tenant_id"`
-	Name          string          `json:"name"`
-	Description   string          `json:"description"`
-	CostType      string          `json:"cost_type"`
-	BaseCost      decimal.Decimal `json:"base_cost"`
+	Name          string           `json:"name"`
+	Description   string           `json:"description"`
+	CostType      string           `json:"cost_type"`
+	BaseCost      decimal.Decimal  `json:"base_cost"`
 	FreeAbove     *decimal.Decimal `json:"free_above"`
-	EstimatedDays string          `json:"estimated_days"`
-	IsActive      bool            `json:"is_active"`
-	SortOrder     int             `json:"sort_order"`
+	EstimatedDays string           `json:"estimated_days"`
+	IsActive      bool             `json:"is_active"`
+	SortOrder     int              `json:"sort_order"`
 }
 
 // CalcCost — هزینه‌ی ارسال را بر اساس جمع سبد محاسبه می‌کند

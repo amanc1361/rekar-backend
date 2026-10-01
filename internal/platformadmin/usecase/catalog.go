@@ -312,9 +312,10 @@ func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID,
 
 // EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
 // منطق:
-//   پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
-//   سپس override های شرکت اعمال می‌شوند (بالاترین اولویت): می‌توانند روشن یا خاموش کنند.
-//   زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override خاموششان کند.
+//
+//	پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
+//	سپس override های شرکت اعمال می‌شوند (بالاترین اولویت): می‌توانند روشن یا خاموش کنند.
+//	زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override خاموششان کند.
 func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UUID) ([]*domain.EffectiveModule, error) {
 	modules, err := uc.catalog.ListModules(ctx)
 	if err != nil {
@@ -562,7 +563,6 @@ type PublicModule struct {
 	*domain.Module
 	Features []*domain.ModuleFeature `json:"features"`
 }
-
 
 // SetBilling — تزریق قیمت‌گذاری برای کاتالوگ عمومی
 func (uc *CatalogUseCase) SetBilling(b *BillingUseCase) { uc.billing = b }

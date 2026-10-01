@@ -76,7 +76,6 @@ type SettlementLineRepository interface {
 	ClearAutoPayments(ctx context.Context, tenantID, documentID uuid.UUID) error
 }
 
-
 var (
 	ErrInvalidSettlementAmount = apperror.New("INVALID_SETTLEMENT_AMOUNT", "مبلغ هر خط تسویه باید بزرگ‌تر از صفر باشد", 400)
 	ErrInvalidSettlementMethod = apperror.New("INVALID_SETTLEMENT_METHOD", "روش تسویه نامعتبر است", 400)

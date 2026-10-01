@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -52,20 +53,20 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:list_deleted")).Get("/accounting/journal/deleted", h.ListDeletedJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal", h.ListJournals)
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/journal", h.CreateJournal)
-		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/bulk-promote", h.BulkPromoteJournals)
-		r.With(middleware.RequirePermission("acc:journal:delete")).Post("/accounting/journal/bulk-delete", h.BulkDeleteJournals)
+		r.With(middleware.RequirePermission("acc:journal:post"), autoVoucherConfirm).Post("/accounting/journal/bulk-promote", h.BulkPromoteJournals)
+		r.With(middleware.RequirePermission("acc:journal:delete"), autoVoucherConfirm).Post("/accounting/journal/bulk-delete", h.BulkDeleteJournals)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}", h.GetJournal)
 		// پیوست سند: فهرست و دانلود با مجوز خواندن؛ افزودن و حذف با مجوز ویرایش
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}/attachments", h.ListJournalAttachments)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/journal/{id}/attachments/{attId}", h.DownloadJournalAttachment)
-		r.With(middleware.RequirePermission("acc:journal:update")).Post("/accounting/journal/{id}/attachments", h.UploadJournalAttachment)
-		r.With(middleware.RequirePermission("acc:journal:update")).Delete("/accounting/journal/{id}/attachments/{attId}", h.DeleteJournalAttachment)
-		r.With(middleware.RequirePermission("acc:journal:update")).Put("/accounting/journal/{id}", h.UpdateJournal)
-		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/accounting/journal/{id}", h.DeleteJournal)
+		r.With(middleware.RequirePermission("acc:journal:update"), autoVoucherConfirm).Post("/accounting/journal/{id}/attachments", h.UploadJournalAttachment)
+		r.With(middleware.RequirePermission("acc:journal:update"), autoVoucherConfirm).Delete("/accounting/journal/{id}/attachments/{attId}", h.DeleteJournalAttachment)
+		r.With(middleware.RequirePermission("acc:journal:update"), autoVoucherConfirm).Put("/accounting/journal/{id}", h.UpdateJournal)
+		r.With(middleware.RequirePermission("acc:journal:delete"), autoVoucherConfirm).Delete("/accounting/journal/{id}", h.DeleteJournal)
 		r.With(middleware.RequirePermission("acc:journal:promote")).Post("/accounting/journal/{id}/promote-temp", h.PromoteJournalToTemp)
-		r.With(middleware.RequirePermission("acc:journal:post")).Post("/accounting/journal/{id}/post-final", h.PostJournalFinal)
-		r.With(middleware.RequirePermission("acc:journal:update")).Post("/accounting/journal/{id}/downgrade-draft", h.DowngradeJournalToDraft)
-		r.With(middleware.RequirePermission("acc:journal:void")).Post("/accounting/journal/{id}/void", h.VoidJournal)
+		r.With(middleware.RequirePermission("acc:journal:post"), autoVoucherConfirm).Post("/accounting/journal/{id}/post-final", h.PostJournalFinal)
+		r.With(middleware.RequirePermission("acc:journal:update"), autoVoucherConfirm).Post("/accounting/journal/{id}/downgrade-draft", h.DowngradeJournalToDraft)
+		r.With(middleware.RequirePermission("acc:journal:void"), autoVoucherConfirm).Post("/accounting/journal/{id}/void", h.VoidJournal)
 
 		// ── Soft Delete & Restore ────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:journal:soft_delete")).Post("/accounting/journal/{id}/soft-delete", h.SoftDeleteJournal)
@@ -204,5 +205,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/bounce", h.BounceCheque)
 		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/endorse", h.EndorseCheque)
 		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/cancel", h.CancelCheque)
+	})
+}
+
+// autoVoucherConfirm — کاربر هشدار «سند اتوماتیک» را دیده و تأیید کرده (?confirm_auto=1)؛
+// بدون آن ویرایش/حذف/ابطال سند خودکار با AUTO_VOUCHER_CONFIRM_REQUIRED رد می‌شود
+func autoVoucherConfirm(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("confirm_auto") == "1" {
+			r = r.WithContext(journal.WithAutoVoucherConfirmed(r.Context()))
+		}
+		next.ServeHTTP(w, r)
 	})
 }

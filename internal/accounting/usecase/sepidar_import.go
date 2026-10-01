@@ -30,11 +30,11 @@ type SepidarAccountRow struct {
 
 // SepidarImportResult — نتیجه‌ی ایمپورت
 type SepidarImportResult struct {
-	TotalRows   int             `json:"total_rows"`
-	Created     int             `json:"created"`
-	Skipped     int             `json:"skipped"` // از قبل موجود بود
-	Failed      int             `json:"failed"`
-	Errors      []ImportRowError `json:"errors"`
+	TotalRows   int               `json:"total_rows"`
+	Created     int               `json:"created"`
+	Skipped     int               `json:"skipped"` // از قبل موجود بود
+	Failed      int               `json:"failed"`
+	Errors      []ImportRowError  `json:"errors"`
 	CodeMapping map[string]string `json:"-"` // fullCode → rekar account_id (برای ایمپورت اسناد)
 }
 

@@ -196,9 +196,10 @@ func (r *transactionRepo) ListByOrder(
 //   - بدون locking، ممکن است order status را چندبار تغییر دهیم
 //
 // راه حل:
-//   UPDATE با WHERE id=$ AND version=$expected
-//   اگر rows_affected=0، یعنی concurrent update — error می‌دهیم
-//   caller می‌تواند fresh state را بخواند و decide کند
+//
+//	UPDATE با WHERE id=$ AND version=$expected
+//	اگر rows_affected=0، یعنی concurrent update — error می‌دهیم
+//	caller می‌تواند fresh state را بخواند و decide کند
 func (r *transactionRepo) UpdateStatus(
 	ctx context.Context, id uuid.UUID, expectedVersion int, u *domain.TransactionUpdate,
 ) error {

@@ -479,7 +479,6 @@ func (r *reportRepo) OpeningBalance(
 // silence import
 var _ = strings.Builder{}
 
-
 // pageClause — اگر limit>0 باشد، " LIMIT $n OFFSET $m" برمی‌گرداند و args را گسترش می‌دهد.
 // برای گزارش‌های سنگین؛ بدون limit رفتار قبلی (همه‌ی ردیف‌ها) حفظ می‌شود.
 func pageClause(limit, offset int, args *[]any, i *int) string {

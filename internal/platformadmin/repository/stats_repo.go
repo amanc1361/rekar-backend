@@ -1,8 +1,8 @@
 package repository
 
 import (
-	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"context"
+	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

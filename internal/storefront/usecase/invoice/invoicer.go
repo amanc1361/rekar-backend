@@ -2,18 +2,19 @@
 //
 // منطق:
 //
-//   وقتی customer_orders به وضعیت paid/confirmed می‌رسد، باید یک فاکتور فروش
-//   رسمی (sales_documents type='invoice') ساخته شود تا:
-//     ۱. موجودی کم شود (stock_movements via inventory module)
-//     ۲. سند حسابداری ثبت شود (journal_entries via posting engine)
-//     ۳. قابل ردیابی در گزارش‌های فروش باشد
+//	وقتی customer_orders به وضعیت paid/confirmed می‌رسد، باید یک فاکتور فروش
+//	رسمی (sales_documents type='invoice') ساخته شود تا:
+//	  ۱. موجودی کم شود (stock_movements via inventory module)
+//	  ۲. سند حسابداری ثبت شود (journal_entries via posting engine)
+//	  ۳. قابل ردیابی در گزارش‌های فروش باشد
 //
-//   بدون این، سفارش‌های آنلاین فقط در customer_orders می‌مانند و در هیچ
-//   گزارش حسابداری یا انباری دیده نمی‌شوند.
+//	بدون این، سفارش‌های آنلاین فقط در customer_orders می‌مانند و در هیچ
+//	گزارش حسابداری یا انباری دیده نمی‌شوند.
 //
 // Idempotency:
-//   اگر customer_orders.sales_document_id قبلاً set شده باشد، EnsureInvoice
-//   هیچ کاری انجام نمی‌دهد (skip می‌کند).
+//
+//	اگر customer_orders.sales_document_id قبلاً set شده باشد، EnsureInvoice
+//	هیچ کاری انجام نمی‌دهد (skip می‌کند).
 package invoice
 
 import (
@@ -50,14 +51,14 @@ type OrderSettlement interface {
 }
 
 type OrderSettlementInput struct {
-	TenantID        uuid.UUID
-	FiscalYearID    uuid.UUID
-	OrderID         uuid.UUID
-	CustomerID      uuid.UUID
-	PaymentMethod   string // "online_gateway" | "cod" | ...
-	Amount          decimal.Decimal
-	Reference       string
-	CreatedBy       uuid.UUID
+	TenantID      uuid.UUID
+	FiscalYearID  uuid.UUID
+	OrderID       uuid.UUID
+	CustomerID    uuid.UUID
+	PaymentMethod string // "online_gateway" | "cod" | ...
+	Amount        decimal.Decimal
+	Reference     string
+	CreatedBy     uuid.UUID
 }
 
 // SetSettlement — تزریق اختیاری تسویه‌ی خزانه

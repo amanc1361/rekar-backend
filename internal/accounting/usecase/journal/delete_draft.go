@@ -36,7 +36,7 @@ func (uc *DeleteDraftUseCase) Execute(
 		return err
 	}
 
-	if err := ensureNotEngineVoucher(existing, "حذف"); err != nil {
+	if err := ensureEngineVoucherConfirmed(ctx, existing, "حذف"); err != nil {
 		return err
 	}
 	if existing.Status != domain.StatusDraft {

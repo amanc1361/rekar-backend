@@ -1,8 +1,8 @@
 package dto
 
 import (
-	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"encoding/json"
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"time"
 
 	"github.com/google/uuid"
@@ -70,9 +70,9 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
-	Token     string             `json:"token"`
-	ExpiresAt time.Time          `json:"expires_at"`
-	Cashier   *CashierResponse   `json:"cashier"`
+	Token     string           `json:"token"`
+	ExpiresAt time.Time        `json:"expires_at"`
+	Cashier   *CashierResponse `json:"cashier"`
 }
 
 // ── Session ────────────────────────────────────────────────────────
@@ -149,14 +149,14 @@ func ToSessionResponse(s *domain.Session) *SessionResponse {
 // ── Register ───────────────────────────────────────────────────────
 
 type RegisterResponse struct {
-	ID                 uuid.UUID  `json:"id"`
-	Name               string     `json:"name"`
-	Code               string     `json:"code"`
-	CashAccountID      *uuid.UUID `json:"cash_account_id,omitempty"`
-	CardAccountID      *uuid.UUID `json:"card_account_id,omitempty"`
-	RevenueAccountID   *uuid.UUID `json:"revenue_account_id,omitempty"`
-	VATAccountID       *uuid.UUID `json:"vat_account_id,omitempty"`
-	IsActive           bool       `json:"is_active"`
+	ID               uuid.UUID  `json:"id"`
+	Name             string     `json:"name"`
+	Code             string     `json:"code"`
+	CashAccountID    *uuid.UUID `json:"cash_account_id,omitempty"`
+	CardAccountID    *uuid.UUID `json:"card_account_id,omitempty"`
+	RevenueAccountID *uuid.UUID `json:"revenue_account_id,omitempty"`
+	VATAccountID     *uuid.UUID `json:"vat_account_id,omitempty"`
+	IsActive         bool       `json:"is_active"`
 }
 
 func ToRegisterResponse(r *domain.Register) *RegisterResponse {
@@ -190,9 +190,9 @@ type CheckoutRequest struct {
 	GlobalDiscount string `json:"global_discount,omitempty"`
 	Notes          string `json:"notes,omitempty"`
 	// سال مالی — اختیاری، اگر nil از active استفاده می‌شود
-	FiscalYearID *uuid.UUID         `json:"fiscal_year_id,omitempty"`
-	Items        []CheckoutItemDTO  `json:"items"        validate:"required,min=1,dive"`
-	Payments     []CheckoutPayDTO   `json:"payments"     validate:"required,min=1,dive"`
+	FiscalYearID *uuid.UUID        `json:"fiscal_year_id,omitempty"`
+	Items        []CheckoutItemDTO `json:"items"        validate:"required,min=1,dive"`
+	Payments     []CheckoutPayDTO  `json:"payments"     validate:"required,min=1,dive"`
 	// ── فروش آفلاین ──
 	// ClientUUID — شناسه‌ی یکتای تولیدشده در صندوق. ارسال مجدد همین شناسه
 	// فروش تکراری نمی‌سازد؛ سرور همان فروش قبلی را برمی‌گرداند.
@@ -240,16 +240,16 @@ type CheckoutResponse struct {
 // ════════════════════════════════════════════════════════════════════
 
 type SaleListItemResponse struct {
-	ID            uuid.UUID `json:"id"`
-	SaleNumber    string    `json:"sale_number"`
-	Status        string    `json:"status"`
-	CustomerName  string    `json:"customer_name"`
-	TotalAmount   string    `json:"total_amount"`
-	PaidAmount    string    `json:"paid_amount"`
-	ChangeAmount  string    `json:"change_amount"`
-	CashierID     uuid.UUID `json:"cashier_id"`
-	SessionID     uuid.UUID `json:"session_id"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	SaleNumber   string    `json:"sale_number"`
+	Status       string    `json:"status"`
+	CustomerName string    `json:"customer_name"`
+	TotalAmount  string    `json:"total_amount"`
+	PaidAmount   string    `json:"paid_amount"`
+	ChangeAmount string    `json:"change_amount"`
+	CashierID    uuid.UUID `json:"cashier_id"`
+	SessionID    uuid.UUID `json:"session_id"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type PaymentResponse struct {
@@ -311,19 +311,19 @@ func ConvertSaleToDetail(s *domain.Sale) SaleDetailResponse {
 
 // POSProductResponse — اطلاعات محصول برای صفحه POS
 type POSProductResponse struct {
-	ID           uuid.UUID `json:"id"`
-	Code         string    `json:"code"`
-	Name         string    `json:"name"`
-	Barcode      string    `json:"barcode,omitempty"`
-	ImageURL     string    `json:"image_url,omitempty"`
-	BaseUnit     string    `json:"base_unit"`
-	TaxRate      string    `json:"tax_rate"`
-	SalePrice    string    `json:"sale_price"`
-	StockOnHand  string    `json:"stock_on_hand"`
-	Sellable     bool      `json:"sellable"`
-	IsService    bool      `json:"is_service"`
+	ID           uuid.UUID  `json:"id"`
+	Code         string     `json:"code"`
+	Name         string     `json:"name"`
+	Barcode      string     `json:"barcode,omitempty"`
+	ImageURL     string     `json:"image_url,omitempty"`
+	BaseUnit     string     `json:"base_unit"`
+	TaxRate      string     `json:"tax_rate"`
+	SalePrice    string     `json:"sale_price"`
+	StockOnHand  string     `json:"stock_on_hand"`
+	Sellable     bool       `json:"sellable"`
+	IsService    bool       `json:"is_service"`
 	CategoryID   *uuid.UUID `json:"category_id,omitempty"`
-	CategoryName string    `json:"category_name,omitempty"`
+	CategoryName string     `json:"category_name,omitempty"`
 }
 
 func ConvertPOSProduct(p *domain.POSProduct) POSProductResponse {
@@ -624,8 +624,8 @@ func ConvertPublicProduct(p *domain.PublicProduct) PublicProductResponse {
 		TaxRate:      p.TaxRate.StringFixed(2),
 		CategoryID:   p.CategoryID,
 		CategoryName: p.CategoryName,
-		PricingMode: p.PricingMode, BasePrice: p.BasePrice.StringFixed(0), PricingUnitLabel: p.PricingUnitLabel,
-		Options: convertPublicOptions(p.Options),
+		PricingMode:  p.PricingMode, BasePrice: p.BasePrice.StringFixed(0), PricingUnitLabel: p.PricingUnitLabel,
+		Options:      convertPublicOptions(p.Options),
 		HasVariants:  p.HasVariants,
 		VariantLabel: p.VariantLabel,
 		VariantAttrs: p.VariantAttrs,
@@ -644,17 +644,17 @@ func ConvertPublicProduct(p *domain.PublicProduct) PublicProductResponse {
 
 // ─── Order — create + read ────────────────────────────────────────
 type CreateOrderRequest struct {
-	CustomerName       string `json:"customer_name"        validate:"required,min=2,max=200"`
-	CustomerPhone      string `json:"customer_phone"       validate:"required,min=8,max=20"`
-	CustomerEmail      string `json:"customer_email,omitempty"`
-	ShippingAddress    string `json:"shipping_address"     validate:"required,min=5,max=500"`
-	ShippingCity       string `json:"shipping_city,omitempty"`
-	ShippingProvince   string `json:"shipping_province,omitempty"`
-	ShippingPostalCode string `json:"shipping_postal_code,omitempty"`
-	CustomerNote       string `json:"customer_note,omitempty"`
-	PaymentMethod      string `json:"payment_method"       validate:"required,oneof=cod online_gateway card_to_card manual"`
-	ShippingMethodID   string `json:"shipping_method_id,omitempty"`
-	CouponCode         string `json:"coupon_code,omitempty"`
+	CustomerName       string               `json:"customer_name"        validate:"required,min=2,max=200"`
+	CustomerPhone      string               `json:"customer_phone"       validate:"required,min=8,max=20"`
+	CustomerEmail      string               `json:"customer_email,omitempty"`
+	ShippingAddress    string               `json:"shipping_address"     validate:"required,min=5,max=500"`
+	ShippingCity       string               `json:"shipping_city,omitempty"`
+	ShippingProvince   string               `json:"shipping_province,omitempty"`
+	ShippingPostalCode string               `json:"shipping_postal_code,omitempty"`
+	CustomerNote       string               `json:"customer_note,omitempty"`
+	PaymentMethod      string               `json:"payment_method"       validate:"required,oneof=cod online_gateway card_to_card manual"`
+	ShippingMethodID   string               `json:"shipping_method_id,omitempty"`
+	CouponCode         string               `json:"coupon_code,omitempty"`
 	Items              []CreateOrderItemDTO `json:"items"  validate:"required,min=1,dive"`
 }
 
@@ -683,16 +683,16 @@ type OrderListItemResponse struct {
 }
 
 type OrderLineResponse struct {
-	LineNo       int    `json:"line_no"`
-	ProductID    uuid.UUID `json:"product_id"`
-	ProductName  string `json:"product_name"`
-	ProductCode  string `json:"product_code,omitempty"`
-	UnitLabel    string `json:"unit_label,omitempty"`
-	Quantity     string `json:"quantity"`
-	UnitPrice    string `json:"unit_price"`
-	DiscountAmt  string `json:"discount_amount"`
-	TaxRate      string `json:"tax_rate"`
-	LineTotal    string `json:"line_total"`
+	LineNo      int       `json:"line_no"`
+	ProductID   uuid.UUID `json:"product_id"`
+	ProductName string    `json:"product_name"`
+	ProductCode string    `json:"product_code,omitempty"`
+	UnitLabel   string    `json:"unit_label,omitempty"`
+	Quantity    string    `json:"quantity"`
+	UnitPrice   string    `json:"unit_price"`
+	DiscountAmt string    `json:"discount_amount"`
+	TaxRate     string    `json:"tax_rate"`
+	LineTotal   string    `json:"line_total"`
 }
 
 type OrderDetailResponse struct {
@@ -779,7 +779,6 @@ type UpdateOrderStatusRequest struct {
 	TrackingCode    string `json:"tracking_code,omitempty"`
 	TrackingCarrier string `json:"tracking_carrier,omitempty"`
 }
-
 
 // convertPublicOptions — گزینه‌های محصول پارامتری برای سایت (بدون فیلدهای داخلی)
 func convertPublicOptions(v any) any {

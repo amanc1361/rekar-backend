@@ -29,29 +29,29 @@ func NewVATReturnUseCase(db *pgxpool.Pool) *VATReturnUseCase {
 
 // VATSide — یک طرف اظهارنامه (فروش یا خرید)
 type VATSide struct {
-	InvoiceCount  int             `json:"invoice_count"`
-	TaxableBase   decimal.Decimal `json:"taxable_base"`   // مأخذ مشمول (subtotal اسنادی که مالیات دارند)
-	ExemptBase    decimal.Decimal `json:"exempt_base"`    // مأخذ معاف (subtotal اسناد بدون مالیات)
-	TotalBase     decimal.Decimal `json:"total_base"`     // جمع کل مأخذ
-	VATAmount     decimal.Decimal `json:"vat_amount"`     // مالیات و عوارض
+	InvoiceCount int             `json:"invoice_count"`
+	TaxableBase  decimal.Decimal `json:"taxable_base"` // مأخذ مشمول (subtotal اسنادی که مالیات دارند)
+	ExemptBase   decimal.Decimal `json:"exempt_base"`  // مأخذ معاف (subtotal اسناد بدون مالیات)
+	TotalBase    decimal.Decimal `json:"total_base"`   // جمع کل مأخذ
+	VATAmount    decimal.Decimal `json:"vat_amount"`   // مالیات و عوارض
 }
 
 // VATReturn — اظهارنامه‌ی کامل یک فصل
 type VATReturn struct {
-	TenantID  uuid.UUID `json:"tenant_id"`
-	Year      int       `json:"year"`
-	Quarter   int       `json:"quarter"`
-	FromDate  string    `json:"from_date"`
-	ToDate    string    `json:"to_date"`
+	TenantID uuid.UUID `json:"tenant_id"`
+	Year     int       `json:"year"`
+	Quarter  int       `json:"quarter"`
+	FromDate string    `json:"from_date"`
+	ToDate   string    `json:"to_date"`
 
 	Sales     VATSide `json:"sales"`     // فروش — مالیات خروجی
 	Purchases VATSide `json:"purchases"` // خرید — مالیات ورودی
 
 	// نتیجه: مالیات خروجی − مالیات ورودی
-	OutputVAT  decimal.Decimal `json:"output_vat"`  // مالیات فروش
-	InputVAT   decimal.Decimal `json:"input_vat"`   // مالیات خرید (اعتبار مالیاتی)
-	Payable    decimal.Decimal `json:"payable"`     // قابل پرداخت (مثبت) یا قابل استرداد (منفی)
-	IsRefund   bool            `json:"is_refund"`   // اگر منفی شد: قابل استرداد
+	OutputVAT decimal.Decimal `json:"output_vat"` // مالیات فروش
+	InputVAT  decimal.Decimal `json:"input_vat"`  // مالیات خرید (اعتبار مالیاتی)
+	Payable   decimal.Decimal `json:"payable"`    // قابل پرداخت (مثبت) یا قابل استرداد (منفی)
+	IsRefund  bool            `json:"is_refund"`  // اگر منفی شد: قابل استرداد
 }
 
 // Generate — اظهارنامه‌ی ارزش افزوده‌ی فصل مشخص را تولید می‌کند.

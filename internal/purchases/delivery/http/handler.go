@@ -12,8 +12,8 @@ import (
 	"github.com/saas-accounting/backend/internal/purchases/domain"
 	"github.com/saas-accounting/backend/internal/purchases/usecase"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/reports"
-	supplieruc "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/statements"
+	supplieruc "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
@@ -690,7 +690,6 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, dto.ToSettingsResponse(s))
 }
-
 
 // ── EnsureSupplierSub — تضمین تفصیلی شناور تأمین‌کننده ────────────
 // POST /purchases/suppliers/{id}/ensure-floating-sub

@@ -1,10 +1,10 @@
 package http
 
 import (
-	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"context"
 	"encoding/json"
 	"errors"
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"log"
 	"net/http"
 	"strconv"
@@ -25,13 +25,14 @@ import (
 // OnlineHandler — endpoint های فروشگاه آنلاین
 //
 // متمایز از Handler (که POS است) چون مسیرهای متفاوت دارند:
-//   /public/shop/...      — بدون auth (مهمان)
-//   /storefront/orders/... — با auth admin
+//
+//	/public/shop/...      — بدون auth (مهمان)
+//	/storefront/orders/... — با auth admin
 type OnlineHandler struct {
-	settings   domain.StorefrontSettingsRepository
-	products   domain.PublicProductRepository
-	optionRepo invdomain.ProductOptionRepository // SetOptionRepo — محصول پارامتری در سایت
-	orders     domain.CustomerOrderRepository
+	settings    domain.StorefrontSettingsRepository
+	products    domain.PublicProductRepository
+	optionRepo  invdomain.ProductOptionRepository // SetOptionRepo — محصول پارامتری در سایت
+	orders      domain.CustomerOrderRepository
 	createOrder *order.CreateUseCase
 	shipping    domain.ShippingMethodRepository
 	notifier    OrderNotifier

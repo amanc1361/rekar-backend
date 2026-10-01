@@ -43,9 +43,6 @@ type UpdateWarehouseRequest struct {
 
 // ── Document DTOs ───────────────────────────────────────────────
 
-
-
-
 // ── Settings ────────────────────────────────────────────────────
 
 type UpdateSettingsRequest struct {
@@ -103,4 +100,3 @@ type PriceQuoteRequest struct {
 }
 
 // ── واریانت ─────────────────────────────────────────────────────
-

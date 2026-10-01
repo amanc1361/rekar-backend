@@ -119,4 +119,3 @@ func (h *Handler) PriceQuote(w http.ResponseWriter, r *http.Request) {
 }
 
 // ── واریانت ─────────────────────────────────────────────────────
-

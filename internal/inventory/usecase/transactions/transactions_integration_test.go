@@ -11,9 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/accounting/posting"
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
@@ -625,5 +627,109 @@ func TestEveryTypePosts(t *testing.T) {
 		if res, err := e.svc.Finalize(e.ctx, e.tn, e.user, id); err != nil || res.VoucherID != nil {
 			t.Errorf("%s باید بدون سند حسابداری قطعی شود: %v %v", c, code(err), res)
 		}
+	}
+}
+
+// TestVoucherVisibleInJournal — سند حسابداری رسید و حواله در فهرست و جزئیات
+// اسناد حسابداری (همان مسیرهای API حسابداری) دیده می‌شود
+func TestVoucherVisibleInJournal(t *testing.T) {
+	e := setup(t)
+	v := e.product("950", domain.TrackingNone)
+	id, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(5), UnitCost: d(400)})
+	res, err := e.svc.Finalize(e.ctx, e.tn, e.user, id)
+	if err != nil || res.VoucherID == nil {
+		t.Fatalf("قطعی‌سازی: %v", code(err))
+	}
+	jr := accrepo.NewJournalRepo(e.db)
+	got, err := journal.NewGetUseCase(jr).Execute(e.ctx, e.tn, *res.VoucherID)
+	if err != nil || got == nil || len(got.Lines) < 2 {
+		t.Errorf("جزئیات سند حسابداری: %v %+v", err, got)
+	}
+	var fy uuid.UUID
+	_ = e.db.QueryRow(e.ctx, `SELECT fiscal_year_id FROM journal_entries WHERE id = $1`, *res.VoucherID).Scan(&fy)
+	list, total, err := journal.NewListUseCase(jr).Execute(e.ctx, e.tn, accdomain.JournalFilter{FiscalYearID: &fy}, 1, 50)
+	found := false
+	for _, j := range list {
+		if j.ID == *res.VoucherID {
+			found = true
+		}
+	}
+	if err != nil || !found {
+		t.Errorf("سند در فهرست اسناد حسابداری نیست: err=%v total=%d", err, total)
+	}
+}
+
+// TestReviseAndJournalEdits — ویرایش رسید/حواله‌ی قطعی با ثبت مجدد سند حسابداری
+// (همان سند، همان شماره، نسخه‌ی بالاتر)، کنترل موجودی روی وضعیت نهایی، و
+// ویرایش/حذف سند خودکار در حسابداری فقط با تأیید صریح
+func TestReviseAndJournalEdits(t *testing.T) {
+	e := setup(t)
+	v := e.product("960", domain.TrackingNone)
+	in := func(typ string, qty, cost int64) *domain.SaveTransactionInput {
+		return &domain.SaveTransactionInput{TypeID: e.types[typ], WarehouseID: e.wh, DocumentDate: day, CostCenterID: &e.cc,
+			Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(qty), UnitCost: d(cost)}}}
+	}
+	voucher := func(id uuid.UUID) (vid uuid.UUID, num int, total decimal.Decimal, rev int64, status string) {
+		_ = e.db.QueryRow(e.ctx, `SELECT id, document_number, total_debit, COALESCE(source_revision, 0), status::text FROM journal_entries
+		                          WHERE source_document_id = $1 AND deleted_at IS NULL AND status <> 'voided'`, id.String()).Scan(&vid, &num, &total, &rev, &status)
+		return
+	}
+	rid, _ := e.svc.CreateDraft(e.ctx, e.tn, e.user, in("INV_R_OPENING", 10, 100))
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid); err != nil {
+		t.Fatal(code(err))
+	}
+	iid, _ := e.svc.CreateDraft(e.ctx, e.tn, e.user, in("INV_I_CONSUMPTION", 4, 0))
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, iid); err != nil {
+		t.Fatal(code(err))
+	}
+	v1, n1, _, _, _ := voucher(rid)
+
+	// رسید ۱۰ ← ۱۲ (۴ تا قبلاً خارج شده): موقتاً منفی، نهایی ۸ ✓؛ همان سند حسابداری با نسخه‌ی ۲
+	if err := e.svc.Save(e.ctx, e.tn, e.user, rid, in("INV_R_OPENING", 12, 100)); err != nil {
+		t.Fatalf("ویرایش رسید قطعی: %s", code(err))
+	}
+	q, _ := e.stock(v)
+	v2, n2, total, rev, st := voucher(rid)
+	if !q.Equal(d(8)) || v2 != v1 || n2 != n1 || !total.Equal(d(1200)) || rev != 2 || st != "temp" {
+		t.Errorf("ثبت مجدد: موجودی %s (۸)، سند %v=%v شماره %d=%d، مبلغ %s (۱۲۰۰)، نسخه %d (۲)، وضعیت %s", q, v2, v1, n2, n1, total, rev, st)
+	}
+	if c := e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, rid); c != 1 {
+		t.Errorf("کاردکس فقط نسخه‌ی جاری رسید را دارد: %d حرکت", c)
+	}
+	// رسید ← ۲: نهایی ۲ − ۴ = منفی ← رد، بدون هیچ اثر
+	if err := e.svc.Save(e.ctx, e.tn, e.user, rid, in("INV_R_OPENING", 2, 100)); code(err) != "INSUFFICIENT_STOCK" {
+		t.Errorf("ویرایشی که موجودی نهایی را منفی کند: %v", err)
+	}
+	if q, _ := e.stock(v); !q.Equal(d(8)) {
+		t.Errorf("رد ویرایش نباید اثری بگذارد: %s", q)
+	}
+	if _, _, total, _, _ := voucher(rid); !total.Equal(d(1200)) {
+		t.Errorf("سند حسابداری پس از رد ویرایش دست نخورد: %s", total)
+	}
+
+	// حسابداری: بدون تأیید ← رد با پیام سند اتوماتیک؛ با تأیید ← حذف
+	jr := accrepo.NewJournalRepo(e.db)
+	del := journal.NewSoftDeleteUseCase(jr, accrepo.NewFiscalYearRepo(e.db), accrepo.NewAuditLogRepo(e.db))
+	if err := del.Execute(e.ctx, journal.SoftDeleteInput{TenantID: e.tn, EntryID: v1, UserID: e.user, Reason: "حذف آزمایشی سند"}); code(err) != journal.ErrAutoVoucherConfirm {
+		t.Errorf("حذف سند خودکار بدون تأیید: %v", err)
+	}
+	if err := del.Execute(journal.WithAutoVoucherConfirmed(e.ctx), journal.SoftDeleteInput{TenantID: e.tn, EntryID: v1, UserID: e.user, Reason: "حذف آزمایشی سند"}); err != nil {
+		t.Fatalf("حذف سند خودکار با تأیید: %v", err)
+	}
+	// سند حذف‌شده: ویرایش رسید سند تازه می‌سازد
+	if err := e.svc.Save(e.ctx, e.tn, e.user, rid, in("INV_R_OPENING", 11, 100)); err != nil {
+		t.Fatalf("ویرایش پس از حذف سند حسابداری: %s", code(err))
+	}
+	if v3, _, total, _, _ := voucher(rid); v3 == uuid.Nil || v3 == v1 || !total.Equal(d(1100)) {
+		t.Errorf("پس از حذف دستی، ثبت مجدد سند تازه می‌سازد: %v %s", v3, total)
+	}
+	// سند دائم‌شده: ویرایش رد، بدون اثر
+	v4, _, _, _, _ := voucher(rid)
+	_, _ = e.db.Exec(e.ctx, `UPDATE journal_entries SET status = 'final', journal_number = 900002 WHERE id = $1`, v4)
+	if err := e.svc.Save(e.ctx, e.tn, e.user, rid, in("INV_R_OPENING", 13, 100)); err == nil {
+		t.Error("ویرایش با سند حسابداری دائم باید رد شود")
+	}
+	if q, _ := e.stock(v); !q.Equal(d(7)) {
+		t.Errorf("رد ویرایش (سند دائم) نباید اثری بگذارد: موجودی %s (۷)", q)
 	}
 }

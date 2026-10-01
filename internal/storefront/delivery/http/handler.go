@@ -447,15 +447,15 @@ func (h *Handler) PosCheckout(w http.ResponseWriter, r *http.Request) {
 
 	// تبدیل DTO به domain
 	in := &domain.CheckoutInput{
-		TenantID:     tenantID,
-		SessionID:    req.SessionID,
-		RegisterID:   req.RegisterID,
-		CashierID:    cashierID,
-		CustomerID:   req.CustomerID,
+		TenantID:         tenantID,
+		SessionID:        req.SessionID,
+		RegisterID:       req.RegisterID,
+		CashierID:        cashierID,
+		CustomerID:       req.CustomerID,
 		ClientUUID:       req.ClientUUID,
 		OfflineCreatedAt: req.OfflineCreatedAt,
-		CustomerName: req.CustomerName,
-		Notes:        req.Notes,
+		CustomerName:     req.CustomerName,
+		Notes:            req.Notes,
 	}
 	if req.FiscalYearID != nil {
 		in.FiscalYearID = *req.FiscalYearID

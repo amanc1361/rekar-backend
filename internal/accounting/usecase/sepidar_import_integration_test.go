@@ -103,7 +103,7 @@ func TestImportAccountsAuto_SepidarStyleEndToEnd(t *testing.T) {
 
 	inputs := []AutoAccountInput{
 		{Code: "11", Title: "دارایی‌های جاری"},     // کل
-		{Code: "1101", Title: "موجودی نقد و بانک"},  // معین
+		{Code: "1101", Title: "موجودی نقد و بانک"}, // معین
 		{Code: "110101", Title: "صندوق"},           // تفصیلی/برگ
 		{Code: "110102", Title: "بانک ملت"},        // تفصیلی/برگ
 	}
@@ -195,4 +195,6 @@ func TestImportAccountsAuto_NoFlattening(t *testing.T) {
 	}
 }
 
-func (r *fakeAccountRepo) SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error) { return 0, nil }
+func (r *fakeAccountRepo) SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	return 0, nil
+}

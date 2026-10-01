@@ -40,13 +40,12 @@ type EntryTemplate struct {
 //   - متغیر: "{amount}"
 //   - فرمول ساده: "{amount} * 0.09"  (فعلاً فقط عدد ثابت یا متغیر مستقیم)
 type TemplateLine struct {
-	AccountCode       string              // کد سرفصل
-	Side              string              // 'debit' | 'credit'
-	AmountExpr        string              // عبارت مبلغ — می‌تواند {variable} باشد
-	DescriptionExpr   string              // می‌تواند {variable} داشته باشد
-	TafsiliCodes      []string            // کد تفصیلی‌های پیش‌فرض (هفت رقم)
+	AccountCode     string   // کد سرفصل
+	Side            string   // 'debit' | 'credit'
+	AmountExpr      string   // عبارت مبلغ — می‌تواند {variable} باشد
+	DescriptionExpr string   // می‌تواند {variable} داشته باشد
+	TafsiliCodes    []string // کد تفصیلی‌های پیش‌فرض (هفت رقم)
 }
-
 
 // TemplateVariable ورودی قالب
 type TemplateVariable struct {

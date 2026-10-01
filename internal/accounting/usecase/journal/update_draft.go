@@ -46,7 +46,7 @@ func (uc *UpdateDraftUseCase) Execute(
 		return nil, err
 	}
 
-	if err := ensureNotEngineVoucher(existing, "ویرایش"); err != nil {
+	if err := ensureEngineVoucherConfirmed(ctx, existing, "ویرایش"); err != nil {
 		return nil, err
 	}
 	if !existing.IsEditable() {

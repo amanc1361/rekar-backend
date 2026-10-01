@@ -76,17 +76,17 @@ func New(
 // ════════════════════════════════════════════════════════════════════
 //
 // مراحل:
-//   ۱. Validation ورودی
-//   ۲. اطمینان از باز بودن شیفت
-//   ۳. Resolve مشتری (متفرقه اگر nil)
-//   ۴. Resolve سال مالی
-//   ۵. ساخت فاکتور فروش (sales module — atomic با inventory + journal)
-//   ۶. ساخت pos_sale + pos_payments + debit store credit
-//      (در یک tx کوتاه دوم)
+//
+//	۱. Validation ورودی
+//	۲. اطمینان از باز بودن شیفت
+//	۳. Resolve مشتری (متفرقه اگر nil)
+//	۴. Resolve سال مالی
+//	۵. ساخت فاکتور فروش (sales module — atomic با inventory + journal)
+//	۶. ساخت pos_sale + pos_payments + debit store credit
+//	   (در یک tx کوتاه دوم)
 //
 // در صورت خطا در مرحله ۶، فاکتور فروش معتبر باقی می‌ماند ولی pos_sale نه.
 // این "مغایرت" ضعیف است ولی به‌سختی رخ می‌دهد و در سیستم‌های POS واقعی استاندارد است.
-//
 func (uc *UseCase) Execute(ctx context.Context, in *domain.CheckoutInput) (*domain.CheckoutResult, error) {
 	// ──── ۱. Validation ─────────────────────────────────────────────
 	if err := validateInput(in); err != nil {
@@ -313,16 +313,16 @@ func (uc *UseCase) persistPOSSale(
 		ClientUUID:       in.ClientUUID,
 		OfflineCreatedAt: in.OfflineCreatedAt,
 		SalesDocumentID:  salesOut.DocumentID,
-		SessionID:       in.SessionID,
-		RegisterID:      in.RegisterID,
-		CashierID:       in.CashierID,
-		Status:          domain.SaleCompleted,
-		SaleNumber:      saleNumber,
-		TotalAmount:     totalAmount,
-		PaidAmount:      paidNonChange,
-		ChangeAmount:    change,
-		CustomerName:    customerName,
-		Notes:           in.Notes,
+		SessionID:        in.SessionID,
+		RegisterID:       in.RegisterID,
+		CashierID:        in.CashierID,
+		Status:           domain.SaleCompleted,
+		SaleNumber:       saleNumber,
+		TotalAmount:      totalAmount,
+		PaidAmount:       paidNonChange,
+		ChangeAmount:     change,
+		CustomerName:     customerName,
+		Notes:            in.Notes,
 	}
 	if err = uc.saleRepo.CreateInTx(ctx, tx, sale); err != nil {
 		return "", decimal.Zero, err

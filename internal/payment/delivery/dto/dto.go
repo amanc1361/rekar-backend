@@ -91,17 +91,17 @@ type UpsertGatewayRequest struct {
 // ════════════════════════════════════════════════════════════════════
 
 type TransactionResponse struct {
-	ID              string          `json:"id"`
-	OrderID         string          `json:"order_id"`
-	Provider        string          `json:"provider"`
-	Status          string          `json:"status"`
-	Amount          decimal.Decimal `json:"amount"`
-	CurrencyCode    string          `json:"currency_code"`
-	ProviderRefID   string          `json:"provider_ref_id,omitempty"`
-	InitiatedAt     time.Time       `json:"initiated_at"`
-	CompletedAt     *time.Time      `json:"completed_at,omitempty"`
-	FailureCode     string          `json:"failure_code,omitempty"`
-	FailureReason   string          `json:"failure_reason,omitempty"`
+	ID            string          `json:"id"`
+	OrderID       string          `json:"order_id"`
+	Provider      string          `json:"provider"`
+	Status        string          `json:"status"`
+	Amount        decimal.Decimal `json:"amount"`
+	CurrencyCode  string          `json:"currency_code"`
+	ProviderRefID string          `json:"provider_ref_id,omitempty"`
+	InitiatedAt   time.Time       `json:"initiated_at"`
+	CompletedAt   *time.Time      `json:"completed_at,omitempty"`
+	FailureCode   string          `json:"failure_code,omitempty"`
+	FailureReason string          `json:"failure_reason,omitempty"`
 }
 
 func TransactionToResponse(t *domain.PaymentTransaction) *TransactionResponse {

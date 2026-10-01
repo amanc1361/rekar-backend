@@ -6,7 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func d(v int64) decimal.Decimal { return decimal.NewFromInt(v) }
+func d(v int64) decimal.Decimal   { return decimal.NewFromInt(v) }
 func dp(v int64) *decimal.Decimal { x := decimal.NewFromInt(v); return &x }
 
 func catalog() []*ModulePrice {

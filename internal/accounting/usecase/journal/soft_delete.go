@@ -62,7 +62,7 @@ func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) er
 
 	// 3) سندهای سیستمی قابل حذف نیستند
 	// سند دائم (قطعی) حذف نمی‌شود؛ اصلاحش فقط با سند معکوس
-	if err := ensureNotEngineVoucher(entry, "حذف"); err != nil {
+	if err := ensureEngineVoucherConfirmed(ctx, entry, "حذف"); err != nil {
 		return err
 	}
 	if entry.Status == domain.StatusFinal {

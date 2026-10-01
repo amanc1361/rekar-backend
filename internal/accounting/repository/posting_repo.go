@@ -1,8 +1,8 @@
 package repository
 
 import (
-	_ "embed"
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"strings"
@@ -242,7 +242,7 @@ func (r *postingRepo) PersistVoucher(ctx context.Context, tx pgx.Tx, h *domain.P
 			SELECT id, status, document_number, source_revision, fiscal_year_id
 			  FROM journal_entries
 			 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3
-			   AND source_document_id = $4 AND deleted_at IS NULL
+			   AND source_document_id = $4 AND deleted_at IS NULL AND status <> 'voided'
 			 FOR UPDATE`,
 			h.TenantID, h.SourceModule, h.SourceDocumentType, h.SourceDocumentID).Scan(&id, &status, &docNum, &rev, &fyID)
 		switch {
@@ -263,7 +263,7 @@ func (r *postingRepo) PersistVoucher(ctx context.Context, tx pgx.Tx, h *domain.P
 				source_module, source_document_type, source_document_id, source_document_number, source_revision
 			) VALUES ($1, $2, $3, $4, $5, 'temp', 'auto', $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), NULLIF($14, 0))
 			ON CONFLICT (tenant_id, source_module, source_document_type, source_document_id)
-			   WHERE source_document_id IS NOT NULL AND deleted_at IS NULL
+			   WHERE source_document_id IS NOT NULL AND deleted_at IS NULL AND status <> 'voided'
 			DO NOTHING
 			RETURNING id`,
 			h.TenantID, h.FiscalYearID, docNum, h.EntryDate, h.Description,
@@ -745,7 +745,7 @@ func (r *postingRepo) FindVoucherBySource(ctx context.Context, tenantID uuid.UUI
 	err := r.db.QueryRow(ctx, `
 		SELECT id, document_number, status, entry_date FROM journal_entries
 		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4
-		   AND deleted_at IS NULL`, tenantID, module, documentType, documentID).Scan(&v.VoucherID, &v.DocumentNumber, &v.Status, &v.EntryDate)
+		   AND deleted_at IS NULL AND status <> 'voided'`, tenantID, module, documentType, documentID).Scan(&v.VoucherID, &v.DocumentNumber, &v.Status, &v.EntryDate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -764,6 +764,7 @@ func (r *postingRepo) VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID
 	err := tx.QueryRow(ctx, `
 		SELECT id, status::text FROM journal_entries
 		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4 AND status <> 'voided'
+		   AND deleted_at IS NULL
 		 FOR UPDATE`, tenantID, module, documentType, documentID).Scan(&id, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil

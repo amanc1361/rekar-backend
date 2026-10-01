@@ -11,12 +11,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
+	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
 	salesdomain "github.com/saas-accounting/backend/internal/sales/domain"
 	salesdocs "github.com/saas-accounting/backend/internal/sales/usecase/documents"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	sfdomain "github.com/saas-accounting/backend/internal/storefront/domain"
 	checkoutuc "github.com/saas-accounting/backend/internal/storefront/usecase/checkout"
-	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
 	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
 	sessionuc "github.com/saas-accounting/backend/internal/storefront/usecase/session"
 	tenantdom "github.com/saas-accounting/backend/internal/tenant/domain"
@@ -669,7 +669,6 @@ func (a *storefrontCouponAdapter) ValidateCoupon(
 	}
 	return true, res.CalculatedDiscount, ""
 }
-
 
 // shopNameResolver — نام نمایشی فروشگاه برای قالب پیامک مراحل
 type shopNameResolver struct {

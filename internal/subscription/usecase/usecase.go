@@ -1,8 +1,8 @@
 package usecase
 
 import (
-	"strconv"
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -127,12 +127,12 @@ func (uc *SubscriptionUseCase) ActivateFromPayment(
 // ── Payment UseCase ──────────────────────────────────────
 
 type PaymentUseCase struct {
-	paymentRepo domain.PaymentRepository
-	planRepo    domain.PlanRepository
-	subRepo     domain.SubscriptionRepository
-	configRepo  domain.ConfigRepository
-	subUC       *SubscriptionUseCase
-	frontendURL string
+	paymentRepo    domain.PaymentRepository
+	planRepo       domain.PlanRepository
+	subRepo        domain.SubscriptionRepository
+	configRepo     domain.ConfigRepository
+	subUC          *SubscriptionUseCase
+	frontendURL    string
 	modulePurchase *ModulePurchaseUseCase // SetModulePurchase — خرید ماژولی
 }
 

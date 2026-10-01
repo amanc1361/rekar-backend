@@ -372,7 +372,6 @@ func (r *saleRepo) Void(ctx context.Context, id, tenantID, voidedBy uuid.UUID, r
 	return nil
 }
 
-
 // FindByClientUUID — فروش قبلاً ثبت‌شده با همین شناسه‌ی کلاینت.
 // هسته‌ی idempotency: اگر صف آفلاین دوباره ارسال شود، به‌جای ثبت تکراری
 // همان فروش قبلی برگردانده می‌شود.

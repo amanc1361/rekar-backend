@@ -44,11 +44,11 @@ type BulkPromoteInput struct {
 
 // BulkPromoteResult — نتیجه
 type BulkPromoteResult struct {
-	Total     int                `json:"total"`     // کل اسناد در محدوده
-	Promoted  int                `json:"promoted"`  // موفق
-	Skipped   int                `json:"skipped"`   // رد (مثلاً قبلاً final)
-	Failed    int                `json:"failed"`    // خطا
-	Errors    []BulkPromoteError `json:"errors"`
+	Total    int                `json:"total"`    // کل اسناد در محدوده
+	Promoted int                `json:"promoted"` // موفق
+	Skipped  int                `json:"skipped"`  // رد (مثلاً قبلاً final)
+	Failed   int                `json:"failed"`   // خطا
+	Errors   []BulkPromoteError `json:"errors"`
 }
 
 type BulkPromoteError struct {

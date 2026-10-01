@@ -51,10 +51,10 @@ type Receipt struct {
 	Header ReceiptHeader
 
 	// شناسه‌های فاکتور
-	SaleID          uuid.UUID
-	SaleNumber      string
-	DocumentNumber  int
-	JournalEntryID  *uuid.UUID
+	SaleID         uuid.UUID
+	SaleNumber     string
+	DocumentNumber int
+	JournalEntryID *uuid.UUID
 
 	// مشتری
 	CustomerName string

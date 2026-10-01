@@ -11,8 +11,8 @@ import (
 // promoterAdapter — تطبیق‌دهنده‌ی PromoteToTempUseCase + PostFinalUseCase
 // به اینترفیس JournalPromoter که ImportVouchers نیاز دارد.
 type promoterAdapter struct {
-	promote  *journal.PromoteToTempUseCase
-	final    *journal.PostFinalUseCase
+	promote *journal.PromoteToTempUseCase
+	final   *journal.PostFinalUseCase
 }
 
 // NewJournalPromoter — یک JournalPromoter از دو usecase می‌سازد.

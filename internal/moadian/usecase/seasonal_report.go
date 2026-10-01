@@ -30,28 +30,28 @@ func NewSeasonalReportUseCase(db *pgxpool.Pool) *SeasonalReportUseCase {
 
 // CounterpartyRow — یک ردیف تجمیع‌شده بر اساس طرف معامله
 type CounterpartyRow struct {
-	Name        string          `json:"name"`
-	NationalID  string          `json:"national_id"`  // شماره ملی (حقیقی)
-	TaxID       string          `json:"tax_id"`       // شناسه ملی (حقوقی)
-	EconomicCode string         `json:"economic_code"`
-	IsLegal     bool            `json:"is_legal"`
-	InvoiceCount int            `json:"invoice_count"`
-	TotalAmount decimal.Decimal `json:"total_amount"` // مبلغ کل قبل از مالیات
-	TaxAmount   decimal.Decimal `json:"tax_amount"`
-	GrandTotal  decimal.Decimal `json:"grand_total"`
+	Name         string          `json:"name"`
+	NationalID   string          `json:"national_id"` // شماره ملی (حقیقی)
+	TaxID        string          `json:"tax_id"`      // شناسه ملی (حقوقی)
+	EconomicCode string          `json:"economic_code"`
+	IsLegal      bool            `json:"is_legal"`
+	InvoiceCount int             `json:"invoice_count"`
+	TotalAmount  decimal.Decimal `json:"total_amount"` // مبلغ کل قبل از مالیات
+	TaxAmount    decimal.Decimal `json:"tax_amount"`
+	GrandTotal   decimal.Decimal `json:"grand_total"`
 }
 
 // SeasonalReport — گزارش کامل یک فصل
 type SeasonalReport struct {
-	TenantID    uuid.UUID         `json:"tenant_id"`
-	Year        int               `json:"year"`         // سال شمسی
-	Quarter     int               `json:"quarter"`      // فصل ۱..۴
-	FromDate    string            `json:"from_date"`    // میلادی ISO (مرز کوئری)
-	ToDate      string            `json:"to_date"`
-	Sales       []CounterpartyRow `json:"sales"`
-	Purchases   []CounterpartyRow `json:"purchases"`
-	SalesTotal  ReportTotals      `json:"sales_total"`
-	PurchTotal  ReportTotals      `json:"purchases_total"`
+	TenantID   uuid.UUID         `json:"tenant_id"`
+	Year       int               `json:"year"`      // سال شمسی
+	Quarter    int               `json:"quarter"`   // فصل ۱..۴
+	FromDate   string            `json:"from_date"` // میلادی ISO (مرز کوئری)
+	ToDate     string            `json:"to_date"`
+	Sales      []CounterpartyRow `json:"sales"`
+	Purchases  []CounterpartyRow `json:"purchases"`
+	SalesTotal ReportTotals      `json:"sales_total"`
+	PurchTotal ReportTotals      `json:"purchases_total"`
 }
 
 type ReportTotals struct {
@@ -75,10 +75,10 @@ func shamsiQuarterBounds(year, quarter int) (time.Time, time.Time, error) {
 
 	// طول فصل‌های شمسی: بهار و تابستان ۳۱+۳۱+۳۱=۹۳ روز، پاییز ۹۱، زمستان ۹۰/۸۹
 	starts := []time.Time{
-		springStart,                          // بهار
-		springStart.AddDate(0, 0, 93),        // تابستان (بعد از ۹۳ روز بهار)
-		springStart.AddDate(0, 0, 93+93),     // پاییز
-		springStart.AddDate(0, 0, 93+93+91),  // زمستان
+		springStart,                         // بهار
+		springStart.AddDate(0, 0, 93),       // تابستان (بعد از ۹۳ روز بهار)
+		springStart.AddDate(0, 0, 93+93),    // پاییز
+		springStart.AddDate(0, 0, 93+93+91), // زمستان
 	}
 	nextYearSpring := time.Date(gYear+1, 3, 21, 0, 0, 0, 0, time.UTC)
 

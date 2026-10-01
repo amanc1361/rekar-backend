@@ -11,9 +11,9 @@ import (
 
 // DashboardUseCase — خلاصه و آمار خزانه‌داری برای داشبورد
 type DashboardUseCase struct {
-	tx       domain.TreasuryTransactionRepository
-	cashBox  domain.CashBoxRepository
-	bank     domain.BankAccountRepository
+	tx      domain.TreasuryTransactionRepository
+	cashBox domain.CashBoxRepository
+	bank    domain.BankAccountRepository
 }
 
 func NewDashboardUseCase(
@@ -34,11 +34,11 @@ type AccountBalance struct {
 
 // DashboardSnapshot — تصویر کامل وضعیت خزانه
 type DashboardSnapshot struct {
-	TotalCash       decimal.Decimal              `json:"total_cash"`
-	TotalBank       decimal.Decimal              `json:"total_bank"`
-	TotalLiquidity  decimal.Decimal              `json:"total_liquidity"`
-	CashBoxes       []AccountBalance             `json:"cash_boxes"`
-	BankAccounts    []AccountBalance             `json:"bank_accounts"`
+	TotalCash       decimal.Decimal               `json:"total_cash"`
+	TotalBank       decimal.Decimal               `json:"total_bank"`
+	TotalLiquidity  decimal.Decimal               `json:"total_liquidity"`
+	CashBoxes       []AccountBalance              `json:"cash_boxes"`
+	BankAccounts    []AccountBalance              `json:"bank_accounts"`
 	MonthlyCashFlow []domain.MonthlyCashFlowPoint `json:"monthly_cash_flow"`
 	InflowByMethod  []domain.MethodBreakdownPoint `json:"inflow_by_method"`
 	OutflowByMethod []domain.MethodBreakdownPoint `json:"outflow_by_method"`

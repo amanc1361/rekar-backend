@@ -106,6 +106,7 @@ type Transaction struct {
 	TypeTitle     string
 	Direction     Direction
 	Number        int
+	Revision      int // هر ویرایش قطعی یکی بالا؛ موتور ثبت سند را با همین نسخه در جا به‌روز می‌کند
 	WarehouseID   uuid.UUID
 	WarehouseName string
 	// انتقال: انبار مقصد (روی حواله) و سند جفت (حواله ↔ رسید)

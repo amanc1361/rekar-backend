@@ -13,12 +13,12 @@ import (
 // ════════════════════════════════════════════════════════════════════
 
 type PaymentGateway struct {
-	ID         uuid.UUID
-	TenantID   uuid.UUID
-	Provider   string // "zarinpal", "idpay", ...
-	IsEnabled  bool
-	IsSandbox  bool
-	IsDefault  bool
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Provider  string // "zarinpal", "idpay", ...
+	IsEnabled bool
+	IsSandbox bool
+	IsDefault bool
 
 	// credentials — در DB رمزنگاری ذخیره می‌شود، در memory plaintext
 	MerchantID string
@@ -66,34 +66,34 @@ func (s PaymentStatus) IsFinal() bool {
 }
 
 type PaymentTransaction struct {
-	ID                  uuid.UUID
-	TenantID            uuid.UUID
-	OrderID             uuid.UUID
-	Provider            string
-	GatewayID           *uuid.UUID
-	Status              PaymentStatus
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	OrderID   uuid.UUID
+	Provider  string
+	GatewayID *uuid.UUID
+	Status    PaymentStatus
 
-	Amount              decimal.Decimal
-	CurrencyCode        string
+	Amount       decimal.Decimal
+	CurrencyCode string
 
-	ProviderAuthority   string // Zarinpal: Authority, IDPay: id
-	ProviderRefID       string // bank tracking number
+	ProviderAuthority string // Zarinpal: Authority, IDPay: id
+	ProviderRefID     string // bank tracking number
 
-	CallbackURL         string
+	CallbackURL string
 
-	InitiatedAt         time.Time
-	CompletedAt         *time.Time
+	InitiatedAt time.Time
+	CompletedAt *time.Time
 
-	FailureCode         string
-	FailureReason       string
+	FailureCode   string
+	FailureReason string
 
 	RawInitiateResponse []byte // JSON
 	RawVerifyResponse   []byte
 
-	ClientIP            string
-	UserAgent           string
+	ClientIP  string
+	UserAgent string
 
-	Version             int
+	Version int
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -177,10 +177,10 @@ type TransactionRepository interface {
 
 // TransactionUpdate — fields ای که در یک update تغییر می‌کنند
 type TransactionUpdate struct {
-	Status              PaymentStatus
-	ProviderRefID       string
-	CompletedAt         *time.Time
-	FailureCode         string
-	FailureReason       string
-	RawVerifyResponse   []byte
+	Status            PaymentStatus
+	ProviderRefID     string
+	CompletedAt       *time.Time
+	FailureCode       string
+	FailureReason     string
+	RawVerifyResponse []byte
 }

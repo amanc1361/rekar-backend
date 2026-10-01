@@ -181,8 +181,8 @@ type InvitationResponse struct {
 	// Token و AcceptPath برای این‌که مالک بتواند لینک دعوت را کپی و دستی ارسال کند
 	// (کار می‌کند حتی وقتی SMS/ایمیل واقعی پیکربندی نشده). فرانت‌اند origin خود را
 	// جلوی AcceptPath می‌گذارد تا لینک کامل بسازد.
-	Token      string     `json:"token,omitempty"`
-	AcceptPath string     `json:"accept_path,omitempty"`
+	Token      string `json:"token,omitempty"`
+	AcceptPath string `json:"accept_path,omitempty"`
 }
 
 func ToInvitationResponse(i *domain.TenantInvitation) *InvitationResponse {

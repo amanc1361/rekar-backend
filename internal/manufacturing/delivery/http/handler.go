@@ -1,8 +1,8 @@
 package http
 
 import (
-	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"encoding/json"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,14 +20,14 @@ import (
 )
 
 type Handler struct {
-	bom     *usecase.BOMUseCase
-	order   *usecase.ProductionOrderUseCase
-	issue   *usecase.MaterialIssueUseCase
-	receipt *usecase.ProductionReceiptUseCase
-	reports *usecase.ReportsUseCase
-	costing *usecase.CostingUseCase // اختیاری — بهای تمام‌شده
-	explode *usecase.ExplodeUseCase // اختیاری — BOM چندسطحی
-	variance *usecase.VarianceUseCase // اختیاری — تحلیل انحراف
+	bom          *usecase.BOMUseCase
+	order        *usecase.ProductionOrderUseCase
+	issue        *usecase.MaterialIssueUseCase
+	receipt      *usecase.ProductionReceiptUseCase
+	reports      *usecase.ReportsUseCase
+	costing      *usecase.CostingUseCase      // اختیاری — بهای تمام‌شده
+	explode      *usecase.ExplodeUseCase      // اختیاری — BOM چندسطحی
+	variance     *usecase.VarianceUseCase     // اختیاری — تحلیل انحراف
 	availability *usecase.AvailabilityUseCase // اختیاری — تحلیل کفایت مواد
 }
 

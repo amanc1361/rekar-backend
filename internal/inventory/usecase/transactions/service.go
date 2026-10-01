@@ -359,6 +359,120 @@ func (s *Service) UpdateDraft(ctx context.Context, tenantID, userID, id uuid.UUI
 	}))
 }
 
+// Save — ویرایش سند: پیش‌نویس ← ویرایش ساده؛ قطعی ← ویرایش با ثبت مجدد
+func (s *Service) Save(ctx context.Context, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput) error {
+	var st domain.TxStatus
+	if err := s.db.QueryRow(ctx, `SELECT status FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID).Scan(&st); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
+		}
+		return wrap(err)
+	}
+	if st == domain.TxFinalized {
+		_, err := s.Revise(ctx, tenantID, userID, id, in)
+		return err
+	}
+	return s.UpdateDraft(ctx, tenantID, userID, id, in)
+}
+
+// Revise — ویرایش سند قطعی، اتمی: اثر قبلی (موجودی، بچ، سریال، رسید جفت انتقال)
+// برگردانده، سند با مقادیر تازه دوباره قطعی، و سند حسابداری با نسخه‌ی بالاتر
+// در جا ثبت مجدد می‌شود (همان شماره). منفی شدن موقت در میانه مجاز است و کنترل
+// موجودی روی وضعیت نهایی است. سند حسابداریِ دائم‌شده ← ویرایش رد، بدون اثر.
+func (s *Service) Revise(ctx context.Context, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput) (*FinalizeResult, error) {
+	res := &FinalizeResult{}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		st, dir, fy, err := lockHeader(ctx, tx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if st != domain.TxFinalized {
+			return apperror.New("NOT_FINALIZED", "فقط سند قطعی با ثبت مجدد ویرایش می‌شود", 409)
+		}
+		old, err := loadLines(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.cancelTx(ctx, tx, tenantID, userID, id, "ویرایش سند", cancelOpts{keepVoucher: true, transient: true}); err != nil {
+			return err
+		}
+		p, err := s.prepare(ctx, tx, tenantID, in, false)
+		if err != nil {
+			return err
+		}
+		if p.typ.Direction != dir {
+			return bad("DIRECTION_CHANGE", "جهت سند (رسید/حواله) پس از ساخت تغییر نمی‌کند")
+		}
+		if p.fyID != fy {
+			return bad("FISCAL_YEAR_CHANGE", "تاریخ سند باید در همان سال مالی بماند")
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE inventory_transactions SET status = 'draft', transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
+			       counterparty_kind = $7, counterparty_id = $8, project_detail_id = $9, destination_warehouse_id = $10, cost_center_id = $11,
+			       paired_transaction_id = NULL, cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL,
+			       revision = revision + 1, updated_at = NOW(), updated_by = $12
+			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
+			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, in.DestinationWarehouseID, in.CostCenterID, userID); err != nil {
+			return err
+		}
+		// حرکت‌های نسخه‌ی قبل (و برگشتشان) همراه ردیف‌ها می‌روند؛ کاردکس فقط نسخه‌ی جاری را دارد
+		if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
+			return err
+		}
+		if err := insertLines(ctx, tx, id, p.lines); err != nil {
+			return err
+		}
+		if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{}); err != nil {
+			return err
+		}
+		return checkFinalStock(ctx, tx, tenantID, old, p.lines)
+	})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return res, nil
+}
+
+// checkFinalStock — پس از ویرایش: موجودی هیچ کالا و بچی که در نسخه‌ی قبل یا جدید
+// آمده منفی نباشد (مگر منفی شدن موجودی در تنظیمات مجاز باشد)
+func checkFinalStock(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, old, cur []*domain.TransactionLine) error {
+	var allowNegative bool
+	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	if allowNegative {
+		return nil
+	}
+	var variants, batches []uuid.UUID
+	for _, l := range append(append([]*domain.TransactionLine{}, old...), cur...) {
+		variants = append(variants, l.VariantID)
+		if l.BatchID != nil {
+			batches = append(batches, *l.BatchID)
+		}
+	}
+	var name string
+	err := tx.QueryRow(ctx, `
+		SELECT COALESCE(c.display_name, '') FROM stock_items i LEFT JOIN variant_catalog c ON c.variant_id = i.variant_id
+		 WHERE i.tenant_id = $1 AND i.variant_id = ANY($2) AND i.quantity < 0 LIMIT 1`, tenantID, variants).Scan(&name)
+	if err == nil {
+		return apperror.New("INSUFFICIENT_STOCK", "با این ویرایش موجودی «"+name+"» منفی می‌شود (بخشی از کالای این سند قبلاً خارج شده است)", 409)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if len(batches) > 0 {
+		var bn string
+		err = tx.QueryRow(ctx, `SELECT b.batch_number FROM inventory_batches b
+		                         WHERE b.id = ANY($1) AND (SELECT COALESCE(SUM(m.quantity), 0) FROM stock_movements m WHERE m.batch_id = b.id) < 0 LIMIT 1`,
+			batches).Scan(&bn)
+		if err == nil {
+			return apperror.New("INSUFFICIENT_BATCH_STOCK", "با این ویرایش موجودی بچ «"+bn+"» منفی می‌شود", 409)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) DeleteDraft(ctx context.Context, tenantID, id uuid.UUID) error {
 	return wrap(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		st, _, _, err := lockHeader(ctx, tx, tenantID, id)
@@ -598,12 +712,20 @@ func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, re
 		if system {
 			return apperror.New("CANCEL_VIA_TRANSFER", "این رسیدِ انتقال است؛ حواله‌ی انتقال را باطل کنید تا هر دو با هم باطل شوند", 409)
 		}
-		return s.cancelTx(ctx, tx, tenantID, userID, id, reason, false)
+		return s.cancelTx(ctx, tx, tenantID, userID, id, reason, cancelOpts{})
 	}))
 }
 
-// cancelTx — ابطال در تراکنش فراخوان. transferIn: رسید جفت انتقال (سریال‌ها به حالت «در راه» برمی‌گردند)
-func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, reason string, transferIn bool) error {
+// cancelOpts — حالت‌های داخلی ابطال
+type cancelOpts struct {
+	transferIn  bool // رسید جفت انتقال: سریال‌ها به حالت «در راه» برمی‌گردند
+	keepVoucher bool // ویرایش سند قطعی: سند حسابداری لغو نمی‌شود؛ ثبت مجدد آن را در جا به‌روز می‌کند
+	transient   bool // ویرایش: منفی شدن موقت مجاز؛ کنترل روی وضعیت نهایی
+}
+
+// cancelTx — ابطال در تراکنش فراخوان
+func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, reason string, opt cancelOpts) error {
+	transferIn := opt.transferIn
 	h, err := loadHeader(ctx, tx, tenantID, id, true)
 	if err != nil {
 		return err
@@ -616,7 +738,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 	}
 	// انتقال: اول رسید مقصد (موجودی مقصد را لازم دارد)، بعد همین حواله
 	if h.PairedTransactionID != nil && h.Direction == domain.DirectionIssue {
-		if err := s.cancelTx(ctx, tx, tenantID, userID, *h.PairedTransactionID, reason, true); err != nil {
+		if err := s.cancelTx(ctx, tx, tenantID, userID, *h.PairedTransactionID, reason, cancelOpts{transferIn: true, transient: opt.transient}); err != nil {
 			return err
 		}
 	}
@@ -637,7 +759,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
 	// ابطال رسید = خروج: بچ باید هنوز موجودی داشته باشد
 	if receipt {
-		if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, false, lines); err != nil {
+		if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, false, lines); err != nil && !opt.transient {
 			return err
 		}
 	}
@@ -646,7 +768,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 		st := state[l.VariantID]
 		mtype, mqty := "out", l.BaseQuantity.Neg()
 		if receipt {
-			if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
+			if !allowNegative && !opt.transient && st.qty.LessThan(l.BaseQuantity) {
 				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: کالای این رسید دیگر به این مقدار در انبار نیست؛ ابطال ممکن نیست", l.LineNo), 409)
 			}
 			st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
@@ -700,7 +822,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 			return apperror.New("SERIAL_NOT_AVAILABLE", fmt.Sprintf("ردیف %d: وضعیت بعضی شماره سریال‌ها از زمان ثبت تغییر کرده؛ ابطال ممکن نیست", l.LineNo), 409)
 		}
 	}
-	if h.VoucherID != nil {
+	if h.VoucherID != nil && !opt.keepVoucher {
 		if err := s.poster.Unpost(ctx, tx, tenantID, userID, domain.SourceModuleInventory, typ.Code, id.String(), "ابطال سند انبار: "+reason); err != nil {
 			return err
 		}
@@ -925,7 +1047,7 @@ func buildPostingRequest(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ
 	rows.Close()
 	req := &pc.Request{
 		DocumentTypeCode: typ.AccountingDocumentCode, DocumentDate: h.DocumentDate,
-		SourceModule: domain.SourceModuleInventory, SourceDocumentType: typ.Code, SourceDocumentID: h.ID.String(),
+		SourceModule: domain.SourceModuleInventory, SourceDocumentType: typ.Code, SourceDocumentID: h.ID.String(), SourceRevision: int64(h.Revision),
 		SourceDocumentNumber: fmt.Sprintf("%s-%d", map[domain.Direction]string{domain.DirectionReceipt: "R", domain.DirectionIssue: "I"}[h.Direction], h.Number),
 		ExtraDescription:     h.Description,
 		Amounts:              map[string]decimal.Decimal{}, Details: map[string]uuid.UUID{},
@@ -978,14 +1100,14 @@ func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool
 	h := &domain.Transaction{}
 	sql := `SELECT id, tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id, document_date, status,
 	               description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, voucher_id,
-	               destination_warehouse_id, paired_transaction_id, cost_center_id
+	               destination_warehouse_id, paired_transaction_id, cost_center_id, revision
 	          FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`
 	if lock {
 		sql += " FOR UPDATE"
 	}
 	err := q.QueryRow(ctx, sql, id, tenantID).Scan(&h.ID, &h.TenantID, &h.FiscalYearID, &h.TypeID, &h.Direction, &h.Number, &h.WarehouseID,
 		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyKind, &h.CounterpartyID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
-		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID)
+		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID, &h.Revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
 	}

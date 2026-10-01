@@ -406,16 +406,16 @@ func TestEngineVoucher_LockedAndTraceable(t *testing.T) {
 	// قفل: ویرایش، حذف پیش‌نویس و حذف نرم از مسیرهای واقعی
 	upd := journal.NewUpdateDraftUseCase(jr, acc, taf, fyr, au)
 	_, err = upd.Execute(it.ctx, tn, res.VoucherID, &domain.CreateJournalInput{TenantID: tn, EntryDate: e.EntryDate, Description: "دستکاری", Source: domain.SourceManual}, it.user)
-	if code(err) != "AUTO_VOUCHER_LOCKED" {
+	if code(err) != "AUTO_VOUCHER_CONFIRM_REQUIRED" {
 		t.Errorf("ویرایش دستی سند خودکار باید رد شود: %v", err)
 	}
-	if err := journal.NewDeleteDraftUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user); code(err) != "AUTO_VOUCHER_LOCKED" {
+	if err := journal.NewDeleteDraftUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user); code(err) != "AUTO_VOUCHER_CONFIRM_REQUIRED" {
 		t.Errorf("حذف سند خودکار باید رد شود: %v", err)
 	}
-	if err := journal.NewSoftDeleteUseCase(jr, fyr, au).Execute(it.ctx, journal.SoftDeleteInput{TenantID: tn, EntryID: res.VoucherID, UserID: it.user, Reason: "حذف آزمایشی"}); code(err) != "AUTO_VOUCHER_LOCKED" {
+	if err := journal.NewSoftDeleteUseCase(jr, fyr, au).Execute(it.ctx, journal.SoftDeleteInput{TenantID: tn, EntryID: res.VoucherID, UserID: it.user, Reason: "حذف آزمایشی"}); code(err) != "AUTO_VOUCHER_CONFIRM_REQUIRED" {
 		t.Errorf("حذف نرم سند خودکار باید رد شود: %v", err)
 	}
-	if err := journal.NewVoidUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user, "ابطال آزمایشی"); code(err) != "AUTO_VOUCHER_LOCKED" {
+	if err := journal.NewVoidUseCase(jr, au).Execute(it.ctx, tn, res.VoucherID, it.user, "ابطال آزمایشی"); code(err) != "AUTO_VOUCHER_CONFIRM_REQUIRED" {
 		t.Errorf("ابطال دستی سند خودکار باید رد شود: %v", err)
 	}
 	// ولی روند عادی حسابداری مجاز است: دائم کردن و سند معکوس

@@ -24,8 +24,6 @@ type repo interface {
 	MarkCompleted(ctx context.Context, tenantID, id uuid.UUID) error
 }
 
-
-
 // transactionService — رسید و حواله (قطعی‌سازی اتمی با سند حسابداری)
 type transactionService interface {
 	CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput) (uuid.UUID, error)
@@ -83,10 +81,11 @@ func (uc *UseCase) Cancel(ctx context.Context, tenantID, id uuid.UUID) error {
 }
 
 // Finalize — انبارگردانی را نهایی می‌کند:
-//  ۱. مغایرت هر کالا محاسبه می‌شود (شمارش − سیستم)
-//  ۲. کالاهای با مغایرت مثبت → سند تعدیل ورودی (adjustment_in)
-//  ۳. کالاهای با مغایرت منفی → سند تعدیل خروجی (adjustment_out)
-//  ۴. اسناد ساخته و تأیید (post) می‌شوند تا موجودی اصلاح شود.
+//
+//	۱. مغایرت هر کالا محاسبه می‌شود (شمارش − سیستم)
+//	۲. کالاهای با مغایرت مثبت → سند تعدیل ورودی (adjustment_in)
+//	۳. کالاهای با مغایرت منفی → سند تعدیل خروجی (adjustment_out)
+//	۴. اسناد ساخته و تأیید (post) می‌شوند تا موجودی اصلاح شود.
 func (uc *UseCase) Finalize(ctx context.Context, tenantID, id uuid.UUID, userID uuid.UUID) (*domain.StockCount, error) {
 	c, err := uc.repo.GetByID(ctx, tenantID, id)
 	if err != nil {

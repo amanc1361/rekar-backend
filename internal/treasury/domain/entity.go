@@ -174,19 +174,19 @@ const (
 )
 
 type TreasuryTransaction struct {
-	ID                     uuid.UUID
-	TenantID               uuid.UUID
-	FiscalYearID           uuid.UUID
-	TransactionNumber      int
-	TransactionDate        time.Time
-	Direction              TreasuryDirection
-	Method                 TreasuryMethod
-	AccountType            TreasuryAccountType
-	CashBoxID              *uuid.UUID
-	BankAccountID          *uuid.UUID
-	Amount                 decimal.Decimal
-	CurrencyCode           string
-	CounterpartyAccountID  *uuid.UUID
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	FiscalYearID          uuid.UUID
+	TransactionNumber     int
+	TransactionDate       time.Time
+	Direction             TreasuryDirection
+	Method                TreasuryMethod
+	AccountType           TreasuryAccountType
+	CashBoxID             *uuid.UUID
+	BankAccountID         *uuid.UUID
+	Amount                decimal.Decimal
+	CurrencyCode          string
+	CounterpartyAccountID *uuid.UUID
 	// نام حساب طرف مقابل (در حافظه؛ persist نمی‌شود) — برای نمایش در فهرست
 	CounterpartyName string
 	// خطوط تفصیلی برای طرف مقابل (در حافظه؛ persist نمی‌شود) — برای posting
@@ -234,10 +234,10 @@ type CreateTreasuryTxInput struct {
 	CounterpartyDimensions []LineDimensionRef
 	// ابعاد تفصیلی برای خط صندوق/بانک (مثلاً تفصیلی بانک روی حساب بانک)
 	TreasuryLineDimensions []LineDimensionRef
-	Reference             string
-	Description           string
-	ChequeID              *uuid.UUID
-	CreatedBy             uuid.UUID
+	Reference              string
+	Description            string
+	ChequeID               *uuid.UUID
+	CreatedBy              uuid.UUID
 }
 
 // ── Internal Transfer ────────────────────────────────────────────

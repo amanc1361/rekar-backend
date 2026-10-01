@@ -131,13 +131,13 @@ type SalesDocument struct {
 	SalesAgentID      *uuid.UUID
 	AgentRoleSnapshot string // snapshot از agent_type هنگام صدور
 	// ──────────────────────────────────────────────────────────────
-	TaxAmount              decimal.Decimal
-	TotalAmount            decimal.Decimal
-	PaidAmount             decimal.Decimal
+	TaxAmount   decimal.Decimal
+	TotalAmount decimal.Decimal
+	PaidAmount  decimal.Decimal
 	// نحوه‌ی تسویه (migration 069): credit=نسیه، cash/card/transfer=خودکار هنگام تأیید دریافت ثبت می‌شود
-	SettlementMethod    SettlementMethod
-	SettlementAccountID *uuid.UUID // حساب صندوق/بانک برای تسویه‌ی خودکار (nil = پیش‌فرض تنظیمات)
-	AutoPaymentID       *uuid.UUID // پرداختی که Confirm خودکار ساخته (برای void هماهنگ)
+	SettlementMethod       SettlementMethod
+	SettlementAccountID    *uuid.UUID // حساب صندوق/بانک برای تسویه‌ی خودکار (nil = پیش‌فرض تنظیمات)
+	AutoPaymentID          *uuid.UUID // پرداختی که Confirm خودکار ساخته (برای void هماهنگ)
 	JournalEntryID         *uuid.UUID
 	InventoryDocID         *uuid.UUID
 	ReversalJournalEntryID *uuid.UUID
@@ -176,25 +176,25 @@ type SalesDocumentLine struct {
 	UnitQuantity     decimal.Decimal
 	ConversionFactor decimal.Decimal
 	// محصول پارامتری: گزینه‌های انتخابی (JSON) و خلاصه‌ی چاپی
-	OptionsSnapshot  string // JSON
-	OptionsSummary   string
+	OptionsSnapshot string // JSON
+	OptionsSummary  string
 }
 
 type CreateSalesDocInput struct {
-	TenantID           uuid.UUID
-	FiscalYearID       uuid.UUID
-	DocumentType       SalesDocType
-	DocumentDate       time.Time
-	DueDate            *time.Time
-	CustomerID         uuid.UUID
-	WarehouseID        *uuid.UUID
+	TenantID            uuid.UUID
+	FiscalYearID        uuid.UUID
+	DocumentType        SalesDocType
+	DocumentDate        time.Time
+	DueDate             *time.Time
+	CustomerID          uuid.UUID
+	WarehouseID         *uuid.UUID
 	SettlementMethod    SettlementMethod // خالی = credit
 	SettlementAccountID *uuid.UUID
-	Reference          string
-	Description        string
-	ParentDocumentID   *uuid.UUID
-	OverallDiscount    decimal.Decimal // legacy
-	OverallDiscountPct decimal.Decimal // legacy
+	Reference           string
+	Description         string
+	ParentDocumentID    *uuid.UUID
+	OverallDiscount     decimal.Decimal // legacy
+	OverallDiscountPct  decimal.Decimal // legacy
 	// ── فیلدهای جدید فاز ۱ ────────────────────────────────────────
 	PriceListID      *uuid.UUID
 	DocDiscountType  string          // "percentage" یا "fixed"
@@ -249,8 +249,8 @@ type SalesLineInput struct {
 	UnitQuantity     decimal.Decimal
 	ConversionFactor decimal.Decimal
 	// محصول پارامتری: گزینه‌های انتخابی (JSON) و خلاصه‌ی چاپی
-	OptionsSnapshot  string // JSON
-	OptionsSummary   string
+	OptionsSnapshot string // JSON
+	OptionsSummary  string
 }
 
 // ── Payment ──────────────────────────────────────────────────────

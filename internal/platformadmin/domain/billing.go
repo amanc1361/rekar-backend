@@ -62,24 +62,24 @@ type QuoteRequest struct {
 }
 
 type QuoteLine struct {
-	ModuleCode  string
-	ModuleName  string
-	UnitPrice   decimal.Decimal // ماهانه یا دائمی
-	LineTotal   decimal.Decimal
-	IsCore      bool
-	AutoAdded   bool // به‌خاطر وابستگی خودکار اضافه شده
-	SupportFee  decimal.Decimal
+	ModuleCode string
+	ModuleName string
+	UnitPrice  decimal.Decimal // ماهانه یا دائمی
+	LineTotal  decimal.Decimal
+	IsCore     bool
+	AutoAdded  bool // به‌خاطر وابستگی خودکار اضافه شده
+	SupportFee decimal.Decimal
 }
 
 type Quote struct {
-	Lines           []QuoteLine
-	PeriodCode      string
-	PeriodName      string
-	Months          int
-	Lifetime        bool
-	Subtotal        decimal.Decimal // جمع خطوط (بدون پشتیبانی)
-	SupportTotal    decimal.Decimal
-	Total           decimal.Decimal
+	Lines        []QuoteLine
+	PeriodCode   string
+	PeriodName   string
+	Months       int
+	Lifetime     bool
+	Subtotal     decimal.Decimal // جمع خطوط (بدون پشتیبانی)
+	SupportTotal decimal.Decimal
+	Total        decimal.Decimal
 	// MonthlyEquivalent — برای مقایسه‌ی دوره‌ها در UI
 	MonthlyEquivalent decimal.Decimal
 	DiscountPercent   decimal.Decimal

@@ -82,11 +82,11 @@ type SalesDocLineResponse struct {
 	ItemDiscountType   string `json:"item_discount_type"`
 	ItemDiscountValue  string `json:"item_discount_value"`
 	ItemDiscountAmount string `json:"item_discount_amount"`
-	UnitName         string `json:"unit_name"`
-	UnitQuantity     string `json:"unit_quantity"`
-	ConversionFactor string `json:"conversion_factor"`
-	OptionsSnapshot  string `json:"options_snapshot"`
-	OptionsSummary   string `json:"options_summary"`
+	UnitName           string `json:"unit_name"`
+	UnitQuantity       string `json:"unit_quantity"`
+	ConversionFactor   string `json:"conversion_factor"`
+	OptionsSnapshot    string `json:"options_snapshot"`
+	OptionsSummary     string `json:"options_summary"`
 }
 
 type SalesDocResponse struct {
@@ -156,11 +156,11 @@ func ToSalesDocResponse(d *domain.SalesDocument) *SalesDocResponse {
 			ItemDiscountType:   l.ItemDiscountType,
 			ItemDiscountValue:  l.ItemDiscountValue.String(),
 			ItemDiscountAmount: l.ItemDiscountAmount.String(),
-			UnitName:         l.UnitName,
-			UnitQuantity:     l.UnitQuantity.String(),
-			ConversionFactor: l.ConversionFactor.String(),
-			OptionsSnapshot:  l.OptionsSnapshot,
-			OptionsSummary:   l.OptionsSummary,
+			UnitName:           l.UnitName,
+			UnitQuantity:       l.UnitQuantity.String(),
+			ConversionFactor:   l.ConversionFactor.String(),
+			OptionsSnapshot:    l.OptionsSnapshot,
+			OptionsSummary:     l.OptionsSummary,
 		})
 	}
 	return &SalesDocResponse{

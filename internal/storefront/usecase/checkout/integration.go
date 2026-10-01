@@ -113,6 +113,6 @@ type POSReceiptInput struct {
 	ReceivableAccID uuid.UUID  // حساب طرف مقابل (مطالبات فاکتور)
 	CustomerID      *uuid.UUID // برای resolve تفصیلی مشتری روی خط مطالبات
 	Reference       string     // شماره فروش POS
-	Description      string
+	Description     string
 	CreatedBy       uuid.UUID
 }

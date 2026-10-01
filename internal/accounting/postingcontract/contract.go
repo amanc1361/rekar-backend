@@ -105,5 +105,5 @@ const (
 	ErrStaleSourceRevision       = "STALE_SOURCE_REVISION"
 	ErrInvalidSource             = "INVALID_POSTING_SOURCE"
 	// ErrVoucherFinal — سند خودکار مدرک قطعی شده؛ لغو ثبت ممکن نیست (اصلاح با سند اصلاحی)
-	ErrVoucherFinal              = "ACCOUNTING_VOUCHER_FINAL"
+	ErrVoucherFinal = "ACCOUNTING_VOUCHER_FINAL"
 )

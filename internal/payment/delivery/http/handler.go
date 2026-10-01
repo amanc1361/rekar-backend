@@ -19,19 +19,20 @@ import (
 // PaymentHandler — endpoint های پرداخت
 //
 // مسیرها:
-//   PUBLIC (بدون auth، با subdomain):
-//     POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate
-//     GET  /public/shop/{subdomain}/payment/callback  (gateway برمی‌گرداند)
 //
-//   ADMIN (با auth + tenant):
-//     GET    /storefront/payment-gateways
-//     POST   /storefront/payment-gateways
-//     DELETE /storefront/payment-gateways/{id}
-//     POST   /storefront/payment-gateways/{id}/default
+//	PUBLIC (بدون auth، با subdomain):
+//	  POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate
+//	  GET  /public/shop/{subdomain}/payment/callback  (gateway برمی‌گرداند)
+//
+//	ADMIN (با auth + tenant):
+//	  GET    /storefront/payment-gateways
+//	  POST   /storefront/payment-gateways
+//	  DELETE /storefront/payment-gateways/{id}
+//	  POST   /storefront/payment-gateways/{id}/default
 type PaymentHandler struct {
-	svc             *paymentUC.PaymentService
-	gatewayRepo     domain.GatewayRepository
-	storefrontRepo  storefront.StorefrontSettingsRepository
+	svc            *paymentUC.PaymentService
+	gatewayRepo    domain.GatewayRepository
+	storefrontRepo storefront.StorefrontSettingsRepository
 	// frontendBaseURL — برای ساخت redirect URL پس از verify
 	// مثال: https://armita.rekar.shop
 	frontendBaseURL string
@@ -110,11 +111,12 @@ func (h *PaymentHandler) publicInitiate(w http.ResponseWriter, r *http.Request) 
 // IDPay: ?status=10&track_id=xxx&id=xxx
 //
 // رفتار:
-//   ۱. verify می‌کنیم
-//   ۲. redirect می‌کنیم به frontend با نتیجه:
-//      - success: /orders/{order_number}?paid=1
-//      - failure: /orders/{order_number}?paid=0&error=...
-//      - یا اگر JSON می‌خواهد، Accept: application/json بدهد
+//
+//	۱. verify می‌کنیم
+//	۲. redirect می‌کنیم به frontend با نتیجه:
+//	   - success: /orders/{order_number}?paid=1
+//	   - failure: /orders/{order_number}?paid=0&error=...
+//	   - یا اگر JSON می‌خواهد، Accept: application/json بدهد
 func (h *PaymentHandler) publicCallback(w http.ResponseWriter, r *http.Request) {
 	subdomain := chi.URLParam(r, "subdomain")
 	_, tenantID, err := h.storefrontRepo.GetBySubdomain(r.Context(), subdomain)

@@ -49,20 +49,20 @@ type UpdateCashierInput struct {
 
 // Register صندوق فیزیکی فروشگاه
 type Register struct {
-	ID                 uuid.UUID
-	TenantID           uuid.UUID
-	Name               string
-	Code               string
-	CashAccountID      *uuid.UUID
-	CardAccountID      *uuid.UUID
-	RevenueAccountID   *uuid.UUID
-	VATAccountID       *uuid.UUID
-	CashBoxID          *uuid.UUID
-	BankAccountID      *uuid.UUID
-	BranchID           *uuid.UUID
-	IsActive           bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	Name             string
+	Code             string
+	CashAccountID    *uuid.UUID
+	CardAccountID    *uuid.UUID
+	RevenueAccountID *uuid.UUID
+	VATAccountID     *uuid.UUID
+	CashBoxID        *uuid.UUID
+	BankAccountID    *uuid.UUID
+	BranchID         *uuid.UUID
+	IsActive         bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type CreateRegisterInput struct {
@@ -104,9 +104,9 @@ type Session struct {
 	UpdatedAt           time.Time
 
 	// computed
-	CashierName    string
-	RegisterName   string
-	IsOpen         bool
+	CashierName  string
+	RegisterName string
+	IsOpen       bool
 }
 
 type OpenSessionInput struct {

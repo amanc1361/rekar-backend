@@ -316,7 +316,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 	h.respondTx(w, r, svc, id, true)
 }
 
-// UpdateTransaction PUT /inventory/transactions/{id} — فقط پیش‌نویس
+// UpdateTransaction PUT /inventory/transactions/{id} — پیش‌نویس یا قطعی (ثبت مجدد)
 func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	svc, err := h.txService()
 	if err != nil {
@@ -338,7 +338,8 @@ func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := svc.UpdateDraft(r.Context(), tenantOf(r), contextkey.UserID(r.Context()), id, in); err != nil {
+	// پیش‌نویس ← ویرایش ساده؛ قطعی ← ویرایش با ثبت مجدد (موجودی و سند حسابداری)
+	if err := svc.Save(r.Context(), tenantOf(r), contextkey.UserID(r.Context()), id, in); err != nil {
 		response.Error(w, err)
 		return
 	}

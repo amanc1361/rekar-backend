@@ -115,8 +115,8 @@ type ModuleFeature struct {
 	IsActive    bool      `json:"is_active"`
 
 	// ── حفظ‌شده از مخزن ──
-	PriceIRR        int64     `json:"price_irr"`        // قیمت افزودنی زیرماژول (ریال)
-	DiscountPercent float64   `json:"discount_percent"` // درصد تخفیف
+	PriceIRR        int64   `json:"price_irr"`        // قیمت افزودنی زیرماژول (ریال)
+	DiscountPercent float64 `json:"discount_percent"` // درصد تخفیف
 }
 
 // TenantModuleOverride — بازنویسی نمایش یک ماژول/زیرمجموعه برای یک شرکت خاص
@@ -157,7 +157,7 @@ type PlanItem struct {
 	DiscountPercent float64        `json:"discount_percent"`
 	FinalPrice      int64          `json:"final_price"` // قیمت پس از تخفیف (محاسبه‌شده)
 	IsActive        bool           `json:"is_active"`
-	Modules         []string       `json:"modules"` // کدهای ماژول
+	Modules         []string       `json:"modules"`  // کدهای ماژول
 	Features        []string       `json:"features"` // کدهای زیرمجموعه‌ی شامل پلن (خالی = همه‌ی زیرمجموعه‌های ماژول‌های پلن)
 	MaxUsers        int            `json:"max_users"`
 	Limits          map[string]any `json:"limits"` // سایر محدودیت‌ها
@@ -167,17 +167,17 @@ type PlanItem struct {
 
 // TenantListItem — یک شرکت در فهرست مدیریت شرکت‌ها
 type TenantListItem struct {
-	ID           uuid.UUID  `json:"id"`
-	Name         string     `json:"name"`
-	Subdomain    string     `json:"subdomain"`
-	OwnerName    string     `json:"owner_name"`
-	OwnerPhone   string     `json:"owner_phone"`
-	IsActive     bool       `json:"is_active"`
-	UserCount    int64      `json:"user_count"`
-	PlanName     string     `json:"plan_name"`
-	SubStatus    string     `json:"sub_status"`
-	ExpiresAt    *time.Time `json:"expires_at"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Subdomain  string     `json:"subdomain"`
+	OwnerName  string     `json:"owner_name"`
+	OwnerPhone string     `json:"owner_phone"`
+	IsActive   bool       `json:"is_active"`
+	UserCount  int64      `json:"user_count"`
+	PlanName   string     `json:"plan_name"`
+	SubStatus  string     `json:"sub_status"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // TenantDetail — جزئیات کامل یک شرکت
@@ -198,8 +198,8 @@ type TenantDetail struct {
 	ExpiresAt  *time.Time `json:"expires_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	// آمار استفاده
-	InvoiceCount int64 `json:"invoice_count"`
-	ProductCount int64 `json:"product_count"`
+	InvoiceCount  int64 `json:"invoice_count"`
+	ProductCount  int64 `json:"product_count"`
 	CustomerCount int64 `json:"customer_count"`
 }
 

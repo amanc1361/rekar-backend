@@ -69,8 +69,8 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
-	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/accounting/posting"
+	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
@@ -153,14 +153,14 @@ import (
 	accountingtemplates "github.com/saas-accounting/backend/internal/accounting/usecase/templates"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
-	invcategories "github.com/saas-accounting/backend/internal/inventory/usecase/categories"
 	invcatalog "github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
+	invcategories "github.com/saas-accounting/backend/internal/inventory/usecase/categories"
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
-	invtransactions "github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
+	invtransactions "github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
 	// Phase 5 (Storefront/POS)
@@ -187,10 +187,10 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler             *authhttp.Handler
-	AccountingHandler       *accountinghttp.Handler
+	AuthHandler       *authhttp.Handler
+	AccountingHandler *accountinghttp.Handler
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
-	PostingEngine *posting.Engine
+	PostingEngine           *posting.Engine
 	AccountingImportHandler *accountinghttp.ImportHandler
 	InventoryHandler        *inventoryhttp.Handler
 	InventoryImportHandler  *inventoryhttp.ImportHandler

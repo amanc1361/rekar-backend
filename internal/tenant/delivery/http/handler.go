@@ -1,9 +1,9 @@
 package http
 
 import (
-	"github.com/saas-accounting/backend/internal/onboarding"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/saas-accounting/backend/internal/onboarding"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -39,10 +39,10 @@ type Handler struct {
 	invitations      domain.InvitationRepository
 
 	// ── حفظ‌شده از مخزن ──
-	createMember     *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+	createMember *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
 
 	// ── حفظ‌شده از مخزن ──
-	memberRepo       domain.MemberRepository // برای گزارش سقف کاربران (seats)
+	memberRepo domain.MemberRepository // برای گزارش سقف کاربران (seats)
 }
 
 func NewHandler(
@@ -503,7 +503,6 @@ func (h *Handler) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	response.NoContent(w)
 }
-
 
 var errNotConfigured = apperror.New("NOT_CONFIGURED", "راه‌اندازی خودکار پیکربندی نشده است", 500)
 

@@ -22,12 +22,12 @@ func (h *Handler) SetAttachments(st storage.Storage, repo domain.SalesLineAttach
 
 var allowedAttachmentTypes = map[string]bool{
 	"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true,
-	"application/pdf": true,
-	"application/postscript": true,       // .ai / .eps
-	"image/vnd.adobe.photoshop": true,    // .psd
-	"application/x-photoshop": true,
-	"application/octet-stream": true,     // .cdr / .ai که مرورگر تشخیص نمی‌دهد
-	"application/zip": true,
+	"application/pdf":           true,
+	"application/postscript":    true, // .ai / .eps
+	"image/vnd.adobe.photoshop": true, // .psd
+	"application/x-photoshop":   true,
+	"application/octet-stream":  true, // .cdr / .ai که مرورگر تشخیص نمی‌دهد
+	"application/zip":           true,
 }
 
 const maxAttachmentBytes = 50 << 20 // ۵۰ مگابایت — فایل طرح بنر می‌تواند بزرگ باشد

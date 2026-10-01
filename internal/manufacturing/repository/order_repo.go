@@ -282,7 +282,6 @@ func (r *ProductionOrderRepo) NextOrderNo(ctx context.Context, tenantID uuid.UUI
 	return fmt.Sprintf("%s%04d", prefix, maxNum+1), nil
 }
 
-
 // ListBySalesDocument — سفارش‌های تولید یک فاکتور (MTO)
 func (r *ProductionOrderRepo) ListBySalesDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*domain.ProductionOrder, error) {
 	rows, err := r.db.Query(ctx, `SELECT `+orderSelectColumns+`

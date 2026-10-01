@@ -91,17 +91,17 @@ type Sale struct {
 // ════════════════════════════════════════════════════════════════════
 
 type Payment struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	PosSaleID       uuid.UUID
-	SortOrder       int
-	Method          PaymentMethod
-	Amount          decimal.Decimal
-	Details         json.RawMessage // JSONB
-	ChequeID        *uuid.UUID
-	BankAccountID   *uuid.UUID
-	CouponID        *uuid.UUID
-	CreatedAt       time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	PosSaleID     uuid.UUID
+	SortOrder     int
+	Method        PaymentMethod
+	Amount        decimal.Decimal
+	Details       json.RawMessage // JSONB
+	ChequeID      *uuid.UUID
+	BankAccountID *uuid.UUID
+	CouponID      *uuid.UUID
+	CreatedAt     time.Time
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -110,15 +110,15 @@ type Payment struct {
 
 // CheckoutItem یک قلم در سبد POS
 type CheckoutItem struct {
-	ProductID    uuid.UUID
-	WarehouseID  *uuid.UUID       // اگر nil، از register یا tenant warehouse پیش‌فرض
-	Quantity     decimal.Decimal
-	UnitPrice    decimal.Decimal  // قیمت هر واحد قبل از تخفیف/مالیات
-	DiscountAmt  decimal.Decimal  // تخفیف خط (مبلغ، نه درصد)
-	TaxRate      decimal.Decimal  // درصد مالیات (مثلاً 9.0)
-	Description  string           // override نام (مثلاً برای variant)
+	ProductID   uuid.UUID
+	WarehouseID *uuid.UUID // اگر nil، از register یا tenant warehouse پیش‌فرض
+	Quantity    decimal.Decimal
+	UnitPrice   decimal.Decimal // قیمت هر واحد قبل از تخفیف/مالیات
+	DiscountAmt decimal.Decimal // تخفیف خط (مبلغ، نه درصد)
+	TaxRate     decimal.Decimal // درصد مالیات (مثلاً 9.0)
+	Description string          // override نام (مثلاً برای variant)
 	// متادیتای POS-specific (IMEI، سایز، رنگ، گارانتی)
-	Metadata     map[string]string
+	Metadata map[string]string
 }
 
 // CheckoutPayment یک خط پرداخت
@@ -130,10 +130,10 @@ type CheckoutPayment struct {
 
 // CheckoutInput درخواست ساخت یک sale POS
 type CheckoutInput struct {
-	TenantID    uuid.UUID
-	SessionID   uuid.UUID
-	RegisterID  uuid.UUID
-	CashierID   uuid.UUID
+	TenantID   uuid.UUID
+	SessionID  uuid.UUID
+	RegisterID uuid.UUID
+	CashierID  uuid.UUID
 
 	// مشتری — اگر nil، مشتری متفرقه استفاده می‌شود
 	CustomerID   *uuid.UUID
@@ -149,7 +149,7 @@ type CheckoutInput struct {
 	Payments []CheckoutPayment
 
 	// متفرقه
-	Notes      string
+	Notes        string
 	FiscalYearID uuid.UUID
 	// ── فروش آفلاین ──
 	ClientUUID       *uuid.UUID
@@ -159,7 +159,7 @@ type CheckoutInput struct {
 // CheckoutResult خروجی checkout
 type CheckoutResult struct {
 	Sale            *Sale
-	SaleNumber      string  // شماره فاکتور برای نمایش
+	SaleNumber      string // شماره فاکتور برای نمایش
 	SalesDocumentID uuid.UUID
 	JournalEntryID  uuid.UUID
 	ChangeAmount    decimal.Decimal // پسماند برای مشتری
@@ -192,14 +192,14 @@ type SaleRepository interface {
 
 // SaleFilter
 type SaleFilter struct {
-	TenantID   uuid.UUID
-	SessionID  *uuid.UUID
-	CashierID  *uuid.UUID
-	Status     *SaleStatus
-	From       *time.Time
-	To         *time.Time
-	Limit      int
-	Offset     int
+	TenantID  uuid.UUID
+	SessionID *uuid.UUID
+	CashierID *uuid.UUID
+	Status    *SaleStatus
+	From      *time.Time
+	To        *time.Time
+	Limit     int
+	Offset    int
 }
 
 // Repository interfaces استفاده می‌کنند از pgx.Tx مستقیم

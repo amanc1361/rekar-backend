@@ -9,8 +9,6 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
-
-
 // SeedDefaultUseCase ایجاد سرفصل‌های پیش‌فرض و dimension types برای شرکت جدید
 type SeedDefaultUseCase struct {
 	accounts       domain.AccountRepository

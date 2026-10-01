@@ -32,13 +32,15 @@ func NewPublicProductRepo(db *pgxpool.Pool) domain.PublicProductRepository {
 //   - product_categories: نام category
 //
 // قاعده‌ی قیمت:
-//   coalesce(ps.online_price, fallback_price)
 //
-//   fallback_price = max(avg_cost) × 1.3
-//   اگر avg_cost هم 0 باشد، 0 برمی‌گردد (تنظیم نشده — admin باید قیمت بگذارد)
+//	coalesce(ps.online_price, fallback_price)
+//
+//	fallback_price = max(avg_cost) × 1.3
+//	اگر avg_cost هم 0 باشد، 0 برمی‌گردد (تنظیم نشده — admin باید قیمت بگذارد)
 //
 // قاعده‌ی موجودی:
-//   coalesce(ps.display_stock, SUM(stock_items.quantity))
+//
+//	coalesce(ps.display_stock, SUM(stock_items.quantity))
 const publicProductBase = `
 SELECT
 	p.id AS product_id,
@@ -114,7 +116,7 @@ func (r *publicProductRepo) List(
 	conds := []string{
 		"p.tenant_id = $1",
 		"p.is_active = TRUE",
-		"ps.is_listed = TRUE", // مهم: فقط محصولات listed
+		"ps.is_listed = TRUE",         // مهم: فقط محصولات listed
 		"p.parent_product_id IS NULL", // واریانت‌ها زیر مادر نمایش داده می‌شوند
 	}
 	idx := 2
@@ -209,7 +211,6 @@ func (r *publicProductRepo) GetByID(
 // ─── helper ───────────────────────────────────────────────────────
 
 var _ = decimal.Zero // unused-import guard
-
 
 // ListVariants — فرزندهای فعال یک مادر برای صفحه‌ی محصول (انتخابگر رنگ/سایز)
 func (r *publicProductRepo) ListVariants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*domain.PublicProduct, error) {

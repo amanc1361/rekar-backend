@@ -27,12 +27,12 @@ type WarehouseDocRow struct {
 
 // WarehouseDocResult — نتیجه‌ی ایمپورت رسید/حواله
 type WarehouseDocResult struct {
-	TotalRows  int                `json:"total_rows"`
-	TotalDocs  int                `json:"total_docs"`
-	Created    int                `json:"created"`
-	Skipped    int                `json:"skipped"`
-	Failed     int                `json:"failed"`
-	Errors     []ProductImportErr `json:"errors"`
+	TotalRows int                `json:"total_rows"`
+	TotalDocs int                `json:"total_docs"`
+	Created   int                `json:"created"`
+	Skipped   int                `json:"skipped"`
+	Failed    int                `json:"failed"`
+	Errors    []ProductImportErr `json:"errors"`
 }
 
 // WarehouseDocKind — نوع سند: رسید (ورود) یا حواله (خروج)

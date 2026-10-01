@@ -8,16 +8,17 @@
 //   - وضعیت اولیه: pending_payment یا COD → paid
 //
 // چرخه‌ی کامل سفارش:
-//   ۱. مشتری سفارش می‌دهد (status=pending_payment یا paid اگر COD)
-//   ۲. مدیر تأیید می‌کند → status=preparing (در فاز بعد)
-//   ۳. ارسال → status=shipped
-//   ۴. تحویل → status=delivered + sales_document ساخته می‌شود
+//
+//	۱. مشتری سفارش می‌دهد (status=pending_payment یا paid اگر COD)
+//	۲. مدیر تأیید می‌کند → status=preparing (در فاز بعد)
+//	۳. ارسال → status=shipped
+//	۴. تحویل → status=delivered + sales_document ساخته می‌شود
 package order
 
 import (
-	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"context"
 	"fmt"
+	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"strings"
 	"time"
 
@@ -32,8 +33,8 @@ type CreateUseCase struct {
 	settings domain.StorefrontSettingsRepository
 	products domain.PublicProductRepository
 	orders   domain.CustomerOrderRepository
-	shipping domain.ShippingMethodRepository // اختیاری — با setter تزریق می‌شود
-	coupons  CouponValidator                 // اختیاری — با setter تزریق می‌شود
+	shipping domain.ShippingMethodRepository   // اختیاری — با setter تزریق می‌شود
+	coupons  CouponValidator                   // اختیاری — با setter تزریق می‌شود
 	options  invdomain.ProductOptionRepository // اختیاری — محصول پارامتری (SetOptionRepo)
 }
 
@@ -66,13 +67,14 @@ func NewCreate(
 // Execute سفارش را می‌سازد و در DB ثبت می‌کند.
 //
 // مراحل:
-//   ۱. validation ورودی
-//   ۲. اطمینان از فعال بودن storefront
-//   ۳. تأیید payment_method (COD یا online بر اساس settings)
-//   ۴. snapshot هر product (نام، قیمت، موجودی) از public_products
-//   ۵. validation موجودی و حداقل سفارش
-//   ۶. محاسبه‌ی subtotal، tax، total
-//   ۷. ثبت سفارش با شماره خودکار
+//
+//	۱. validation ورودی
+//	۲. اطمینان از فعال بودن storefront
+//	۳. تأیید payment_method (COD یا online بر اساس settings)
+//	۴. snapshot هر product (نام، قیمت، موجودی) از public_products
+//	۵. validation موجودی و حداقل سفارش
+//	۶. محاسبه‌ی subtotal، tax، total
+//	۷. ثبت سفارش با شماره خودکار
 func (uc *CreateUseCase) Execute(
 	ctx context.Context, in *domain.CreateOrderInput,
 ) (*domain.CustomerOrder, error) {
@@ -188,13 +190,13 @@ func (uc *CreateUseCase) Execute(
 
 		CustomerNote: strings.TrimSpace(in.CustomerNote),
 
-		Subtotal:       subtotal,
-		DiscountAmount: discountAmount,
-		TaxAmount:      taxAmount,
-		ShippingAmount: shippingAmount,
+		Subtotal:           subtotal,
+		DiscountAmount:     discountAmount,
+		TaxAmount:          taxAmount,
+		ShippingAmount:     shippingAmount,
 		ShippingMethodID:   shippingMethodID,
 		ShippingMethodName: shippingMethodName,
-		TotalAmount:    total,
+		TotalAmount:        total,
 
 		PaymentMethod: &method,
 
@@ -271,10 +273,11 @@ func validatePaymentMethod(
 }
 
 // buildLines — برای هر item:
-//   ۱. product را از public_products fetch می‌کند (snapshot قیمت)
-//   ۲. موجودی را چک می‌کند
-//   ۳. line را با snapshot می‌سازد
-//   ۴. tax هر خط را محاسبه می‌کند
+//
+//	۱. product را از public_products fetch می‌کند (snapshot قیمت)
+//	۲. موجودی را چک می‌کند
+//	۳. line را با snapshot می‌سازد
+//	۴. tax هر خط را محاسبه می‌کند
 func (uc *CreateUseCase) buildLines(
 	ctx context.Context, tenantID uuid.UUID, items []domain.OrderItemInput,
 ) ([]domain.CustomerOrderLine, decimal.Decimal, decimal.Decimal, error) {

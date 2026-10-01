@@ -100,7 +100,6 @@ type BillingPeriodInfo struct {
 	Factor decimal.Decimal
 }
 
-
 // UnpaidRenewal — تمدید خودکاری که هنوز وصول نشده
 type UnpaidRenewal struct {
 	SubscriptionID uuid.UUID
@@ -114,7 +113,6 @@ type UnpaidRenewal struct {
 	Amount         decimal.Decimal
 	Note           string
 }
-
 
 // ListUnpaid — فهرست تمدیدهای وصول‌نشده برای پیگیری مدیر
 func (uc *RenewalUseCase) ListUnpaid(ctx context.Context) ([]UnpaidRenewal, error) {

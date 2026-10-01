@@ -30,7 +30,7 @@ func (uc *VoidUseCase) Execute(
 		return err
 	}
 
-	if err := ensureNotEngineVoucher(entry, "ابطال"); err != nil {
+	if err := ensureEngineVoucherConfirmed(ctx, entry, "ابطال"); err != nil {
 		return err
 	}
 	if entry.Status == domain.StatusFinal {

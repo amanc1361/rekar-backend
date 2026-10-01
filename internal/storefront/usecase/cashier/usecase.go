@@ -119,9 +119,9 @@ type LoginInput struct {
 }
 
 type LoginOutput struct {
-	Token       string
-	Cashier     *domain.Cashier
-	ExpiresAt   time.Time
+	Token     string
+	Cashier   *domain.Cashier
+	ExpiresAt time.Time
 }
 
 type LoginUseCase struct {
