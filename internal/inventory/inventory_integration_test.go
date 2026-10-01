@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/shared/dataerase"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/products"
@@ -228,4 +230,43 @@ func TestInventoryRevision(t *testing.T) {
 	if len(multi) != 1 || !multi[0].Summary.ClosingQty.Equal(decimal.NewFromInt(17)) || !strings.HasPrefix(multi[0].Summary.ProductCode, "100") {
 		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", *multi[0].Summary)
 	}
+
+	// ── حذف کامل سال مالی با همه‌ی داده‌هایش ──
+	var fy2 uuid.UUID
+	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۶', '2027-03-21', '2028-03-19') RETURNING id`, tn).Scan(&fy2)
+	doc2, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy2, DocumentType: domain.DocTypeReceipt,
+		DocumentDate: time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC), DestinationWarehouseID: &w1.ID, CreatedBy: user,
+		Lines: []domain.DocumentLineInput{{ProductID: p1.ID, Quantity: decimal.NewFromInt(7), UnitCost: decimal.NewFromInt(2000)}}}, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := docUC.Confirm(ctx, tn, doc2.ID, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := accrepo.NewFiscalYearRepo(db).Delete(ctx, tn, fy); err != nil {
+		t.Fatalf("حذف سال مالی: %v", err)
+	}
+	if left, _ := dataerase.Remaining(ctx, db, "fiscal_year_id", fy); len(left) > 0 {
+		t.Errorf("داده‌ی سال حذف‌شده باقی ماند: %v", left)
+	}
+	var docsFY2, fyLeft int
+	_ = db.QueryRow(ctx, `SELECT count(*) FROM inventory_documents WHERE fiscal_year_id = $1`, fy2).Scan(&docsFY2)
+	_ = db.QueryRow(ctx, `SELECT count(*) FROM fiscal_years WHERE id = $1`, fy).Scan(&fyLeft)
+	if docsFY2 != 1 || fyLeft != 0 {
+		t.Errorf("سال دوم باید سالم بماند و سال اول نباشد: اسناد سال دوم=%d، سال اول=%d", docsFY2, fyLeft)
+	}
+	stockOf := func(wh uuid.UUID) (q, v, a decimal.Decimal) {
+		_ = db.QueryRow(ctx, `SELECT quantity, total_value, avg_cost FROM stock_items WHERE product_id = $1 AND warehouse_id = $2`, p1.ID, wh).Scan(&q, &v, &a)
+		return
+	}
+	if q, v, a := stockOf(w1.ID); !q.Equal(decimal.NewFromInt(7)) || !v.Equal(decimal.NewFromInt(14000)) || !a.Equal(decimal.NewFromInt(2000)) {
+		t.Errorf("موجودی مرکزی باید فقط از سال دوم باشد (۷، ۱۴۰۰۰، ۲۰۰۰): %s %s %s", q, v, a)
+	}
+	if q, _, _ := stockOf(w2.ID); !q.IsZero() {
+		t.Errorf("موجودی شعبه (فقط سال اول) باید صفر شود: %s", q)
+	}
+	if err := accrepo.NewFiscalYearRepo(db).Delete(ctx, other, fy2); code(err) != "FISCAL_YEAR_NOT_FOUND" {
+		t.Errorf("سال مالی شرکت دیگر نباید حذف شود: %v", err)
+	}
 }
+

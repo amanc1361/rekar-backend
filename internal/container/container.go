@@ -405,6 +405,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewRemoveMemberUseCase(memberRepo),
 		invitationRepo,
 	)
+	c.TenantHandler.SetDeleteTenant(tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo))
 
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),

@@ -26,6 +26,7 @@ type Handler struct {
 	getTenant        *usecase.GetTenantUseCase
 	listTenants      *usecase.ListTenantsUseCase
 	updateTenant     *usecase.UpdateTenantUseCase
+	deleteTenant     *usecase.DeleteTenantUseCase
 	updateSettings   *usecase.UpdateSettingsUseCase
 	createFiscalYear *usecase.CreateFiscalYearUseCase
 	listFiscalYears  *usecase.ListFiscalYearsUseCase
@@ -570,4 +571,33 @@ func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
 		"unlimited": unlimited,
 		"available": unlimited || used < limit,
 	})
+}
+
+// SetDeleteTenant — تزریق حذف شرکت
+func (h *Handler) SetDeleteTenant(uc *usecase.DeleteTenantUseCase) { h.deleteTenant = uc }
+
+// DeleteTenant DELETE /api/v1/tenants/{tenantID} — حذف کامل، فقط مالک.
+// بدنه: {"confirm_name": "<نام دقیق شرکت>"}
+func (h *Handler) DeleteTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	var req struct {
+		ConfirmName string `json:"confirm_name"`
+	}
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if h.deleteTenant == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "حذف شرکت پیکربندی نشده", 503))
+		return
+	}
+	if err := h.deleteTenant.Execute(r.Context(), contextkey.UserID(r.Context()), tenantID, req.ConfirmName); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"deleted": true})
 }
