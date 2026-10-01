@@ -299,29 +299,89 @@ func checkTrackingShape(n int, receipt bool, l *domain.TransactionLine, serials 
 func (s *Service) CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		p, err := s.prepare(ctx, tx, tenantID, in, false)
+		var err error
+		id, err = s.createDraftTx(ctx, tx, tenantID, userID, in, nil, false)
+		return err
+	})
+	return id, wrap(err)
+}
+
+// SourceRef — مدرکی که سند انبار از آن ساخته شده (مثلاً انبارگردانی)
+type SourceRef struct {
+	Module         string
+	DocumentID     uuid.UUID
+	DocumentNumber string
+}
+
+func (s *Service) createDraftTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput, src *SourceRef, allowSystem bool) (uuid.UUID, error) {
+	p, err := s.prepare(ctx, tx, tenantID, in, allowSystem)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var num int
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO inv_transaction_sequences (tenant_id, fiscal_year_id, direction, last_number) VALUES ($1, $2, $3, 1)
+		ON CONFLICT (tenant_id, fiscal_year_id, direction) DO UPDATE SET last_number = inv_transaction_sequences.last_number + 1
+		RETURNING last_number`, tenantID, p.fyID, p.typ.Direction).Scan(&num); err != nil {
+		return uuid.Nil, err
+	}
+	var srcModule, srcNumber *string
+	var srcID *uuid.UUID
+	if src != nil {
+		srcModule, srcID, srcNumber = &src.Module, &src.DocumentID, &src.DocumentNumber
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
+		       destination_warehouse_id, document_date, description, counterparty_kind, counterparty_id, project_detail_id,
+		       total_quantity, total_cost, created_by, updated_by, cost_center_id, source_module, source_document_id, source_document_number)
+		VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14, $16, $17, $18, $19) RETURNING id`,
+		tenantID, p.fyID, p.typ.ID, p.typ.Direction, num, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
+		in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID,
+		srcModule, srcID, srcNumber).Scan(&id); err != nil {
+		return uuid.Nil, err
+	}
+	return id, insertLines(ctx, tx, id, p.lines)
+}
+
+// PostInTx — سند رسید/حواله را در تراکنش فراخوان می‌سازد و قطعی می‌کند (اتمی با
+// کار فراخوان؛ مثلاً سندهای اصلاحی انبارگردانی). reactivateSerials: سریالِ
+// موجود ولی خارج‌شده در رسید دوباره «موجود» می‌شود (سریال یافت‌شده در شمارش).
+func (s *Service) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput, src *SourceRef,
+	reactivateSerials bool) (uuid.UUID, *FinalizeResult, error) {
+	id, err := s.createDraftTx(ctx, tx, tenantID, userID, in, src, false)
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	res := &FinalizeResult{}
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{reactivateSerials: reactivateSerials}); err != nil {
+		return uuid.Nil, nil, err
+	}
+	return id, res, nil
+}
+
+// ensureNotCounting — قفل انبارگردانی (بند ۱۱–۱۷): هیچ تغییر موجودی در انبارِ
+// در حال شمارش. ردیف انبار با FOR SHARE قفل می‌شود؛ شروع شمارش آن را با
+// FOR UPDATE می‌گیرد، پس هیچ سندی نمی‌تواند بین snapshot و فعال شدن قفل جا بیفتد.
+func ensureNotCounting(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, warehouseIDs ...uuid.UUID) error {
+	ids := append([]uuid.UUID{}, warehouseIDs...)
+	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
+	for _, wh := range ids {
+		var counting bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM stock_counts c WHERE c.warehouse_id = w.id AND c.status = 'counting')
+			  FROM warehouses w WHERE w.id = $1 AND w.tenant_id = $2 FOR SHARE OF w`, wh, tenantID).Scan(&counting)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return bad("INVALID_WAREHOUSE", "انبار نامعتبر است")
+		}
 		if err != nil {
 			return err
 		}
-		var num int
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO inv_transaction_sequences (tenant_id, fiscal_year_id, direction, last_number) VALUES ($1, $2, $3, 1)
-			ON CONFLICT (tenant_id, fiscal_year_id, direction) DO UPDATE SET last_number = inv_transaction_sequences.last_number + 1
-			RETURNING last_number`, tenantID, p.fyID, p.typ.Direction).Scan(&num); err != nil {
-			return err
+		if counting {
+			return apperror.New("WAREHOUSE_UNDER_INVENTORY_COUNT", "امکان ثبت نهایی عملیات انبار وجود ندارد. انبار انتخاب‌شده در حال انبارگردانی است.", 409)
 		}
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
-			       destination_warehouse_id, document_date, description, counterparty_kind, counterparty_id, project_detail_id,
-			       total_quantity, total_cost, created_by, updated_by, cost_center_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14, $16) RETURNING id`,
-			tenantID, p.fyID, p.typ.ID, p.typ.Direction, num, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID).Scan(&id); err != nil {
-			return err
-		}
-		return insertLines(ctx, tx, id, p.lines)
-	})
-	return id, wrap(err)
+	}
+	return nil
 }
 
 // UpdateDraft — فقط پیش‌نویس؛ ردیف‌ها کامل جایگزین می‌شوند. جهت سند ثابت است.
@@ -547,8 +607,9 @@ func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) 
 
 // finalizeOpts — حالت‌های داخلی قطعی‌سازی (انتقال)
 type finalizeOpts struct {
-	transferIn bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
-	lineTotals map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
+	transferIn        bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
+	lineTotals        map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
+	reactivateSerials bool                    // رسید: سریالِ موجودِ خارج‌شده دوباره «موجود» (سریال یافت‌شده در شمارش)
 }
 
 // finalizeTx — قطعی‌سازی در تراکنش فراخوان (برای انتقال: حواله و رسید جفت در یک تراکنش)
@@ -596,6 +657,9 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	receipt := typ.Direction == domain.DirectionReceipt
 
 	// ۷–۸. قفل موجودی (ترتیب ثابت) و محاسبه‌ی بها
+	if err := ensureNotCounting(ctx, tx, tenantID, h.WarehouseID); err != nil {
+		return err
+	}
 	state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, p.lines)
 	if err != nil {
 		return err
@@ -664,7 +728,7 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	if err := tx.SendBatch(ctx, mb).Close(); err != nil {
 		return err
 	}
-	if err := s.applySerials(ctx, tx, tenantID, h.WarehouseID, receipt, opt.transferIn, p.lines); err != nil {
+	if err := s.applySerials(ctx, tx, tenantID, h.WarehouseID, receipt, opt.transferIn || opt.reactivateSerials, opt.reactivateSerials, p.lines); err != nil {
 		return err
 	}
 	res.TotalCost = totalCost
@@ -751,6 +815,9 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 		return err
 	}
 	receipt := h.Direction == domain.DirectionReceipt
+	if err := ensureNotCounting(ctx, tx, tenantID, h.WarehouseID); err != nil {
+		return err
+	}
 	state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, lines)
 	if err != nil {
 		return err
@@ -974,13 +1041,22 @@ func (s *Service) resolveBatches(ctx context.Context, tx pgx.Tx, tenantID, wareh
 
 // applySerials — رسید: سریال‌ها ثبت (یکتا در شرکت)؛ حواله: سریال‌ها باید
 // «موجود» و در همین انبار باشند، سپس «خارج‌شده»
-func (s *Service) applySerials(ctx context.Context, tx pgx.Tx, tenantID, warehouseID uuid.UUID, receipt, transferIn bool, lines []*domain.TransactionLine) error {
+func (s *Service) applySerials(ctx context.Context, tx pgx.Tx, tenantID, warehouseID uuid.UUID, receipt, transferIn, upsert bool, lines []*domain.TransactionLine) error {
 	for _, l := range lines {
 		if l.TrackingType != domain.TrackingSerial || len(l.Serials) == 0 {
 			continue
 		}
+		if receipt && upsert {
+			// انبارگردانی: سریال یافت‌شده؛ اگر نیست ثبت، اگر خارج‌شده بود دوباره موجود.
+			// سریالی که همین حالا در انبار دیگری «موجود» است، دو جا نمی‌تواند باشد ← خطا
+			if _, err := tx.Exec(ctx, `INSERT INTO inventory_serials (tenant_id, variant_id, serial_number, status, warehouse_id)
+			                          SELECT $1, $2, unnest($3::text[]), 'issued', NULL ON CONFLICT (tenant_id, serial_number) DO NOTHING`,
+				tenantID, l.VariantID, l.Serials); err != nil {
+				return err
+			}
+		}
 		if receipt && transferIn {
-			// انتقال: سریال‌هایی که حواله «خارج‌شده» کرد، در انبار مقصد موجود می‌شوند
+			// انتقال (و انبارگردانی): سریال‌های «خارج‌شده» در این انبار موجود می‌شوند
 			tag, err := tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
 			                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
 				tenantID, l.VariantID, warehouseID, l.Serials)
