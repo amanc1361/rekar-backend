@@ -1,6 +1,7 @@
 package repository
 
 import (
+	_ "embed"
 	"context"
 	"errors"
 	"fmt"
@@ -778,4 +779,21 @@ func (r *postingRepo) VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID
 		return "", apperror.ErrInternal.Wrap(err)
 	}
 	return status, nil
+}
+
+//go:embed posting_export.sql
+var postingExportSQL string
+
+// ExportConfig — تعریف‌های پلتفرم (فیلدها، انواع سند با قرارداد و ردیف قالب،
+// انواع عملیات انبار با نگاشت) بر اساس کلیدهای کسب‌وکار، نه UUID؛ تا در هر
+// دیتابیسی قابل بازسازی باشد. فقط‌خواندنی.
+func (r *postingRepo) ExportConfig(ctx context.Context) ([]byte, error) {
+	var out []byte
+	err := pgx.BeginTxFunc(ctx, r.db, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, postingExportSQL).Scan(&out)
+	})
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return out, nil
 }

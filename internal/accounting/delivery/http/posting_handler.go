@@ -37,6 +37,7 @@ func NewPostingHandler(admin *posting.Admin, company *posting.Company, engine *p
 func (h *PostingHandler) RegisterPlatformRoutes(r chi.Router) {
 	r.Route("/platform-admin/accounting-posting", func(r chi.Router) {
 		r.Get("/default-chart", h.DefaultChart)
+		r.Get("/export", h.ExportConfig)
 		r.Get("/fields", h.ListFields)
 		r.Post("/fields", h.CreateField)
 		r.Put("/fields/{id}", h.UpdateField)
@@ -590,4 +591,16 @@ func (h *PostingHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, res)
+}
+
+// ExportConfig GET /platform-admin/accounting-posting/export — فایل JSON تعریف‌ها
+func (h *PostingHandler) ExportConfig(w http.ResponseWriter, r *http.Request) {
+	data, err := h.admin.ExportConfig(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="rekar-posting-config.json"`)
+	_, _ = w.Write(data)
 }

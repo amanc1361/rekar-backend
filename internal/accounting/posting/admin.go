@@ -448,3 +448,6 @@ func (a *Admin) Deactivate(ctx context.Context, adminID, docID uuid.UUID) error 
 func (a *Admin) DefaultChart(ctx context.Context) ([]*domain.DefaultChartAccount, []*domain.DefaultChartTafsili, error) {
 	return a.repo.ListDefaultChart(ctx)
 }
+
+// ExportConfig — خروجی تعریف‌ها برای تبدیل به داده‌ی پایه‌ی سیستم
+func (a *Admin) ExportConfig(ctx context.Context) ([]byte, error) { return a.repo.ExportConfig(ctx) }
