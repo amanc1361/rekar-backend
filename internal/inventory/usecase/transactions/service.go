@@ -524,6 +524,112 @@ func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) 
 	return res, nil
 }
 
+// Cancel — ابطال سند قطعی، اتمی: حرکت‌های معکوس با بهای اصلی همان سند
+// (ارزش دقیقاً برمی‌گردد)، بازگرداندن بچ و سریال، و لغو ثبت سند حسابداری.
+// سند حسابداریِ قطعی‌شده ← رد (اصلاح با سند اصلاحی). ابطال تکراری بی‌اثر است.
+func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return bad("CANCEL_REASON_REQUIRED", "دلیل ابطال را بنویسید")
+	}
+	return wrap(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		h, err := loadHeader(ctx, tx, tenantID, id, true)
+		if err != nil {
+			return err
+		}
+		switch h.Status {
+		case domain.TxCancelled:
+			return nil
+		case domain.TxDraft:
+			return apperror.New("NOT_FINALIZED", "سند پیش‌نویس ابطال نمی‌شود؛ حذفش کنید", 409)
+		}
+		typ, err := loadType(ctx, tx, h.TypeID)
+		if err != nil {
+			return err
+		}
+		lines, err := loadLines(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		receipt := h.Direction == domain.DirectionReceipt
+		state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, lines)
+		if err != nil {
+			return err
+		}
+		var allowNegative bool
+		_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+		// ابطال رسید = خروج: بچ باید هنوز موجودی داشته باشد
+		if receipt {
+			if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, false, lines); err != nil {
+				return err
+			}
+		}
+		mb := &pgx.Batch{}
+		for _, l := range lines {
+			st := state[l.VariantID]
+			mtype := "out"
+			if receipt {
+				if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
+					return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: کالای این رسید دیگر به این مقدار در انبار نیست؛ ابطال ممکن نیست", l.LineNo), 409)
+				}
+				st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
+			} else {
+				mtype = "in"
+				st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
+			}
+			avgAfter := decimal.Zero
+			if st.qty.IsPositive() {
+				avgAfter = st.value.Div(st.qty).Round(6)
+			}
+			mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
+			          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
+			          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, l.BaseQuantity,
+				l.TotalCost.Div(l.BaseQuantity).Round(6), l.TotalCost, st.qty, st.value, avgAfter, l.BatchID)
+		}
+		for vid, st := range state {
+			avg := decimal.Zero
+			if st.qty.IsPositive() {
+				avg = st.value.Div(st.qty).Round(6)
+			}
+			mb.Queue(`UPDATE stock_items SET quantity = $4, total_value = $5, avg_cost = $6, updated_at = NOW()
+			          WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`, tenantID, h.WarehouseID, vid, st.qty, st.value, avg)
+		}
+		if err := tx.SendBatch(ctx, mb).Close(); err != nil {
+			return err
+		}
+		// سریال‌ها: ابطال رسید ← حذف (باید هنوز موجود و در این انبار باشند)؛ ابطال حواله ← بازگشت به انبار
+		for _, l := range lines {
+			if len(l.Serials) == 0 {
+				continue
+			}
+			var tag pgconn.CommandTag
+			if receipt {
+				tag, err = tx.Exec(ctx, `DELETE FROM inventory_serials WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3
+				                          AND status = 'available' AND serial_number = ANY($4)`, tenantID, l.VariantID, h.WarehouseID, l.Serials)
+			} else {
+				tag, err = tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
+				                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
+					tenantID, l.VariantID, h.WarehouseID, l.Serials)
+			}
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != int64(len(l.Serials)) {
+				return apperror.New("SERIAL_NOT_AVAILABLE", fmt.Sprintf("ردیف %d: وضعیت بعضی شماره سریال‌ها از زمان ثبت تغییر کرده؛ ابطال ممکن نیست", l.LineNo), 409)
+			}
+		}
+		if h.VoucherID != nil {
+			if err := s.poster.Unpost(ctx, tx, tenantID, userID, domain.SourceModuleInventory, typ.Code, id.String(), "ابطال سند انبار: "+reason); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE inventory_transactions SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $3, cancel_reason = $4,
+		                       updated_at = NOW(), updated_by = $3 WHERE id = $1 AND tenant_id = $2`, id, tenantID, userID, reason)
+		return err
+	}))
+}
+
 // lockStock — ردیف‌های موجودی گونه‌های سند در این انبار، قفل‌شده به ترتیب
 // شناسه (ترتیب ثابت ← بدون deadlock بین دو قطعی‌سازی هم‌زمان)
 func lockStock(ctx context.Context, tx pgx.Tx, tenantID, warehouseID uuid.UUID, lines []*domain.TransactionLine) (map[uuid.UUID]*stockState, error) {

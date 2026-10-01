@@ -301,6 +301,10 @@ func TestBatchAndSerial(t *testing.T) {
 // spyPoster — درخواست ساخته‌شده را ثبت می‌کند (آزمون نگاشت و ساخت درخواست)
 type spyPoster struct{ last *pc.Request }
 
+func (s *spyPoster) Unpost(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, string, string, string, string) error {
+	return nil
+}
+
 func (s *spyPoster) Post(_ context.Context, _ pgx.Tx, _, _ uuid.UUID, req *pc.Request) (*pc.Result, error) {
 	s.last = req
 	return &pc.Result{VoucherID: uuid.New(), DocumentNumber: 1}, nil
@@ -382,5 +386,49 @@ func TestConcurrentIssues(t *testing.T) {
 	if e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, c) != 1 ||
 		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, c.String()) != 1 {
 		t.Error("قطعی‌سازی هم‌زمان یک سند نباید حرکت یا سند تکراری بسازد")
+	}
+}
+
+// TestCancel — ابطال: حرکت معکوس، موجودی و ارزش دقیقاً برمی‌گردد، سند حسابداری باطل؛
+// سند حسابداری قطعی ← ابطال رد و هیچ اثری نمی‌ماند
+func TestCancel(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING", "INV_I_CONSUMPTION")
+	v := e.product("700", domain.TrackingNone)
+	rid, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(10), UnitCost: d(300)})
+	r1, err := e.svc.Finalize(e.ctx, e.tn, e.user, rid)
+	if err != nil {
+		t.Fatal(code(err))
+	}
+	iid, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(4)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, iid); err != nil {
+		t.Fatal(code(err))
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, iid, ""); code(err) != "CANCEL_REASON_REQUIRED" {
+		t.Errorf("دلیل ابطال: %v", err)
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, iid, "اشتباه ثبت"); err != nil {
+		t.Fatal(code(err))
+	}
+	q, val := e.stock(v)
+	var st string
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text FROM journal_entries WHERE source_document_id = $1`, iid.String()).Scan(&st)
+	if !q.Equal(d(10)) || !val.Equal(d(3000)) || st != "voided" {
+		t.Errorf("ابطال حواله: موجودی ۱۰، ارزش ۳۰۰۰، سند باطل: %s %s %s", q, val, st)
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, iid, "دوباره"); err != nil {
+		t.Errorf("ابطال تکراری بی‌اثر: %v", err)
+	}
+	// سند حسابداری رسید را حسابدار قطعی کرده ← ابطال رد، بدون اثر
+	if _, err := e.db.Exec(e.ctx, `UPDATE journal_entries SET status = 'final', journal_number = 900001 WHERE id = $1`, *r1.VoucherID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, rid, "اصلاح"); code(err) != pc.ErrVoucherFinal {
+		t.Errorf("سند حسابداری قطعی: %v", err)
+	}
+	var txs string
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text FROM inventory_transactions WHERE id = $1`, rid).Scan(&txs)
+	if q, _ := e.stock(v); !q.Equal(d(10)) || txs != "finalized" || e.count(`SELECT count(*) FROM stock_movements WHERE transaction_id = $1`, rid) != 1 {
+		t.Errorf("رد ابطال نباید اثری بگذارد: موجودی=%s وضعیت=%s", q, txs)
 	}
 }

@@ -214,6 +214,9 @@ type PostingRepository interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 	// FindVoucherBySource — سند فعال یک مدرک مبدأ (nil اگر ندارد)
 	FindVoucherBySource(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*PostingVoucherRef, error)
+	// VoidSourceVoucher — سند خودکار مدرک مبدأ (اگر هست و موقت است) باطل؛ قفل ردیفی در تراکنش فراخوان.
+	// برگشتی: وضعیت سند پیش از ابطال (خالی = سندی نبود).
+	VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) (status string, err error)
 
 	// ── مدیریت پلتفرم ──
 	ListFields(ctx context.Context) ([]*PostingField, error)

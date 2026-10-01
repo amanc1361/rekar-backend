@@ -130,6 +130,24 @@ func (e *Engine) Contract(ctx context.Context, code string) (*ContractView, erro
 	return v, nil
 }
 
+// Unpost — لغو ثبت مدرک مبدأ هنگام ابطالش، در تراکنش فراخوان (اتمی با
+// ابطال مدرک). سند موقت باطل می‌شود؛ سند قطعی‌شده دست نمی‌خورد و خطای
+// ErrVoucherFinal برمی‌گردد — اصلاح آن با سند اصلاحی است، نه لغو ماژول دیگر.
+// مدرکی که سند ندارد خطا نیست.
+func (e *Engine) Unpost(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) error {
+	if module == "" || documentType == "" || documentID == "" {
+		return postingErr(pc.ErrInvalidSource, "هویت مدرک مبدأ (ماژول، نوع، شناسه) الزامی است")
+	}
+	status, err := e.repo.VoidSourceVoucher(ctx, tx, tenantID, userID, module, documentType, documentID, reason)
+	if err != nil {
+		return err
+	}
+	if status == "final" {
+		return apperror.New(pc.ErrVoucherFinal, "سند حسابداری این مدرک قطعی شده است؛ ابطال ممکن نیست — برای اصلاح، سند اصلاحی ثبت کنید", 409)
+	}
+	return nil
+}
+
 // FindVoucher — سند خودکار یک مدرک مبدأ؛ ماژول‌ها برای پیدا کردن سند
 // مدرک خودشان (مثلاً نمایش «سند حسابداری» روی فاکتور). nil اگر ندارد.
 func (e *Engine) FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {

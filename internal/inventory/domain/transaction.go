@@ -186,6 +186,8 @@ type TransactionFilter struct {
 // فراخوان کار می‌کند و commit نمی‌کند؛ سند را موقت می‌سازد.
 type AccountingPoster interface {
 	Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, req *pc.Request) (*pc.Result, error)
+	// Unpost — لغو ثبت هنگام ابطال مدرک؛ سند قطعی‌شده ← ErrVoucherFinal
+	Unpost(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) error
 }
 
 // SourceModuleInventory — هویت ماژول در درخواست ثبت

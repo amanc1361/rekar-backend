@@ -753,3 +753,29 @@ func (r *postingRepo) FindVoucherBySource(ctx context.Context, tenantID uuid.UUI
 	}
 	return v, nil
 }
+
+// VoidSourceVoucher — سند خودکار مدرک مبدأ را باطل می‌کند، فقط اگر موقت
+// (یا پیش‌نویس) باشد. سند قطعی دست نمی‌خورد و وضعیتش برگردانده می‌شود تا
+// موتور خطای دقیق بدهد. ابطال (نه حذف): ردپای ممیزی می‌ماند.
+func (r *postingRepo) VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) (string, error) {
+	var id uuid.UUID
+	var status string
+	err := tx.QueryRow(ctx, `
+		SELECT id, status::text FROM journal_entries
+		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4 AND status <> 'voided'
+		 FOR UPDATE`, tenantID, module, documentType, documentID).Scan(&id, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	if status == "final" {
+		return status, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE journal_entries SET status = 'voided', voided_at = NOW(), voided_by = $2, void_reason = $3,
+	                          updated_at = NOW(), updated_by = $2 WHERE id = $1`, id, userID, reason); err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	return status, nil
+}
