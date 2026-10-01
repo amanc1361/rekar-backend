@@ -8,6 +8,7 @@ package stockcount
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -107,6 +108,8 @@ type Line struct {
 	CountedAt           *time.Time       `json:"counted_at"`
 	Description         string           `json:"description"`
 	Version             int              `json:"version"`
+	// واحدهای کالا (برای انتخاب واحد شمارش) — در همان کوئری، نه یک درخواست برای هر ردیف
+	Units json.RawMessage `json:"units"`
 }
 
 type BatchCount struct {
@@ -868,12 +871,16 @@ type LineFilter struct {
 
 const lineCols = `l.id, l.line_no, l.variant_id, c.product_id, c.code, c.name, c.label, c.base_unit, c.tracking_type,
 	l.system_quantity_snapshot, l.counted_quantity, l.count_unit_id, COALESCE(u.name, ''), l.base_counted_quantity, l.difference,
-	l.counted_at, COALESCE(l.description, ''), l.version`
+	l.counted_at, COALESCE(l.description, ''), l.version,
+	COALESCE((SELECT json_agg(json_build_object('unit_id', pu.unit_id, 'name', un.name, 'factor', pu.conversion_factor::text,
+	                                            'is_base', pu.unit_id = pr.base_unit_id) ORDER BY pu.conversion_factor)
+	            FROM products pr JOIN product_units pu ON pu.product_id = pr.id AND pu.is_active JOIN units un ON un.id = pu.unit_id
+	           WHERE pr.id = c.product_id), '[]'::json)`
 
 func scanLine(row pgx.Row) (*Line, error) {
 	l := &Line{}
 	err := row.Scan(&l.ID, &l.LineNo, &l.VariantID, &l.ProductID, &l.ProductCode, &l.ProductName, &l.VariantLabel, &l.BaseUnit, &l.TrackingType,
-		&l.SystemQuantity, &l.CountedQuantity, &l.CountUnitID, &l.CountUnitName, &l.BaseCountedQuantity, &l.Difference, &l.CountedAt, &l.Description, &l.Version)
+		&l.SystemQuantity, &l.CountedQuantity, &l.CountUnitID, &l.CountUnitName, &l.BaseCountedQuantity, &l.Difference, &l.CountedAt, &l.Description, &l.Version, &l.Units)
 	return l, err
 }
 
