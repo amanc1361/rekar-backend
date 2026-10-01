@@ -84,6 +84,8 @@ type CreateTafsiliInput struct {
 }
 
 type TafsiliRepository interface {
+	// SetMoenTypesTx — انواع تفصیلی مجاز معین در تراکنش فراخوان
+	SetMoenTypesTx(ctx context.Context, tx pgx.Tx, tenantID, moenID uuid.UUID, types []int16) error
 	ListTypes(ctx context.Context) ([]*TafsiliType, error)
 	List(ctx context.Context, tenantID uuid.UUID, f TafsiliFilter) ([]*Tafsili, error)
 	// ListAccessibleForMoen — تفصیلی‌هایی که روی این معین قابل ثبت‌اند:

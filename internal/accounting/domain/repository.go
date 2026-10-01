@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,6 +11,8 @@ import (
 
 // AccountRepository — مدیریت سرفصل‌ها
 type AccountRepository interface {
+	// CreateTx — ساخت سرفصل در تراکنش فراخوان (ورود گروهی اتمی)
+	CreateTx(ctx context.Context, tx pgx.Tx, in *CreateAccountInput) (*LedgerAccount, error)
 	Create(ctx context.Context, in *CreateAccountInput) (*LedgerAccount, error)
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*LedgerAccount, error)
 	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*LedgerAccount, error)

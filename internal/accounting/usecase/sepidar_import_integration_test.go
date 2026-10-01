@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5"
 	"testing"
 
 	"github.com/google/uuid"
@@ -197,4 +198,8 @@ func TestImportAccountsAuto_NoFlattening(t *testing.T) {
 
 func (r *fakeAccountRepo) SeedDefaultChart(ctx context.Context, tenantID uuid.UUID) (int, error) {
 	return 0, nil
+}
+
+func (r *fakeAccountRepo) CreateTx(ctx context.Context, _ pgx.Tx, in *domain.CreateAccountInput) (*domain.LedgerAccount, error) {
+	return r.Create(ctx, in)
 }
