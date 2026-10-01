@@ -41,7 +41,7 @@ func Post(t *testing.T, db *pgxpool.Pool, tenantID, userID, warehouseID, variant
 	}
 	var cc *uuid.UUID
 	var ccID uuid.UUID
-	if db.QueryRow(ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 ORDER BY name LIMIT 1`, tenantID).Scan(&ccID) == nil {
+	if db.QueryRow(ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'non_production' ORDER BY name LIMIT 1`, tenantID).Scan(&ccID) == nil {
 		cc = &ccID
 	}
 	id, err := svc.CreateDraft(ctx, tenantID, userID, &domain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID, DocumentDate: date, CostCenterID: cc,

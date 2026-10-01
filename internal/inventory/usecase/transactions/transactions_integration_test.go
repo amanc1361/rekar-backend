@@ -78,7 +78,7 @@ func setup(t *testing.T) *env {
 	_, err = db.Exec(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20')`, e.tn)
 	must(err)
 	must(db.QueryRow(ctx, `INSERT INTO warehouses (tenant_id, code, name, is_default) VALUES ($1, '1', 'مرکزی', TRUE) RETURNING id`, e.tn).Scan(&e.wh))
-	must(db.QueryRow(ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 ORDER BY name LIMIT 1`, e.tn).Scan(&e.cc))
+	must(db.QueryRow(ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'non_production' ORDER BY name LIMIT 1`, e.tn).Scan(&e.cc))
 	rows, _ := db.Query(ctx, `SELECT code, id FROM inventory_transaction_types`)
 	for rows.Next() {
 		var c string
