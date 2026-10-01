@@ -106,6 +106,19 @@ ALTER TABLE products
 CREATE INDEX IF NOT EXISTS idx_products_tenant_name ON products (tenant_id, name);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id);
 
+-- ── ۵ب. قیمت‌گذاری پارامتری (قابلیت مستقل) ────────────────────────
+-- محصولی که قیمتش از ابعاد یا مقدار سفارش حساب می‌شود (بنر: عرض×ارتفاع،
+-- پارچه: طول، خدمت: ساعت) همراه گزینه‌های افزوده (product_options). از قیمت
+-- گونه جداست: قیمت پایه از فهرست قیمت (سرویس حل قیمت) می‌آید و این جدول فقط
+-- الگوی محاسبه را نگه می‌دارد. نبودِ ردیف = کالای عادی با قیمت ثابت.
+CREATE TABLE product_parametric_pricing (
+    product_id   UUID PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+    tenant_id    UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    pricing_mode VARCHAR(20) NOT NULL CHECK (pricing_mode IN ('per_unit', 'per_area', 'per_length')),
+    unit_label   VARCHAR(30) NOT NULL DEFAULT '',
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ── ۶. واحدهای کالا: اصلی (ضریب ۱) و فرعی ──────────────────────────
 CREATE TABLE product_units (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
