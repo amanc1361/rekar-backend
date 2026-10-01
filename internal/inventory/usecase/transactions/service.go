@@ -367,14 +367,19 @@ func ensureNotCounting(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, wareh
 	ids := append([]uuid.UUID{}, warehouseIDs...)
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
 	for _, wh := range ids {
-		var counting bool
-		err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM stock_counts c WHERE c.warehouse_id = w.id AND c.status = 'counting')
-			  FROM warehouses w WHERE w.id = $1 AND w.tenant_id = $2 FOR SHARE OF w`, wh, tenantID).Scan(&counting)
+		// قفل و بررسی در دو دستور جدا: در READ COMMITTED، زیرکوئریِ همان دستورِ
+		// قفل‌گیر پس از انتظار با snapshot پیش از انتظار ارزیابی می‌شود و شروعِ
+		// تازه commit‌شده‌ی شمارش را نمی‌بیند. دستور بعدی snapshot تازه دارد.
+		var one int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 FOR SHARE`, wh, tenantID).Scan(&one)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return bad("INVALID_WAREHOUSE", "انبار نامعتبر است")
 		}
 		if err != nil {
+			return err
+		}
+		var counting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_counts WHERE warehouse_id = $1 AND status = 'counting')`, wh).Scan(&counting); err != nil {
 			return err
 		}
 		if counting {

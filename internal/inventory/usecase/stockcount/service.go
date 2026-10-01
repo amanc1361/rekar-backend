@@ -309,13 +309,16 @@ func (s *Service) Start(ctx context.Context, tenantID, userID, id uuid.UUID) err
 			return conflict("INVALID_STATUS", "فقط انبارگردانی پیش‌نویس شروع می‌شود")
 		}
 		// قفل انبار: منتظر قطعی‌سازی‌های در جریان می‌ماند؛ پس از این، هیچ سند تازه‌ای تا commit
-		var active bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM stock_counts c WHERE c.warehouse_id = w.id AND c.status = 'counting')
-			  FROM warehouses w WHERE w.id = $1 AND w.tenant_id = $2 AND w.is_active FOR UPDATE OF w`, wh, tenantID).Scan(&active); err != nil {
+		// قفل و بررسی در دو دستور جدا (همان دلیل ensureNotCounting در موتور رسید و حواله)
+		var one int
+		if err := tx.QueryRow(ctx, `SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 AND is_active FOR UPDATE`, wh, tenantID).Scan(&one); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return bad("INVALID_WAREHOUSE", "انبار نامعتبر یا غیرفعال است")
 			}
+			return err
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_counts WHERE warehouse_id = $1 AND status = 'counting')`, wh).Scan(&active); err != nil {
 			return err
 		}
 		if active {
@@ -425,7 +428,7 @@ func (s *Service) SetCounts(ctx context.Context, tenantID, userID, countID uuid.
 			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE stock_count_lines SET counted_quantity = $2, count_unit_id = $3, conversion_factor = $4,
-				       base_counted_quantity = round($2 * $4, 4), difference = round($2 * $4, 4) - system_quantity_snapshot,
+				       base_counted_quantity = round($2::numeric * $4::numeric, 4), difference = round($2::numeric * $4::numeric, 4) - system_quantity_snapshot,
 				       counted_at = NOW(), counted_by = $5, version = version + 1, updated_at = NOW()
 				 WHERE id = $1`, c.LineID, *c.Quantity, unitID, factor, userID); err != nil {
 				return err
