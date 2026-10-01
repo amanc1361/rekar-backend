@@ -469,15 +469,16 @@ func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) 
 			if st.qty.IsPositive() {
 				avgAfter = st.value.Div(st.qty).Round(6)
 			}
-			mtype := "in"
+			// قرارداد جدول حرکت: مقدار خروج منفی، بها همیشه مثبت (جهت از نوع حرکت)
+			mtype, mqty := "in", l.BaseQuantity
 			if !receipt {
-				mtype = "out"
+				mtype, mqty = "out", l.BaseQuantity.Neg()
 			}
 			// ۹. حرکت انبار
 			mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
 			          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
 			          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, l.BaseQuantity, unitCostBase, l.TotalCost,
+				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty, unitCostBase, l.TotalCost,
 				st.qty, st.value, avgAfter, l.BatchID)
 			mb.Queue(`UPDATE inventory_transaction_lines SET unit_cost = $2, total_cost = $3, batch_id = $4 WHERE id = $1`,
 				l.ID, l.UnitCost, l.TotalCost, l.BatchID)
@@ -567,14 +568,14 @@ func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, re
 		mb := &pgx.Batch{}
 		for _, l := range lines {
 			st := state[l.VariantID]
-			mtype := "out"
+			mtype, mqty := "out", l.BaseQuantity.Neg()
 			if receipt {
 				if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
 					return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: کالای این رسید دیگر به این مقدار در انبار نیست؛ ابطال ممکن نیست", l.LineNo), 409)
 				}
 				st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
 			} else {
-				mtype = "in"
+				mtype, mqty = "in", l.BaseQuantity
 				st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
 			}
 			avgAfter := decimal.Zero
@@ -584,7 +585,7 @@ func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, re
 			mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
 			          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
 			          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, l.BaseQuantity,
+				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty,
 				l.TotalCost.Div(l.BaseQuantity).Round(6), l.TotalCost, st.qty, st.value, avgAfter, l.BatchID)
 		}
 		for vid, st := range state {
@@ -704,8 +705,7 @@ func (s *Service) resolveBatches(ctx context.Context, tx pgx.Tx, tenantID, wareh
 		ids = append(ids, id)
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT b, COALESCE((SELECT SUM(CASE WHEN m.movement_type = 'in' THEN m.quantity ELSE -m.quantity END)
-		                      FROM stock_movements m WHERE m.batch_id = b AND m.warehouse_id = $2), 0)
+		SELECT b, COALESCE((SELECT SUM(m.quantity) FROM stock_movements m WHERE m.batch_id = b AND m.warehouse_id = $2), 0)
 		  FROM unnest($1::uuid[]) b`, ids, warehouseID)
 	if err != nil {
 		return err

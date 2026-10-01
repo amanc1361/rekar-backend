@@ -16,12 +16,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/inventory/invtest"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stock"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/shopspring/decimal"
 )
@@ -51,17 +50,7 @@ func TestMoneyVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	vid, _ := catRepo.DefaultVariantID(ctx, tn, pid)
-	docs := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), mv, st, lookup, whRepo,
-		repository.NewSettingsRepo(db), valuation.NewEngine(st, lookup), nil)
-	doc, err := docs.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy, DocumentType: domain.DocTypeReceipt,
-		DocumentDate: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), DestinationWarehouseID: &wh.ID, CreatedBy: user,
-		Lines: []domain.DocumentLineInput{{VariantID: vid, Quantity: decimal.NewFromInt(10), UnitCost: decimal.NewFromInt(7000)}}}, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := docs.Confirm(ctx, tn, doc.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	invtest.Post(t, db, tn, user, wh.ID, vid, true, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 10, 7000)
 	h := &Handler{reports: reports.NewUseCase(st, mv), catalog: catalog.NewService(catRepo), variants: lookup, stock: stock.NewUseCase(st, mv)}
 	router := chi.NewRouter()
 	router.Get("/stock", h.ListStock)

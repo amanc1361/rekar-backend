@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/saas-accounting/backend/internal/inventory/invtest"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -142,24 +143,13 @@ func TestProductAndSimpleVariant(t *testing.T) {
 	}
 }
 
-// movement — یک حرکت انبار برای گونه (برای آزمون «دارای گردش»)
+// movement — یک رسید قطعی برای گونه (برای آزمون «دارای گردش»)
 func (e *env) movement(tn, variantID uuid.UUID) {
-	var fy, wh, doc uuid.UUID
-	_ = e.db.QueryRow(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, $2, '2026-03-21', '2027-03-20')
-	                          ON CONFLICT DO NOTHING RETURNING id`, tn, "FY"+uuid.NewString()[:4]).Scan(&fy)
-	if fy == uuid.Nil {
-		_ = e.db.QueryRow(e.ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 LIMIT 1`, tn).Scan(&fy)
-	}
+	var wh uuid.UUID
+	_, _ = e.db.Exec(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) SELECT $1, 'آزمون', '2026-03-21', '2027-03-20'
+	                         WHERE NOT EXISTS (SELECT 1 FROM fiscal_years WHERE tenant_id = $1)`, tn)
 	_ = e.db.QueryRow(e.ctx, `INSERT INTO warehouses (tenant_id, code, name) VALUES ($1, $2, 'مرکزی') RETURNING id`, tn, uuid.NewString()[:6]).Scan(&wh)
-	if err := e.db.QueryRow(e.ctx, `INSERT INTO inventory_documents (tenant_id, fiscal_year_id, document_type, document_number, document_date, created_by)
-	                                VALUES ($1, $2, 'receipt', (SELECT COALESCE(MAX(document_number),0)+1 FROM inventory_documents WHERE tenant_id = $1), '2026-06-01', $3) RETURNING id`,
-		tn, fy, e.user).Scan(&doc); err != nil {
-		e.t.Fatal(err)
-	}
-	if _, err := e.db.Exec(e.ctx, `INSERT INTO stock_movements (tenant_id, document_id, movement_type, movement_date, variant_id, warehouse_id, quantity)
-	                               VALUES ($1, $2, 'in', '2026-06-01', $3, $4, 1)`, tn, doc, variantID, wh); err != nil {
-		e.t.Fatal(err)
-	}
+	invtest.Post(e.t, e.db, tn, e.user, wh, variantID, true, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1, 1)
 }
 
 // attribute — ویژگی با مقادیر؛ شناسه‌ی ویژگی و مقادیر به ترتیب

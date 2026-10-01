@@ -151,8 +151,9 @@ ALTER TABLE inventory_serials ADD COLUMN IF NOT EXISTS warehouse_id UUID REFEREN
 ALTER TABLE stock_movements
     DROP COLUMN IF EXISTS document_id,
     DROP COLUMN IF EXISTS document_line_id,
-    ADD COLUMN transaction_id      UUID NOT NULL REFERENCES inventory_transactions(id),
-    ADD COLUMN transaction_line_id UUID REFERENCES inventory_transaction_lines(id);
+    -- حرکت جزئی از سند است؛ سند قطعی فقط از راه حذف سال مالی حذف می‌شود
+    ADD COLUMN transaction_id      UUID NOT NULL REFERENCES inventory_transactions(id) ON DELETE CASCADE,
+    ADD COLUMN transaction_line_id UUID REFERENCES inventory_transaction_lines(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_stock_movements_wh_variant ON stock_movements (warehouse_id, variant_id, movement_date);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_tx ON stock_movements (transaction_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_batch ON stock_movements (batch_id) WHERE batch_id IS NOT NULL;
@@ -161,8 +162,8 @@ CREATE INDEX IF NOT EXISTS idx_stock_movements_batch ON stock_movements (batch_i
 ALTER TABLE stock_counts
     DROP COLUMN IF EXISTS adjustment_in_doc_id,
     DROP COLUMN IF EXISTS adjustment_out_doc_id,
-    ADD COLUMN surplus_transaction_id  UUID REFERENCES inventory_transactions(id),
-    ADD COLUMN shortage_transaction_id UUID REFERENCES inventory_transactions(id);
+    ADD COLUMN surplus_transaction_id  UUID REFERENCES inventory_transactions(id) ON DELETE SET NULL,
+    ADD COLUMN shortage_transaction_id UUID REFERENCES inventory_transactions(id) ON DELETE SET NULL;
 
 -- ── ۵. داده‌ی پایه: فیلدهای قرارداد، انواع سند حسابداری، انواع عملیات ──
 -- ردیف‌های قالب (کدام معین بدهکار/بستانکار) را حسابدار در پنل قالب‌ها تعریف

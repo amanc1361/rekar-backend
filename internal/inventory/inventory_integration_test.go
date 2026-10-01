@@ -12,14 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
-	"github.com/saas-accounting/backend/internal/shared/dataerase"
+	"github.com/saas-accounting/backend/internal/inventory/invtest"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/dataerase"
 	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/shopspring/decimal"
 )
@@ -58,7 +57,6 @@ func TestInventoryRevision(t *testing.T) {
 	whRepo := repository.NewWarehouseRepo(db)
 	catRepo := repository.NewCatalogRepo(db)
 	cat := catalog.NewService(catRepo)
-	lookup := repository.NewVariantLookup(db)
 	unit := func(name string) uuid.UUID {
 		u, err := catRepo.UnitByName(ctx, tn, name)
 		if err != nil || u == nil {
@@ -138,24 +136,14 @@ func TestInventoryRevision(t *testing.T) {
 	}
 
 	// ── رسید و حواله‌ی واقعی (موتور ارزش‌گذاری: میانگین موزون متحرک) ──
-	docUC := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), moveRepo, stockRepo, lookup,
-		whRepo, repository.NewSettingsRepo(db), valuation.NewEngine(stockRepo, lookup), nil)
 	d := func(day int) time.Time { return time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC) }
-	post := func(typ domain.InvDocType, date time.Time, src, dst *uuid.UUID, qty, cost int64) {
-		doc, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy, DocumentType: typ, DocumentDate: date,
-			SourceWarehouseID: src, DestinationWarehouseID: dst, CreatedBy: user,
-			Lines: []domain.DocumentLineInput{{VariantID: v1, Quantity: decimal.NewFromInt(qty), UnitCost: decimal.NewFromInt(cost)}}}, user)
-		if err != nil {
-			t.Fatalf("سند %s: %v", typ, err)
-		}
-		if _, err := docUC.Confirm(ctx, tn, doc.ID, user); err != nil {
-			t.Fatalf("تأیید %s: %v", typ, err)
-		}
+	post := func(receipt bool, date time.Time, wh uuid.UUID, qty, cost int64) {
+		invtest.Post(t, db, tn, user, wh, v1, receipt, date, qty, cost)
 	}
-	post(domain.DocTypeReceipt, d(1), nil, &w1.ID, 20, 1000)
-	post(domain.DocTypeReceipt, d(2), nil, &w1.ID, 20, 1600) // میانگین ← ۱۳۰۰
-	post(domain.DocTypeReceipt, d(2), nil, &w2.ID, 5, 1300)
-	post(domain.DocTypeIssue, d(3), &w1.ID, nil, 28, 0) // بها = ۱۳۰۰ × ۲۸ = ۳۶۴۰۰
+	post(true, d(1), w1.ID, 20, 1000)
+	post(true, d(2), w1.ID, 20, 1600) // میانگین ← ۱۳۰۰
+	post(true, d(2), w2.ID, 5, 1300)
+	post(false, d(3), w1.ID, 28, 0) // بها = ۱۳۰۰ × ۲۸ = ۳۶۴۰۰
 
 	// ── لیست کالا ──
 	listRepo := repository.NewProductListRepo(db)
@@ -262,15 +250,7 @@ func TestInventoryRevision(t *testing.T) {
 	// ── حذف کامل سال مالی با همه‌ی داده‌هایش ──
 	var fy2 uuid.UUID
 	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۶', '2027-03-21', '2028-03-19') RETURNING id`, tn).Scan(&fy2)
-	doc2, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy2, DocumentType: domain.DocTypeReceipt,
-		DocumentDate: time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC), DestinationWarehouseID: &w1.ID, CreatedBy: user,
-		Lines: []domain.DocumentLineInput{{VariantID: v1, Quantity: decimal.NewFromInt(7), UnitCost: decimal.NewFromInt(2000)}}}, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := docUC.Confirm(ctx, tn, doc2.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	invtest.Post(t, db, tn, user, w1.ID, v1, true, time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC), 7, 2000)
 	if err := accrepo.NewFiscalYearRepo(db).Delete(ctx, tn, fy); err != nil {
 		t.Fatalf("حذف سال مالی: %v", err)
 	}
@@ -278,7 +258,7 @@ func TestInventoryRevision(t *testing.T) {
 		t.Errorf("داده‌ی سال حذف‌شده باقی ماند: %v", left)
 	}
 	var docsFY2, fyLeft int
-	_ = db.QueryRow(ctx, `SELECT count(*) FROM inventory_documents WHERE fiscal_year_id = $1`, fy2).Scan(&docsFY2)
+	_ = db.QueryRow(ctx, `SELECT count(*) FROM inventory_transactions WHERE fiscal_year_id = $1`, fy2).Scan(&docsFY2)
 	_ = db.QueryRow(ctx, `SELECT count(*) FROM fiscal_years WHERE id = $1`, fy).Scan(&fyLeft)
 	if docsFY2 != 1 || fyLeft != 0 {
 		t.Errorf("سال دوم باید سالم بماند و سال اول نباشد: اسناد سال دوم=%d، سال اول=%d", docsFY2, fyLeft)
@@ -297,4 +277,3 @@ func TestInventoryRevision(t *testing.T) {
 		t.Errorf("سال مالی شرکت دیگر نباید حذف شود: %v", err)
 	}
 }
-

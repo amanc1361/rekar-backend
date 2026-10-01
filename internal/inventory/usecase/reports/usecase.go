@@ -77,7 +77,6 @@ func recalcRunningBalance(moves []*domain.StockMovement, openQty, openVal decima
 	}
 }
 
-
 // GoodsMovement — گزارش گردش کالا (خلاصه‌ی حرکات همه/چند کالا در یک بازه)
 func (uc *UseCase) GoodsMovement(
 	ctx context.Context,
@@ -149,7 +148,6 @@ func (uc *UseCase) Valuation(ctx context.Context, tenantID uuid.UUID) ([]*Invent
 	return result, nil
 }
 
-
 // KardexOpening — مانده‌ی مقدار و ارزش درست قبل از شروع بازه.
 // کاردکس بدون این از صفر شروع می‌شود که از نظر حسابداری اشتباه است.
 func (uc *UseCase) KardexOpening(
@@ -214,7 +212,7 @@ func (uc *UseCase) AccountingKardex(ctx context.Context, tenantID uuid.UUID, fil
 		g := &AccountingKardexGroup{Summary: s, Lines: []*AccountingKardexLine{}}
 		qty, val := s.OpeningQty, s.OpeningValue
 		for _, m := range byProduct[s.VariantID] {
-			l := &AccountingKardexLine{Date: m.MovementDate, MovementType: string(m.MovementType), DocumentID: m.DocumentID,
+			l := &AccountingKardexLine{Date: m.MovementDate, MovementType: string(m.MovementType), DocumentID: m.TransactionID,
 				WarehouseID: m.WarehouseID, UnitCost: m.UnitCost}
 			if inMovementTypes[string(m.MovementType)] {
 				l.InQty, l.InValue = m.Quantity, m.TotalCost

@@ -30,14 +30,14 @@ type ProductType string
 // ProductType — نوع کالا: نُه نوع موجودی انبار. خدمات در انبار تعریف نمی‌شوند
 // (بعداً در ماژول فروشگاه)؛ migration 105 آن‌ها را حذف کرد.
 const (
-	ProductTypeGoods          ProductType = "goods"          // کالای آماده‌ی فروش
-	ProductTypeFinishedGoods  ProductType = "finished_goods" // کالای ساخته‌شده
-	ProductTypeSemiFinished   ProductType = "semi_finished"  // کالای نیمه‌ساخته
-	ProductTypeRawMaterial    ProductType = "raw_material"   // مواد اولیه‌ی مستقیم
-	ProductTypeSupplies       ProductType = "supplies"       // مواد کمکی و بسته‌بندی
-	ProductTypeSpareParts     ProductType = "spare_parts"    // قطعات و لوازم یدکی
-	ProductTypeConsignedOut   ProductType = "consigned_out"  // مواد و کالای امانی نزد دیگران
-	ProductTypeConsignedIn    ProductType = "consigned_in"   // کالای امانی دیگران
+	ProductTypeGoods          ProductType = "goods"           // کالای آماده‌ی فروش
+	ProductTypeFinishedGoods  ProductType = "finished_goods"  // کالای ساخته‌شده
+	ProductTypeSemiFinished   ProductType = "semi_finished"   // کالای نیمه‌ساخته
+	ProductTypeRawMaterial    ProductType = "raw_material"    // مواد اولیه‌ی مستقیم
+	ProductTypeSupplies       ProductType = "supplies"        // مواد کمکی و بسته‌بندی
+	ProductTypeSpareParts     ProductType = "spare_parts"     // قطعات و لوازم یدکی
+	ProductTypeConsignedOut   ProductType = "consigned_out"   // مواد و کالای امانی نزد دیگران
+	ProductTypeConsignedIn    ProductType = "consigned_in"    // کالای امانی دیگران
 	ProductTypeOtherInventory ProductType = "other_inventory" // سایر موجودی‌ها
 )
 
@@ -51,8 +51,6 @@ func ValidProductType(t ProductType) bool {
 	}
 	return false
 }
-
-
 
 // ProductionMode — رفتار کالا هنگام فروش
 type ProductionMode string
@@ -133,8 +131,6 @@ const (
 	DocStatusVoided    InvDocStatus = "voided"
 )
 
-
-
 // ── Stock Movement ───────────────────────────────────────────────
 
 type StockMovementType string
@@ -186,8 +182,8 @@ const (
 type StockMovement struct {
 	ID                uuid.UUID
 	TenantID          uuid.UUID
-	DocumentID        uuid.UUID
-	DocumentLineID    *uuid.UUID
+	TransactionID     uuid.UUID
+	TransactionLineID *uuid.UUID
 	MovementType      StockMovementType
 	MovementDate      time.Time
 	VariantID         uuid.UUID
@@ -201,14 +197,9 @@ type StockMovement struct {
 	CreatedAt         time.Time
 }
 
-
 // ── Tracking mode ────────────────────────────────────────────────
 
-
 // ── Batch (بچ/سری ساخت با تاریخ انقضا) ────────────────────────────
-
-
-
 
 // ── Input types ──────────────────────────────────────────────────
 
@@ -220,8 +211,6 @@ type CreateCategoryInput struct {
 	Description string
 }
 
-
-
 type CreateWarehouseInput struct {
 	TenantID    uuid.UUID
 	Code        string // خالی = کد خودکار
@@ -232,8 +221,6 @@ type CreateWarehouseInput struct {
 	Phone       string
 	IsDefault   bool
 }
-
-
 
 // ── Inventory Settings ──────────────────────────────────────────
 
@@ -293,36 +280,36 @@ const (
 )
 
 type StockCount struct {
-	ID                 uuid.UUID
-	TenantID           uuid.UUID
-	WarehouseID        uuid.UUID
-	CountNumber        string
-	CountDate          time.Time
-	Status             StockCountStatus
-	Description        string
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	WarehouseID           uuid.UUID
+	CountNumber           string
+	CountDate             time.Time
+	Status                StockCountStatus
+	Description           string
 	SurplusTransactionID  *uuid.UUID // رسید «فزونی انبار»
 	ShortageTransactionID *uuid.UUID // حواله‌ی «کسری انبار»
-	CreatedBy          *uuid.UUID
-	CompletedAt        *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Lines              []*StockCountLine // اختیاری — هنگام GetByID پر می‌شود
+	CreatedBy             *uuid.UUID
+	CompletedAt           *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	Lines                 []*StockCountLine // اختیاری — هنگام GetByID پر می‌شود
 }
 
 type StockCountLine struct {
-	ID               uuid.UUID
-	TenantID         uuid.UUID
-	CountID          uuid.UUID
-	VariantID        uuid.UUID
-	ProductName      string // join — فقط برای خروجی
-	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
-	ProductCode      string // join — فقط برای خروجی
-	SystemQuantity   decimal.Decimal
-	CountedQuantity  *decimal.Decimal
-	UnitCost         decimal.Decimal
-	Note             string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	CountID         uuid.UUID
+	VariantID       uuid.UUID
+	ProductName     string // join — فقط برای خروجی
+	VariantLabel    string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
+	ProductCode     string // join — فقط برای خروجی
+	SystemQuantity  decimal.Decimal
+	CountedQuantity *decimal.Decimal
+	UnitCost        decimal.Decimal
+	Note            string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Variance — اختلاف موجودی شمارش‌شده با سیستم (مثبت = اضافی، منفی = کسری)

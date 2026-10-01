@@ -125,16 +125,12 @@ type ListDocumentOptions struct {
 // ── MovementRepository ──────────────────────────────────────────
 
 type MovementRepository interface {
-	Create(ctx context.Context, m *StockMovement) error
 	// KardexMulti — حرکات چند کالا در چند انبار (کارت حسابداری)، به ترتیب
 	// کالا و تاریخ؛ حداکثر limit ردیف (بیشتر ← خطای «بازه را کوچک‌تر کنید»)
 	KardexMulti(ctx context.Context, tenantID uuid.UUID, productIDs, warehouseIDs []uuid.UUID, from, to *time.Time, limit int) ([]*StockMovement, error)
-	UpdateBalance(ctx context.Context, movementID uuid.UUID, qty, value, avgCost decimal.Decimal) error
-	ListByDocument(ctx context.Context, documentID uuid.UUID) ([]*StockMovement, error)
 	// Kardex — همه حرکت‌های یک کالا در یک انبار به ترتیب تاریخ
 	Kardex(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID, from, to *time.Time) ([]*StockMovement, error)
 	// DeleteByDocument — حذف همه movement‌های یک سند (برای undo confirm یا حذف سند)
-	DeleteByDocument(ctx context.Context, documentID uuid.UUID) error
 	// LastPurchasePrice — آخرین قیمت واحد ورودی (in/opening) برای یک کالا.
 	// اگر هیچ ورودی نباشد، (decimal.Zero, false, nil) برمی‌گرداند.
 	LastPurchasePrice(ctx context.Context, tenantID, productID uuid.UUID) (decimal.Decimal, *time.Time, bool, error)

@@ -1,9 +1,9 @@
 package dto
 
 import (
-	"github.com/shopspring/decimal"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
+	"github.com/shopspring/decimal"
 )
 
 // ── Category ────────────────────────────────────────────────────
@@ -55,9 +55,6 @@ func ToWarehouseResponse(w *domain.Warehouse) *WarehouseResponse {
 
 // ── Document ────────────────────────────────────────────────────
 
-
-
-
 // ── Stock & Movement ────────────────────────────────────────────
 
 type StockBalanceResponse struct {
@@ -71,9 +68,9 @@ type StockBalanceResponse struct {
 	WarehouseName string    `json:"warehouse_name"`
 	Quantity      string    `json:"quantity"`
 	// مبالغ فقط برای کاربر با مجوز حسابداری (خالی = پنهان)
-	AvgCost       string    `json:"avg_cost,omitempty"`
-	TotalValue    string    `json:"total_value,omitempty"`
-	ReorderPoint  *string   `json:"reorder_point"`
+	AvgCost      string  `json:"avg_cost,omitempty"`
+	TotalValue   string  `json:"total_value,omitempty"`
+	ReorderPoint *string `json:"reorder_point"`
 }
 
 func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
@@ -92,25 +89,25 @@ func ToStockBalanceResponse(r *domain.StockBalanceRow) *StockBalanceResponse {
 }
 
 type StockMovementResponse struct {
-	ID                uuid.UUID `json:"id"`
-	DocumentID        uuid.UUID `json:"document_id"`
-	MovementType      string    `json:"movement_type"`
-	MovementDate      string    `json:"movement_date"`
-	VariantID         uuid.UUID `json:"variant_id"`
-	WarehouseID       uuid.UUID `json:"warehouse_id"`
-	Quantity          string    `json:"quantity"`
+	ID            uuid.UUID `json:"id"`
+	TransactionID uuid.UUID `json:"transaction_id"`
+	MovementType  string    `json:"movement_type"`
+	MovementDate  string    `json:"movement_date"`
+	VariantID     uuid.UUID `json:"variant_id"`
+	WarehouseID   uuid.UUID `json:"warehouse_id"`
+	Quantity      string    `json:"quantity"`
 	// مبالغ فقط برای کاربر با مجوز حسابداری (خالی = پنهان)
-	UnitCost          string    `json:"unit_cost,omitempty"`
-	TotalCost         string    `json:"total_cost,omitempty"`
-	BalanceAfterQty   string    `json:"balance_after_qty"`
-	BalanceAfterValue string    `json:"balance_after_value,omitempty"`
-	AvgCostAfter      string    `json:"avg_cost_after,omitempty"`
-	CreatedAt         string    `json:"created_at"`
+	UnitCost          string `json:"unit_cost,omitempty"`
+	TotalCost         string `json:"total_cost,omitempty"`
+	BalanceAfterQty   string `json:"balance_after_qty"`
+	BalanceAfterValue string `json:"balance_after_value,omitempty"`
+	AvgCostAfter      string `json:"avg_cost_after,omitempty"`
+	CreatedAt         string `json:"created_at"`
 }
 
 func ToStockMovementResponse(m *domain.StockMovement) *StockMovementResponse {
 	return &StockMovementResponse{
-		ID: m.ID, DocumentID: m.DocumentID, MovementType: string(m.MovementType),
+		ID: m.ID, TransactionID: m.TransactionID, MovementType: string(m.MovementType),
 		MovementDate: m.MovementDate.Format("2006-01-02"),
 		VariantID:    m.VariantID, WarehouseID: m.WarehouseID,
 		Quantity: m.Quantity.String(), UnitCost: m.UnitCost.String(), TotalCost: m.TotalCost.String(),
