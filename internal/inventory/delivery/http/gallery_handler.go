@@ -250,7 +250,6 @@ func (h *Handler) ReorderProductImages(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]bool{"ok": true})
 }
 
-
 func filepathExt(name string) string {
 	if i := strings.LastIndex(name, "."); i >= 0 {
 		return name[i:]

@@ -61,7 +61,6 @@ func (h *Handler) PosRoutes(r chi.Router) {
 	r.Route("/pos/products", func(r chi.Router) {
 		r.Get("/", h.PosListProducts)
 		r.Get("/lookup", h.PosLookupProduct)
-		r.Post("/quick", h.PosQuickCreateProduct) // تعریف سریع کالای ناشناس
 	})
 }
 

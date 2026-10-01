@@ -208,12 +208,12 @@ func (r *fiscalYearRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) err
 			       updated_at  = NOW()
 			  FROM stock_items s
 			  LEFT JOIN (
-			      SELECT product_id, warehouse_id, SUM(quantity) AS qty,
+			      SELECT variant_id, warehouse_id, SUM(quantity) AS qty,
 			             SUM(CASE WHEN movement_type IN ('in', 'opening', 'transfer_in', 'adjustment_in')
 			                      THEN total_cost ELSE -total_cost END) AS val
 			        FROM stock_movements WHERE tenant_id = $1
-			       GROUP BY product_id, warehouse_id
-			  ) m ON m.product_id = s.product_id AND m.warehouse_id = s.warehouse_id
+			       GROUP BY variant_id, warehouse_id
+			  ) m ON m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id
 			 WHERE si.id = s.id AND s.tenant_id = $1`, tenantID); err != nil {
 			return apperror.ErrInternal.Wrap(err)
 		}

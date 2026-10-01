@@ -1,8 +1,8 @@
 package products
 
 import (
-	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"context"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"strings"
 
 	"github.com/google/uuid"

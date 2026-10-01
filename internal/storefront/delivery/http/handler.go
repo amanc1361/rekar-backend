@@ -29,7 +29,6 @@ type Handler struct {
 	checkout      *checkout.UseCase
 	sales         domain.SaleRepository
 	products      domain.POSProductRepository
-	quickProduct  QuickProductUseCase // SetQuickProduct — تعریف سریع کالا از صندوق
 	receipts      domain.ReceiptRepository
 }
 

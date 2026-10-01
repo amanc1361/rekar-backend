@@ -96,7 +96,7 @@ func (h *Handler) GetStockCount(w http.ResponseWriter, r *http.Request) {
 
 type recordCountReq struct {
 	Lines []struct {
-		VariantID       string `json:\"variant_id\"`
+		VariantID       string `json:"variant_id"`
 		CountedQuantity string `json:"counted_quantity"`
 		Note            string `json:"note"`
 	} `json:"lines"`

@@ -17,8 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
@@ -40,22 +40,29 @@ func TestMoneyVisibility(t *testing.T) {
 	_ = db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&user)
 	_ = db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('ارزش', $1, $2) RETURNING id`, "mv-"+uuid.NewString()[:8], user).Scan(&tn)
 	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20') RETURNING id`, tn).Scan(&fy)
-	whRepo, pRepo, st, mv := repository.NewWarehouseRepo(db), repository.NewProductRepo(db), repository.NewStockRepo(db), repository.NewMovementRepo(db)
+	whRepo, st, mv := repository.NewWarehouseRepo(db), repository.NewStockRepo(db), repository.NewMovementRepo(db)
+	catRepo, lookup := repository.NewCatalogRepo(db), repository.NewVariantLookup(db)
 	wh, _ := whRepo.Create(ctx, &domain.CreateWarehouseInput{TenantID: tn, Code: "01", Name: "مرکزی", IsDefault: true})
 	rp := decimal.NewFromInt(100)
-	p, _ := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "100", Name: "کالا", ProductType: domain.ProductTypeGoods, BaseUnit: "عدد", TrackStock: true, ReorderPoint: &rp})
-	docs := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), mv, st, pRepo, whRepo,
-		repository.NewSettingsRepo(db), valuation.NewEngine(st, pRepo), nil)
+	unit, _ := catRepo.UnitByName(ctx, tn, "عدد")
+	pid, err := catalog.NewService(catRepo).CreateProduct(ctx, tn, &domain.SaveProductInput{Code: "100", Name: "کالا", ProductType: domain.ProductTypeGoods,
+		BaseUnitID: unit.ID, StructureType: domain.StructureSimple, TrackingType: domain.TrackingNone, ReorderPoint: rp, IsActive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vid, _ := catRepo.DefaultVariantID(ctx, tn, pid)
+	docs := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), mv, st, lookup, whRepo,
+		repository.NewSettingsRepo(db), valuation.NewEngine(st, lookup), nil)
 	doc, err := docs.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy, DocumentType: domain.DocTypeReceipt,
 		DocumentDate: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), DestinationWarehouseID: &wh.ID, CreatedBy: user,
-		Lines: []domain.DocumentLineInput{{ProductID: p.ID, Quantity: decimal.NewFromInt(10), UnitCost: decimal.NewFromInt(7000)}}}, user)
+		Lines: []domain.DocumentLineInput{{VariantID: vid, Quantity: decimal.NewFromInt(10), UnitCost: decimal.NewFromInt(7000)}}}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := docs.Confirm(ctx, tn, doc.ID, user); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{reports: reports.NewUseCase(st, mv), products: products.NewCRUDUseCase(pRepo), stock: stock.NewUseCase(st, mv)}
+	h := &Handler{reports: reports.NewUseCase(st, mv), catalog: catalog.NewService(catRepo), variants: lookup, stock: stock.NewUseCase(st, mv)}
 	router := chi.NewRouter()
 	router.Get("/stock", h.ListStock)
 	router.Get("/kardex/{productId}", h.Kardex)
@@ -97,7 +104,7 @@ func TestMoneyVisibility(t *testing.T) {
 	moneyJSON := []string{`"avg_cost"`, `"total_value"`, `"unit_cost"`, `"total_cost"`, `"balance_after_value"`, `"opening_value"`, `"in_value"`, `"closing_value"`}
 	for name, uctx := range users {
 		seeMoney := name != "انباردار"
-		for _, path := range []string{"/stock", "/kardex/" + p.ID.String() + "?from_date=2026-01-01", "/goods-movement?from_date=2026-01-01", "/low-stock"} {
+		for _, path := range []string{"/stock", "/kardex/" + vid.String() + "?from_date=2026-01-01", "/goods-movement?from_date=2026-01-01", "/low-stock"} {
 			body := string(get(uctx, path))
 			found := false
 			for _, k := range moneyJSON {
@@ -112,7 +119,7 @@ func TestMoneyVisibility(t *testing.T) {
 				t.Errorf("%s %s: مبلغ ۷۰٬۰۰۰ دیده شد=%v", name, path, strings.Contains(body, "70000"))
 			}
 		}
-		for _, path := range []string{"/kardex/" + p.ID.String() + "?format=xlsx", "/goods-movement?format=xlsx"} {
+		for _, path := range []string{"/kardex/" + vid.String() + "?format=xlsx", "/goods-movement?format=xlsx"} {
 			x := xlsxText(get(uctx, path))
 			if has := strings.Contains(x, ">70000<"); has != seeMoney {
 				t.Errorf("%s اکسل %s: مبلغ دیده شد=%v، انتظار=%v", name, path, has, seeMoney)

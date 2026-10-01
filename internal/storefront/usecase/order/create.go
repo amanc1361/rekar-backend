@@ -315,7 +315,7 @@ func (uc *CreateUseCase) buildLines(
 				for _, sl := range item.Selections {
 					sel = append(sel, invdomain.OptionSelection{Key: sl.Key, Value: sl.Value, Num: sl.Num})
 				}
-				bd, cerr := invdomain.ComputePrice(&invdomain.Product{PricingMode: invdomain.PricingMode(p.PricingMode), BasePrice: base, PricingUnitLabel: p.PricingUnitLabel}, opts, sel)
+				bd, cerr := invdomain.ComputePrice(base, &invdomain.ParametricPricing{Mode: invdomain.PricingMode(p.PricingMode), UnitLabel: p.PricingUnitLabel}, opts, sel)
 				if cerr != nil {
 					return nil, decimal.Zero, decimal.Zero, apperror.New("INVALID_OPTIONS", fmt.Sprintf("«%s»: %s", p.Name, cerr.Error()), 400)
 				}

@@ -157,12 +157,12 @@ import (
 	invdocuments "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
 	invdocuments2 "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
 	invposting "github.com/saas-accounting/backend/internal/inventory/usecase/posting"
+	invcatalog "github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
-	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
 	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
@@ -487,7 +487,10 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// ── Inventory module ─────────────────────────────────────────
 	categoryRepo := inventoryrepo.NewCategoryRepo(db)
-	productRepo := inventoryrepo.NewProductRepo(db)
+	// کاتالوگ کالا: کالا، گونه، واحد، ویژگی، بارکد، مالیات، قیمت
+	catalogRepo := inventoryrepo.NewCatalogRepo(db)
+	variantLookup := inventoryrepo.NewVariantLookup(db)
+	catalogService := invcatalog.NewService(catalogRepo).WithOptions(inventoryrepo.NewProductOptionRepo(db))
 	warehouseRepo := inventoryrepo.NewWarehouseRepo(db)
 	stockRepo := inventoryrepo.NewStockRepo(db)
 	docRepo := inventoryrepo.NewDocumentRepo(db)
@@ -495,12 +498,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	movementRepo := inventoryrepo.NewMovementRepo(db)
 	invSettingsRepo := inventoryrepo.NewSettingsRepo(db)
 
-	valuationEngine := invvaluation.NewEngine(stockRepo, productRepo)
+	valuationEngine := invvaluation.NewEngine(stockRepo, variantLookup)
 
 	// Posting engine — wires inventory documents to accounting journal
 	postingEngine := invposting.NewPostingEngine(
 		invSettingsRepo,
-		productRepo,
+		variantLookup,
 		journalCreateDraft,
 		journalPromoteTemp,
 		journalPostFinal,
@@ -539,19 +542,14 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	c.fileStorage = fileStorage
 
-	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
-	productUnitRepo := inventoryrepo.NewProductUnitRepo(db)
-	productsUseCase.SetUnitRepo(productUnitRepo)
-	productsUseCase.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
-	productsUseCase.SetCategoryRepo(categoryRepo)
 	importDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
+		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
-		invproducts.NewImportUseCase(productRepo),
-		invproducts.NewOpeningStockUseCase(productRepo, importDocsUC),
-		invproducts.NewWarehouseDocUseCase(productRepo, importDocsUC),
+		invproducts.NewImportUseCase(catalogService, variantLookup),
+		invproducts.NewOpeningStockUseCase(variantLookup, importDocsUC),
+		invproducts.NewWarehouseDocUseCase(variantLookup, importDocsUC),
 	)
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
@@ -560,11 +558,12 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
-		productsUseCase,
+		catalogService,
+		variantLookup,
 		invwarehouses.NewCRUDUseCase(warehouseRepo),
 		invdocuments.NewCRUDUseCase(
 			docRepo, docLineRepo, movementRepo, stockRepo,
-			productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
+			variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 		),
 		invstock.NewUseCase(stockRepo, movementRepo),
 		invReportsUseCase,
@@ -572,18 +571,12 @@ func Build(cfg *config.Config) (*Container, error) {
 		fileStorage,
 	)
 	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
-	// بچ/سری ساخت و شماره سریال
-	batchRepo := inventoryrepo.NewBatchRepo(db)
-	serialRepo := inventoryrepo.NewSerialRepo(db)
 	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
-	c.InventoryHandler.SetTrackingUseCase(
-		invtracking.NewUseCase(batchRepo, serialRepo, productRepo),
-	)
 	// انبارگردانی
 	stockCountRepo := inventoryrepo.NewStockCountRepo(db)
 	invDocsUC := invdocuments.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
+		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	c.InventoryHandler.SetStockCountUseCase(
 		invstockcount.NewUseCase(stockCountRepo, invDocsUC, invSettingsRepo,
@@ -612,7 +605,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// Inventory integration adapter for sales — wraps inventory doc use case
 	invDocUseCase := invdocuments2.NewCRUDUseCase(
 		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
+		variantLookup, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	invAdapter := &inventoryAdapter{inv: invDocUseCase}
 
@@ -693,7 +686,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	// Phase 4: Visitor Portal handlers (پس از sales تا UC ها در دسترس باشند)
-	visitorProductsAdapter := &visitorProductAdapter{productsUC: productsUseCase}
+	visitorProductsAdapter := &visitorProductAdapter{catalog: catalogRepo, lookup: variantLookup}
 	visitorVisitsAdapter := &visitorVisitAdapter{visitUC: visitUseCase}
 	c.VisitorPortalHandler = visitorportalhttp.NewHandler(
 		salesCustomersUseCase, salesDocsUseCase, visitorProductsAdapter, visitorVisitsAdapter,
@@ -898,7 +891,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ساخت بر اساس سفارش: فروش کالای تولیدی/سفارشی → سفارش تولید خودکار
 	salesDocsUseCase.SetSettlementLines(salesrepo.NewSettlementLineRepo(db)) // تسویه‌ی ترکیبی
 	salesDocsUseCase.SetMTOIntegration(
-		newMTOAdapter(productRepo, mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
+		newMTOAdapter(mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
 	)
 
 	// موتور حسابداری برای manufacturing
@@ -1110,7 +1103,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.OnlineHandler.SetInvoiceHook(onlineInvoicer)
 	c.OnlineHandler.SetShipping(shippingMethodRepo)
 	c.OnlineHandler.SetNotifier(newStorefrontOrderNotifier())
-	c.StorefrontHandler.SetQuickProduct(productsUseCase)                  // تعریف سریع کالا از صندوق
 	c.OnlineHandler.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db)) // محصول پارامتری در سایت
 
 	// ── مراحل کار قابل‌تعریف + پیامک (چاپ/خدمات/تولیدی) ──
@@ -1272,7 +1264,7 @@ func (a *inventoryAdapter) CreateAndConfirmIssue(
 	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
 	for _, l := range lines {
 		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
+			VariantID: l.ProductID,
 			Quantity:  l.Quantity,
 			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
 		})
@@ -1321,7 +1313,7 @@ func (a *inventoryAdapter) CreateAndConfirmReceipt(
 	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
 	for _, l := range lines {
 		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
+			VariantID: l.ProductID,
 			Quantity:  l.Quantity,
 			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
 		})
@@ -1371,7 +1363,7 @@ func (a *purchasesInventoryAdapter) CreateDocFromPurchase(
 	invLines := make([]invdomain.DocumentLineInput, 0, len(doc.Lines))
 	for _, l := range doc.Lines {
 		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
+			VariantID: l.ProductID,
 			Quantity:  l.Quantity,
 			UnitCost:  l.UnitPrice, // purchase price IS the unit cost
 		})

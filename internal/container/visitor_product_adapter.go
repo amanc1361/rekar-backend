@@ -5,13 +5,15 @@ import (
 
 	"github.com/google/uuid"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
-	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	visitorportalhttp "github.com/saas-accounting/backend/internal/visitor_portal/delivery/http"
 )
 
-// visitorProductAdapter — pivot inventory products به ProductReader visitor_portal
+// visitorProductAdapter — اقلام کاتالوگ برای پورتال ویزیتور، بر اساس گونه
+// (همان شناسه‌ای که ماژول‌های فروش پس از بازنویسی نگه می‌دارند).
+// نیازمند migration آینده: نرخ مالیات (پروفایل) و تصویر هنوز پر نمی‌شوند.
 type visitorProductAdapter struct {
-	productsUC *invproducts.CRUDUseCase
+	catalog invdomain.CatalogRepository
+	lookup  invdomain.VariantLookup
 }
 
 var _ visitorportalhttp.ProductReader = (*visitorProductAdapter)(nil)
@@ -19,44 +21,26 @@ var _ visitorportalhttp.ProductReader = (*visitorProductAdapter)(nil)
 func (a *visitorProductAdapter) List(
 	ctx context.Context, tenantID uuid.UUID, opts visitorportalhttp.ProductListOptions,
 ) ([]visitorportalhttp.ProductDTO, error) {
-	list, _, err := a.productsUC.List(ctx, tenantID, invdomain.ListProductOptions{
-		Search:     opts.Search,
-		ActiveOnly: opts.ActiveOnly,
-	})
+	list, err := a.catalog.SearchVariants(ctx, tenantID, opts.Search, opts.Limit)
 	if err != nil {
 		return nil, err
 	}
-	// limit clientside (در آینده می‌توان به repo اضافه کرد)
-	if opts.Limit > 0 && len(list) > opts.Limit {
-		list = list[:opts.Limit]
+	out := make([]visitorportalhttp.ProductDTO, 0, len(list))
+	for _, v := range list {
+		out = append(out, toProductDTO(v))
 	}
-	result := make([]visitorportalhttp.ProductDTO, 0, len(list))
-	for _, p := range list {
-		result = append(result, toProductDTO(p))
-	}
-	return result, nil
+	return out, nil
 }
 
-func (a *visitorProductAdapter) Get(
-	ctx context.Context, tenantID, id uuid.UUID,
-) (*visitorportalhttp.ProductDTO, error) {
-	p, err := a.productsUC.GetByID(ctx, tenantID, id)
+func (a *visitorProductAdapter) Get(ctx context.Context, tenantID, id uuid.UUID) (*visitorportalhttp.ProductDTO, error) {
+	v, err := a.lookup.GetVariant(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
-	dto := toProductDTO(p)
-	return &dto, nil
+	d := toProductDTO(v)
+	return &d, nil
 }
 
-func toProductDTO(p *invdomain.Product) visitorportalhttp.ProductDTO {
-	return visitorportalhttp.ProductDTO{
-		ID:         p.ID,
-		Code:       p.Code,
-		Name:       p.Name,
-		BaseUnit:   p.BaseUnit,
-		TaxRate:    p.TaxRate.String(),
-		ImageURL:   p.ImageURL,
-		CategoryID: p.CategoryID,
-		IsActive:   p.IsActive,
-	}
+func toProductDTO(v *invdomain.VariantInfo) visitorportalhttp.ProductDTO {
+	return visitorportalhttp.ProductDTO{ID: v.VariantID, Code: v.Code, Name: v.DisplayName, BaseUnit: v.BaseUnit, IsActive: v.IsActive}
 }

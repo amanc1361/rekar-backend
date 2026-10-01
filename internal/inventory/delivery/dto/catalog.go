@@ -75,7 +75,7 @@ type SaveProductRequest struct {
 	Barcodes []BarcodeReq `json:"barcodes"`
 	Prices   []PriceReq   `json:"prices"`
 	// کالای متغیر
-	AttributeIDs []uuid.UUID `json:"attribute_ids"`
+	AttributeIDs []uuid.UUID  `json:"attribute_ids"`
 	Variants     []VariantReq `json:"variants"`
 }
 

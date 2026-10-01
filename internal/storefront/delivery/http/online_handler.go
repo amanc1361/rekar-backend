@@ -243,8 +243,7 @@ func (h *OnlineHandler) publicPriceQuote(w http.ResponseWriter, r *http.Request)
 	if p.PricingMode == "" || p.PricingMode == "fixed" {
 		base = p.Price
 	}
-	prod := &invdomain.Product{PricingMode: invdomain.PricingMode(p.PricingMode), BasePrice: base, PricingUnitLabel: p.PricingUnitLabel}
-	bd, err := invdomain.ComputePrice(prod, opts, sel)
+	bd, err := invdomain.ComputePrice(base, &invdomain.ParametricPricing{Mode: invdomain.PricingMode(p.PricingMode), UnitLabel: p.PricingUnitLabel}, opts, sel)
 	if err != nil {
 		response.Error(w, apperror.New("INVALID_OPTIONS", err.Error(), 400))
 		return

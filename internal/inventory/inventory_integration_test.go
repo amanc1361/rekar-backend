@@ -15,7 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/dataerase"
 	"github.com/saas-accounting/backend/internal/inventory/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/products"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
@@ -55,7 +55,17 @@ func TestInventoryRevision(t *testing.T) {
 	tn, other = mk(), mk()
 	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20') RETURNING id`, tn).Scan(&fy)
 
-	whRepo, pRepo := repository.NewWarehouseRepo(db), repository.NewProductRepo(db)
+	whRepo := repository.NewWarehouseRepo(db)
+	catRepo := repository.NewCatalogRepo(db)
+	cat := catalog.NewService(catRepo)
+	lookup := repository.NewVariantLookup(db)
+	unit := func(name string) uuid.UUID {
+		u, err := catRepo.UnitByName(ctx, tn, name)
+		if err != nil || u == nil {
+			t.Fatalf("واحد %s: %v", name, err)
+		}
+		return u.ID
+	}
 	stockRepo, moveRepo := repository.NewStockRepo(db), repository.NewMovementRepo(db)
 
 	// ── انبار: کد خودکار قابل تغییر، انباردار و تلفن ──
@@ -83,37 +93,58 @@ func TestInventoryRevision(t *testing.T) {
 	_ = db.QueryRow(ctx, `INSERT INTO product_categories (tenant_id, parent_id, name, code) VALUES ($1, $2, 'پنیر', 'C2') RETURNING id`, tn, catParent).Scan(&catChild)
 	_ = db.QueryRow(ctx, `INSERT INTO product_categories (tenant_id, name, code) VALUES ($1, 'خالی', 'C3') RETURNING id`, tn).Scan(&catEmpty)
 	ten := decimal.NewFromInt(10)
-	p1, err := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, CategoryID: &catChild, Code: "100", Name: "پنیر سفید",
-		ProductType: domain.ProductTypeGoods, BaseUnit: "بسته", TrackStock: true, ReorderPoint: &ten, Barcode: "B1"})
+	retail, err := catRepo.DefaultPriceList(ctx, tn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = db.Exec(ctx, `UPDATE products SET base_price = 50000 WHERE id = $1`, p1.ID)
-	_, _ = pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "200", Name: "شیر خام", ProductType: domain.ProductTypeRawMaterial, BaseUnit: "لیتر", TrackStock: true})
-	if _, err := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "300", Name: "لوازم یدکی", ProductType: domain.ProductTypeSpareParts, BaseUnit: "عدد", TrackStock: true}); err != nil {
+	simple := func(code, name string, typ domain.ProductType, unitName string, mut func(*domain.SaveProductInput)) (uuid.UUID, error) {
+		in := &domain.SaveProductInput{Code: code, Name: name, ProductType: typ, BaseUnitID: unit(unitName),
+			StructureType: domain.StructureSimple, TrackingType: domain.TrackingNone, IsActive: true}
+		if mut != nil {
+			mut(in)
+		}
+		return cat.CreateProduct(ctx, tn, in)
+	}
+	p1ID, err := simple("100", "پنیر سفید", domain.ProductTypeGoods, "بسته", func(in *domain.SaveProductInput) {
+		in.CategoryID, in.ReorderPoint = &catChild, ten
+		in.Barcodes = []domain.BarcodeInput{{Barcode: "B1", IsPrimary: true}}
+		in.Prices = []domain.PriceInput{{PriceListID: retail.ID, Price: decimal.NewFromInt(50000), IsActive: true}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, _ := catRepo.DefaultVariantID(ctx, tn, p1ID)
+	_, _ = simple("200", "شیر خام", domain.ProductTypeRawMaterial, "لیتر", nil)
+	if _, err := simple("300", "لوازم یدکی", domain.ProductTypeSpareParts, "عدد", nil); err != nil {
 		t.Errorf("نوع تازه‌ی «قطعات یدکی» باید ذخیره شود: %v", err)
 	}
-	if _, err := products.NewCRUDUseCase(pRepo).Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "900", Name: "نصب", ProductType: "service", BaseUnit: "خدمت"}); code(err) != "INVALID_PRODUCT_TYPE" {
+	if _, err := simple("900", "نصب", "service", "عدد", nil); code(err) != "INVALID_PRODUCT_TYPE" {
 		t.Errorf("خدمات در انبار تعریف نمی‌شوند: %v", err)
 	}
-	if _, err := products.NewCRUDUseCase(pRepo).Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "999", Name: "نامعتبر", ProductType: "unknown", BaseUnit: "عدد"}); code(err) != "INVALID_PRODUCT_TYPE" {
+	if _, err := simple("999", "نامعتبر", "unknown", "عدد", nil); code(err) != "INVALID_PRODUCT_TYPE" {
 		t.Errorf("نوع نامعتبر باید رد شود: %v", err)
 	}
-	// ساخت گونه — دستور SQL بازنویسی‌شده (۲۴ پارامتر)
-	p4, _ := pRepo.Create(ctx, &domain.CreateProductInput{TenantID: tn, Code: "400", Name: "تیشرت", ProductType: domain.ProductTypeGoods, BaseUnit: "عدد", TrackStock: true})
-	if v, err := pRepo.CreateVariant(ctx, p4, domain.VariantSpec{Attrs: map[string]string{"رنگ": "قرمز"}, CodeSuffix: "R", IsActive: true}); err != nil || v.ParentProductID == nil {
-		t.Errorf("ساخت گونه: %v", err)
+	// کالای متغیر با یک گونه
+	color, err := catRepo.SaveAttribute(ctx, tn, &domain.ProductAttribute{Code: "COLOR", Name: "رنگ", IsActive: true,
+		Values: []*domain.ProductAttributeValue{{Code: "R", Value: "قرمز", IsActive: true}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	_ = pRepo.SetHasVariants(ctx, tn, p4.ID, true)
+	if _, err := cat.CreateProduct(ctx, tn, &domain.SaveProductInput{Code: "400", Name: "تیشرت", ProductType: domain.ProductTypeGoods,
+		BaseUnitID: unit("عدد"), StructureType: domain.StructureVariable, TrackingType: domain.TrackingNone, IsActive: true,
+		AttributeIDs: []uuid.UUID{color.ID},
+		Variants:     []domain.VariantInput{{IsActive: true, Values: []domain.VariantValue{{AttributeID: color.ID, ValueID: color.Values[0].ID}}}}}); err != nil {
+		t.Errorf("کالای متغیر: %v", err)
+	}
 
 	// ── رسید و حواله‌ی واقعی (موتور ارزش‌گذاری: میانگین موزون متحرک) ──
-	docUC := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), moveRepo, stockRepo, pRepo,
-		whRepo, repository.NewSettingsRepo(db), valuation.NewEngine(stockRepo, pRepo), nil)
+	docUC := documents.NewCRUDUseCase(repository.NewDocumentRepo(db), repository.NewDocumentLineRepo(db), moveRepo, stockRepo, lookup,
+		whRepo, repository.NewSettingsRepo(db), valuation.NewEngine(stockRepo, lookup), nil)
 	d := func(day int) time.Time { return time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC) }
 	post := func(typ domain.InvDocType, date time.Time, src, dst *uuid.UUID, qty, cost int64) {
 		doc, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy, DocumentType: typ, DocumentDate: date,
 			SourceWarehouseID: src, DestinationWarehouseID: dst, CreatedBy: user,
-			Lines: []domain.DocumentLineInput{{ProductID: p1.ID, Quantity: decimal.NewFromInt(qty), UnitCost: decimal.NewFromInt(cost)}}}, user)
+			Lines: []domain.DocumentLineInput{{VariantID: v1, Quantity: decimal.NewFromInt(qty), UnitCost: decimal.NewFromInt(cost)}}}, user)
 		if err != nil {
 			t.Fatalf("سند %s: %v", typ, err)
 		}
@@ -142,7 +173,7 @@ func TestInventoryRevision(t *testing.T) {
 	}
 	rows, total := list("")
 	// P1@مرکزی ۱۲، P1@شعبه ۵، P2 بدون موجودی، ۳۰۰ بدون موجودی، گونه‌ی ۴۰۰-R بدون موجودی؛ خدمت و کالای مادر نه
-	if total != 5 || rows[0].Code != "100" || rows[len(rows)-1].Code != "400-R" {
+	if total != 5 || rows[0].Code != "100" || rows[len(rows)-1].Code != "400" || rows[len(rows)-1].Name != "تیشرت (قرمز)" {
 		codes := []string{}
 		for _, r := range rows {
 			codes = append(codes, r.Code+"@"+r.Warehouse)
@@ -153,9 +184,6 @@ func TestInventoryRevision(t *testing.T) {
 	for _, r := range rows {
 		if r.Code == "100" && r.Warehouse == "مرکزی" {
 			p1w1 = r
-		}
-		if r.Code == "900" || r.Code == "400" {
-			t.Errorf("خدمت و کالای مادرِ دارای گونه نباید در لیست باشند: %s", r.Code)
 		}
 		if r.Code == "200" && r.WarehouseID != nil {
 			t.Error("کالای بدون موجودی در حالت «همه» باید بدون انبار بیاید")
@@ -178,13 +206,13 @@ func TestInventoryRevision(t *testing.T) {
 	}
 
 	// ── پیشنهاد واحد: واحدهای کالاهای همین شرکت ──
-	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || strings.Join(units, ",") != strings.Join([]string{"بسته", "عدد", "لیتر"}, ",") {
+	if units, err := listRepo.DistinctUnits(ctx, tn); err != nil || len(units) != 27 || !strings.Contains(strings.Join(units, ","), "لیتر") {
 		t.Errorf("واحدهای شرکت: %v %v", err, units)
 	}
 
 	// ── موقعیت ──
 	locRepo := repository.NewProductLocationRepo(db)
-	if err := locRepo.Set(ctx, tn, w1.ID, p1.ID, "قفسه A، ردیف ۳", user); err != nil {
+	if err := locRepo.Set(ctx, tn, w1.ID, v1, "قفسه A، ردیف ۳", user); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := list("f.location=قفسه"); len(rows) != 1 || rows[0].Location != "قفسه A، ردیف ۳" {
@@ -192,11 +220,11 @@ func TestInventoryRevision(t *testing.T) {
 	}
 	var otherWh uuid.UUID
 	_ = db.QueryRow(ctx, `INSERT INTO warehouses (tenant_id, code, name) VALUES ($1, '01', 'دیگر') RETURNING id`, other).Scan(&otherWh)
-	if err := locRepo.Set(ctx, tn, otherWh, p1.ID, "نفوذ", user); code(err) != "NOT_FOUND" {
+	if err := locRepo.Set(ctx, tn, otherWh, v1, "نفوذ", user); code(err) != "NOT_FOUND" {
 		t.Errorf("انبار شرکت دیگر باید رد شود: %v", err)
 	}
-	_ = locRepo.Set(ctx, tn, w1.ID, p1.ID, "  ", user)
-	if loc, _ := locRepo.Get(ctx, tn, w1.ID, p1.ID); loc != "" {
+	_ = locRepo.Set(ctx, tn, w1.ID, v1, "  ", user)
+	if loc, _ := locRepo.Get(ctx, tn, w1.ID, v1); loc != "" {
 		t.Error("موقعیت خالی باید حذف کند")
 	}
 
@@ -208,14 +236,14 @@ func TestInventoryRevision(t *testing.T) {
 	}
 
 	// ── دسته‌بندی درختی و کارت حسابداری ──
-	if ids, _ := pRepo.IDsInCategoryTree(ctx, tn, catParent); len(ids) != 1 || ids[0] != p1.ID {
+	if ids, _ := catRepo.IDsInCategoryTree(ctx, tn, catParent); len(ids) != 1 || ids[0] != p1ID {
 		t.Errorf("کالاهای زیرشاخه‌ی لبنیات: %v", ids)
 	}
-	if ids, _ := pRepo.IDsInCategoryTree(ctx, tn, catEmpty); len(ids) != 0 {
+	if ids, _ := catRepo.IDsInCategoryTree(ctx, tn, catEmpty); len(ids) != 0 {
 		t.Error("دسته‌ی خالی نباید کالایی برگرداند")
 	}
 	from := d(2)
-	groups, err := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{ProductIDs: []uuid.UUID{p1.ID}, WarehouseIDs: []uuid.UUID{w1.ID}, From: &from})
+	groups, err := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{ProductIDs: []uuid.UUID{p1ID}, WarehouseIDs: []uuid.UUID{w1.ID}, From: &from})
 	if err != nil || len(groups) != 1 {
 		t.Fatalf("کارت حسابداری: %v %d", err, len(groups))
 	}
@@ -236,7 +264,7 @@ func TestInventoryRevision(t *testing.T) {
 	_ = db.QueryRow(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۶', '2027-03-21', '2028-03-19') RETURNING id`, tn).Scan(&fy2)
 	doc2, err := docUC.Create(ctx, &domain.CreateDocumentInput{TenantID: tn, FiscalYearID: fy2, DocumentType: domain.DocTypeReceipt,
 		DocumentDate: time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC), DestinationWarehouseID: &w1.ID, CreatedBy: user,
-		Lines: []domain.DocumentLineInput{{ProductID: p1.ID, Quantity: decimal.NewFromInt(7), UnitCost: decimal.NewFromInt(2000)}}}, user)
+		Lines: []domain.DocumentLineInput{{VariantID: v1, Quantity: decimal.NewFromInt(7), UnitCost: decimal.NewFromInt(2000)}}}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +284,7 @@ func TestInventoryRevision(t *testing.T) {
 		t.Errorf("سال دوم باید سالم بماند و سال اول نباشد: اسناد سال دوم=%d، سال اول=%d", docsFY2, fyLeft)
 	}
 	stockOf := func(wh uuid.UUID) (q, v, a decimal.Decimal) {
-		_ = db.QueryRow(ctx, `SELECT quantity, total_value, avg_cost FROM stock_items WHERE product_id = $1 AND warehouse_id = $2`, p1.ID, wh).Scan(&q, &v, &a)
+		_ = db.QueryRow(ctx, `SELECT quantity, total_value, avg_cost FROM stock_items WHERE variant_id = $1 AND warehouse_id = $2`, v1, wh).Scan(&q, &v, &a)
 		return
 	}
 	if q, v, a := stockOf(w1.ID); !q.Equal(decimal.NewFromInt(7)) || !v.Equal(decimal.NewFromInt(14000)) || !a.Equal(decimal.NewFromInt(2000)) {

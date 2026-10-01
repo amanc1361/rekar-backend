@@ -61,7 +61,7 @@ func (h *Handler) ProductStock(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type itemResp struct {
-		VariantID   uuid.UUID `json:\"variant_id\"`
+		VariantID   uuid.UUID `json:"variant_id"`
 		WarehouseID uuid.UUID `json:"warehouse_id"`
 		Quantity    string    `json:"quantity"`
 		AvgCost     string    `json:"avg_cost"`
@@ -224,7 +224,7 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type rowResp struct {
-		VariantID    string `json:\"variant_id\"`
+		VariantID    string `json:"variant_id"`
 		ProductCode  string `json:"product_code"`
 		ProductName  string `json:"product_name"`
 		BaseUnit     string `json:"base_unit"`
@@ -365,7 +365,7 @@ func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type item struct {
-		VariantID       string  `json:\"variant_id\"`
+		VariantID       string  `json:"variant_id"`
 		ProductCode     string  `json:"product_code"`
 		ProductName     string  `json:"product_name"`
 		BaseUnit        string  `json:"base_unit"`
@@ -508,7 +508,7 @@ func (h *Handler) AccountingKardex(w http.ResponseWriter, r *http.Request) {
 		BalanceValue string `json:"balance_value"`
 	}
 	type groupResp struct {
-		VariantID    string     `json:\"variant_id\"`
+		VariantID    string     `json:"variant_id"`
 		ProductCode  string     `json:"product_code"`
 		ProductName  string     `json:"product_name"`
 		BaseUnit     string     `json:"base_unit"`

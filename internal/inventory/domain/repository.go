@@ -23,13 +23,11 @@ type CategoryRepository interface {
 
 // ── ProductRepository ────────────────────────────────────────────
 
-
 // ProductOptionRepository — گزینه‌های محصول پارامتری
 type ProductOptionRepository interface {
 	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*ProductOption, error)
 	ReplaceForProduct(ctx context.Context, tenantID, productID uuid.UUID, options []ProductOptionInput) error
 }
-
 
 type ListProductOptions struct {
 	CategoryID  *uuid.UUID
@@ -73,7 +71,7 @@ type StockBalanceRow struct {
 	VariantID     uuid.UUID
 	ProductCode   string
 	ProductName   string
-	VariantLabel string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
+	VariantLabel  string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
 	BaseUnit      string
 	WarehouseID   uuid.UUID
 	WarehouseName string
@@ -176,9 +174,7 @@ type SettingsRepository interface {
 
 // ── BatchRepository — مدیریت بچ/سری ساخت ──────────────────────────
 
-
 // ── SerialRepository — مدیریت شماره سریال ─────────────────────────
-
 
 // ProductStockRow — یک ردیف لیست کالاها: کالا × انبار
 type ProductStockRow struct {
