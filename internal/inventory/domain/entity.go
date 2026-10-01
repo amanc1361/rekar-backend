@@ -270,68 +270,11 @@ func (t InvDocType) String() string { return string(t) }
 
 // ── Stock Count (انبارگردانی) ─────────────────────────────────────
 
-type StockCountStatus string
 
-const (
-	CountDraft     StockCountStatus = "draft"
-	CountCounting  StockCountStatus = "counting"
-	CountCompleted StockCountStatus = "completed"
-	CountCancelled StockCountStatus = "cancelled"
-)
 
-type StockCount struct {
-	ID                    uuid.UUID
-	TenantID              uuid.UUID
-	WarehouseID           uuid.UUID
-	CountNumber           string
-	CountDate             time.Time
-	Status                StockCountStatus
-	Description           string
-	SurplusTransactionID  *uuid.UUID // رسید «فزونی انبار»
-	ShortageTransactionID *uuid.UUID // حواله‌ی «کسری انبار»
-	CreatedBy             *uuid.UUID
-	CompletedAt           *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-	Lines                 []*StockCountLine // اختیاری — هنگام GetByID پر می‌شود
-}
 
-type StockCountLine struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	CountID         uuid.UUID
-	VariantID       uuid.UUID
-	ProductName     string // join — فقط برای خروجی
-	VariantLabel    string // برچسب گونه («مشکی / M»)؛ کالای ساده خالی
-	ProductCode     string // join — فقط برای خروجی
-	SystemQuantity  decimal.Decimal
-	CountedQuantity *decimal.Decimal
-	UnitCost        decimal.Decimal
-	Note            string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-}
 
-// Variance — اختلاف موجودی شمارش‌شده با سیستم (مثبت = اضافی، منفی = کسری)
-func (l *StockCountLine) Variance() decimal.Decimal {
-	if l.CountedQuantity == nil {
-		return decimal.Zero
-	}
-	return l.CountedQuantity.Sub(l.SystemQuantity)
-}
 
-type CreateStockCountInput struct {
-	TenantID    uuid.UUID
-	WarehouseID uuid.UUID
-	Description string
-	CreatedBy   *uuid.UUID
-}
-
-type CountLineInput struct {
-	VariantID       uuid.UUID
-	CountedQuantity decimal.Decimal
-	Note            string
-}
 
 // UpdateWarehouseInput — ویرایش انبار؛ کد هم قابل تغییر است
 type UpdateWarehouseInput struct {

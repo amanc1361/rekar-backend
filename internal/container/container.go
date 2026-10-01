@@ -560,10 +560,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
 	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
 	c.InventoryHandler.SetTransactions(invTransactions)
-	// انبارگردانی
-	stockCountRepo := inventoryrepo.NewStockCountRepo(db)
 	c.InventoryHandler.SetStockCountUseCase(
-		invstockcount.NewUseCase(stockCountRepo, invTransactions, invTransactions.TypeID),
+		invstockcount.NewService(db, invTransactions),
 	)
 
 	// ── Sales module ─────────────────────────────────────────────

@@ -26,7 +26,7 @@ type Handler struct {
 	stock        *stock.UseCase
 	reports      *reports.UseCase
 	settings     *settings.UseCase
-	stockCount   *stockcount.UseCase           // اختیاری — انبارگردانی
+	stockCount   *stockcount.Service           // اختیاری — انبارگردانی
 	storage      storage.Storage               // nil-safe: اگر نباشد، آپلود غیرفعال است
 	images       domain.ProductImageRepository // nil-safe — SetImageRepo
 	// لیست کالاها و موقعیت — SetProductList
@@ -35,7 +35,7 @@ type Handler struct {
 }
 
 // SetStockCountUseCase — تزریق use case انبارگردانی
-func (h *Handler) SetStockCountUseCase(uc *stockcount.UseCase) {
+func (h *Handler) SetStockCountUseCase(uc *stockcount.Service) {
 	h.stockCount = uc
 }
 
