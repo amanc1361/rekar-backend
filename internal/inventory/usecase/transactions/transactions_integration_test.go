@@ -645,6 +645,9 @@ func TestVoucherVisibleInJournal(t *testing.T) {
 	if err != nil || got == nil || len(got.Lines) < 2 {
 		t.Errorf("جزئیات سند حسابداری: %v %+v", err, got)
 	}
+	if got != nil && (!got.IsEngineGenerated() || got.PostingDocumentTypeTitle == "" || got.SourceModule != "INVENTORY" || got.SourceDocumentID != id.String()) {
+		t.Errorf("هویت سند خودکار در جزئیات: خودکار=%v عنوان=%q ماژول=%q مدرک=%q", got.IsEngineGenerated(), got.PostingDocumentTypeTitle, got.SourceModule, got.SourceDocumentID)
+	}
 	var fy uuid.UUID
 	_ = e.db.QueryRow(e.ctx, `SELECT fiscal_year_id FROM journal_entries WHERE id = $1`, *res.VoucherID).Scan(&fy)
 	list, total, err := journal.NewListUseCase(jr).Execute(e.ctx, e.tn, accdomain.JournalFilter{FiscalYearID: &fy}, 1, 50)

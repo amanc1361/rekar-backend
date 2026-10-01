@@ -143,6 +143,12 @@ type JournalEntryResponse struct {
 	PostedBy        *uuid.UUID             `json:"posted_by"`
 	VoidedAt        *time.Time             `json:"voided_at"`
 	VoidReason      string                 `json:"void_reason"`
+	// سند خودکار (ساخته‌ی موتور ثبت از مدرک مبدأ مثل رسید و حواله)
+	IsAutomatic          bool   `json:"is_automatic"`
+	SourceModule         string `json:"source_module,omitempty"`
+	SourceDocumentID     string `json:"source_document_id,omitempty"`
+	SourceDocumentNumber string `json:"source_document_number,omitempty"`
+	SourceTitle          string `json:"source_title,omitempty"`
 	// PostingSource — فقط برای سند خودکار موتور؛ سند در فرم دستی قفل است
 	PostingSource *PostingSourceResponse `json:"posting_source,omitempty"`
 }
@@ -195,6 +201,8 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 		CreatedAt:   e.CreatedAt, CreatedBy: e.CreatedBy,
 		PostedAt: e.PostedAt, PostedBy: e.PostedBy,
 		VoidedAt: e.VoidedAt, VoidReason: e.VoidReason,
+		IsAutomatic: e.IsEngineGenerated(), SourceModule: e.SourceModule, SourceDocumentID: e.SourceDocumentID,
+		SourceDocumentNumber: e.SourceDocumentNumber, SourceTitle: e.PostingDocumentTypeTitle,
 	}
 	if e.IsEngineGenerated() {
 		resp.PostingSource = &PostingSourceResponse{
