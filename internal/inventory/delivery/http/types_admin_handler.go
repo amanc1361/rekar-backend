@@ -21,6 +21,7 @@ type typeResp struct {
 	RequiresCounterparty     bool       `json:"requires_counterparty"`
 	RequiresProject          bool       `json:"requires_project"`
 	RequiresDestination      bool       `json:"requires_destination_warehouse"`
+	RequiresCostCenter       bool       `json:"requires_cost_center"`
 	IsSystem                 bool       `json:"is_system"`
 	IsActive                 bool       `json:"is_active"`
 	SortOrder                int        `json:"sort_order"`
@@ -32,7 +33,7 @@ func toTypeResps(list []*domain.TransactionType) []typeResp {
 	for _, t := range list {
 		out = append(out, typeResp{ID: t.ID, Code: t.Code, Title: t.Title, Direction: string(t.Direction), AccountingDocumentTypeID: t.AccountingDocumentTypeID,
 			AccountingDocumentCode: t.AccountingDocumentCode, RequiresAccounting: t.RequiresAccounting, RequiresCounterparty: t.RequiresCounterparty,
-			RequiresProject: t.RequiresProject, RequiresDestination: t.RequiresDestinationWarehouse, IsSystem: t.IsSystem,
+			RequiresProject: t.RequiresProject, RequiresDestination: t.RequiresDestinationWarehouse, RequiresCostCenter: t.RequiresCostCenter, IsSystem: t.IsSystem,
 			IsActive: t.IsActive, SortOrder: t.SortOrder, InUse: t.InUse})
 	}
 	return out
@@ -72,6 +73,7 @@ func (h *TypesAdminHandler) Save(w http.ResponseWriter, r *http.Request) {
 		RequiresAccounting       bool       `json:"requires_accounting"`
 		RequiresCounterparty     bool       `json:"requires_counterparty"`
 		RequiresProject          bool       `json:"requires_project"`
+		RequiresCostCenter       bool       `json:"requires_cost_center"`
 		IsActive                 bool       `json:"is_active"`
 		SortOrder                int        `json:"sort_order"`
 	}
@@ -80,7 +82,7 @@ func (h *TypesAdminHandler) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := &domain.TransactionType{Code: q.Code, Title: q.Title, Direction: domain.Direction(q.Direction), AccountingDocumentTypeID: q.AccountingDocumentTypeID,
-		RequiresAccounting: q.RequiresAccounting, RequiresCounterparty: q.RequiresCounterparty, RequiresProject: q.RequiresProject,
+		RequiresAccounting: q.RequiresAccounting, RequiresCounterparty: q.RequiresCounterparty, RequiresProject: q.RequiresProject, RequiresCostCenter: q.RequiresCostCenter,
 		IsActive: q.IsActive, SortOrder: q.SortOrder}
 	if chi.URLParam(r, "id") != "" {
 		id, err := idParam(r, "id")
@@ -111,7 +113,7 @@ func (h *TypesAdminHandler) Mappings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]any{"fields": view, "value_sources": []domain.ValueSource{domain.SourceDocumentTotalCost,
-		domain.SourceDocumentTotalQuantity, domain.SourceCounterpartyDetail, domain.SourceProjectDetail, domain.SourceWarehouseDetail}})
+		domain.SourceDocumentTotalQuantity, domain.SourceCounterpartyDetail, domain.SourceProjectDetail, domain.SourceWarehouseDetail, domain.SourceCostCenterDetail}})
 }
 
 // SaveMappings — {"mappings": [{"field_id": "...", "value_source": "DOCUMENT_TOTAL_COST"}]}

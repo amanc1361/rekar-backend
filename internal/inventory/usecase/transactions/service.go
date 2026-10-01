@@ -84,10 +84,11 @@ func loadType(ctx context.Context, q pgx.Tx, id uuid.UUID) (*domain.TransactionT
 	t := &domain.TransactionType{}
 	err := q.QueryRow(ctx, `
 		SELECT t.id, t.code, t.title, t.direction, t.accounting_document_type_id, COALESCE(d.code, ''), t.requires_accounting,
-		       t.requires_counterparty, t.requires_project, t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system, t.is_active
+		       t.requires_counterparty, t.requires_project, t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system, t.is_active,
+		       t.requires_cost_center
 		  FROM inventory_transaction_types t LEFT JOIN posting_document_types d ON d.id = t.accounting_document_type_id
 		 WHERE t.id = $1`, id).Scan(&t.ID, &t.Code, &t.Title, &t.Direction, &t.AccountingDocumentTypeID, &t.AccountingDocumentCode,
-		&t.RequiresAccounting, &t.RequiresCounterparty, &t.RequiresProject, &t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem, &t.IsActive)
+		&t.RequiresAccounting, &t.RequiresCounterparty, &t.RequiresProject, &t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem, &t.IsActive, &t.RequiresCostCenter)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, bad("INVALID_TRANSACTION_TYPE", "نوع عملیات انبار نامعتبر است")
 	}
@@ -168,6 +169,21 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		}
 		if !ok {
 			return nil, bad("INVALID_COUNTERPARTY", "طرف مقابل یافت نشد")
+		}
+	}
+	if typ.RequiresCostCenter && in.CostCenterID == nil {
+		return nil, bad("COST_CENTER_REQUIRED", "برای «"+typ.Title+"» مرکز هزینه الزامی است")
+	}
+	if !typ.RequiresCostCenter {
+		in.CostCenterID = nil
+	}
+	if in.CostCenterID != nil {
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cost_centers WHERE id = $1 AND tenant_id = $2 AND is_active)`, *in.CostCenterID, tenantID).Scan(&ok); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, bad("INVALID_COST_CENTER", "مرکز هزینه نامعتبر یا غیرفعال است")
 		}
 	}
 	if in.ProjectDetailID != nil {
@@ -297,10 +313,10 @@ func (s *Service) CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, i
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
 			       destination_warehouse_id, document_date, description, counterparty_kind, counterparty_id, project_detail_id,
-			       total_quantity, total_cost, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14) RETURNING id`,
+			       total_quantity, total_cost, created_by, updated_by, cost_center_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14, $16) RETURNING id`,
 			tenantID, p.fyID, p.typ.ID, p.typ.Direction, num, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID).Scan(&id); err != nil {
+			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID).Scan(&id); err != nil {
 			return err
 		}
 		return insertLines(ctx, tx, id, p.lines)
@@ -331,9 +347,9 @@ func (s *Service) UpdateDraft(ctx context.Context, tenantID, userID, id uuid.UUI
 		if _, err := tx.Exec(ctx, `
 			UPDATE inventory_transactions SET transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
 			       counterparty_kind = $7, counterparty_id = $8, project_detail_id = $9, total_quantity = $10, total_cost = $11,
-			       updated_at = NOW(), updated_by = $12, destination_warehouse_id = $13
+			       updated_at = NOW(), updated_by = $12, destination_warehouse_id = $13, cost_center_id = $14
 			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID); err != nil {
+			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
@@ -448,7 +464,8 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	}
 	// ۲–۶. اعتبارسنجی دوباره با وضعیت فعلی (انبار، گونه، واحد، مقدار، ردیابی)
 	in := &domain.SaveTransactionInput{TypeID: h.TypeID, WarehouseID: h.WarehouseID, DestinationWarehouseID: h.DestinationWarehouseID, DocumentDate: h.DocumentDate,
-		Description: h.Description, CounterpartyKind: h.CounterpartyKind, CounterpartyID: h.CounterpartyID, ProjectDetailID: h.ProjectDetailID}
+		Description: h.Description, CounterpartyKind: h.CounterpartyKind, CounterpartyID: h.CounterpartyID, ProjectDetailID: h.ProjectDetailID,
+		CostCenterID: h.CostCenterID}
 	for _, l := range lines {
 		u := l.UnitID
 		in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: &u, Quantity: l.Quantity, UnitCost: l.UnitCost,
@@ -934,6 +951,12 @@ func buildPostingRequest(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ
 			}
 		case domain.SourceProjectDetail:
 			detail = h.ProjectDetailID
+		case domain.SourceCostCenterDetail:
+			if h.CostCenterID != nil {
+				if err := tx.QueryRow(ctx, `SELECT accounting_detail_id FROM cost_centers WHERE id = $1 AND tenant_id = $2`, *h.CostCenterID, tenantID).Scan(&detail); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return nil, err
+				}
+			}
 		case domain.SourceWarehouseDetail:
 			if err := tx.QueryRow(ctx, `SELECT accounting_detail_id FROM warehouses WHERE id = $1`, h.WarehouseID).Scan(&detail); err != nil {
 				return nil, err
@@ -955,14 +978,14 @@ func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool
 	h := &domain.Transaction{}
 	sql := `SELECT id, tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id, document_date, status,
 	               description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, voucher_id,
-	               destination_warehouse_id, paired_transaction_id
+	               destination_warehouse_id, paired_transaction_id, cost_center_id
 	          FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`
 	if lock {
 		sql += " FOR UPDATE"
 	}
 	err := q.QueryRow(ctx, sql, id, tenantID).Scan(&h.ID, &h.TenantID, &h.FiscalYearID, &h.TypeID, &h.Direction, &h.Number, &h.WarehouseID,
 		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyKind, &h.CounterpartyID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
-		&h.DestinationWarehouseID, &h.PairedTransactionID)
+		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
 	}
@@ -1027,9 +1050,10 @@ func (s *Service) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain.Tran
 			       COALESCE((SELECT name FROM customers WHERE id = x.counterparty_id AND x.counterparty_kind = 'customer'),
 			                (SELECT name FROM suppliers WHERE id = x.counterparty_id AND x.counterparty_kind = 'supplier'), ''),
 			       COALESCE((SELECT name FROM tafsili_accounts WHERE id = x.project_detail_id), ''),
+			       COALESCE((SELECT name FROM cost_centers WHERE id = x.cost_center_id), ''),
 			       x.finalized_at, x.cancelled_at, COALESCE(x.cancel_reason, ''), x.created_at, x.created_by, x.updated_at
 			  FROM inventory_transactions x JOIN inventory_transaction_types t ON t.id = x.transaction_type_id JOIN warehouses w ON w.id = x.warehouse_id
-			 WHERE x.id = $1`, id).Scan(&h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.DestinationWarehouseName, &h.CounterpartyName, &h.ProjectName,
+			 WHERE x.id = $1`, id).Scan(&h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.DestinationWarehouseName, &h.CounterpartyName, &h.ProjectName, &h.CostCenterName,
 			&h.FinalizedAt, &h.CancelledAt, &h.CancelReason, &h.CreatedAt, &h.CreatedBy, &h.UpdatedAt); err != nil {
 			return err
 		}

@@ -44,6 +44,7 @@ type txReq struct {
 	CounterpartyKind *string     `json:"counterparty_kind"`
 	CounterpartyID   *uuid.UUID  `json:"counterparty_id"`
 	ProjectDetailID  *uuid.UUID  `json:"project_detail_id"`
+	CostCenterID     *uuid.UUID  `json:"cost_center_id"`
 	Lines            []txLineReq `json:"lines"`
 }
 
@@ -78,7 +79,7 @@ func (q *txReq) toInput() (*domain.SaveTransactionInput, error) {
 		return nil, apperror.New("DATE_REQUIRED", "تاریخ سند الزامی است", 400)
 	}
 	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DestinationWarehouseID: q.DestinationID, DocumentDate: *date, Description: q.Description,
-		CounterpartyID: q.CounterpartyID, ProjectDetailID: q.ProjectDetailID}
+		CounterpartyID: q.CounterpartyID, ProjectDetailID: q.ProjectDetailID, CostCenterID: q.CostCenterID}
 	if q.CounterpartyKind != nil && *q.CounterpartyKind != "" {
 		k := domain.CounterpartyKind(*q.CounterpartyKind)
 		in.CounterpartyKind = &k
@@ -148,6 +149,8 @@ type txResp struct {
 	CounterpartyName string       `json:"counterparty_name"`
 	ProjectDetailID  *uuid.UUID   `json:"project_detail_id"`
 	ProjectName      string       `json:"project_name"`
+	CostCenterID     *uuid.UUID   `json:"cost_center_id"`
+	CostCenterName   string       `json:"cost_center_name"`
 	TotalQuantity    string       `json:"total_quantity"`
 	TotalCost        string       `json:"total_cost"`
 	VoucherID        *uuid.UUID   `json:"voucher_id"`
@@ -170,7 +173,7 @@ func toTxResp(t *domain.Transaction, money bool) txResp {
 		WarehouseID: t.WarehouseID, WarehouseName: t.WarehouseName, DestinationID: t.DestinationWarehouseID,
 		DestinationName: t.DestinationWarehouseName, PairedID: t.PairedTransactionID, DocumentDate: t.DocumentDate.Format("2006-01-02"), Status: string(t.Status),
 		Description: t.Description, CounterpartyID: t.CounterpartyID, CounterpartyName: t.CounterpartyName, ProjectDetailID: t.ProjectDetailID,
-		ProjectName: t.ProjectName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, FinalizedAt: t.FinalizedAt,
+		ProjectName: t.ProjectName, CostCenterID: t.CostCenterID, CostCenterName: t.CostCenterName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, FinalizedAt: t.FinalizedAt,
 		CancelledAt: t.CancelledAt, CancelReason: t.CancelReason}
 	if t.CounterpartyKind != nil {
 		k := string(*t.CounterpartyKind)

@@ -42,11 +42,12 @@ const (
 	SourceCounterpartyDetail    ValueSource = "COUNTERPARTY_ACCOUNTING_DETAIL"
 	SourceProjectDetail         ValueSource = "PROJECT_ACCOUNTING_DETAIL"
 	SourceWarehouseDetail       ValueSource = "WAREHOUSE_ACCOUNTING_DETAIL"
+	SourceCostCenterDetail      ValueSource = "COST_CENTER_ACCOUNTING_DETAIL"
 )
 
 func (v ValueSource) Valid() bool {
 	switch v {
-	case SourceDocumentTotalCost, SourceDocumentTotalQuantity, SourceCounterpartyDetail, SourceProjectDetail, SourceWarehouseDetail:
+	case SourceDocumentTotalCost, SourceDocumentTotalQuantity, SourceCounterpartyDetail, SourceProjectDetail, SourceWarehouseDetail, SourceCostCenterDetail:
 		return true
 	}
 	return false
@@ -75,6 +76,7 @@ type TransactionType struct {
 	RequiresAccounting       bool
 	RequiresCounterparty     bool
 	RequiresProject          bool
+	RequiresCostCenter       bool
 	// انتقال: انبار مقصد الزامی و نوع رسید جفت (در همان تراکنش ساخته می‌شود)
 	RequiresDestinationWarehouse bool
 	PairedReceiptTypeID          *uuid.UUID
@@ -118,6 +120,8 @@ type Transaction struct {
 	CounterpartyName         string
 	ProjectDetailID          *uuid.UUID
 	ProjectName              string
+	CostCenterID             *uuid.UUID
+	CostCenterName           string
 	TotalQuantity            decimal.Decimal
 	TotalCost                decimal.Decimal
 	VoucherID                *uuid.UUID
@@ -177,6 +181,7 @@ type SaveTransactionInput struct {
 	CounterpartyKind       *CounterpartyKind
 	CounterpartyID         *uuid.UUID
 	ProjectDetailID        *uuid.UUID
+	CostCenterID           *uuid.UUID
 	Lines                  []TransactionLineInput
 }
 

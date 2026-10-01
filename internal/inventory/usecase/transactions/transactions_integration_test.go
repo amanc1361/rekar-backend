@@ -37,6 +37,7 @@ type env struct {
 	engine  *posting.Engine
 	cat     *catalog.Service
 	types   map[string]uuid.UUID
+	cc      uuid.UUID // نخستین مرکز هزینه‌ی پیش‌فرض شرکت
 	unitIDs map[string]uuid.UUID
 }
 
@@ -77,6 +78,7 @@ func setup(t *testing.T) *env {
 	_, err = db.Exec(ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20')`, e.tn)
 	must(err)
 	must(db.QueryRow(ctx, `INSERT INTO warehouses (tenant_id, code, name, is_default) VALUES ($1, '1', 'مرکزی', TRUE) RETURNING id`, e.tn).Scan(&e.wh))
+	must(db.QueryRow(ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 ORDER BY name LIMIT 1`, e.tn).Scan(&e.cc))
 	rows, _ := db.Query(ctx, `SELECT code, id FROM inventory_transaction_types`)
 	for rows.Next() {
 		var c string
@@ -103,7 +105,7 @@ func setup(t *testing.T) *env {
 func (e *env) activate(codes ...string) {
 	for _, c := range codes {
 		_, err := e.db.Exec(e.ctx, `
-			WITH dt AS (SELECT id FROM posting_document_types WHERE code = $1),
+			WITH dt AS (SELECT d.id FROM inventory_transaction_types t JOIN posting_document_types d ON d.id = t.accounting_document_type_id WHERE t.code = $1),
 			     f AS (SELECT id FROM posting_field_definitions WHERE key = 'INVENTORY_VALUE')
 			INSERT INTO posting_template_lines (document_type_id, sequence, title, amount_field_id, posting_side, default_moen_code, detail_source, is_active)
 			SELECT dt.id, x.seq, x.title, f.id, x.side, x.moen, 'none', TRUE
@@ -112,10 +114,12 @@ func (e *env) activate(codes ...string) {
 		if err != nil {
 			e.t.Fatal(err)
 		}
-		if _, err := e.db.Exec(e.ctx, `UPDATE posting_document_types SET status = 'active', revision = revision + 1 WHERE code = $1`, c); err != nil {
+		var docCode string
+		if err := e.db.QueryRow(e.ctx, `UPDATE posting_document_types d SET status = 'active', revision = revision + 1
+		                                FROM inventory_transaction_types t WHERE t.accounting_document_type_id = d.id AND t.code = $1 RETURNING d.code`, c).Scan(&docCode); err != nil {
 			e.t.Fatal(err)
 		}
-		e.engine.InvalidateTemplate(c)
+		e.engine.InvalidateTemplate(docCode)
 	}
 }
 
@@ -141,7 +145,8 @@ func (e *env) count(q string, args ...any) (n int) {
 }
 
 func (e *env) draft(typeCode string, lines ...domain.TransactionLineInput) (uuid.UUID, error) {
-	return e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types[typeCode], WarehouseID: e.wh, DocumentDate: day, Lines: lines})
+	return e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types[typeCode], WarehouseID: e.wh, DocumentDate: day,
+		CostCenterID: &e.cc, Lines: lines})
 }
 
 func TestReceiptIssueAtomic(t *testing.T) {
@@ -219,10 +224,12 @@ func TestAccountingFailureRollsBackEverything(t *testing.T) {
 	e.activate("INV_R_OPENING")
 	v := e.product("200", domain.TrackingNone)
 	// INV_R_SURPLUS را عمداً غیرفعال می‌کنیم ← موتور ثبت رد می‌کند
-	if _, err := e.db.Exec(e.ctx, `UPDATE posting_document_types SET status = 'draft' WHERE code = 'INV_R_SURPLUS'`); err != nil {
+	var surplusDoc string
+	if err := e.db.QueryRow(e.ctx, `UPDATE posting_document_types d SET status = 'draft' FROM inventory_transaction_types t
+	                                WHERE t.accounting_document_type_id = d.id AND t.code = 'INV_R_SURPLUS' RETURNING d.code`).Scan(&surplusDoc); err != nil {
 		t.Fatal(err)
 	}
-	e.engine.InvalidateTemplate("INV_R_SURPLUS")
+	e.engine.InvalidateTemplate(surplusDoc)
 	id, err := e.draft("INV_R_SURPLUS", domain.TransactionLineInput{VariantID: v, Quantity: d(5), UnitCost: d(1000)})
 	if err != nil {
 		t.Fatal(err)

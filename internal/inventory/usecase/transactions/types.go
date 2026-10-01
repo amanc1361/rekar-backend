@@ -24,7 +24,7 @@ func (s *Service) ListTypes(ctx context.Context, dir *domain.Direction, activeOn
 		SELECT t.id, t.code, t.title, t.direction, t.accounting_document_type_id, COALESCE(d.code, ''), t.requires_accounting,
 		       t.requires_counterparty, t.requires_project, t.is_active, t.sort_order,
 		       EXISTS (SELECT 1 FROM inventory_transactions x WHERE x.transaction_type_id = t.id),
-		       t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system
+		       t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system, t.requires_cost_center
 		  FROM inventory_transaction_types t LEFT JOIN posting_document_types d ON d.id = t.accounting_document_type_id
 		 WHERE ($1::inv_direction IS NULL OR t.direction = $1) AND (NOT $2 OR (t.is_active AND NOT t.is_system))
 		 ORDER BY t.direction, t.sort_order, t.title`, dir, activeOnly)
@@ -37,7 +37,7 @@ func (s *Service) ListTypes(ctx context.Context, dir *domain.Direction, activeOn
 		t := &domain.TransactionType{}
 		if err := rows.Scan(&t.ID, &t.Code, &t.Title, &t.Direction, &t.AccountingDocumentTypeID, &t.AccountingDocumentCode, &t.RequiresAccounting,
 			&t.RequiresCounterparty, &t.RequiresProject, &t.IsActive, &t.SortOrder, &t.InUse,
-			&t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem); err != nil {
+			&t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem, &t.RequiresCostCenter); err != nil {
 			return nil, wrap(err)
 		}
 		out = append(out, t)
@@ -72,9 +72,9 @@ func (s *Service) SaveType(ctx context.Context, t *domain.TransactionType) (*dom
 		if t.ID == uuid.Nil {
 			return tx.QueryRow(ctx, `
 				INSERT INTO inventory_transaction_types (code, title, direction, accounting_document_type_id, requires_accounting,
-				       requires_counterparty, requires_project, is_active, sort_order)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, t.Code, t.Title, t.Direction, t.AccountingDocumentTypeID,
-				t.RequiresAccounting, t.RequiresCounterparty, t.RequiresProject, t.IsActive, t.SortOrder).Scan(&t.ID)
+				       requires_counterparty, requires_project, is_active, sort_order, requires_cost_center)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`, t.Code, t.Title, t.Direction, t.AccountingDocumentTypeID,
+				t.RequiresAccounting, t.RequiresCounterparty, t.RequiresProject, t.IsActive, t.SortOrder, t.RequiresCostCenter).Scan(&t.ID)
 		}
 		var code string
 		var dir domain.Direction
@@ -95,9 +95,10 @@ func (s *Service) SaveType(ctx context.Context, t *domain.TransactionType) (*dom
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE inventory_transaction_types SET code = $2, title = $3, direction = $4, accounting_document_type_id = $5,
-			       requires_accounting = $6, requires_counterparty = $7, requires_project = $8, is_active = $9, sort_order = $10, updated_at = NOW()
+			       requires_accounting = $6, requires_counterparty = $7, requires_project = $8, is_active = $9, sort_order = $10,
+			       requires_cost_center = $11, updated_at = NOW()
 			 WHERE id = $1`, t.ID, t.Code, t.Title, t.Direction, t.AccountingDocumentTypeID, t.RequiresAccounting,
-			t.RequiresCounterparty, t.RequiresProject, t.IsActive, t.SortOrder); err != nil {
+			t.RequiresCounterparty, t.RequiresProject, t.IsActive, t.SortOrder, t.RequiresCostCenter); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `
