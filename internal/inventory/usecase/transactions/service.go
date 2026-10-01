@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -974,4 +975,36 @@ func (s *Service) TypeID(ctx context.Context, code string) (uuid.UUID, error) {
 func (s *Service) FinalizeDraft(ctx context.Context, tenantID, userID, id uuid.UUID) error {
 	_, err := s.Finalize(ctx, tenantID, userID, id)
 	return err
+}
+
+// AvailableBatch — بچ با موجودی‌اش در یک انبار (برای انتخاب در حواله)
+type AvailableBatch struct {
+	ID             uuid.UUID       `json:"id"`
+	BatchNumber    string          `json:"batch_number"`
+	ProductionDate *time.Time      `json:"production_date"`
+	ExpirationDate *time.Time      `json:"expiration_date"`
+	Quantity       decimal.Decimal `json:"quantity"`
+}
+
+// AvailableBatches — بچ‌های دارای موجودی یک گونه در یک انبار؛ انقضای نزدیک‌تر اول
+func (s *Service) AvailableBatches(ctx context.Context, tenantID, variantID, warehouseID uuid.UUID) ([]AvailableBatch, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT b.id, b.batch_number, b.production_date, b.expiration_date, SUM(m.quantity)
+		  FROM inventory_batches b JOIN stock_movements m ON m.batch_id = b.id AND m.warehouse_id = $3
+		 WHERE b.tenant_id = $1 AND b.variant_id = $2
+		 GROUP BY b.id HAVING SUM(m.quantity) > 0
+		 ORDER BY b.expiration_date NULLS LAST, b.batch_number`, tenantID, variantID, warehouseID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	defer rows.Close()
+	out := []AvailableBatch{}
+	for rows.Next() {
+		var b AvailableBatch
+		if err := rows.Scan(&b.ID, &b.BatchNumber, &b.ProductionDate, &b.ExpirationDate, &b.Quantity); err != nil {
+			return nil, wrap(err)
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }

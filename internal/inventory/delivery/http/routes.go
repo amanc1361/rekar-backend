@@ -68,6 +68,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// رسید و حواله (مجوزهای inv:document:* موجود)
 		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transaction-types", h.ListTransactionTypes)
 		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transactions", h.ListTransactions)
+		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/batches/available", h.AvailableBatches)
 		r.With(middleware.RequirePermission("inv:document:read")).Get("/inventory/transactions/{id}", h.GetTransaction)
 		r.With(middleware.RequirePermission("inv:document:create")).Post("/inventory/transactions", h.CreateTransaction)
 		r.With(middleware.RequirePermission("inv:document:update")).Put("/inventory/transactions/{id}", h.UpdateTransaction)

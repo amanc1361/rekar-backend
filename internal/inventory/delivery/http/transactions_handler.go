@@ -420,3 +420,24 @@ func (h *Handler) ListTransactionTypes(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, toTypeResps(list))
 }
+
+// AvailableBatches GET /inventory/batches/available?variant_id=&warehouse_id=
+func (h *Handler) AvailableBatches(w http.ResponseWriter, r *http.Request) {
+	svc, err := h.txService()
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	vid, err1 := uuid.Parse(r.URL.Query().Get("variant_id"))
+	wid, err2 := uuid.Parse(r.URL.Query().Get("warehouse_id"))
+	if err1 != nil || err2 != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	list, err := svc.AvailableBatches(r.Context(), tenantOf(r), vid, wid)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, list)
+}
