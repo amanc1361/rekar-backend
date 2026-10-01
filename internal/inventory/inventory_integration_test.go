@@ -218,9 +218,41 @@ func TestInventoryRevision(t *testing.T) {
 
 	// ── کالاهای رسیده به نقطه سفارش (فقط نقطه سفارش = ۱۰) ──
 	repUC := reports.NewUseCase(stockRepo, moveRepo)
-	low, err := repUC.LowStock(ctx, tn)
-	if err != nil || len(low) != 1 || low[0].WarehouseID != w2.ID {
-		t.Errorf("فقط پنیر در شعبه (۵ ≤ ۱۰) انتظار می‌رفت؛ مرکزی (۱۲) نه: %v %d", err, len(low))
+	// هشدار موجودی در سطح کالا: پنیر ۱۲ (مرکزی) + ۵ (شعبه) = ۱۷ > نقطه سفارش ۱۰ ← بدون هشدار؛
+	// کالای متغیر: هر گونه زیر نقطه سفارش، ولی مجموع بالاتر ← بدون هشدار؛ مجموع پایین‌تر ← هشدار
+	size, err := catRepo.SaveAttribute(ctx, tn, &domain.ProductAttribute{Code: "SIZE", Name: "سایز", IsActive: true,
+		Values: []*domain.ProductAttributeValue{{Code: "M", Value: "M", IsActive: true}, {Code: "L", Value: "L", IsActive: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shirtID, err := cat.CreateProduct(ctx, tn, &domain.SaveProductInput{Code: "500", Name: "پیراهن", ProductType: domain.ProductTypeGoods,
+		BaseUnitID: unit("عدد"), StructureType: domain.StructureVariable, TrackingType: domain.TrackingNone, ReorderPoint: ten, IsActive: true,
+		AttributeIDs: []uuid.UUID{size.ID}, Variants: []domain.VariantInput{
+			{IsActive: true, Values: []domain.VariantValue{{AttributeID: size.ID, ValueID: size.Values[0].ID}}},
+			{IsActive: true, Values: []domain.VariantValue{{AttributeID: size.ID, ValueID: size.Values[1].ID}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	det, _ := cat.GetProduct(ctx, tn, shirtID)
+	invtest.Post(t, db, tn, user, w1.ID, det.Variants[0].ID, true, d(4), 6, 100)
+	invtest.Post(t, db, tn, user, w2.ID, det.Variants[1].ID, true, d(4), 6, 100)
+	lowCodes := func() map[string]string {
+		low, err := repUC.LowStock(ctx, tn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, r := range low {
+			m[r.ProductCode] = r.Quantity.String()
+		}
+		return m
+	}
+	if m := lowCodes(); len(m) != 0 {
+		t.Errorf("پنیر ۱۷ و پیراهن ۶+۶=۱۲ هر دو بالای ۱۰‌اند ← بدون هشدار: %v", m)
+	}
+	invtest.Post(t, db, tn, user, w1.ID, det.Variants[0].ID, false, d(5), 4, 0)
+	if m := lowCodes(); len(m) != 1 || m["500"] != "8" {
+		t.Errorf("پیراهن ۲+۶=۸ ≤ ۱۰ ← فقط پیراهن با مجموع ۸: %v", m)
 	}
 
 	// ── دسته‌بندی درختی و کارت حسابداری ──
@@ -243,8 +275,14 @@ func TestInventoryRevision(t *testing.T) {
 		t.Errorf("کاردکس ریالی: اول دوره ۲۰/۲۰۰۰۰، خروج ۳۶۴۰۰، مانده ۱۲/۱۵۶۰۰ انتظار می‌رفت: %+v %+v", g.Summary, last)
 	}
 	multi, _ := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{WarehouseIDs: []uuid.UUID{w1.ID, w2.ID}})
-	if len(multi) != 1 || !multi[0].Summary.ClosingQty.Equal(decimal.NewFromInt(17)) || !strings.HasPrefix(multi[0].Summary.ProductCode, "100") {
-		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", *multi[0].Summary)
+	var cheese *reports.AccountingKardexGroup
+	for _, g := range multi {
+		if strings.HasPrefix(g.Summary.ProductCode, "100") {
+			cheese = g
+		}
+	}
+	if cheese == nil || !cheese.Summary.ClosingQty.Equal(decimal.NewFromInt(17)) {
+		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", cheese)
 	}
 
 	// ── حذف کامل سال مالی با همه‌ی داده‌هایش ──

@@ -88,17 +88,8 @@ func (uc *UseCase) GoodsMovement(
 
 // LowStock — کالاهای رسیده به نقطه سفارش (موجودی ≤ نقطه سفارش)
 func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockBalanceRow, error) {
-	all, err := uc.stock.ListAll(ctx, tenantID, nil)
-	if err != nil {
-		return nil, err
-	}
-	result := []*domain.StockBalanceRow{}
-	for _, row := range all {
-		if row.ReorderPoint != nil && row.ReorderPoint.IsPositive() && row.Quantity.LessThanOrEqual(*row.ReorderPoint) {
-			result = append(result, row)
-		}
-	}
-	return result, nil
+	// سطح کالا: مجموع گونه‌های فعال در همه‌ی انبارها در برابر نقطه سفارش کالا
+	return uc.stock.LowStockProducts(ctx, tenantID)
 }
 
 // InventoryValuationRow — ارزش موجودی per warehouse

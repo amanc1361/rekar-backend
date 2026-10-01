@@ -135,3 +135,38 @@ func (r *stockRepo) UpsertStock(ctx context.Context, tenantID, productID, wareho
 	}
 	return nil
 }
+
+// LowStockProducts — هشدار موجودی در سطح کالا: مجموع موجودی گونه‌های فعال در
+// همه‌ی انبارها در برابر نقطه سفارش کالا (نقطه سفارش مخصوص انبار یا گونه
+// نداریم). VariantID = گونه‌ی پیش‌فرض یا نخستین گونه‌ی فعال (برای پیوند رسید).
+func (r *stockRepo) LowStockProducts(ctx context.Context, tenantID uuid.UUID) ([]*domain.StockBalanceRow, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT (array_agg(v.id ORDER BY v.is_default DESC, v.sort_order))[1], p.id, p.code, p.name, u.name,
+		       COALESCE(SUM(si.quantity), 0), COALESCE(SUM(si.total_value), 0), p.reorder_point
+		  FROM products p
+		  JOIN units u ON u.id = p.base_unit_id
+		  JOIN product_variants v ON v.product_id = p.id AND v.is_active
+		  LEFT JOIN stock_items si ON si.variant_id = v.id
+		 WHERE p.tenant_id = $1 AND p.is_active AND p.reorder_point > 0
+		 GROUP BY p.id, p.code, p.name, u.name, p.reorder_point
+		HAVING COALESCE(SUM(si.quantity), 0) <= p.reorder_point
+		 ORDER BY p.code`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*domain.StockBalanceRow{}
+	for rows.Next() {
+		b := &domain.StockBalanceRow{WarehouseName: "همه‌ی انبارها"}
+		var rp decimal.Decimal
+		if err := rows.Scan(&b.VariantID, &b.ProductID, &b.ProductCode, &b.ProductName, &b.BaseUnit, &b.Quantity, &b.TotalValue, &rp); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if b.Quantity.IsPositive() {
+			b.AvgCost = b.TotalValue.Div(b.Quantity).Round(4)
+		}
+		b.ReorderPoint = &rp
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

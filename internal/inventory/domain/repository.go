@@ -62,6 +62,8 @@ type StockRepository interface {
 	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*StockItem, error)
 	ListByWarehouse(ctx context.Context, tenantID, warehouseID uuid.UUID) ([]*StockItem, error)
 	ListAll(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID) ([]*StockBalanceRow, error)
+	// LowStockProducts — کالاهایی که مجموع موجودی گونه‌های فعالشان (همه‌ی انبارها) به نقطه سفارش رسیده
+	LowStockProducts(ctx context.Context, tenantID uuid.UUID) ([]*StockBalanceRow, error)
 	// UpsertStock — به‌روزرسانی cached state؛ معمولاً از داخل use case‌ها صدا زده می‌شود
 	UpsertStock(ctx context.Context, tenantID, productID, warehouseID uuid.UUID, qty, avgCost decimal.Decimal) error
 }
