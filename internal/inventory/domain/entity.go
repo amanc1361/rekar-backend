@@ -53,46 +53,6 @@ func ValidProductType(t ProductType) bool {
 }
 
 
-type Product struct {
-	ID                 uuid.UUID
-	TenantID           uuid.UUID
-	CategoryID         *uuid.UUID
-	Code               string
-	Name               string
-	Description        string
-	ProductType        ProductType
-	BaseUnit           string
-	TrackStock         bool
-	TrackingMode       TrackingMode
-	MaxStockLevel      *decimal.Decimal
-	ReorderPoint       *decimal.Decimal
-	Barcode            string
-	ImageURL           string
-	TaxRate            decimal.Decimal
-	InventoryAccountID *uuid.UUID
-	COGSAccountID      *uuid.UUID
-	RevenueAccountID   *uuid.UUID
-	IsActive           bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Units              []*ProductUnit // واحدهای فرعی (اختیاری — هنگام GetByID پر می‌شود)
-	// محصول پارامتری (migration 070)
-	PricingMode      PricingMode
-	BasePrice        decimal.Decimal
-	PricingUnitLabel string
-	Options          []*ProductOption // گزینه‌ها (هنگام GetByID پر می‌شود)
-	// واریانت (migration 071): واریانت = محصول فرزند با همان مدل موجودی
-	ParentProductID *uuid.UUID
-	HasVariants     bool
-	VariantAttrs    map[string]string // {"رنگ":"قرمز","سایز":"L"}
-	VariantLabel    string            // «قرمز / L»
-	Variants        []*Product        // فرزندها (فقط وقتی HasVariants و GetByID)
-	// ساخت بر اساس سفارش (migration 074)
-	ProductionMode    ProductionMode
-	MTOQuantitySource MTOQuantitySource
-	// جمع موجودی همه‌ی انبارها (کالای واریانت‌دار: جمع فرزندها) — فقط در فهرست پر می‌شود
-	StockQty *decimal.Decimal
-}
 
 // ProductionMode — رفتار کالا هنگام فروش
 type ProductionMode string
@@ -117,28 +77,6 @@ type VariantSpec struct {
 	CodeSuffix string // مثلاً "RD-L"؛ خالی = خودکار
 	Barcode    string
 	IsActive   bool
-}
-
-// ── Product Unit (واحد فرعی) ─────────────────────────────────────
-
-// ProductUnit — یک واحد فرعی برای کالا، با ضریب تبدیل به واحد پایه.
-// مثال: واحد پایه «عدد»، واحد فرعی «کارتن» با ConversionToBase=12.
-type ProductUnit struct {
-	ID               uuid.UUID
-	TenantID         uuid.UUID
-	ProductID        uuid.UUID
-	UnitName         string
-	ConversionToBase decimal.Decimal
-	Barcode          string
-	IsActive         bool
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-}
-
-type ProductUnitInput struct {
-	UnitName         string
-	ConversionToBase decimal.Decimal
-	Barcode          string
 }
 
 // ── Warehouse ────────────────────────────────────────────────────
@@ -302,30 +240,9 @@ type StockMovement struct {
 
 // ── Tracking mode ────────────────────────────────────────────────
 
-type TrackingMode string
-
-const (
-	TrackingNone   TrackingMode = "none"
-	TrackingBatch  TrackingMode = "batch"
-	TrackingSerial TrackingMode = "serial"
-)
 
 // ── Batch (بچ/سری ساخت با تاریخ انقضا) ────────────────────────────
 
-type Batch struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	ProductID       uuid.UUID
-	WarehouseID     uuid.UUID
-	BatchNumber     string
-	ManufactureDate *time.Time
-	ExpiryDate      *time.Time
-	Quantity        decimal.Decimal
-	UnitCost        decimal.Decimal
-	IsActive        bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-}
 
 type CreateBatchInput struct {
 	TenantID        uuid.UUID
@@ -336,34 +253,6 @@ type CreateBatchInput struct {
 	ExpiryDate      *time.Time
 	Quantity        decimal.Decimal
 	UnitCost        decimal.Decimal
-}
-
-// ── Serial (شماره سریال یکتا) ─────────────────────────────────────
-
-type SerialStatus string
-
-const (
-	SerialInStock   SerialStatus = "in_stock"
-	SerialSold      SerialStatus = "sold"
-	SerialReturned  SerialStatus = "returned"
-	SerialDefective SerialStatus = "defective"
-	SerialReserved  SerialStatus = "reserved"
-)
-
-type Serial struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	ProductID    uuid.UUID
-	WarehouseID  *uuid.UUID
-	SerialNumber string
-	Status       SerialStatus
-	BatchID      *uuid.UUID
-	UnitCost     decimal.Decimal
-	ReceivedAt   time.Time
-	SoldAt       *time.Time
-	Note         string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
 }
 
 type CreateSerialInput struct {
@@ -386,41 +275,7 @@ type CreateCategoryInput struct {
 	Description string
 }
 
-type CreateProductInput struct {
-	TenantID           uuid.UUID
-	CategoryID         *uuid.UUID
-	Code               string
-	Name               string
-	Description        string
-	ProductType        ProductType
-	BaseUnit           string
-	TrackStock         bool
-	TrackingMode       TrackingMode
-	MaxStockLevel      *decimal.Decimal
-	ReorderPoint       *decimal.Decimal
-	Barcode            string
-	TaxRate            decimal.Decimal
-	InventoryAccountID *uuid.UUID
-	COGSAccountID      *uuid.UUID
-	RevenueAccountID   *uuid.UUID
-}
 
-type UpdateProductInput struct {
-	CategoryID         *uuid.UUID
-	Code               string // خالی = بدون تغییر
-	Name               string
-	Description        string
-	BaseUnit           string
-	TrackingMode       TrackingMode
-	MaxStockLevel      *decimal.Decimal
-	ReorderPoint       *decimal.Decimal
-	Barcode            string
-	TaxRate            decimal.Decimal
-	InventoryAccountID *uuid.UUID
-	COGSAccountID      *uuid.UUID
-	RevenueAccountID   *uuid.UUID
-	IsActive           bool
-}
 
 type CreateWarehouseInput struct {
 	TenantID    uuid.UUID

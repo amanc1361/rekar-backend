@@ -23,28 +23,6 @@ type CategoryRepository interface {
 
 // ── ProductRepository ────────────────────────────────────────────
 
-type ProductRepository interface {
-	// IDsInCategoryTree — کالاهای یک دسته و همه‌ی زیرشاخه‌هایش
-	IDsInCategoryTree(ctx context.Context, tenantID, categoryID uuid.UUID) ([]uuid.UUID, error)
-	Create(ctx context.Context, in *CreateProductInput) (*Product, error)
-	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateProductInput) (*Product, error)
-	UpdateImageURL(ctx context.Context, tenantID, id uuid.UUID, imageURL string) error // Phase 4.2
-	Delete(ctx context.Context, tenantID, id uuid.UUID) error
-	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Product, error)
-	GetByCode(ctx context.Context, tenantID uuid.UUID, code string) (*Product, error)
-	// NextCode — کد بعدی: prefix + شماره‌ی ترتیبی (prefix خالی = بزرگ‌ترین کد عددی + ۱)
-	NextCode(ctx context.Context, tenantID uuid.UUID, prefix string) (string, error)
-	List(ctx context.Context, tenantID uuid.UUID, opts ListProductOptions) ([]*Product, int64, error)
-	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*Product, error)
-	HasMovements(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
-	UpdatePricing(ctx context.Context, tenantID, id uuid.UUID, mode PricingMode, basePrice decimal.Decimal, unitLabel string) error
-	// واریانت
-	ListVariants(ctx context.Context, tenantID, parentID uuid.UUID) ([]*Product, error)
-	CreateVariant(ctx context.Context, parent *Product, spec VariantSpec) (*Product, error)
-	SetHasVariants(ctx context.Context, tenantID, id uuid.UUID, has bool) error
-	UpdateVariant(ctx context.Context, tenantID, id uuid.UUID, barcode string, isActive bool) error
-	UpdateProductionMode(ctx context.Context, tenantID, id uuid.UUID, mode ProductionMode, src MTOQuantitySource) error
-}
 
 // ProductOptionRepository — گزینه‌های محصول پارامتری
 type ProductOptionRepository interface {
@@ -52,14 +30,6 @@ type ProductOptionRepository interface {
 	ReplaceForProduct(ctx context.Context, tenantID, productID uuid.UUID, options []ProductOptionInput) error
 }
 
-// ProductUnitRepository — مدیریت واحدهای فرعی کالا
-type ProductUnitRepository interface {
-	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*ProductUnit, error)
-	// ReplaceForProduct — همه‌ی واحدهای فرعی یک کالا را با لیست جدید جایگزین می‌کند (در یک تراکنش)
-	ReplaceForProduct(ctx context.Context, tenantID, productID uuid.UUID, units []ProductUnitInput) error
-	// GetConversion — ضریب تبدیل یک واحد فرعی را برمی‌گرداند (برای اعتبارسنجی سمت سرور)
-	GetConversion(ctx context.Context, tenantID, productID uuid.UUID, unitName string) (decimal.Decimal, bool, error)
-}
 
 type ListProductOptions struct {
 	CategoryID  *uuid.UUID
@@ -204,27 +174,9 @@ type SettingsRepository interface {
 
 // ── BatchRepository — مدیریت بچ/سری ساخت ──────────────────────────
 
-type BatchRepository interface {
-	Create(ctx context.Context, in *CreateBatchInput) (*Batch, error)
-	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Batch, error)
-	// FindOrCreate — اگر بچ با این شماره در این انبار باشد برمی‌گرداند، وگرنه می‌سازد
-	FindOrCreate(ctx context.Context, in *CreateBatchInput) (*Batch, error)
-	ListByProduct(ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID) ([]*Batch, error)
-	// AdjustQuantity — مقدار بچ را تغییر می‌دهد (delta مثبت=ورود، منفی=خروج)
-	AdjustQuantity(ctx context.Context, tenantID, batchID uuid.UUID, delta decimal.Decimal) error
-	// ListExpiring — بچ‌های در حال انقضا تا تعداد روز مشخص
-	ListExpiring(ctx context.Context, tenantID uuid.UUID, withinDays int) ([]*Batch, error)
-}
 
 // ── SerialRepository — مدیریت شماره سریال ─────────────────────────
 
-type SerialRepository interface {
-	Create(ctx context.Context, in *CreateSerialInput) (*Serial, error)
-	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*Serial, error)
-	GetByNumber(ctx context.Context, tenantID, productID uuid.UUID, serialNumber string) (*Serial, error)
-	List(ctx context.Context, tenantID, productID uuid.UUID, status *SerialStatus) ([]*Serial, error)
-	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status SerialStatus, warehouseID *uuid.UUID) error
-}
 
 // ProductStockRow — یک ردیف لیست کالاها: کالا × انبار
 type ProductStockRow struct {
