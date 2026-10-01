@@ -432,3 +432,84 @@ func TestCancel(t *testing.T) {
 		t.Errorf("رد ابطال نباید اثری بگذارد: موجودی=%s وضعیت=%s", q, txs)
 	}
 }
+
+// TestTransfer — انتقال: یک سند برای کاربر، دو سند و یک تراکنش در سیستم
+func TestTransfer(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING")
+	var dest uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO warehouses (tenant_id, code, name) VALUES ($1, '2', 'شعبه') RETURNING id`, e.tn).Scan(&dest); err != nil {
+		t.Fatal(err)
+	}
+	v := e.product("800", domain.TrackingNone)
+	sv := e.product("801", domain.TrackingSerial)
+	// موجودی مبدأ با میانگین غیرگرد: (۳×۱۰۰ + ۳×۲۰۰) / ۶ = ۱۵۰ ؛ سپس ۱ عدد به ۱۰۱ ← میانگین ۱۴۳٫۰۰…
+	for _, x := range []struct{ q, c int64 }{{3, 100}, {3, 200}, {1, 101}} {
+		id, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(x.q), UnitCost: d(x.c)})
+		if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, id); err != nil {
+			t.Fatal(code(err))
+		}
+	}
+	sid, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: sv, Quantity: d(2), UnitCost: d(5000), Serials: []string{"T1", "T2"}})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, sid); err != nil {
+		t.Fatal(code(err))
+	}
+	srcQ, srcV := e.stockAt(v, e.wh)
+
+	transfer := func(dst *uuid.UUID, lines ...domain.TransactionLineInput) (uuid.UUID, error) {
+		return e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types["INV_I_TRANSFER"], WarehouseID: e.wh,
+			DestinationWarehouseID: dst, DocumentDate: day, Lines: lines})
+	}
+	if _, err := transfer(nil, domain.TransactionLineInput{VariantID: v, Quantity: d(1)}); code(err) != "DESTINATION_REQUIRED" {
+		t.Errorf("انبار مقصد الزامی: %v", err)
+	}
+	if _, err := transfer(&e.wh, domain.TransactionLineInput{VariantID: v, Quantity: d(1)}); code(err) != "SAME_WAREHOUSE" {
+		t.Errorf("مقصد = مبدأ: %v", err)
+	}
+	if _, err := e.draft("INV_R_TRANSFER_IN", domain.TransactionLineInput{VariantID: v, Quantity: d(1)}); code(err) != "SYSTEM_TRANSACTION_TYPE" {
+		t.Errorf("رسید انتقال دستی ساخته نمی‌شود: %v", err)
+	}
+	id, err := transfer(&dest, domain.TransactionLineInput{VariantID: v, Quantity: d(4)}, domain.TransactionLineInput{VariantID: sv, Quantity: d(1), Serials: []string{"T2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, id); err != nil {
+		t.Fatal(code(err))
+	}
+	issue, _ := e.svc.Get(e.ctx, e.tn, id)
+	if issue.PairedTransactionID == nil {
+		t.Fatal("حواله‌ی انتقال باید رسید جفت داشته باشد")
+	}
+	rec, _ := e.svc.Get(e.ctx, e.tn, *issue.PairedTransactionID)
+	aQ, aV := e.stockAt(v, e.wh)
+	bQ, bV := e.stockAt(v, dest)
+	moved := issue.Lines[0].TotalCost
+	if rec.Status != domain.TxFinalized || rec.WarehouseID != dest || !rec.Lines[0].TotalCost.Equal(moved) ||
+		!bQ.Equal(d(4)) || !bV.Equal(moved) || !aQ.Equal(srcQ.Sub(d(4))) || !aV.Add(bV).Equal(srcV) {
+		t.Errorf("ارزش باید دقیقاً منتقل شود: مبدأ %s/%s مقصد %s/%s منتقل %s کل قبل %s", aQ, aV, bQ, bV, moved, srcV)
+	}
+	var st string
+	var whOK bool
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text, warehouse_id = $2 FROM inventory_serials WHERE tenant_id = $1 AND serial_number = 'T2'`, e.tn, dest).Scan(&st, &whOK)
+	if st != "available" || !whOK {
+		t.Errorf("سریال باید به مقصد جابه‌جا شود: %s %v", st, whOK)
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, rec.ID, "x"); code(err) != "CANCEL_VIA_TRANSFER" {
+		t.Errorf("رسید انتقال جدا باطل نمی‌شود: %v", err)
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, id, "اشتباه"); err != nil {
+		t.Fatal(code(err))
+	}
+	aQ2, aV2 := e.stockAt(v, e.wh)
+	bQ2, _ := e.stockAt(v, dest)
+	_ = e.db.QueryRow(e.ctx, `SELECT status::text, warehouse_id = $2 FROM inventory_serials WHERE tenant_id = $1 AND serial_number = 'T2'`, e.tn, e.wh).Scan(&st, &whOK)
+	rec, _ = e.svc.Get(e.ctx, e.tn, rec.ID)
+	if !aQ2.Equal(srcQ) || !aV2.Equal(srcV) || !bQ2.IsZero() || st != "available" || !whOK || rec.Status != domain.TxCancelled {
+		t.Errorf("ابطال انتقال هر دو سند را برمی‌گرداند: مبدأ %s/%s مقصد %s سریال %s/%v رسید %s", aQ2, aV2, bQ2, st, whOK, rec.Status)
+	}
+}
+
+func (e *env) stockAt(v, wh uuid.UUID) (qty, value decimal.Decimal) {
+	_ = e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(total_value), 0) FROM stock_items WHERE variant_id = $1 AND warehouse_id = $2`, v, wh).Scan(&qty, &value)
+	return
+}

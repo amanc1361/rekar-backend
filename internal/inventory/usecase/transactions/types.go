@@ -23,9 +23,10 @@ func (s *Service) ListTypes(ctx context.Context, dir *domain.Direction, activeOn
 	rows, err := s.db.Query(ctx, `
 		SELECT t.id, t.code, t.title, t.direction, t.accounting_document_type_id, COALESCE(d.code, ''), t.requires_accounting,
 		       t.requires_counterparty, t.requires_project, t.is_active, t.sort_order,
-		       EXISTS (SELECT 1 FROM inventory_transactions x WHERE x.transaction_type_id = t.id)
+		       EXISTS (SELECT 1 FROM inventory_transactions x WHERE x.transaction_type_id = t.id),
+		       t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system
 		  FROM inventory_transaction_types t LEFT JOIN posting_document_types d ON d.id = t.accounting_document_type_id
-		 WHERE ($1::inv_direction IS NULL OR t.direction = $1) AND (NOT $2 OR t.is_active)
+		 WHERE ($1::inv_direction IS NULL OR t.direction = $1) AND (NOT $2 OR (t.is_active AND NOT t.is_system))
 		 ORDER BY t.direction, t.sort_order, t.title`, dir, activeOnly)
 	if err != nil {
 		return nil, wrap(err)
@@ -35,7 +36,8 @@ func (s *Service) ListTypes(ctx context.Context, dir *domain.Direction, activeOn
 	for rows.Next() {
 		t := &domain.TransactionType{}
 		if err := rows.Scan(&t.ID, &t.Code, &t.Title, &t.Direction, &t.AccountingDocumentTypeID, &t.AccountingDocumentCode, &t.RequiresAccounting,
-			&t.RequiresCounterparty, &t.RequiresProject, &t.IsActive, &t.SortOrder, &t.InUse); err != nil {
+			&t.RequiresCounterparty, &t.RequiresProject, &t.IsActive, &t.SortOrder, &t.InUse,
+			&t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem); err != nil {
 			return nil, wrap(err)
 		}
 		out = append(out, t)

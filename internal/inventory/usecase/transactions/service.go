@@ -84,10 +84,10 @@ func loadType(ctx context.Context, q pgx.Tx, id uuid.UUID) (*domain.TransactionT
 	t := &domain.TransactionType{}
 	err := q.QueryRow(ctx, `
 		SELECT t.id, t.code, t.title, t.direction, t.accounting_document_type_id, COALESCE(d.code, ''), t.requires_accounting,
-		       t.requires_counterparty, t.requires_project, t.is_active
+		       t.requires_counterparty, t.requires_project, t.requires_destination_warehouse, t.paired_receipt_type_id, t.is_system, t.is_active
 		  FROM inventory_transaction_types t LEFT JOIN posting_document_types d ON d.id = t.accounting_document_type_id
 		 WHERE t.id = $1`, id).Scan(&t.ID, &t.Code, &t.Title, &t.Direction, &t.AccountingDocumentTypeID, &t.AccountingDocumentCode,
-		&t.RequiresAccounting, &t.RequiresCounterparty, &t.RequiresProject, &t.IsActive)
+		&t.RequiresAccounting, &t.RequiresCounterparty, &t.RequiresProject, &t.RequiresDestinationWarehouse, &t.PairedReceiptTypeID, &t.IsSystem, &t.IsActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, bad("INVALID_TRANSACTION_TYPE", "نوع عملیات انبار نامعتبر است")
 	}
@@ -104,13 +104,33 @@ type prepared struct {
 }
 
 // prepare — اعتبارسنجی کامل ورودی پیش‌نویس با کوئری‌های گروهی
-func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *domain.SaveTransactionInput) (*prepared, error) {
+func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *domain.SaveTransactionInput, allowSystem bool) (*prepared, error) {
 	typ, err := loadType(ctx, tx, in.TypeID)
 	if err != nil {
 		return nil, err
 	}
 	if !typ.IsActive {
 		return nil, bad("TRANSACTION_TYPE_INACTIVE", "نوع عملیات «"+typ.Title+"» غیرفعال است")
+	}
+	if typ.IsSystem && !allowSystem {
+		return nil, bad("SYSTEM_TRANSACTION_TYPE", "«"+typ.Title+"» را خود سیستم می‌سازد و دستی ثبت نمی‌شود")
+	}
+	if typ.RequiresDestinationWarehouse {
+		if in.DestinationWarehouseID == nil {
+			return nil, bad("DESTINATION_REQUIRED", "انبار مقصد را انتخاب کنید")
+		}
+		if *in.DestinationWarehouseID == in.WarehouseID {
+			return nil, bad("SAME_WAREHOUSE", "انبار مقصد باید با انبار مبدأ فرق کند")
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 AND is_active)`, *in.DestinationWarehouseID, tenantID).Scan(&ok); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, bad("INVALID_DESTINATION", "انبار مقصد نامعتبر یا غیرفعال است")
+		}
+	} else {
+		in.DestinationWarehouseID = nil
 	}
 	var whOK bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 AND is_active)`, in.WarehouseID, tenantID).Scan(&whOK); err != nil {
@@ -263,7 +283,7 @@ func checkTrackingShape(n int, receipt bool, l *domain.TransactionLine, serials 
 func (s *Service) CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		p, err := s.prepare(ctx, tx, tenantID, in)
+		p, err := s.prepare(ctx, tx, tenantID, in, false)
 		if err != nil {
 			return err
 		}
@@ -276,10 +296,11 @@ func (s *Service) CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, i
 		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
-			       document_date, description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14) RETURNING id`,
+			       destination_warehouse_id, document_date, description, counterparty_kind, counterparty_id, project_detail_id,
+			       total_quantity, total_cost, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14) RETURNING id`,
 			tenantID, p.fyID, p.typ.ID, p.typ.Direction, num, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID).Scan(&id); err != nil {
+			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID).Scan(&id); err != nil {
 			return err
 		}
 		return insertLines(ctx, tx, id, p.lines)
@@ -297,7 +318,7 @@ func (s *Service) UpdateDraft(ctx context.Context, tenantID, userID, id uuid.UUI
 		if st != domain.TxDraft {
 			return apperror.New("NOT_DRAFT", "فقط سند پیش‌نویس قابل ویرایش است؛ سند قطعی را باطل کنید", 409)
 		}
-		p, err := s.prepare(ctx, tx, tenantID, in)
+		p, err := s.prepare(ctx, tx, tenantID, in, false)
 		if err != nil {
 			return err
 		}
@@ -310,9 +331,9 @@ func (s *Service) UpdateDraft(ctx context.Context, tenantID, userID, id uuid.UUI
 		if _, err := tx.Exec(ctx, `
 			UPDATE inventory_transactions SET transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
 			       counterparty_kind = $7, counterparty_id = $8, project_detail_id = $9, total_quantity = $10, total_cost = $11,
-			       updated_at = NOW(), updated_by = $12
+			       updated_at = NOW(), updated_by = $12, destination_warehouse_id = $13
 			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID); err != nil {
+			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
@@ -387,143 +408,160 @@ type stockState struct {
 // موجودی بازمی‌دارد.
 func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) (*FinalizeResult, error) {
 	res := &FinalizeResult{}
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// ۱. سند (قفل) و idempotency
-		h, err := loadHeader(ctx, tx, tenantID, id, true)
-		if err != nil {
-			return err
-		}
-		switch h.Status {
-		case domain.TxFinalized:
-			res.AlreadyFinalized, res.VoucherID, res.TotalCost = true, h.VoucherID, h.TotalCost
-			return nil
-		case domain.TxCancelled:
-			return apperror.New("TRANSACTION_CANCELLED", "سند باطل شده است", 409)
-		}
-		typ, err := loadType(ctx, tx, h.TypeID)
-		if err != nil {
-			return err
-		}
-		if !typ.IsActive {
-			return bad("TRANSACTION_TYPE_INACTIVE", "نوع عملیات «"+typ.Title+"» غیرفعال است")
-		}
-		lines, err := loadLines(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		// ۲–۶. اعتبارسنجی دوباره با وضعیت فعلی (انبار، گونه، واحد، مقدار، ردیابی)
-		in := &domain.SaveTransactionInput{TypeID: h.TypeID, WarehouseID: h.WarehouseID, DocumentDate: h.DocumentDate,
-			Description: h.Description, CounterpartyKind: h.CounterpartyKind, CounterpartyID: h.CounterpartyID, ProjectDetailID: h.ProjectDetailID}
-		for _, l := range lines {
-			u := l.UnitID
-			in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: &u, Quantity: l.Quantity, UnitCost: l.UnitCost,
-				BatchNumber: l.BatchNumber, ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
-				Serials: l.Serials, Description: l.Description})
-		}
-		p, err := s.prepare(ctx, tx, tenantID, in)
-		if err != nil {
-			return err
-		}
-		for i, l := range p.lines {
-			l.ID = lines[i].ID
-		}
-		receipt := typ.Direction == domain.DirectionReceipt
-
-		// ۷–۸. قفل موجودی (ترتیب ثابت) و محاسبه‌ی بها
-		state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, p.lines)
-		if err != nil {
-			return err
-		}
-		var allowNegative bool
-		_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
-		if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, receipt, p.lines); err != nil {
-			return err
-		}
-		mb := &pgx.Batch{}
-		totalCost := decimal.Zero
-		for _, l := range p.lines {
-			st := state[l.VariantID]
-			var unitCostBase decimal.Decimal
-			if receipt {
-				unitCostBase = l.TotalCost.Div(l.BaseQuantity).Round(6)
-				st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
-			} else {
-				if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
-					return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: موجودی کافی نیست — موجود %s، درخواست %s (به واحد اصلی)",
-						l.LineNo, st.qty.String(), l.BaseQuantity.String()), 409)
-				}
-				avg := decimal.Zero
-				if st.qty.IsPositive() {
-					avg = st.value.Div(st.qty)
-				}
-				unitCostBase = avg.Round(6)
-				l.TotalCost = avg.Mul(l.BaseQuantity).Round(4)
-				l.UnitCost = avg.Mul(l.ConversionFactor).Round(4)
-				// آخرین خروج کل موجودی: ارزش دقیقاً صفر شود (بدون پسماند گرد کردن)
-				if st.qty.Equal(l.BaseQuantity) {
-					l.TotalCost = st.value
-				}
-				st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
-			}
-			totalCost = totalCost.Add(l.TotalCost)
-			avgAfter := decimal.Zero
-			if st.qty.IsPositive() {
-				avgAfter = st.value.Div(st.qty).Round(6)
-			}
-			// قرارداد جدول حرکت: مقدار خروج منفی، بها همیشه مثبت (جهت از نوع حرکت)
-			mtype, mqty := "in", l.BaseQuantity
-			if !receipt {
-				mtype, mqty = "out", l.BaseQuantity.Neg()
-			}
-			// ۹. حرکت انبار
-			mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
-			          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
-			          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty, unitCostBase, l.TotalCost,
-				st.qty, st.value, avgAfter, l.BatchID)
-			mb.Queue(`UPDATE inventory_transaction_lines SET unit_cost = $2, total_cost = $3, batch_id = $4 WHERE id = $1`,
-				l.ID, l.UnitCost, l.TotalCost, l.BatchID)
-		}
-		for vid, st := range state {
-			avg := decimal.Zero
-			if st.qty.IsPositive() {
-				avg = st.value.Div(st.qty).Round(6)
-			}
-			mb.Queue(`UPDATE stock_items SET quantity = $4, total_value = $5, avg_cost = $6, updated_at = NOW()
-			          WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`, tenantID, h.WarehouseID, vid, st.qty, st.value, avg)
-		}
-		if err := tx.SendBatch(ctx, mb).Close(); err != nil {
-			return err
-		}
-		if err := s.applySerials(ctx, tx, tenantID, h.WarehouseID, receipt, p.lines); err != nil {
-			return err
-		}
-		res.TotalCost = totalCost
-
-		// ۱۰–۱۲. درخواست ثبت از روی نگاشت و قرارداد، و موتور در همین تراکنش
-		var voucherID *uuid.UUID
-		if typ.RequiresAccounting {
-			req, err := buildPostingRequest(ctx, tx, tenantID, typ, h, p.qty, totalCost)
-			if err != nil {
-				return err
-			}
-			r, err := s.poster.Post(ctx, tx, tenantID, userID, req)
-			if err != nil {
-				return err // خطای حسابداری ← بازگشت کل عملیات انبار
-			}
-			voucherID, res.VoucherNumber = &r.VoucherID, fmt.Sprint(r.DocumentNumber)
-			res.VoucherID = voucherID
-		}
-		_, err = tx.Exec(ctx, `
-			UPDATE inventory_transactions SET status = 'finalized', total_quantity = $3, total_cost = $4, voucher_id = $5,
-			       finalized_at = NOW(), finalized_by = $6, updated_at = NOW(), updated_by = $6
-			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.qty, totalCost, voucherID, userID)
-		return err
-	})
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{}) })
 	if err != nil {
 		return nil, wrap(err)
 	}
 	return res, nil
+}
+
+// finalizeOpts — حالت‌های داخلی قطعی‌سازی (انتقال)
+type finalizeOpts struct {
+	transferIn bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
+	lineTotals map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
+}
+
+// finalizeTx — قطعی‌سازی در تراکنش فراخوان (برای انتقال: حواله و رسید جفت در یک تراکنش)
+func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, res *FinalizeResult, opt finalizeOpts) error {
+	// ۱. سند (قفل) و idempotency
+	h, err := loadHeader(ctx, tx, tenantID, id, true)
+	if err != nil {
+		return err
+	}
+	switch h.Status {
+	case domain.TxFinalized:
+		res.AlreadyFinalized, res.VoucherID, res.TotalCost = true, h.VoucherID, h.TotalCost
+		return nil
+	case domain.TxCancelled:
+		return apperror.New("TRANSACTION_CANCELLED", "سند باطل شده است", 409)
+	}
+	typ, err := loadType(ctx, tx, h.TypeID)
+	if err != nil {
+		return err
+	}
+	if !typ.IsActive {
+		return bad("TRANSACTION_TYPE_INACTIVE", "نوع عملیات «"+typ.Title+"» غیرفعال است")
+	}
+	lines, err := loadLines(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	// ۲–۶. اعتبارسنجی دوباره با وضعیت فعلی (انبار، گونه، واحد، مقدار، ردیابی)
+	in := &domain.SaveTransactionInput{TypeID: h.TypeID, WarehouseID: h.WarehouseID, DestinationWarehouseID: h.DestinationWarehouseID, DocumentDate: h.DocumentDate,
+		Description: h.Description, CounterpartyKind: h.CounterpartyKind, CounterpartyID: h.CounterpartyID, ProjectDetailID: h.ProjectDetailID}
+	for _, l := range lines {
+		u := l.UnitID
+		in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: &u, Quantity: l.Quantity, UnitCost: l.UnitCost,
+			BatchNumber: l.BatchNumber, ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
+			Serials: l.Serials, Description: l.Description})
+	}
+	p, err := s.prepare(ctx, tx, tenantID, in, true)
+	if err != nil {
+		return err
+	}
+	for i, l := range p.lines {
+		l.ID = lines[i].ID
+	}
+	receipt := typ.Direction == domain.DirectionReceipt
+
+	// ۷–۸. قفل موجودی (ترتیب ثابت) و محاسبه‌ی بها
+	state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, p.lines)
+	if err != nil {
+		return err
+	}
+	var allowNegative bool
+	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, receipt, p.lines); err != nil {
+		return err
+	}
+	mb := &pgx.Batch{}
+	totalCost := decimal.Zero
+	for _, l := range p.lines {
+		st := state[l.VariantID]
+		var unitCostBase decimal.Decimal
+		if receipt {
+			if t, ok := opt.lineTotals[l.LineNo]; ok {
+				l.TotalCost = t
+			}
+			unitCostBase = l.TotalCost.Div(l.BaseQuantity).Round(6)
+			st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
+		} else {
+			if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
+				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: موجودی کافی نیست — موجود %s، درخواست %s (به واحد اصلی)",
+					l.LineNo, st.qty.String(), l.BaseQuantity.String()), 409)
+			}
+			avg := decimal.Zero
+			if st.qty.IsPositive() {
+				avg = st.value.Div(st.qty)
+			}
+			unitCostBase = avg.Round(6)
+			l.TotalCost = avg.Mul(l.BaseQuantity).Round(4)
+			l.UnitCost = avg.Mul(l.ConversionFactor).Round(4)
+			// آخرین خروج کل موجودی: ارزش دقیقاً صفر شود (بدون پسماند گرد کردن)
+			if st.qty.Equal(l.BaseQuantity) {
+				l.TotalCost = st.value
+			}
+			st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
+		}
+		totalCost = totalCost.Add(l.TotalCost)
+		avgAfter := decimal.Zero
+		if st.qty.IsPositive() {
+			avgAfter = st.value.Div(st.qty).Round(6)
+		}
+		// قرارداد جدول حرکت: مقدار خروج منفی، بها همیشه مثبت (جهت از نوع حرکت)
+		mtype, mqty := "in", l.BaseQuantity
+		if !receipt {
+			mtype, mqty = "out", l.BaseQuantity.Neg()
+		}
+		// ۹. حرکت انبار
+		mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
+		          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
+		          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty, unitCostBase, l.TotalCost,
+			st.qty, st.value, avgAfter, l.BatchID)
+		mb.Queue(`UPDATE inventory_transaction_lines SET unit_cost = $2, total_cost = $3, batch_id = $4 WHERE id = $1`,
+			l.ID, l.UnitCost, l.TotalCost, l.BatchID)
+	}
+	for vid, st := range state {
+		avg := decimal.Zero
+		if st.qty.IsPositive() {
+			avg = st.value.Div(st.qty).Round(6)
+		}
+		mb.Queue(`UPDATE stock_items SET quantity = $4, total_value = $5, avg_cost = $6, updated_at = NOW()
+		          WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`, tenantID, h.WarehouseID, vid, st.qty, st.value, avg)
+	}
+	if err := tx.SendBatch(ctx, mb).Close(); err != nil {
+		return err
+	}
+	if err := s.applySerials(ctx, tx, tenantID, h.WarehouseID, receipt, opt.transferIn, p.lines); err != nil {
+		return err
+	}
+	res.TotalCost = totalCost
+
+	// ۱۰–۱۲. درخواست ثبت از روی نگاشت و قرارداد، و موتور در همین تراکنش
+	var voucherID *uuid.UUID
+	if typ.RequiresAccounting {
+		req, err := buildPostingRequest(ctx, tx, tenantID, typ, h, p.qty, totalCost)
+		if err != nil {
+			return err
+		}
+		r, err := s.poster.Post(ctx, tx, tenantID, userID, req)
+		if err != nil {
+			return err // خطای حسابداری ← بازگشت کل عملیات انبار
+		}
+		voucherID, res.VoucherNumber = &r.VoucherID, fmt.Sprint(r.DocumentNumber)
+		res.VoucherID = voucherID
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE inventory_transactions SET status = 'finalized', total_quantity = $3, total_cost = $4, voucher_id = $5,
+		       finalized_at = NOW(), finalized_by = $6, updated_at = NOW(), updated_by = $6
+		 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.qty, totalCost, voucherID, userID); err != nil {
+		return err
+	}
+	if typ.RequiresDestinationWarehouse {
+		return s.transferReceipt(ctx, tx, tenantID, userID, h, typ, p.lines)
+	}
+	return nil
 }
 
 // Cancel — ابطال سند قطعی، اتمی: حرکت‌های معکوس با بهای اصلی همان سند
@@ -535,101 +573,171 @@ func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, re
 		return bad("CANCEL_REASON_REQUIRED", "دلیل ابطال را بنویسید")
 	}
 	return wrap(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		h, err := loadHeader(ctx, tx, tenantID, id, true)
-		if err != nil {
+		var system bool
+		if err := tx.QueryRow(ctx, `SELECT t.is_system FROM inventory_transactions x JOIN inventory_transaction_types t ON t.id = x.transaction_type_id
+		                            WHERE x.id = $1 AND x.tenant_id = $2`, id, tenantID).Scan(&system); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		switch h.Status {
-		case domain.TxCancelled:
-			return nil
-		case domain.TxDraft:
-			return apperror.New("NOT_FINALIZED", "سند پیش‌نویس ابطال نمی‌شود؛ حذفش کنید", 409)
+		if system {
+			return apperror.New("CANCEL_VIA_TRANSFER", "این رسیدِ انتقال است؛ حواله‌ی انتقال را باطل کنید تا هر دو با هم باطل شوند", 409)
 		}
-		typ, err := loadType(ctx, tx, h.TypeID)
-		if err != nil {
-			return err
-		}
-		lines, err := loadLines(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		receipt := h.Direction == domain.DirectionReceipt
-		state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, lines)
-		if err != nil {
-			return err
-		}
-		var allowNegative bool
-		_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
-		// ابطال رسید = خروج: بچ باید هنوز موجودی داشته باشد
-		if receipt {
-			if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, false, lines); err != nil {
-				return err
-			}
-		}
-		mb := &pgx.Batch{}
-		for _, l := range lines {
-			st := state[l.VariantID]
-			mtype, mqty := "out", l.BaseQuantity.Neg()
-			if receipt {
-				if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
-					return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: کالای این رسید دیگر به این مقدار در انبار نیست؛ ابطال ممکن نیست", l.LineNo), 409)
-				}
-				st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
-			} else {
-				mtype, mqty = "in", l.BaseQuantity
-				st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
-			}
-			avgAfter := decimal.Zero
-			if st.qty.IsPositive() {
-				avgAfter = st.value.Div(st.qty).Round(6)
-			}
-			mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
-			          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
-			          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-				tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty,
-				l.TotalCost.Div(l.BaseQuantity).Round(6), l.TotalCost, st.qty, st.value, avgAfter, l.BatchID)
-		}
-		for vid, st := range state {
-			avg := decimal.Zero
-			if st.qty.IsPositive() {
-				avg = st.value.Div(st.qty).Round(6)
-			}
-			mb.Queue(`UPDATE stock_items SET quantity = $4, total_value = $5, avg_cost = $6, updated_at = NOW()
-			          WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`, tenantID, h.WarehouseID, vid, st.qty, st.value, avg)
-		}
-		if err := tx.SendBatch(ctx, mb).Close(); err != nil {
-			return err
-		}
-		// سریال‌ها: ابطال رسید ← حذف (باید هنوز موجود و در این انبار باشند)؛ ابطال حواله ← بازگشت به انبار
-		for _, l := range lines {
-			if len(l.Serials) == 0 {
-				continue
-			}
-			var tag pgconn.CommandTag
-			if receipt {
-				tag, err = tx.Exec(ctx, `DELETE FROM inventory_serials WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3
-				                          AND status = 'available' AND serial_number = ANY($4)`, tenantID, l.VariantID, h.WarehouseID, l.Serials)
-			} else {
-				tag, err = tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
-				                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
-					tenantID, l.VariantID, h.WarehouseID, l.Serials)
-			}
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != int64(len(l.Serials)) {
-				return apperror.New("SERIAL_NOT_AVAILABLE", fmt.Sprintf("ردیف %d: وضعیت بعضی شماره سریال‌ها از زمان ثبت تغییر کرده؛ ابطال ممکن نیست", l.LineNo), 409)
-			}
-		}
-		if h.VoucherID != nil {
-			if err := s.poster.Unpost(ctx, tx, tenantID, userID, domain.SourceModuleInventory, typ.Code, id.String(), "ابطال سند انبار: "+reason); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(ctx, `UPDATE inventory_transactions SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $3, cancel_reason = $4,
-		                       updated_at = NOW(), updated_by = $3 WHERE id = $1 AND tenant_id = $2`, id, tenantID, userID, reason)
-		return err
+		return s.cancelTx(ctx, tx, tenantID, userID, id, reason, false)
 	}))
+}
+
+// cancelTx — ابطال در تراکنش فراخوان. transferIn: رسید جفت انتقال (سریال‌ها به حالت «در راه» برمی‌گردند)
+func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, reason string, transferIn bool) error {
+	h, err := loadHeader(ctx, tx, tenantID, id, true)
+	if err != nil {
+		return err
+	}
+	switch h.Status {
+	case domain.TxCancelled:
+		return nil
+	case domain.TxDraft:
+		return apperror.New("NOT_FINALIZED", "سند پیش‌نویس ابطال نمی‌شود؛ حذفش کنید", 409)
+	}
+	// انتقال: اول رسید مقصد (موجودی مقصد را لازم دارد)، بعد همین حواله
+	if h.PairedTransactionID != nil && h.Direction == domain.DirectionIssue {
+		if err := s.cancelTx(ctx, tx, tenantID, userID, *h.PairedTransactionID, reason, true); err != nil {
+			return err
+		}
+	}
+	typ, err := loadType(ctx, tx, h.TypeID)
+	if err != nil {
+		return err
+	}
+	lines, err := loadLines(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	receipt := h.Direction == domain.DirectionReceipt
+	state, err := lockStock(ctx, tx, tenantID, h.WarehouseID, lines)
+	if err != nil {
+		return err
+	}
+	var allowNegative bool
+	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	// ابطال رسید = خروج: بچ باید هنوز موجودی داشته باشد
+	if receipt {
+		if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, false, lines); err != nil {
+			return err
+		}
+	}
+	mb := &pgx.Batch{}
+	for _, l := range lines {
+		st := state[l.VariantID]
+		mtype, mqty := "out", l.BaseQuantity.Neg()
+		if receipt {
+			if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
+				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: کالای این رسید دیگر به این مقدار در انبار نیست؛ ابطال ممکن نیست", l.LineNo), 409)
+			}
+			st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
+		} else {
+			mtype, mqty = "in", l.BaseQuantity
+			st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
+		}
+		avgAfter := decimal.Zero
+		if st.qty.IsPositive() {
+			avgAfter = st.value.Div(st.qty).Round(6)
+		}
+		mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
+		          warehouse_id, quantity, unit_cost, total_cost, balance_after_qty, balance_after_value, avg_cost_after, batch_id)
+		          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			tenantID, id, l.ID, mtype, h.DocumentDate, l.VariantID, h.WarehouseID, mqty,
+			l.TotalCost.Div(l.BaseQuantity).Round(6), l.TotalCost, st.qty, st.value, avgAfter, l.BatchID)
+	}
+	for vid, st := range state {
+		avg := decimal.Zero
+		if st.qty.IsPositive() {
+			avg = st.value.Div(st.qty).Round(6)
+		}
+		mb.Queue(`UPDATE stock_items SET quantity = $4, total_value = $5, avg_cost = $6, updated_at = NOW()
+		          WHERE tenant_id = $1 AND warehouse_id = $2 AND variant_id = $3`, tenantID, h.WarehouseID, vid, st.qty, st.value, avg)
+	}
+	if err := tx.SendBatch(ctx, mb).Close(); err != nil {
+		return err
+	}
+	// سریال‌ها: ابطال رسید ← حذف (باید هنوز موجود و در این انبار باشند)؛ ابطال حواله ← بازگشت به انبار
+	for _, l := range lines {
+		if len(l.Serials) == 0 {
+			continue
+		}
+		var tag pgconn.CommandTag
+		if receipt && transferIn {
+			tag, err = tx.Exec(ctx, `UPDATE inventory_serials SET status = 'issued', warehouse_id = NULL, updated_at = NOW()
+			                          WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3 AND status = 'available' AND serial_number = ANY($4)`,
+				tenantID, l.VariantID, h.WarehouseID, l.Serials)
+		} else if receipt {
+			tag, err = tx.Exec(ctx, `DELETE FROM inventory_serials WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3
+			                          AND status = 'available' AND serial_number = ANY($4)`, tenantID, l.VariantID, h.WarehouseID, l.Serials)
+		} else {
+			tag, err = tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
+			                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
+				tenantID, l.VariantID, h.WarehouseID, l.Serials)
+		}
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != int64(len(l.Serials)) {
+			return apperror.New("SERIAL_NOT_AVAILABLE", fmt.Sprintf("ردیف %d: وضعیت بعضی شماره سریال‌ها از زمان ثبت تغییر کرده؛ ابطال ممکن نیست", l.LineNo), 409)
+		}
+	}
+	if h.VoucherID != nil {
+		if err := s.poster.Unpost(ctx, tx, tenantID, userID, domain.SourceModuleInventory, typ.Code, id.String(), "ابطال سند انبار: "+reason); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE inventory_transactions SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $3, cancel_reason = $4,
+	                       updated_at = NOW(), updated_by = $3 WHERE id = $1 AND tenant_id = $2`, id, tenantID, userID, reason)
+	return err
+}
+
+// transferReceipt — رسید جفت انتقال در انبار مقصد، در همان تراکنش حواله:
+// همان کالا، واحد و مقدار، همان بچ، سریال‌ها جابه‌جا، و بهای هر ردیف دقیقاً
+// همان بهای خروج (ارزش منتقل می‌شود؛ گرد کردن آن را عوض نمی‌کند).
+func (s *Service) transferReceipt(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, h *domain.Transaction, typ *domain.TransactionType,
+	lines []*domain.TransactionLine) error {
+	var num int
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO inv_transaction_sequences (tenant_id, fiscal_year_id, direction, last_number) VALUES ($1, $2, 'receipt', 1)
+		ON CONFLICT (tenant_id, fiscal_year_id, direction) DO UPDATE SET last_number = inv_transaction_sequences.last_number + 1
+		RETURNING last_number`, tenantID, h.FiscalYearID).Scan(&num); err != nil {
+		return err
+	}
+	var srcName string
+	_ = tx.QueryRow(ctx, `SELECT name FROM warehouses WHERE id = $1`, h.WarehouseID).Scan(&srcName)
+	var rid uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
+		       document_date, description, paired_transaction_id, created_by, updated_by)
+		VALUES ($1, $2, $3, 'receipt', $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+		tenantID, h.FiscalYearID, *typ.PairedReceiptTypeID, num, *h.DestinationWarehouseID, h.DocumentDate,
+		fmt.Sprintf("انتقال از انبار %s — حواله %d", srcName, h.Number), h.ID, userID).Scan(&rid); err != nil {
+		return err
+	}
+	totals := map[int]decimal.Decimal{}
+	copies := make([]*domain.TransactionLine, 0, len(lines))
+	for _, l := range lines {
+		c := *l
+		c.Serials = append([]string{}, l.Serials...)
+		if l.BatchID != nil { // همان بچ در مقصد
+			if err := tx.QueryRow(ctx, `SELECT batch_number, production_date, expiration_date FROM inventory_batches WHERE id = $1`, *l.BatchID).
+				Scan(&c.BatchNumber, &c.ProductionDate, &c.ExpirationDate); err != nil {
+				return err
+			}
+		}
+		c.BatchID = nil
+		totals[c.LineNo] = l.TotalCost
+		copies = append(copies, &c)
+	}
+	if err := insertLines(ctx, tx, rid, copies); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE inventory_transactions SET paired_transaction_id = $2 WHERE id = $1`, h.ID, rid); err != nil {
+		return err
+	}
+	return s.finalizeTx(ctx, tx, tenantID, userID, rid, &FinalizeResult{}, finalizeOpts{transferIn: true, lineTotals: totals})
 }
 
 // lockStock — ردیف‌های موجودی گونه‌های سند در این انبار، قفل‌شده به ترتیب
@@ -727,9 +835,22 @@ func (s *Service) resolveBatches(ctx context.Context, tx pgx.Tx, tenantID, wareh
 
 // applySerials — رسید: سریال‌ها ثبت (یکتا در شرکت)؛ حواله: سریال‌ها باید
 // «موجود» و در همین انبار باشند، سپس «خارج‌شده»
-func (s *Service) applySerials(ctx context.Context, tx pgx.Tx, tenantID, warehouseID uuid.UUID, receipt bool, lines []*domain.TransactionLine) error {
+func (s *Service) applySerials(ctx context.Context, tx pgx.Tx, tenantID, warehouseID uuid.UUID, receipt, transferIn bool, lines []*domain.TransactionLine) error {
 	for _, l := range lines {
 		if l.TrackingType != domain.TrackingSerial || len(l.Serials) == 0 {
+			continue
+		}
+		if receipt && transferIn {
+			// انتقال: سریال‌هایی که حواله «خارج‌شده» کرد، در انبار مقصد موجود می‌شوند
+			tag, err := tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
+			                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
+				tenantID, l.VariantID, warehouseID, l.Serials)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != int64(len(l.Serials)) {
+				return apperror.New("SERIAL_NOT_AVAILABLE", fmt.Sprintf("ردیف %d: سریال‌های انتقال در وضعیت مورد انتظار نیستند", l.LineNo), 409)
+			}
 			continue
 		}
 		if receipt {
@@ -833,13 +954,15 @@ func buildPostingRequest(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ
 func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool) (*domain.Transaction, error) {
 	h := &domain.Transaction{}
 	sql := `SELECT id, tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id, document_date, status,
-	               description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, voucher_id
+	               description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, voucher_id,
+	               destination_warehouse_id, paired_transaction_id
 	          FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`
 	if lock {
 		sql += " FOR UPDATE"
 	}
 	err := q.QueryRow(ctx, sql, id, tenantID).Scan(&h.ID, &h.TenantID, &h.FiscalYearID, &h.TypeID, &h.Direction, &h.Number, &h.WarehouseID,
-		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyKind, &h.CounterpartyID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID)
+		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyKind, &h.CounterpartyID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
+		&h.DestinationWarehouseID, &h.PairedTransactionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
 	}
@@ -900,13 +1023,13 @@ func (s *Service) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain.Tran
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
-			SELECT t.code, t.title, w.name,
+			SELECT t.code, t.title, w.name, COALESCE((SELECT name FROM warehouses WHERE id = x.destination_warehouse_id), ''),
 			       COALESCE((SELECT name FROM customers WHERE id = x.counterparty_id AND x.counterparty_kind = 'customer'),
 			                (SELECT name FROM suppliers WHERE id = x.counterparty_id AND x.counterparty_kind = 'supplier'), ''),
 			       COALESCE((SELECT name FROM tafsili_accounts WHERE id = x.project_detail_id), ''),
 			       x.finalized_at, x.cancelled_at, COALESCE(x.cancel_reason, ''), x.created_at, x.created_by, x.updated_at
 			  FROM inventory_transactions x JOIN inventory_transaction_types t ON t.id = x.transaction_type_id JOIN warehouses w ON w.id = x.warehouse_id
-			 WHERE x.id = $1`, id).Scan(&h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.CounterpartyName, &h.ProjectName,
+			 WHERE x.id = $1`, id).Scan(&h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.DestinationWarehouseName, &h.CounterpartyName, &h.ProjectName,
 			&h.FinalizedAt, &h.CancelledAt, &h.CancelReason, &h.CreatedAt, &h.CreatedBy, &h.UpdatedAt); err != nil {
 			return err
 		}

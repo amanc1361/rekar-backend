@@ -75,9 +75,13 @@ type TransactionType struct {
 	RequiresAccounting       bool
 	RequiresCounterparty     bool
 	RequiresProject          bool
-	IsActive                 bool
-	SortOrder                int
-	InUse                    bool // سندی با این نوع ثبت شده
+	// انتقال: انبار مقصد الزامی و نوع رسید جفت (در همان تراکنش ساخته می‌شود)
+	RequiresDestinationWarehouse bool
+	PairedReceiptTypeID          *uuid.UUID
+	IsSystem                     bool // فقط خود سیستم می‌سازد (رسید جفت انتقال)
+	IsActive                     bool
+	SortOrder                    int
+	InUse                        bool // سندی با این نوع ثبت شده
 }
 
 // AccountingMapping — فیلد قرارداد ← منبع مقدار در سند انبار
@@ -92,34 +96,38 @@ type AccountingMapping struct {
 }
 
 type Transaction struct {
-	ID               uuid.UUID
-	TenantID         uuid.UUID
-	FiscalYearID     uuid.UUID
-	TypeID           uuid.UUID
-	TypeCode         string
-	TypeTitle        string
-	Direction        Direction
-	Number           int
-	WarehouseID      uuid.UUID
-	WarehouseName    string
-	DocumentDate     time.Time
-	Status           TxStatus
-	Description      string
-	CounterpartyKind *CounterpartyKind
-	CounterpartyID   *uuid.UUID
-	CounterpartyName string
-	ProjectDetailID  *uuid.UUID
-	ProjectName      string
-	TotalQuantity    decimal.Decimal
-	TotalCost        decimal.Decimal
-	VoucherID        *uuid.UUID
-	FinalizedAt      *time.Time
-	CancelledAt      *time.Time
-	CancelReason     string
-	CreatedAt        time.Time
-	CreatedBy        uuid.UUID
-	UpdatedAt        time.Time
-	Lines            []*TransactionLine
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	FiscalYearID  uuid.UUID
+	TypeID        uuid.UUID
+	TypeCode      string
+	TypeTitle     string
+	Direction     Direction
+	Number        int
+	WarehouseID   uuid.UUID
+	WarehouseName string
+	// انتقال: انبار مقصد (روی حواله) و سند جفت (حواله ↔ رسید)
+	DestinationWarehouseID   *uuid.UUID
+	DestinationWarehouseName string
+	PairedTransactionID      *uuid.UUID
+	DocumentDate             time.Time
+	Status                   TxStatus
+	Description              string
+	CounterpartyKind         *CounterpartyKind
+	CounterpartyID           *uuid.UUID
+	CounterpartyName         string
+	ProjectDetailID          *uuid.UUID
+	ProjectName              string
+	TotalQuantity            decimal.Decimal
+	TotalCost                decimal.Decimal
+	VoucherID                *uuid.UUID
+	FinalizedAt              *time.Time
+	CancelledAt              *time.Time
+	CancelReason             string
+	CreatedAt                time.Time
+	CreatedBy                uuid.UUID
+	UpdatedAt                time.Time
+	Lines                    []*TransactionLine
 }
 
 type TransactionLine struct {
@@ -161,14 +169,15 @@ type TransactionLineInput struct {
 }
 
 type SaveTransactionInput struct {
-	TypeID           uuid.UUID
-	WarehouseID      uuid.UUID
-	DocumentDate     time.Time
-	Description      string
-	CounterpartyKind *CounterpartyKind
-	CounterpartyID   *uuid.UUID
-	ProjectDetailID  *uuid.UUID
-	Lines            []TransactionLineInput
+	TypeID                 uuid.UUID
+	WarehouseID            uuid.UUID
+	DestinationWarehouseID *uuid.UUID // انتقال
+	DocumentDate           time.Time
+	Description            string
+	CounterpartyKind       *CounterpartyKind
+	CounterpartyID         *uuid.UUID
+	ProjectDetailID        *uuid.UUID
+	Lines                  []TransactionLineInput
 }
 
 type TransactionFilter struct {

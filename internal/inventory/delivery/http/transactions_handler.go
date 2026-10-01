@@ -38,6 +38,7 @@ type txLineReq struct {
 type txReq struct {
 	TypeID           uuid.UUID   `json:"transaction_type_id"`
 	WarehouseID      uuid.UUID   `json:"warehouse_id"`
+	DestinationID    *uuid.UUID  `json:"destination_warehouse_id"`
 	DocumentDate     string      `json:"document_date"`
 	Description      string      `json:"description"`
 	CounterpartyKind *string     `json:"counterparty_kind"`
@@ -76,7 +77,7 @@ func (q *txReq) toInput() (*domain.SaveTransactionInput, error) {
 	if date == nil {
 		return nil, apperror.New("DATE_REQUIRED", "تاریخ سند الزامی است", 400)
 	}
-	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DocumentDate: *date, Description: q.Description,
+	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DestinationWarehouseID: q.DestinationID, DocumentDate: *date, Description: q.Description,
 		CounterpartyID: q.CounterpartyID, ProjectDetailID: q.ProjectDetailID}
 	if q.CounterpartyKind != nil && *q.CounterpartyKind != "" {
 		k := domain.CounterpartyKind(*q.CounterpartyKind)
@@ -136,6 +137,9 @@ type txResp struct {
 	TypeTitle        string       `json:"type_title"`
 	WarehouseID      uuid.UUID    `json:"warehouse_id"`
 	WarehouseName    string       `json:"warehouse_name"`
+	DestinationID    *uuid.UUID   `json:"destination_warehouse_id"`
+	DestinationName  string       `json:"destination_warehouse_name"`
+	PairedID         *uuid.UUID   `json:"paired_transaction_id"`
 	DocumentDate     string       `json:"document_date"`
 	Status           string       `json:"status"`
 	Description      string       `json:"description"`
@@ -163,7 +167,8 @@ func ymdPtr(t *time.Time) *string {
 
 func toTxResp(t *domain.Transaction, money bool) txResp {
 	r := txResp{ID: t.ID, Direction: string(t.Direction), Number: t.Number, TypeID: t.TypeID, TypeCode: t.TypeCode, TypeTitle: t.TypeTitle,
-		WarehouseID: t.WarehouseID, WarehouseName: t.WarehouseName, DocumentDate: t.DocumentDate.Format("2006-01-02"), Status: string(t.Status),
+		WarehouseID: t.WarehouseID, WarehouseName: t.WarehouseName, DestinationID: t.DestinationWarehouseID,
+		DestinationName: t.DestinationWarehouseName, PairedID: t.PairedTransactionID, DocumentDate: t.DocumentDate.Format("2006-01-02"), Status: string(t.Status),
 		Description: t.Description, CounterpartyID: t.CounterpartyID, CounterpartyName: t.CounterpartyName, ProjectDetailID: t.ProjectDetailID,
 		ProjectName: t.ProjectName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, FinalizedAt: t.FinalizedAt,
 		CancelledAt: t.CancelledAt, CancelReason: t.CancelReason}

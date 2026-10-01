@@ -20,6 +20,8 @@ type typeResp struct {
 	RequiresAccounting       bool       `json:"requires_accounting"`
 	RequiresCounterparty     bool       `json:"requires_counterparty"`
 	RequiresProject          bool       `json:"requires_project"`
+	RequiresDestination      bool       `json:"requires_destination_warehouse"`
+	IsSystem                 bool       `json:"is_system"`
 	IsActive                 bool       `json:"is_active"`
 	SortOrder                int        `json:"sort_order"`
 	InUse                    bool       `json:"in_use"`
@@ -30,7 +32,8 @@ func toTypeResps(list []*domain.TransactionType) []typeResp {
 	for _, t := range list {
 		out = append(out, typeResp{ID: t.ID, Code: t.Code, Title: t.Title, Direction: string(t.Direction), AccountingDocumentTypeID: t.AccountingDocumentTypeID,
 			AccountingDocumentCode: t.AccountingDocumentCode, RequiresAccounting: t.RequiresAccounting, RequiresCounterparty: t.RequiresCounterparty,
-			RequiresProject: t.RequiresProject, IsActive: t.IsActive, SortOrder: t.SortOrder, InUse: t.InUse})
+			RequiresProject: t.RequiresProject, RequiresDestination: t.RequiresDestinationWarehouse, IsSystem: t.IsSystem,
+			IsActive: t.IsActive, SortOrder: t.SortOrder, InUse: t.InUse})
 	}
 	return out
 }
