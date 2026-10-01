@@ -69,7 +69,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:void"), autoVoucherConfirm).Post("/accounting/journal/{id}/void", h.VoidJournal)
 
 		// ── Soft Delete & Restore ────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:journal:soft_delete")).Post("/accounting/journal/{id}/soft-delete", h.SoftDeleteJournal)
+		r.With(middleware.RequirePermission("acc:journal:soft_delete"), autoVoucherConfirm).Post("/accounting/journal/{id}/soft-delete", h.SoftDeleteJournal)
 		r.With(middleware.RequirePermission("acc:journal:restore")).Post("/accounting/journal/{id}/restore", h.RestoreJournal)
 
 		// ── Numbering: Gaps & Compact ────────────────────────────────
