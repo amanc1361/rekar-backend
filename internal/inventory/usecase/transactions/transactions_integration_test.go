@@ -520,3 +520,110 @@ func (e *env) stockAt(v, wh uuid.UUID) (qty, value decimal.Decimal) {
 	_ = e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(total_value), 0) FROM stock_items WHERE variant_id = $1 AND warehouse_id = $2`, v, wh).Scan(&qty, &value)
 	return
 }
+
+// TestEveryTypePosts — هر نوع عملیات دارای حسابداری، با شرایط درست، سند معتبر
+// می‌سازد؛ و همه‌ی قالب‌های فعال از اعتبارسنج خود موتور می‌گذرند. پیش‌فرض‌های
+// سیستم باید بی‌نقص قابل استفاده باشند، نه فقط «ساخته شده».
+func TestEveryTypePosts(t *testing.T) {
+	e := setup(t)
+	admin := posting.NewAdmin(accrepo.NewPostingRepo(e.db), e.engine)
+	rows, _ := e.db.Query(e.ctx, `SELECT d.id, d.code FROM posting_document_types d WHERE d.status = 'active'`)
+	type dt struct {
+		id   uuid.UUID
+		code string
+	}
+	var active []dt
+	for rows.Next() {
+		var x dt
+		_ = rows.Scan(&x.id, &x.code)
+		active = append(active, x)
+	}
+	rows.Close()
+	for _, x := range active {
+		if issues, err := admin.Validate(e.ctx, x.id); err != nil || len(issues) > 0 {
+			t.Errorf("قالب %s نامعتبر: %v %+v", x.code, err, issues)
+		}
+	}
+
+	// طرف مقابل: تأمین‌کننده با تفصیلی شخص؛ پروژه؛ مراکز هزینه‌ی تولیدی و غیرتولیدی
+	var partyDetail, supplier, project, prodCC, adminCC uuid.UUID
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(e.db.QueryRow(e.ctx, `INSERT INTO tafsili_accounts (tenant_id, type_id, code, name) VALUES ($1, 11, '1100099', 'تأمین‌کننده‌ی آزمون') RETURNING id`, e.tn).Scan(&partyDetail))
+	must(e.db.QueryRow(e.ctx, `INSERT INTO suppliers (tenant_id, code, name, accounting_detail_id) VALUES ($1, 'S1', 'تأمین‌کننده‌ی آزمون', $2) RETURNING id`, e.tn, partyDetail).Scan(&supplier))
+	must(e.db.QueryRow(e.ctx, `INSERT INTO tafsili_accounts (tenant_id, type_id, code, name) VALUES ($1, 51, '5100099', 'پروژه‌ی آزمون') RETURNING id`, e.tn).Scan(&project))
+	must(e.db.QueryRow(e.ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'production' LIMIT 1`, e.tn).Scan(&prodCC))
+	must(e.db.QueryRow(e.ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'non_production' LIMIT 1`, e.tn).Scan(&adminCC))
+
+	v := e.product("900", domain.TrackingNone)
+	stock, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(1000), UnitCost: d(100)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, stock); err != nil {
+		t.Fatalf("موجودی اول دوره: %s", code(err))
+	}
+	trows, _ := e.db.Query(e.ctx, `SELECT t.code, t.title, t.requires_counterparty, t.requires_project, t.requires_cost_center, d.code
+	                               FROM inventory_transaction_types t JOIN posting_document_types d ON d.id = t.accounting_document_type_id
+	                              WHERE t.requires_accounting AND t.is_active AND NOT t.is_system AND NOT t.requires_destination_warehouse ORDER BY t.code`)
+	type it struct {
+		code, title, doc string
+		cp, prj, cc      bool
+	}
+	var types []it
+	for trows.Next() {
+		var x it
+		_ = trows.Scan(&x.code, &x.title, &x.cp, &x.prj, &x.cc, &x.doc)
+		types = append(types, x)
+	}
+	trows.Close()
+	if len(types) < 20 {
+		t.Fatalf("انواع دارای حسابداری کمتر از انتظار: %d", len(types))
+	}
+	kind := domain.CounterpartySupplier
+	for _, x := range types {
+		in := &domain.SaveTransactionInput{TypeID: e.types[x.code], WarehouseID: e.wh, DocumentDate: day,
+			Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1), UnitCost: d(100)}}}
+		if x.cp {
+			in.CounterpartyKind, in.CounterpartyID = &kind, &supplier
+		}
+		if x.prj {
+			in.ProjectDetailID = &project
+		}
+		if x.cc {
+			// قالب‌های نیمه‌ساخته روی حساب‌های تولیدی‌اند؛ بقیه هر نوع مرکز
+			in.CostCenterID = &adminCC
+			if x.doc == "SEMIFINISHED_RECEIPT" || x.doc == "SEMIFINISHED_ISSUE" {
+				in.CostCenterID = &prodCC
+			}
+		}
+		id, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, in)
+		if err != nil {
+			t.Errorf("%s «%s»: پیش‌نویس: %s", x.code, x.title, code(err))
+			continue
+		}
+		res, err := e.svc.Finalize(e.ctx, e.tn, e.user, id)
+		if err != nil {
+			t.Errorf("%s «%s» ← %s: %s", x.code, x.title, x.doc, code(err))
+			continue
+		}
+		var lines int
+		var debit, credit decimal.Decimal
+		_ = e.db.QueryRow(e.ctx, `SELECT count(*), COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM journal_lines WHERE entry_id = $1`, *res.VoucherID).Scan(&lines, &debit, &credit)
+		if lines < 2 || !debit.Equal(credit) || !debit.Equal(d(100)) {
+			t.Errorf("%s: سند نامتوازن یا ناقص: ردیف=%d بدهکار=%s بستانکار=%s", x.code, lines, debit, credit)
+		}
+	}
+	// فروش، برگشت از فروش، برگشت از خرید: بدون سند انبار
+	for _, c := range []string{"INV_I_SALE", "INV_R_SALES_RETURN", "INV_I_PURCHASE_RETURN"} {
+		id, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types[c], WarehouseID: e.wh, DocumentDate: day,
+			CounterpartyKind: &kind, CounterpartyID: &supplier, Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1), UnitCost: d(100)}}})
+		if err != nil {
+			t.Errorf("%s: %s", c, code(err))
+			continue
+		}
+		if res, err := e.svc.Finalize(e.ctx, e.tn, e.user, id); err != nil || res.VoucherID != nil {
+			t.Errorf("%s باید بدون سند حسابداری قطعی شود: %v %v", c, code(err), res)
+		}
+	}
+}
