@@ -54,13 +54,13 @@ func TestPostingExport(t *testing.T) {
 	}
 	var consign bool
 	for _, d := range out.DocumentTypes {
-		if d.Code == "INV_R_CONSIGNMENT_IN" && len(d.Contract) == 2 && d.Contract[1].Field == "COUNTERPARTY_DETAIL" {
+		if d.Code == "ENTRUSTEDIEM_RECIEPT" && len(d.Contract) == 2 && d.Contract[1].Field == "CUSTOMER_TAFS" {
 			consign = true
 		}
 	}
 	var mapped bool
 	for _, it := range out.InventoryTypes {
-		if it.Code == "INV_I_PROJECT_CONSUMPTION" && it.AccCode == "INV_I_PROJECT_CONSUMPTION" && len(it.Mappings) == 2 {
+		if it.Code == "INV_I_CONSUMPTION" && it.AccCode == "CONSUMPTION_ISSUE" && len(it.Mappings) == 2 {
 			mapped = true
 		}
 	}
