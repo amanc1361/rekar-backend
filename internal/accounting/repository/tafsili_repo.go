@@ -343,3 +343,20 @@ func (r *tafsiliRepo) SetMoenTypes(ctx context.Context, tenantID, moenID uuid.UU
 	}
 	return nil
 }
+
+// SetMoenTypesTx — انواع تفصیلی مجاز معین در تراکنش فراخوان (ورود گروهی اتمی)
+func (r *tafsiliRepo) SetMoenTypesTx(ctx context.Context, tx pgx.Tx, tenantID, moenID uuid.UUID, types []int16) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM moen_tafsili_types WHERE tenant_id = $1 AND moen_id = $2`, tenantID, moenID); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	for _, t := range types {
+		if t == domain.TafsiliTypeDependent {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO moen_tafsili_types (tenant_id, moen_id, type_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+			tenantID, moenID, t); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+	return nil
+}

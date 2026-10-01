@@ -53,33 +53,9 @@ func (uc *CreateUseCase) Execute(
 		return nil, apperror.New("PARENT_NOT_FOUND", "حساب والد یافت نشد", 400)
 	}
 
-	isMoen := false
-	switch parent.Level {
-	case 0: // کل زیر گروه
-		if in.Atr == nil || *in.Atr < 1 || *in.Atr > 3 {
-			return nil, apperror.New("ATR_REQUIRED",
-				"ماهیت سرفصل کل را مشخص کنید: بدون ماهیت، مانده بدهکار یا مانده بستانکار", 400)
-		}
-		in.AccountType = parent.AccountType
-		switch *in.Atr {
-		case 2:
-			in.Nature = domain.NatureDebit
-		case 3:
-			in.Nature = domain.NatureCredit
-		default:
-			in.Nature = parent.Nature
-		}
-		in.IsPostable = false
-		in.TafsiliTypes = nil
-	case 1: // معین زیر کل
-		isMoen = true
-		in.Atr = nil // معین ماهیت ندارد؛ ماهیت در سطح کل است
-		in.AccountType = parent.AccountType
-		in.Nature = parent.Nature // کپی داخلی برای محاسبات گزارش
-		in.IsPostable = true
-	default:
-		return nil, apperror.New("MOEN_HAS_NO_CHILDREN",
-			"زیر معین سرفصلی ساخته نمی‌شود؛ تفصیلی را از بخش تفصیلی تعریف کنید", 400)
+	isMoen, err := PrepareChild(parent, in)
+	if err != nil {
+		return nil, err
 	}
 
 	// کد: خالی = بعدی خودکار؛ داده‌شده = باید «کد والد + دو رقم» باشد
@@ -136,3 +112,49 @@ func validChildCode(parentCode, code string) bool {
 	}
 	return true
 }
+
+// PrepareChild — قواعد سرفصل تازه زیر والدش (کل زیر گروه، معین زیر کل)؛ مشترک
+// میان فرم و ورود از اکسل تا سرفصل ساخته‌شده از هر دو راه یکسان باشد.
+// نوع، ماهیت، قابلیت ثبت و انواع تفصیلی را روی in تعیین می‌کند.
+func PrepareChild(parent *domain.LedgerAccount, in *domain.CreateAccountInput) (bool, error) {
+	isMoen := false
+	switch parent.Level {
+	case 0: // کل زیر گروه
+		if in.Atr == nil || *in.Atr < 1 || *in.Atr > 3 {
+			return false, apperror.New("ATR_REQUIRED",
+				"ماهیت سرفصل کل را مشخص کنید: بدون ماهیت، مانده بدهکار یا مانده بستانکار", 400)
+		}
+		in.AccountType = parent.AccountType
+		switch *in.Atr {
+		case 2:
+			in.Nature = domain.NatureDebit
+		case 3:
+			in.Nature = domain.NatureCredit
+		default:
+			in.Nature = parent.Nature
+		}
+		in.IsPostable = false
+		in.TafsiliTypes = nil
+	case 1: // معین زیر کل
+		isMoen = true
+		in.Atr = nil // معین ماهیت ندارد؛ ماهیت در سطح کل است
+		in.AccountType = parent.AccountType
+		in.Nature = parent.Nature // کپی داخلی برای محاسبات گزارش
+		in.IsPostable = true
+	default:
+		return false, apperror.New("MOEN_HAS_NO_CHILDREN",
+			"زیر معین سرفصلی ساخته نمی‌شود؛ تفصیلی را از بخش تفصیلی تعریف کنید", 400)
+	}
+
+	in.IsSystem = false
+	in.Rsv = false
+	in.RequiredDimensions = []string{}
+	in.AllowedDimensions = []string{}
+	if in.CurrencyCode == "" {
+		in.CurrencyCode = "IRR"
+	}
+	return isMoen, nil
+}
+
+// ValidChildCode — «کد والد + دو رقم»
+func ValidChildCode(parentCode, code string) bool { return validChildCode(parentCode, code) }

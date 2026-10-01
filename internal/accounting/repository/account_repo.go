@@ -55,13 +55,26 @@ func computeAccountPath(parentPath, code string) string {
 }
 
 func (r *accountRepo) Create(ctx context.Context, in *domain.CreateAccountInput) (*domain.LedgerAccount, error) {
+	return r.create(ctx, r.db, in)
+}
+
+// CreateTx — همان Create در تراکنش فراخوان (ورود گروهی اتمی)
+func (r *accountRepo) CreateTx(ctx context.Context, tx pgx.Tx, in *domain.CreateAccountInput) (*domain.LedgerAccount, error) {
+	return r.create(ctx, tx, in)
+}
+
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (r *accountRepo) create(ctx context.Context, q rowQuerier, in *domain.CreateAccountInput) (*domain.LedgerAccount, error) {
 	level := 0
 	path := in.Code
 
 	if in.ParentID != nil {
 		var parentLevel int
 		var parentPath string
-		err := r.db.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT level, path FROM ledger_accounts WHERE id=$1 AND tenant_id=$2`,
 			*in.ParentID, in.TenantID,
 		).Scan(&parentLevel, &parentPath)
@@ -72,7 +85,7 @@ func (r *accountRepo) Create(ctx context.Context, in *domain.CreateAccountInput)
 		path = computeAccountPath(parentPath, in.Code)
 	}
 
-	row := r.db.QueryRow(ctx, `
+	row := q.QueryRow(ctx, `
 		INSERT INTO ledger_accounts (
 			tenant_id, parent_id, code, name, description,
 			account_type, nature, level, path, is_postable, is_system, is_active,
