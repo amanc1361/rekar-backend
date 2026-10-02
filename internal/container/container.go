@@ -3,6 +3,9 @@ package container
 import (
 	"context"
 	"fmt"
+	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
+	"github.com/saas-accounting/backend/internal/imports"
+	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
 	"github.com/saas-accounting/backend/internal/onboarding"
 	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"github.com/saas-accounting/backend/internal/shared/geo"
@@ -73,7 +76,6 @@ import (
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
 	"github.com/saas-accounting/backend/internal/accounting/posting"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
-	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	accountingcoa "github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
@@ -156,7 +158,6 @@ import (
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
 	invcatalog "github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	invcategories "github.com/saas-accounting/backend/internal/inventory/usecase/categories"
-	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
@@ -191,26 +192,25 @@ type Container struct {
 	AuthHandler       *authhttp.Handler
 	AccountingHandler *accountinghttp.Handler
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
-	PostingEngine           *posting.Engine
-	AccountingImportHandler *accountinghttp.ImportHandler
-	InventoryHandler        *inventoryhttp.Handler
-	PartyHandler            *party.Handler // طرف حساب (Store)
-	GeoHandler              *geo.Handler   // کشور/استان/شهر
-	InventoryImportHandler  *inventoryhttp.ImportHandler
-	SearchHandler           *searchpkg.Handler
-	SalesHandler            *saleshttp.Handler
-	PurchasesHandler        *purchaseshttp.Handler
-	TreasuryHandler         *treasurydelivery.Handler
-	MoadianHandler          *moadiandelivery.Handler
-	SubscriptionHandler     *subdelivery.Handler
-	BackupHandler           *backupdelivery.Handler
-	PlatformAdminHandler    *platformadminhttp.Handler
-	ManufacturingHandler    *mfghttp.Handler
-	PayrollHandler          *payhttp.Handler
-	FixedAssetsHandler      *fahttp.Handler
-	TicketingHandler        *tickethttp.Handler
-	TenantHandler           *tenanthttp.Handler
-	RBACHandler             *rbachttp.Handler
+	PostingEngine        *posting.Engine
+	InventoryHandler     *inventoryhttp.Handler
+	PartyHandler         *party.Handler   // طرف حساب (Store)
+	GeoHandler           *geo.Handler     // کشور/استان/شهر
+	ImportHandler        *imports.Handler // ورود از اکسل (حسابداری و انبار)
+	SearchHandler        *searchpkg.Handler
+	SalesHandler         *saleshttp.Handler
+	PurchasesHandler     *purchaseshttp.Handler
+	TreasuryHandler      *treasurydelivery.Handler
+	MoadianHandler       *moadiandelivery.Handler
+	SubscriptionHandler  *subdelivery.Handler
+	BackupHandler        *backupdelivery.Handler
+	PlatformAdminHandler *platformadminhttp.Handler
+	ManufacturingHandler *mfghttp.Handler
+	PayrollHandler       *payhttp.Handler
+	FixedAssetsHandler   *fahttp.Handler
+	TicketingHandler     *tickethttp.Handler
+	TenantHandler        *tenanthttp.Handler
+	RBACHandler          *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -479,11 +479,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	// هندلر ایمپورت سپیدار (مستقل)
-	c.AccountingImportHandler = accountinghttp.NewImportHandler(
-		accountinguc.NewSepidarImportUseCase(accountRepo, floatingSubRepo, dimTypeRepo, journalRepo, fiscalYearAccRepo, auditRepo),
-		journalCreateDraft,
-		accountinguc.NewJournalPromoter(journalPromoteTemp, journalPostFinal),
-	)
 
 	// موتور ثبت سند حسابداری: قالب‌های سراسری (مدیر پلتفرم) + override شرکت.
 	// یک نمونه برای همه (cache قالب‌ها با پنل پلتفرم باطل می‌شود)؛ پیش از
@@ -539,11 +534,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	c.fileStorage = fileStorage
 
-	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
-		invproducts.NewImportUseCase(catalogService, variantLookup),
-		invproducts.NewOpeningStockUseCase(variantLookup, invTransactions),
-		invproducts.NewWarehouseDocUseCase(variantLookup, invTransactions),
-	)
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
 	invReportsUseCase := invreports.NewUseCase(stockRepo, movementRepo)
@@ -567,6 +557,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
 	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo)))
 	c.GeoHandler = geo.NewHandler(db)
+
+	// ── ورود از اکسل: چارچوب مشترک + importer هر ماژول ──
+	c.ImportHandler = imports.NewHandler(
+		accimporter.NewService(db, accountRepo, tafsiliRepo, journalRepo),
+		invimporter.NewService(db, catalogService, invTransactions),
+		journalRepo)
 	c.InventoryHandler.SetStockCountUseCase(
 		invstockcount.NewService(db, invTransactions),
 	)
