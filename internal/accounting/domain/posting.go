@@ -66,6 +66,10 @@ type PostingDocumentType struct {
 	DescriptionTemplate string
 	Status              PostingTemplateStatus
 	Revision            int
+	// گروه اسناد (انبار، فروشگاه، …)؛ بی‌گروه = رشته‌ی خالی
+	GroupCode  string
+	GroupTitle string
+	GroupSort  int
 	// InUse — سندی با این نوع ثبت شده؛ کد دیگر تغییر نمی‌کند
 	InUse     bool
 	CreatedAt time.Time

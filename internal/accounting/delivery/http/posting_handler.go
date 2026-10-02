@@ -116,10 +116,12 @@ type docTypeDTO struct {
 	Status              string    `json:"status"`
 	InUse               bool      `json:"in_use"`
 	UpdatedAt           time.Time `json:"updated_at"`
+	GroupCode           string    `json:"group_code"` // انبار، فروشگاه، …
+	GroupTitle          string    `json:"group_title"`
 }
 
 func toDocTypeDTO(d *domain.PostingDocumentType) docTypeDTO {
-	return docTypeDTO{d.ID, d.Code, d.Title, d.DescriptionTemplate, string(d.Status), d.InUse, d.UpdatedAt}
+	return docTypeDTO{d.ID, d.Code, d.Title, d.DescriptionTemplate, string(d.Status), d.InUse, d.UpdatedAt, d.GroupCode, d.GroupTitle}
 }
 
 type contractFieldDTO struct {

@@ -35,11 +35,15 @@ func isFKViolation(err error) bool {
 
 // ═══ زمان اجرا ═══════════════════════════════════════════════════════
 
-const docTypeCols = `d.id, d.code, d.title, d.description_template, d.status, d.revision, d.created_at, d.updated_at`
+const docTypeCols = `d.id, d.code, d.title, d.description_template, d.status, d.revision, d.created_at, d.updated_at,
+	COALESCE(g.code, ''), COALESCE(g.title, ''), COALESCE(g.sort_order, 9999)`
+
+// docTypeFrom — نوع سند و گروهش
+const docTypeFrom = ` FROM posting_document_types d LEFT JOIN posting_document_groups g ON g.id = d.group_id`
 
 func scanDocType(row pgx.Row, withInUse bool) (*domain.PostingDocumentType, error) {
 	d := &domain.PostingDocumentType{}
-	dest := []any{&d.ID, &d.Code, &d.Title, &d.DescriptionTemplate, &d.Status, &d.Revision, &d.CreatedAt, &d.UpdatedAt}
+	dest := []any{&d.ID, &d.Code, &d.Title, &d.DescriptionTemplate, &d.Status, &d.Revision, &d.CreatedAt, &d.UpdatedAt, &d.GroupCode, &d.GroupTitle, &d.GroupSort}
 	if withInUse {
 		dest = append(dest, &d.InUse)
 	}
@@ -102,7 +106,7 @@ func collectLines(rows pgx.Rows) ([]*domain.PostingTemplateLine, error) {
 }
 
 func (r *postingRepo) LoadTemplate(ctx context.Context, code string) (*domain.PostingDocumentType, []*domain.PostingContractField, []*domain.PostingTemplateLine, error) {
-	d, err := scanDocType(r.db.QueryRow(ctx, `SELECT `+docTypeCols+` FROM posting_document_types d WHERE d.code = $1`, code), false)
+	d, err := scanDocType(r.db.QueryRow(ctx, `SELECT `+docTypeCols+docTypeFrom+` WHERE d.code = $1`, code), false)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, nil, apperror.New(pc.ErrDocumentTypeNotFound, "نوع سند «"+code+"» تعریف نشده است", 422)
 	}
@@ -434,7 +438,7 @@ func (r *postingRepo) DeleteField(ctx context.Context, id uuid.UUID) error {
 const docTypeInUse = `, EXISTS (SELECT 1 FROM journal_entries je WHERE je.posting_document_type_id = d.id)`
 
 func (r *postingRepo) ListDocumentTypes(ctx context.Context) ([]*domain.PostingDocumentType, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+docTypeCols+docTypeInUse+` FROM posting_document_types d ORDER BY d.code`)
+	rows, err := r.db.Query(ctx, `SELECT `+docTypeCols+docTypeInUse+docTypeFrom+` ORDER BY COALESCE(g.sort_order, 9999), d.code`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -451,7 +455,7 @@ func (r *postingRepo) ListDocumentTypes(ctx context.Context) ([]*domain.PostingD
 }
 
 func (r *postingRepo) GetDocumentType(ctx context.Context, id uuid.UUID) (*domain.PostingDocumentType, error) {
-	d, err := scanDocType(r.db.QueryRow(ctx, `SELECT `+docTypeCols+docTypeInUse+` FROM posting_document_types d WHERE d.id = $1`, id), true)
+	d, err := scanDocType(r.db.QueryRow(ctx, `SELECT `+docTypeCols+docTypeInUse+docTypeFrom+` WHERE d.id = $1`, id), true)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.ErrNotFound
 	}
