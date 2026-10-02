@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -214,5 +215,38 @@ func TestAddress(t *testing.T) {
 	}
 	if _, err := other.svc.Get(other.ctx, other.tn, list[0].ID); code(err) != "PARTY_NOT_FOUND" {
 		t.Errorf("خواندن طرف حساب شرکت دیگر: %v", err)
+	}
+}
+
+// TestPersianSortOrder — مرتب‌سازی الفبایی فارسی (collation «persian» روی ستون نام):
+// «پ» بعد از «ب» و پیش از «ت»، «چ» بعد از «ج»، «گ» بعد از «ک» — نه ترتیب کد یونیکد
+func TestPersianSortOrder(t *testing.T) {
+	e := setup(t)
+	var coll string
+	_ = e.db.QueryRow(e.ctx, `SELECT COALESCE(collation_name, '') FROM information_schema.columns WHERE table_name = 'parties' AND column_name = 'name'`).Scan(&coll)
+	if coll != "persian" {
+		t.Fatalf("collation ستون نام: %q", coll)
+	}
+	var icu bool
+	_ = e.db.QueryRow(e.ctx, `SELECT collprovider = 'i' FROM pg_collation WHERE collname = 'persian'`).Scan(&icu)
+	if !icu {
+		t.Skip("Postgres بدون ICU؛ ترتیب فارسی در دسترس نیست")
+	}
+	for _, n := range []string{"گلستان", "تهران", "پارس", "چابهار", "کرمان", "بابل", "جم", "ژاله", "زنجان"} {
+		if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: n, Type: party.TypeBuyerSeller}); err != nil {
+			t.Fatal(code(err))
+		}
+	}
+	list, _, err := e.svc.List(e.ctx, e.tn, party.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(list))
+	for i, p := range list {
+		got[i] = p.Name
+	}
+	want := "بابل،پارس،تهران،جم،چابهار،زنجان،ژاله،کرمان،گلستان"
+	if strings.Join(got, "،") != want {
+		t.Errorf("ترتیب الفبایی فارسی:\n  %s\nانتظار:\n  %s", strings.Join(got, "،"), want)
 	}
 }
