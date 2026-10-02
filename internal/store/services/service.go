@@ -4,7 +4,7 @@
 // انبار ندارد و تعریف/ویرایش/حذف آن سند حسابداری نمی‌سازد. اثر مالی فقط هنگام
 // استفاده در خرید/فروش و توسط همان عملیات (از راه موتور سند Accounting) ثبت می‌شود؛
 // سرفصل درآمد/هزینه‌ی خدمات در قالب موتور تعیین می‌شود، نه در خدمت.
-// واحد شمارش از registry مشترک units (همان واحدهای کالا در Inventory) است.
+// کد: پیشنهاد «بیشترین کد عددی + ۱»، قابل ویرایش (مثل طرف حساب). واحد شمارش متن آزاد است.
 package services
 
 import (
@@ -23,43 +23,29 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// CodeMode — نحوه‌ی تعیین کد خدمت
-type CodeMode string
-
 const (
-	CodeAuto   CodeMode = "auto"   // سیستم کد می‌دهد
-	CodeManual CodeMode = "manual" // کاربر کد را وارد می‌کند
+	maxCodeLen = 30
+	maxUnitLen = 50
 )
-
-const maxCodeLen = 30
 
 // Service — خدمت
 type Service struct {
 	ID          uuid.UUID       `json:"id"`
 	Code        string          `json:"code"`
-	CodeMode    CodeMode        `json:"code_mode"`
 	Description string          `json:"description"`
 	UnitPrice   decimal.Decimal `json:"unit_price"` // فی پیش‌فرض؛ در خرید/فروش قابل تغییر
-	UnitID      uuid.UUID       `json:"unit_id"`
-	UnitName    string          `json:"unit_name"`
+	Unit        string          `json:"unit"`       // واحد شمارش (متن آزاد)
 	IsActive    bool            `json:"is_active"`
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
-// Input — ساخت/ویرایش
+// Input — ساخت/ویرایش. Code خالی = خودکار (بیشترین کد عددی + ۱)؛ در ویرایش خالی = همان کد
 type Input struct {
-	CodeMode    CodeMode        `json:"code_mode"`
-	Code        string          `json:"code"` // فقط در حالت دستی
+	Code        string          `json:"code"`
 	Description string          `json:"description"`
 	UnitPrice   decimal.Decimal `json:"unit_price"`
-	UnitID      uuid.UUID       `json:"unit_id"`
+	Unit        string          `json:"unit"`
 	IsActive    *bool           `json:"is_active"`
-}
-
-// Unit — واحد شمارش فعال از registry مشترک
-type Unit struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
 }
 
 type Manager struct{ db *pgxpool.Pool }
@@ -75,6 +61,7 @@ var letters = strings.NewReplacer("ي", "ی", "ك", "ک")
 // normalize — همان قواعد سرور برای هر ورودی (اعتبارسنجی فقط فرانت نیست)
 func normalize(in *Input) error {
 	in.Description = strings.TrimSpace(letters.Replace(in.Description))
+	in.Unit = strings.TrimSpace(letters.Replace(in.Unit))
 	in.Code = strings.TrimSpace(digits.Replace(in.Code))
 	if in.Description == "" {
 		return bad("SERVICE_DESCRIPTION_REQUIRED", "شرح خدمت الزامی است")
@@ -85,59 +72,37 @@ func normalize(in *Input) error {
 	if in.UnitPrice.IsNegative() {
 		return bad("SERVICE_PRICE_NEGATIVE", "فی خدمت نمی‌تواند منفی باشد")
 	}
-	if in.UnitID == uuid.Nil {
-		return bad("SERVICE_UNIT_REQUIRED", "واحد شمارش را انتخاب کنید")
+	if in.Unit == "" {
+		return bad("SERVICE_UNIT_REQUIRED", "واحد شمارش را وارد کنید")
 	}
-	switch in.CodeMode {
-	case CodeAuto:
-		in.Code = ""
-	case CodeManual:
-		if in.Code == "" {
-			return bad("SERVICE_CODE_REQUIRED", "در حالت دستی، کد خدمت الزامی است")
-		}
-		if len([]rune(in.Code)) > maxCodeLen {
-			return bad("SERVICE_CODE_TOO_LONG", "کد خدمت حداکثر ۳۰ نویسه است")
-		}
-	default:
-		return bad("SERVICE_CODE_MODE_INVALID", "نوع تولید کد باید اتوماتیک یا دستی باشد")
+	if len([]rune(in.Unit)) > maxUnitLen {
+		return bad("SERVICE_UNIT_TOO_LONG", "واحد شمارش حداکثر ۵۰ نویسه است")
+	}
+	if len([]rune(in.Code)) > maxCodeLen {
+		return bad("SERVICE_CODE_TOO_LONG", "کد خدمت حداکثر ۳۰ نویسه است")
 	}
 	return nil
 }
 
-// checkUnit — واحد باید در registry مشترکِ همین شرکت و فعال باشد
-func checkUnit(ctx context.Context, tx pgx.Tx, tenantID, unitID uuid.UUID) error {
-	var active bool
-	err := tx.QueryRow(ctx, `SELECT is_active FROM units WHERE id = $1 AND tenant_id = $2`, unitID, tenantID).Scan(&active)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return bad("SERVICE_UNIT_INVALID", "واحد شمارش نامعتبر است")
-	}
-	if err != nil {
-		return err
-	}
-	if !active {
-		return bad("SERVICE_UNIT_INACTIVE", "واحد شمارش غیرفعال است")
-	}
-	return nil
-}
-
-// nextCode — شماره‌ی بعدی (جدول شمارنده‌ی هر موجودیت)؛ اگر کد دستی‌ای هم‌شماره باشد، شماره‌ی بعد
+// nextCode — بیشترین کد عددی + ۱؛ قفل مشورتی هر شرکت تا دو ساخت هم‌زمان یک کد نگیرند
 func nextCode(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (string, error) {
-	for {
-		var n int64
-		if err := tx.QueryRow(ctx, `INSERT INTO service_sequences (tenant_id, last_number) VALUES ($1, 1)
-		                            ON CONFLICT (tenant_id) DO UPDATE SET last_number = service_sequences.last_number + 1 RETURNING last_number`,
-			tenantID).Scan(&n); err != nil {
-			return "", err
-		}
-		code := fmt.Sprint(n)
-		var taken bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM services WHERE tenant_id = $1 AND code = $2)`, tenantID, code).Scan(&taken); err != nil {
-			return "", err
-		}
-		if !taken {
-			return code, nil
-		}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('services:' || $1::text))`, tenantID); err != nil {
+		return "", err
 	}
+	var n int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(code::bigint) FILTER (WHERE code ~ '^[0-9]{1,18}$'), 0) + 1 FROM services WHERE tenant_id = $1`, tenantID).Scan(&n)
+	return fmt.Sprint(n), err
+}
+
+// NextCode — پیشنهاد کد برای فرم (قابل ویرایش)
+func (m *Manager) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var code string
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		var err error
+		code, err = nextCode(ctx, tx, tenantID)
+		return err
+	})
+	return code, wrap(err)
 }
 
 func wrap(err error) error {
@@ -166,11 +131,8 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 	}
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
-		if err := checkUnit(ctx, tx, tenantID, in.UnitID); err != nil {
-			return err
-		}
 		code := in.Code
-		if in.CodeMode == CodeAuto {
+		if code == "" {
 			var err error
 			if code, err = nextCode(ctx, tx, tenantID); err != nil {
 				return err
@@ -178,9 +140,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		}
 		active := in.IsActive == nil || *in.IsActive
 		return tx.QueryRow(ctx, `
-			INSERT INTO services (tenant_id, code, code_mode, description, unit_price, unit_id, is_active, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
-			tenantID, code, in.CodeMode, in.Description, in.UnitPrice, in.UnitID, active, userID).Scan(&id)
+			INSERT INTO services (tenant_id, code, description, unit_price, unit, is_active, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+			tenantID, code, in.Description, in.UnitPrice, in.Unit, active, userID).Scan(&id)
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -188,42 +150,31 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 	return m.Get(ctx, tenantID, id)
 }
 
-// Update — حالت اتوماتیک: کد قبلی می‌ماند (و اگر از دستی به اتوماتیک برگشت، کد تازه)
+// Update — کد قابل ویرایش؛ کد خالی = همان کد قبلی
 func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in *Input) (*Service, error) {
 	if err := normalize(in); err != nil {
 		return nil, err
 	}
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		var code string
-		var mode CodeMode
 		var active bool
-		err := tx.QueryRow(ctx, `SELECT code, code_mode, is_active FROM services WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).
-			Scan(&code, &mode, &active)
+		err := tx.QueryRow(ctx, `SELECT code, is_active FROM services WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).Scan(&code, &active)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperror.New("SERVICE_NOT_FOUND", "خدمت یافت نشد", 404)
 		}
 		if err != nil {
 			return err
 		}
-		if err := checkUnit(ctx, tx, tenantID, in.UnitID); err != nil {
-			return err
-		}
-		switch {
-		case in.CodeMode == CodeManual:
+		if in.Code != "" {
 			code = in.Code
-		case mode == CodeManual: // دستی ← اتوماتیک
-			if code, err = nextCode(ctx, tx, tenantID); err != nil {
-				return err
-			}
 		}
 		if in.IsActive != nil {
 			active = *in.IsActive
 		}
 		_, err = tx.Exec(ctx, `
-			UPDATE services SET code = $3, code_mode = $4, description = $5, unit_price = $6, unit_id = $7, is_active = $8,
-			       updated_by = $9, updated_at = NOW()
+			UPDATE services SET code = $3, description = $4, unit_price = $5, unit = $6, is_active = $7, updated_by = $8, updated_at = NOW()
 			 WHERE id = $1 AND tenant_id = $2`,
-			id, tenantID, code, in.CodeMode, in.Description, in.UnitPrice, in.UnitID, active, userID)
+			id, tenantID, code, in.Description, in.UnitPrice, in.Unit, active, userID)
 		return err
 	})
 	if err != nil {
@@ -244,14 +195,13 @@ func (m *Manager) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 	return nil
 }
 
-const cols = `s.id, s.code, s.code_mode, s.description, s.unit_price, s.unit_id, u.name, s.is_active, s.created_at`
+const cols = `s.id, s.code, s.description, s.unit_price, s.unit, s.is_active, s.created_at`
 
-// واحد با JOIN در همان کوئری (بدون کوئری جدا برای هر ردیف)
-const from = ` FROM services s JOIN units u ON u.id = s.unit_id`
+const from = ` FROM services s`
 
 func scan(row pgx.Row) (*Service, error) {
 	s := &Service{}
-	err := row.Scan(&s.ID, &s.Code, &s.CodeMode, &s.Description, &s.UnitPrice, &s.UnitID, &s.UnitName, &s.IsActive, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.Code, &s.Description, &s.UnitPrice, &s.Unit, &s.IsActive, &s.CreatedAt)
 	return s, err
 }
 
@@ -272,7 +222,7 @@ var ListSpec = listquery.Spec{
 		"code":        {SQL: "s.code", Kind: listquery.Text},
 		"description": {SQL: "s.description", Kind: listquery.Text},
 		"unit_price":  {SQL: "s.unit_price", Kind: listquery.Number},
-		"unit_name":   {SQL: "u.name", Kind: listquery.Text},
+		"unit":        {SQL: "s.unit", Kind: listquery.Text},
 		"is_active":   {SQL: "CASE WHEN s.is_active THEN 'yes' ELSE 'no' END", Kind: listquery.Enum},
 	},
 	DefaultSort: "code",
@@ -326,17 +276,17 @@ func (m *Manager) List(ctx context.Context, tenantID uuid.UUID, q *listquery.Que
 	return out, total, rows.Err()
 }
 
-// Units — واحدهای فعال registry مشترک (برای فرم خدمت)
-func (m *Manager) Units(ctx context.Context, tenantID uuid.UUID) ([]Unit, error) {
-	rows, err := m.db.Query(ctx, `SELECT id, name FROM units WHERE tenant_id = $1 AND is_active ORDER BY name`, tenantID)
+// Units — پیشنهاد واحد: واحدهای ثبت‌شده‌ی قبلی خدمات این شرکت (پرکاربردتر اول)
+func (m *Manager) Units(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
+	rows, err := m.db.Query(ctx, `SELECT unit FROM services WHERE tenant_id = $1 GROUP BY unit ORDER BY count(*) DESC, unit LIMIT 100`, tenantID)
 	if err != nil {
 		return nil, wrap(err)
 	}
 	defer rows.Close()
-	out := []Unit{}
+	out := []string{}
 	for rows.Next() {
-		var u Unit
-		if err := rows.Scan(&u.ID, &u.Name); err != nil {
+		var u string
+		if err := rows.Scan(&u); err != nil {
 			return nil, wrap(err)
 		}
 		out = append(out, u)
