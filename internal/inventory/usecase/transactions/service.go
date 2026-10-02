@@ -325,6 +325,9 @@ type SourceRef struct {
 	Module         string
 	DocumentID     uuid.UUID
 	DocumentNumber string
+	// AllowNegativeStock — مدرک مبدأ (مثل فاکتور فروش) کمبود موجودی را فقط هشدار می‌دهد؛
+	// خروج حتی با منفی شدن موجودی ثبت می‌شود (مستقل از تنظیم شرکت)
+	AllowNegativeStock bool
 }
 
 func (s *Service) createDraftTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput, src *SourceRef, allowSystem bool) (uuid.UUID, error) {
@@ -369,7 +372,7 @@ func (s *Service) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid
 		return uuid.Nil, nil, err
 	}
 	res := &FinalizeResult{}
-	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{reactivateSerials: reactivateSerials}); err != nil {
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{reactivateSerials: reactivateSerials, allowNegative: src != nil && src.AllowNegativeStock}); err != nil {
 		return uuid.Nil, nil, err
 	}
 	return id, res, nil
@@ -465,7 +468,7 @@ func (s *Service) Revise(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if err := guardForeignSource(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
-		return s.reviseTx(ctx, tx, tenantID, userID, id, in, res, false)
+		return s.reviseTx(ctx, tx, tenantID, userID, id, in, res, false, false)
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -474,15 +477,15 @@ func (s *Service) Revise(ctx context.Context, tenantID, userID, id uuid.UUID, in
 }
 
 // ReviseInTx — ثبت مجدد سند قطعی در تراکنش فراخوان (برای ماژول مبدأ، مثل فاکتور خرید)
-func (s *Service) ReviseInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput) (*FinalizeResult, error) {
+func (s *Service) ReviseInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput, allowNegative bool) (*FinalizeResult, error) {
 	res := &FinalizeResult{}
-	if err := s.reviseTx(ctx, tx, tenantID, userID, id, in, res, true); err != nil {
+	if err := s.reviseTx(ctx, tx, tenantID, userID, id, in, res, true, allowNegative); err != nil {
 		return nil, wrap(err)
 	}
 	return res, nil
 }
 
-func (s *Service) reviseTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput, res *FinalizeResult, allowSystem bool) error {
+func (s *Service) reviseTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput, res *FinalizeResult, allowSystem, allowNegative bool) error {
 	st, dir, fy, err := lockHeader(ctx, tx, tenantID, id)
 	if err != nil {
 		return err
@@ -523,16 +526,16 @@ func (s *Service) reviseTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 	if err := insertLines(ctx, tx, id, p.lines); err != nil {
 		return err
 	}
-	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{}); err != nil {
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{allowNegative: allowNegative}); err != nil {
 		return err
 	}
-	return checkFinalStock(ctx, tx, tenantID, old, p.lines)
+	return checkFinalStock(ctx, tx, tenantID, old, p.lines, allowNegative)
 }
 
 // RemoveInTx — حذف کامل سند قطعیِ ساخته‌شده توسط ماژول مبدأ (مثلاً حذف فاکتور خرید)،
 // در تراکنش فراخوان: اثر موجودی با همان برگشتِ گذرای ثبت مجدد برداشته و سند حذف می‌شود؛
 // اگر کالای این رسید مصرف شده باشد (موجودی منفی شود) رد می‌شود.
-func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID) error {
+func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, allowNegative bool) error {
 	st, _, _, err := lockHeader(ctx, tx, tenantID, id)
 	if err != nil {
 		return wrap(err)
@@ -553,7 +556,7 @@ func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	if _, err := tx.Exec(ctx, `DELETE FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID); err != nil {
 		return wrap(err)
 	}
-	return wrap(checkFinalStock(ctx, tx, tenantID, old, nil))
+	return wrap(checkFinalStock(ctx, tx, tenantID, old, nil, allowNegative))
 }
 
 // guardForeignSource — سندی که ماژول دیگری (مثل فاکتور خرید فروشگاه) ساخته، فقط از همان‌جا
@@ -574,9 +577,10 @@ func guardForeignSource(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) 
 
 // checkFinalStock — پس از ویرایش: موجودی هیچ کالا و بچی که در نسخه‌ی قبل یا جدید
 // آمده منفی نباشد (مگر منفی شدن موجودی در تنظیمات مجاز باشد)
-func checkFinalStock(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, old, cur []*domain.TransactionLine) error {
-	var allowNegative bool
-	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+func checkFinalStock(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, old, cur []*domain.TransactionLine, allowNegative bool) error {
+	if !allowNegative {
+		_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	}
 	if allowNegative {
 		return nil
 	}
@@ -686,6 +690,7 @@ func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) 
 
 // finalizeOpts — حالت‌های داخلی قطعی‌سازی (انتقال)
 type finalizeOpts struct {
+	allowNegative     bool                    // موجودی منفی مجاز (مدرک مبدأ)
 	transferIn        bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
 	lineTotals        map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
 	reactivateSerials bool                    // رسید: سریالِ موجودِ خارج‌شده دوباره «موجود» (سریال یافت‌شده در شمارش)
@@ -743,8 +748,10 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	if err != nil {
 		return err
 	}
-	var allowNegative bool
-	_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	allowNegative := opt.allowNegative
+	if !allowNegative {
+		_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT allow_negative_stock FROM inventory_settings WHERE tenant_id = $1), FALSE)`, tenantID).Scan(&allowNegative)
+	}
 	if err := s.resolveBatches(ctx, tx, tenantID, h.WarehouseID, receipt, p.lines); err != nil {
 		return err
 	}
@@ -764,9 +771,9 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: موجودی کافی نیست — موجود %s، درخواست %s (به واحد اصلی)",
 					l.LineNo, st.qty.String(), l.BaseQuantity.String()), 409)
 			}
-			avg := decimal.Zero
-			if st.qty.IsPositive() {
-				avg = st.value.Div(st.qty)
+			avg, err := issueAverage(ctx, tx, tenantID, h.WarehouseID, l.VariantID, st.qty, st.value)
+			if err != nil {
+				return err
 			}
 			unitCostBase = avg.Round(6)
 			l.TotalCost = avg.Mul(l.BaseQuantity).Round(4)
@@ -779,7 +786,7 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 		}
 		totalCost = totalCost.Add(l.TotalCost)
 		avgAfter := decimal.Zero
-		if st.qty.IsPositive() {
+		if !st.qty.IsZero() { // موجودی منفی هم میانگین دارد (ارزش و مقدار هر دو منفی)
 			avgAfter = st.value.Div(st.qty).Round(6)
 		}
 		// قرارداد جدول حرکت: مقدار خروج منفی، بها همیشه مثبت (جهت از نوع حرکت)
@@ -926,7 +933,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 			st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
 		}
 		avgAfter := decimal.Zero
-		if st.qty.IsPositive() {
+		if !st.qty.IsZero() { // موجودی منفی هم میانگین دارد (ارزش و مقدار هر دو منفی)
 			avgAfter = st.value.Div(st.qty).Round(6)
 		}
 		mb.Queue(`INSERT INTO stock_movements (tenant_id, transaction_id, transaction_line_id, movement_type, movement_date, variant_id,
@@ -1428,4 +1435,24 @@ func (s *Service) AvailableBatches(ctx context.Context, tenantID, variantID, war
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// issueAverage — بهای میانگین برای خروج (سیاست هزینه‌یابی Inventory، از جمله موجودی منفی):
+// مقدار غیرصفر ← ارزش ÷ مقدار (برای موجودی منفی هر دو منفی‌اند و آخرین میانگین می‌ماند)؛
+// مقدار صفر ← آخرین میانگین ثبت‌شده‌ی همین کالا در همین انبار، وگرنه در هر انبار؛
+// بدون هیچ سابقه‌ی بها ← صفر (بهایی برای استناد وجود ندارد).
+func issueAverage(ctx context.Context, tx pgx.Tx, tenantID, warehouseID, variantID uuid.UUID, qty, value decimal.Decimal) (decimal.Decimal, error) {
+	if !qty.IsZero() {
+		if avg := value.Div(qty); !avg.IsNegative() {
+			return avg, nil
+		}
+	}
+	var avg decimal.Decimal
+	err := tx.QueryRow(ctx, `
+		SELECT COALESCE(
+		  (SELECT avg_cost_after FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3 AND avg_cost_after > 0
+		    ORDER BY created_at DESC, id DESC LIMIT 1),
+		  (SELECT avg_cost_after FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND avg_cost_after > 0
+		    ORDER BY created_at DESC, id DESC LIMIT 1), 0)`, tenantID, variantID, warehouseID).Scan(&avg)
+	return avg, err
 }

@@ -1,4 +1,4 @@
-package purchase
+package invoicing
 
 import (
 	"github.com/shopspring/decimal"
@@ -92,17 +92,17 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 		switch l.DiscountMode {
 		case DiscountByPercent:
 			if l.DiscountPercent.IsNegative() || l.DiscountPercent.GreaterThan(hundred) {
-				return nil, lineErr(i, "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد")
+				return nil, LineErr(i, "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد")
 			}
 			r.DiscountPercent = l.DiscountPercent
 			r.DiscountAmount = money(r.Gross.Mul(l.DiscountPercent).Div(hundred))
 		default:
 			if l.DiscountAmount.IsNegative() {
-				return nil, lineErr(i, "مبلغ تخفیف نمی‌تواند منفی باشد")
+				return nil, LineErr(i, "مبلغ تخفیف نمی‌تواند منفی باشد")
 			}
 			r.DiscountAmount = money(l.DiscountAmount)
 			if r.DiscountAmount.GreaterThan(r.Gross) {
-				return nil, lineErr(i, "تخفیف ردیف از مبلغ ناخالص آن بیشتر است")
+				return nil, LineErr(i, "تخفیف ردیف از مبلغ ناخالص آن بیشتر است")
 			}
 			if r.Gross.IsPositive() {
 				r.DiscountPercent = r.DiscountAmount.Mul(hundred).Div(r.Gross).Round(4)
@@ -117,16 +117,16 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 		switch c.CalcType {
 		case Percentage:
 			if !c.Percent.IsPositive() || c.Percent.GreaterThan(hundred) {
-				return nil, chargeErr(c.Kind, i, "درصد باید بیشتر از ۰ و حداکثر ۱۰۰ باشد")
+				return nil, ChargeErr(c.Kind, i, "درصد باید بیشتر از ۰ و حداکثر ۱۰۰ باشد")
 			}
 			amt = money(t.LinesNet.Mul(c.Percent).Div(hundred))
 		case Fixed:
 			if !c.Amount.IsPositive() {
-				return nil, chargeErr(c.Kind, i, "مبلغ باید بیشتر از صفر باشد")
+				return nil, ChargeErr(c.Kind, i, "مبلغ باید بیشتر از صفر باشد")
 			}
 			amt = money(c.Amount)
 		default:
-			return nil, chargeErr(c.Kind, i, "نوع محاسبه باید درصدی یا مبلغ ثابت باشد")
+			return nil, ChargeErr(c.Kind, i, "نوع محاسبه باید درصدی یا مبلغ ثابت باشد")
 		}
 		t.Charges = append(t.Charges, amt)
 		if c.Kind == Addition {
@@ -137,7 +137,7 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 	}
 	netCharge := t.Additions.Sub(t.Deductions)
 	if t.LinesNet.Add(netCharge).IsNegative() {
-		return nil, ruleErr("PURCHASE_DEDUCTIONS_TOO_LARGE", "جمع کسورات از جمع خالص ردیف‌ها و اضافات بیشتر است")
+		return nil, RuleErr("PURCHASE_DEDUCTIONS_TOO_LARGE", "جمع کسورات از جمع خالص ردیف‌ها و اضافات بیشتر است")
 	}
 	// سرشکن کردن (اضافات − کسورات) به نسبت خالص ردیف‌ها؛ پایه‌ی صفر ← سهم برابر
 	if !netCharge.IsZero() && len(t.Lines) > 0 {

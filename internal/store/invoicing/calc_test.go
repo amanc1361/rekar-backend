@@ -1,4 +1,4 @@
-package purchase
+package invoicing
 
 import (
 	"testing"
