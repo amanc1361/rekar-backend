@@ -70,7 +70,8 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OKWithMeta(w, list, &response.Meta{Page: page, PerPage: per, Total: total, TotalPages: int((total + int64(per) - 1) / int64(per))})
+	// قالب رایج پنل ادمین: {data, total}
+	response.OK(w, map[string]any{"data": list, "total": total, "page": page, "per_page": per})
 }
 
 // exportUsers — همان فیلترها، بدون صفحه‌بندی (تا ۵۰٬۰۰۰)، CSV با BOM برای اکسل
