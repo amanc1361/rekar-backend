@@ -22,8 +22,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
-	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/shopspring/decimal"
 )
@@ -42,12 +40,7 @@ const (
 )
 
 // Inventory — موتور رسید و حواله (در تراکنش فراخوان)
-type Inventory interface {
-	TypeID(ctx context.Context, code string) (uuid.UUID, error)
-	PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *invdomain.SaveTransactionInput, src *transactions.SourceRef, reactivateSerials bool) (uuid.UUID, *transactions.FinalizeResult, error)
-	ReviseInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *invdomain.SaveTransactionInput, allowNegative bool) (*transactions.FinalizeResult, error)
-	RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, allowNegative bool) error
-}
+type Inventory = invoicing.Inventory
 
 // Poster — موتور سند Accounting
 type Poster interface {
@@ -177,10 +170,10 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 			t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines), in.ClientRequestID, userID).Scan(&id); err != nil {
 			return err
 		}
-		if err := insertDetails(ctx, tx, id, r, in.Charges); err != nil {
+		if err := invoicing.InsertDetails(ctx, tx, "purchase_invoice_lines", "purchase_invoice_charges", id, r, in.Charges); err != nil {
 			return err
 		}
-		if err := m.syncReceipts(ctx, tx, tenantID, userID, id, number, r, in.FiscalYearID); err != nil {
+		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, number, r, in.FiscalYearID)); err != nil {
 			return err
 		}
 		return m.post(ctx, tx, tenantID, userID, id, number, r)
@@ -196,98 +189,6 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		return nil, wrap(err)
 	}
 	return m.Get(ctx, tenantID, id)
-}
-
-func insertDetails(ctx context.Context, tx pgx.Tx, id uuid.UUID, r *invoicing.Resolved, charges []ChargeInput) error {
-	for i, l := range r.Lines {
-		lr := r.Totals.Lines[i]
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO purchase_invoice_lines (invoice_id, line_no, line_type, variant_id, warehouse_id, unit_id, service_id, item_code, item_name,
-			       unit_name, quantity, unit_price, discount_percent, discount_amount, gross_amount, net_amount, allocated_charges, vat_rate, vat_amount, description)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''))`,
-			id, i+1, l.In.LineType, l.In.VariantID, l.In.WarehouseID, l.In.UnitID, l.In.ServiceID, l.Code, l.Name, l.Unit,
-			l.In.Quantity, l.In.UnitPrice, lr.DiscountPercent, lr.DiscountAmount, lr.Gross, lr.Net, lr.Allocated, l.VATRate, lr.VAT, l.In.Description); err != nil {
-			return err
-		}
-	}
-	for i, c := range charges {
-		if _, err := tx.Exec(ctx, `INSERT INTO purchase_invoice_charges (invoice_id, kind, line_no, description, calc_type, percent, amount)
-		                          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			id, c.Kind, i+1, c.Description, c.CalcType, map[bool]decimal.Decimal{true: c.Percent}[c.CalcType == Percentage], r.Totals.Charges[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// syncReceipts — یک رسید برای هر انبار؛ رسید موجود ثبت مجدد، انبار تازه رسید تازه، انبار حذف‌شده حذف رسید
-func (m *Manager) syncReceipts(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, number int64, r *invoicing.Resolved, fiscalYearID uuid.UUID) error {
-	typeID, err := m.inv.TypeID(ctx, receiptTypeCode)
-	if err != nil {
-		return err
-	}
-	type group struct {
-		wh    uuid.UUID
-		lines []invdomain.TransactionLineInput
-	}
-	var order []uuid.UUID
-	groups := map[uuid.UUID]*group{}
-	for i, l := range r.Lines {
-		if l.In.LineType != LineGoods {
-			continue
-		}
-		wh := *l.In.WarehouseID
-		if groups[wh] == nil {
-			groups[wh] = &group{wh: wh}
-			order = append(order, wh)
-		}
-		groups[wh].lines = append(groups[wh].lines, invdomain.TransactionLineInput{
-			VariantID: *l.In.VariantID, UnitID: l.In.UnitID, Quantity: l.In.Quantity,
-			UnitCost: r.Totals.Lines[i].UnitCost(l.In.Quantity), Description: l.In.Description,
-		})
-	}
-	existing := map[uuid.UUID]uuid.UUID{}
-	rows, err := tx.Query(ctx, `SELECT warehouse_id, transaction_id FROM purchase_invoice_receipts WHERE invoice_id = $1`, id)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var wh, txID uuid.UUID
-		if err := rows.Scan(&wh, &txID); err != nil {
-			rows.Close()
-			return err
-		}
-		existing[wh] = txID
-	}
-	rows.Close()
-	for wh, txID := range existing {
-		if groups[wh] == nil { // پیوند پیش از رسید (FK)
-			if _, err := tx.Exec(ctx, `DELETE FROM purchase_invoice_receipts WHERE invoice_id = $1 AND warehouse_id = $2`, id, wh); err != nil {
-				return err
-			}
-			if err := m.inv.RemoveInTx(ctx, tx, tenantID, userID, txID, false); err != nil {
-				return err
-			}
-		}
-	}
-	for _, wh := range order {
-		in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: wh, DocumentDate: r.Date, FiscalYearID: fiscalYearID,
-			CounterpartyDetailID: &r.PartyDetail, Description: fmt.Sprintf("رسید خرید — فاکتور خرید شماره %d", number), Lines: groups[wh].lines}
-		if txID, ok := existing[wh]; ok {
-			if _, err := m.inv.ReviseInTx(ctx, tx, tenantID, userID, txID, in, false); err != nil {
-				return err
-			}
-			continue
-		}
-		txID, _, err := m.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: sourceModule, DocumentID: ReceiptSourceID(id, wh), DocumentNumber: fmt.Sprint(number)}, false)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO purchase_invoice_receipts (invoice_id, warehouse_id, transaction_id) VALUES ($1, $2, $3)`, id, wh, txID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // post — سند حسابداری از موتور سند (ثبت یا بازنویسی همان سند مدرک)
@@ -357,10 +258,10 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if _, err := tx.Exec(ctx, `DELETE FROM purchase_invoice_charges WHERE invoice_id = $1`, id); err != nil {
 			return err
 		}
-		if err := insertDetails(ctx, tx, id, r, in.Charges); err != nil {
+		if err := invoicing.InsertDetails(ctx, tx, "purchase_invoice_lines", "purchase_invoice_charges", id, r, in.Charges); err != nil {
 			return err
 		}
-		if err := m.syncReceipts(ctx, tx, tenantID, userID, id, number, r, fy); err != nil {
+		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, number, r, fy)); err != nil {
 			return err
 		}
 		return m.post(ctx, tx, tenantID, userID, id, number, r)
@@ -428,9 +329,13 @@ func (m *Manager) Delete(ctx context.Context, tenantID, userID, id uuid.UUID) (s
 	return "", nil
 }
 
-// ReceiptSourceID — مدرک مبدأ رسید هر انبار = (فاکتور، انبار). قرارداد Inventory برای هر
-// مدرک مبدأ و جهت یک سند می‌پذیرد (uq_inv_tx_source)؛ فاکتور چندانباره چند رسید دارد، پس
-// شناسه‌ی پایدار مشتق از فاکتور و انبار؛ شماره‌ی مبدأ همان شماره‌ی فاکتور است.
+// ReceiptSourceID — مدرک مبدأ رسید هر انبار = (فاکتور، انبار)؛ نگاه کنید به invoicing.StockSourceID
 func ReceiptSourceID(invoiceID, warehouseID uuid.UUID) uuid.UUID {
-	return uuid.NewSHA1(invoiceID, warehouseID[:])
+	return invoicing.StockSourceID(invoiceID, warehouseID)
+}
+
+// stockSync — رسید خرید: یک رسید برای هر انبار؛ موجودی منفی مجاز نیست (حذف/ویرایش خریدی که کالایش خارج شده رد می‌شود)
+func (m *Manager) stockSync(tenantID, userID, id uuid.UUID, number int64, r *invoicing.Resolved, fy uuid.UUID) *invoicing.StockSync {
+	return &invoicing.StockSync{TenantID: tenantID, UserID: userID, InvoiceID: id, Number: number, Resolved: r, FiscalYearID: fy,
+		TypeCode: receiptTypeCode, LinkTable: "purchase_invoice_receipts", Description: fmt.Sprintf("رسید خرید — فاکتور خرید شماره %d", number)}
 }
