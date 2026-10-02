@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
+	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	"log/slog"
 	"net/http"
@@ -198,11 +199,12 @@ type Container struct {
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
 	PostingEngine         *posting.Engine
 	InventoryHandler      *inventoryhttp.Handler
-	PartyHandler          *party.Handler        // طرف حساب (Store)
-	GeoHandler            *geo.Handler          // کشور/استان/شهر
-	MessagingHandler      *messaging.Handler    // پیامک و ایمیل با provider شرکت
-	PartyActivityNotifier *partynotify.Notifier // ارسال گردش حساب به طرف حساب‌ها
-	ImportHandler         *imports.Handler      // ورود از اکسل (حسابداری و انبار)
+	PartyHandler          *party.Handler         // طرف حساب (Store)
+	ServiceHandler        *storeservices.Handler // تعریف خدمات (Store)
+	GeoHandler            *geo.Handler           // کشور/استان/شهر
+	MessagingHandler      *messaging.Handler     // پیامک و ایمیل با provider شرکت
+	PartyActivityNotifier *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
+	ImportHandler         *imports.Handler       // ورود از اکسل (حسابداری و انبار)
 	SearchHandler         *searchpkg.Handler
 	SalesHandler          *saleshttp.Handler
 	PurchasesHandler      *purchaseshttp.Handler
@@ -563,6 +565,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
 	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
+	c.ServiceHandler = storeservices.NewHandler(storeservices.NewManager(db))
 	c.GeoHandler = geo.NewHandler(db)
 	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
 	c.MessagingHandler = messaging.NewHandler(messagingService)
