@@ -205,20 +205,23 @@ type PostingRepository interface {
 	// LoadCompanyMapping — حساب مؤثر هر ردیف برای یک شرکت (یک کوئری)
 	LoadCompanyMapping(ctx context.Context, tenantID, documentTypeID uuid.UUID) (map[uuid.UUID]*ResolvedLineAccount, error)
 	// LoadAccountsAndTafsilis — وضعیت معین‌ها و تفصیلی‌ها (دو کوئری، دسته‌ای)
-	LoadAccountsAndTafsilis(ctx context.Context, tenantID uuid.UUID, moenIDs, tafsiliIDs []uuid.UUID) (map[uuid.UUID]*PostingAccountInfo, map[uuid.UUID]*PostingTafsiliInfo, error)
+	LoadAccountsAndTafsilis(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, moenIDs, tafsiliIDs []uuid.UUID) (map[uuid.UUID]*PostingAccountInfo, map[uuid.UUID]*PostingTafsiliInfo, error)
 	// FindPeriod — دوره‌ی مالی شامل تاریخ (دوره‌ها هم‌پوشان نیستند)
-	FindPeriod(ctx context.Context, tenantID uuid.UUID, date time.Time) (*PostingPeriod, error)
+	FindPeriod(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, date time.Time) (*PostingPeriod, error)
 	// PersistVoucher — درج یا به‌روزرسانی سند مدرک مبدأ در تراکنش داده‌شده
 	PersistVoucher(ctx context.Context, tx pgx.Tx, h *PostingVoucherHeader, lines []*PostingVoucherLine) (*PostingPersistResult, error)
 	// Begin — تراکنش تازه وقتی فراخوان تراکنشی ندارد
 	Begin(ctx context.Context) (pgx.Tx, error)
 	// FindVoucherBySource — سند فعال یک مدرک مبدأ (nil اگر ندارد)
-	FindVoucherBySource(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*PostingVoucherRef, error)
+	FindVoucherBySource(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (*PostingVoucherRef, error)
 	// ExportConfig — تعریف‌های پلتفرم به JSON کلیدمحور (فقط‌خواندنی)
 	ExportConfig(ctx context.Context) ([]byte, error)
 	// VoidSourceVoucher — سند خودکار مدرک مبدأ (اگر هست و موقت است) باطل؛ قفل ردیفی در تراکنش فراخوان.
 	// برگشتی: وضعیت سند پیش از ابطال (خالی = سندی نبود).
 	VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) (status string, err error)
+	// DiscardSourceVoucher — حذف کامل سند موقت/پیش‌نویس مدرک مبدأ (مدرک پیش از اثر ماندگار حذف یا
+	// صفر شده)؛ سند قطعی دست نمی‌خورد و وضعیتش برمی‌گردد
+	DiscardSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (string, error)
 
 	// ── مدیریت پلتفرم ──
 	ListFields(ctx context.Context) ([]*PostingField, error)

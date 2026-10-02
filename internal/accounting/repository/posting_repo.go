@@ -162,11 +162,12 @@ func (r *postingRepo) LoadCompanyMapping(ctx context.Context, tenantID, document
 	return out, rows.Err()
 }
 
-func (r *postingRepo) LoadAccountsAndTafsilis(ctx context.Context, tenantID uuid.UUID, moenIDs, tafsiliIDs []uuid.UUID) (map[uuid.UUID]*domain.PostingAccountInfo, map[uuid.UUID]*domain.PostingTafsiliInfo, error) {
+func (r *postingRepo) LoadAccountsAndTafsilis(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, moenIDs, tafsiliIDs []uuid.UUID) (map[uuid.UUID]*domain.PostingAccountInfo, map[uuid.UUID]*domain.PostingTafsiliInfo, error) {
+	q := r.querier(tx)
 	accounts := map[uuid.UUID]*domain.PostingAccountInfo{}
 	tafsilis := map[uuid.UUID]*domain.PostingTafsiliInfo{}
 	if len(moenIDs) > 0 {
-		rows, err := r.db.Query(ctx, `
+		rows, err := q.Query(ctx, `
 			SELECT a.id, a.code, a.name, a.is_active, a.is_postable,
 			       COALESCE(array_agg(mt.type_id) FILTER (WHERE mt.type_id IS NOT NULL), '{}')
 			  FROM ledger_accounts a
@@ -190,7 +191,7 @@ func (r *postingRepo) LoadAccountsAndTafsilis(ctx context.Context, tenantID uuid
 		}
 	}
 	if len(tafsiliIDs) > 0 {
-		rows, err := r.db.Query(ctx, `
+		rows, err := q.Query(ctx, `
 			SELECT id, code, name, type_id, moen_id, is_active
 			  FROM tafsili_accounts WHERE tenant_id = $1 AND id = ANY($2)`, tenantID, tafsiliIDs)
 		if err != nil {
@@ -212,9 +213,10 @@ func (r *postingRepo) LoadAccountsAndTafsilis(ctx context.Context, tenantID uuid
 	return accounts, tafsilis, nil
 }
 
-func (r *postingRepo) FindPeriod(ctx context.Context, tenantID uuid.UUID, date time.Time) (*domain.PostingPeriod, error) {
+func (r *postingRepo) FindPeriod(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, date time.Time) (*domain.PostingPeriod, error) {
+	q := r.querier(tx)
 	p := &domain.PostingPeriod{}
-	err := r.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT id, status FROM fiscal_years
 		 WHERE tenant_id = $1 AND $2::date BETWEEN start_date AND end_date`, tenantID, date).Scan(&p.ID, &p.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -740,9 +742,10 @@ func (r *postingRepo) LogAdmin(ctx context.Context, adminID uuid.UUID, entityTyp
 		adminID, entityType, entityID, action, detail)
 }
 
-func (r *postingRepo) FindVoucherBySource(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {
+func (r *postingRepo) FindVoucherBySource(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {
+	q := r.querier(tx)
 	v := &domain.PostingVoucherRef{}
-	err := r.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT id, document_number, status, entry_date FROM journal_entries
 		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4
 		   AND deleted_at IS NULL AND status <> 'voided'`, tenantID, module, documentType, documentID).Scan(&v.VoucherID, &v.DocumentNumber, &v.Status, &v.EntryDate)
@@ -797,4 +800,43 @@ func (r *postingRepo) ExportConfig(ctx context.Context) ([]byte, error) {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return out, nil
+}
+
+func (r *postingRepo) DiscardSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (string, error) {
+	var id uuid.UUID
+	var status string
+	err := tx.QueryRow(ctx, `
+		SELECT id, status::text FROM journal_entries
+		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4 AND status <> 'voided'
+		   AND deleted_at IS NULL
+		 FOR UPDATE`, tenantID, module, documentType, documentID).Scan(&id, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	if status == "final" {
+		return status, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM journal_entries WHERE id = $1`, id); err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23503" {
+			return "", apperror.New("VOUCHER_REFERENCED", "سند حسابداری این مدرک در سند دیگری (مثلاً ادغام اسناد) به کار رفته و حذف نمی‌شود", 409)
+		}
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	return status, nil
+}
+
+// querier — خواندن داده‌ی شرکت در تراکنش فراخوان (اگر هست): ماژولی که در همان تراکنش
+// تفصیلی، دوره یا سند می‌سازد/حذف می‌کند و سند ثبت می‌کند، باید همان وضعیت را ببیند.
+func (r *postingRepo) querier(tx pgx.Tx) interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+} {
+	if tx != nil {
+		return tx
+	}
+	return r.db
 }

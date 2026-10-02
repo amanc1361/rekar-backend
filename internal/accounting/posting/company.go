@@ -114,7 +114,7 @@ func (c *Company) SetOverride(ctx context.Context, tenantID, userID, lineID, moe
 	if tafsiliID != nil {
 		taf = append(taf, *tafsiliID)
 	}
-	accounts, tafsilis, err := c.repo.LoadAccountsAndTafsilis(ctx, tenantID, []uuid.UUID{moenID}, taf)
+	accounts, tafsilis, err := c.repo.LoadAccountsAndTafsilis(ctx, nil, tenantID, []uuid.UUID{moenID}, taf)
 	if err != nil {
 		return err
 	}

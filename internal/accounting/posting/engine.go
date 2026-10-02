@@ -46,7 +46,7 @@ func (e *Engine) Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID
 	if req.SourceModule == "" || req.SourceDocumentType == "" || req.SourceDocumentID == "" {
 		return nil, postingErr(pc.ErrInvalidSource, "هویت مدرک مبدأ (ماژول، نوع، شناسه) الزامی است")
 	}
-	p, err := e.prepare(ctx, tenantID, req)
+	p, err := e.prepare(ctx, tx, tenantID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (e *Engine) Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID
 // Preview — همان مسیر ثبت بدون ذخیره: سندی که زده خواهد شد، یا خطای دقیقِ
 // اینکه چرا زده نمی‌شود. برای آزمون قالب و نمایش پیش از تأیید.
 func (e *Engine) Preview(ctx context.Context, tenantID uuid.UUID, req *pc.Request) (*pc.Result, error) {
-	p, err := e.prepare(ctx, tenantID, req)
+	p, err := e.prepare(ctx, nil, tenantID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -130,6 +130,24 @@ func (e *Engine) Contract(ctx context.Context, code string) (*ContractView, erro
 	return v, nil
 }
 
+// Discard — حذف کامل سند مدرک مبدأیی که پیش از اثر ماندگار حذف یا صفر شده
+// (مثلاً وضعیت قبلی طرف حساب به «بی‌حساب» برگشت یا طرف حساب حذف شد)، در تراکنش
+// فراخوان. برخلاف Unpost سند باطل‌شده‌ای نمی‌ماند تا تفصیلی هم حذف‌پذیر بماند.
+// سند قطعی‌شده دست نمی‌خورد (ErrVoucherFinal). مدرکی که سند ندارد خطا نیست.
+func (e *Engine) Discard(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) error {
+	if module == "" || documentType == "" || documentID == "" {
+		return postingErr(pc.ErrInvalidSource, "هویت مدرک مبدأ (ماژول، نوع، شناسه) الزامی است")
+	}
+	status, err := e.repo.DiscardSourceVoucher(ctx, tx, tenantID, module, documentType, documentID)
+	if err != nil {
+		return err
+	}
+	if status == "final" {
+		return apperror.New(pc.ErrVoucherFinal, "سند حسابداری این مدرک قطعی شده است؛ حذف ممکن نیست — برای اصلاح، سند اصلاحی ثبت کنید", 409)
+	}
+	return nil
+}
+
 // Unpost — لغو ثبت مدرک مبدأ هنگام ابطالش، در تراکنش فراخوان (اتمی با
 // ابطال مدرک). سند موقت باطل می‌شود؛ سند قطعی‌شده دست نمی‌خورد و خطای
 // ErrVoucherFinal برمی‌گردد — اصلاح آن با سند اصلاحی است، نه لغو ماژول دیگر.
@@ -151,7 +169,7 @@ func (e *Engine) Unpost(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UU
 // FindVoucher — سند خودکار یک مدرک مبدأ؛ ماژول‌ها برای پیدا کردن سند
 // مدرک خودشان (مثلاً نمایش «سند حسابداری» روی فاکتور). nil اگر ندارد.
 func (e *Engine) FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {
-	return e.repo.FindVoucherBySource(ctx, tenantID, module, documentType, documentID)
+	return e.repo.FindVoucherBySource(ctx, nil, tenantID, module, documentType, documentID)
 }
 
 // InvalidateTemplate — پس از هر تغییر مدیر پلتفرم در نوع سند
@@ -185,7 +203,8 @@ func (p *prepared) result() *pc.Result {
 	return r
 }
 
-func (e *Engine) prepare(ctx context.Context, tenantID uuid.UUID, req *pc.Request) (*prepared, error) {
+// prepare — tx فراخوان (اگر هست) برای خواندن داده‌ی شرکت؛ پیش‌نمایش بدون تراکنش (nil)
+func (e *Engine) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, req *pc.Request) (*prepared, error) {
 	c, err := e.template(ctx, req.DocumentTypeCode)
 	if err != nil {
 		return nil, err
@@ -211,7 +230,7 @@ func (e *Engine) prepare(ctx context.Context, tenantID uuid.UUID, req *pc.Reques
 			tafIDs = append(tafIDs, *l.tafsiliID)
 		}
 	}
-	accounts, tafsilis, err := e.repo.LoadAccountsAndTafsilis(ctx, tenantID, moenIDs, tafIDs)
+	accounts, tafsilis, err := e.repo.LoadAccountsAndTafsilis(ctx, tx, tenantID, moenIDs, tafIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +238,7 @@ func (e *Engine) prepare(ctx context.Context, tenantID uuid.UUID, req *pc.Reques
 		return nil, err
 	}
 
-	period, err := e.repo.FindPeriod(ctx, tenantID, req.DocumentDate)
+	period, err := e.repo.FindPeriod(ctx, tx, tenantID, req.DocumentDate)
 	if err != nil {
 		return nil, err
 	}

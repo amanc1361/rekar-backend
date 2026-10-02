@@ -3,6 +3,8 @@ package party_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/shopspring/decimal"
 	"os"
 	"strings"
 	"testing"
@@ -41,7 +43,7 @@ func setup(t *testing.T) *env {
 	if err := db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('طرف', $1, $2) RETURNING id`, "pt"+uuid.NewString()[:8], e.user).Scan(&e.tn); err != nil {
 		t.Fatal(err)
 	}
-	e.svc = party.NewService(db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(db)))
+	e.svc = party.NewService(db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(db)), posting.NewEngine(accrepo.NewPostingRepo(db)))
 	return e
 }
 
@@ -84,9 +86,11 @@ func TestTypesAndAccountingDetail(t *testing.T) {
 	// شکست بعد از ساخت تفصیلی ← هیچ تفصیلی یتیمی نمی‌ماند (یک تراکنش)
 	before := 0
 	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM tafsili_accounts WHERE tenant_id = $1`, e.tn).Scan(&before)
-	p1, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "X1", Name: "اول", Type: party.TypeBuyerSeller})
-	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "X1", Name: "کد تکراری", Type: party.TypeBuyerSeller}); code(err) != "PARTY_CODE_DUPLICATE" {
-		t.Errorf("کد تکراری: %v", err)
+	p1, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "اول", Type: party.TypeBuyerSeller})
+	// شکست در آخرین گام (سند مانده‌ی قبلی با دوره‌ی ناموجود) پس از ساخت تفصیلی و طرف حساب
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "شکست‌خورده", Type: party.TypeBuyerSeller,
+		OpeningStatus: party.OpeningDebtor, OpeningAmount: decimal.NewFromInt(1000), FiscalYearID: uuid.New()}); code(err) != "FISCAL_YEAR_NOT_FOUND" {
+		t.Errorf("شکست پایانی: %v", code(err))
 	}
 	after := 0
 	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM tafsili_accounts WHERE tenant_id = $1`, e.tn).Scan(&after)
@@ -248,5 +252,114 @@ func TestPersianSortOrder(t *testing.T) {
 	want := "بابل،پارس،تهران،جم،چابهار،زنجان،ژاله،کرمان،گلستان"
 	if strings.Join(got, "،") != want {
 		t.Errorf("ترتیب الفبایی فارسی:\n  %s\nانتظار:\n  %s", strings.Join(got, "،"), want)
+	}
+}
+
+// ── وضعیت قبلی و کد خودکار ──────────────────────────────────────────────
+
+func (e *env) fy(t *testing.T) uuid.UUID {
+	var id uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۵', '2026-03-21', '2027-03-20') RETURNING id`, e.tn).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+type vline struct {
+	moen          string
+	debit, credit int64
+	detail        bool
+}
+
+// voucher — سند مانده‌ی قبلی طرف حساب: وضعیت، تاریخ و ردیف‌ها (از جدول Accounting، فقط در آزمون)
+func (e *env) voucher(partyID uuid.UUID) (id uuid.UUID, status, date string, lines []vline) {
+	err := e.db.QueryRow(e.ctx, `SELECT id, status::text, entry_date::text FROM journal_entries WHERE tenant_id = $1 AND source_module = 'STORE'
+	                             AND source_document_id = $2 AND deleted_at IS NULL AND status <> 'voided'`, e.tn, partyID.String()).Scan(&id, &status, &date)
+	if err != nil {
+		return uuid.Nil, "", "", nil
+	}
+	rows, _ := e.db.Query(e.ctx, `SELECT a.code, l.debit::bigint, l.credit::bigint, EXISTS (SELECT 1 FROM journal_line_tafsilis t WHERE t.line_id = l.id)
+	                              FROM journal_lines l JOIN ledger_accounts a ON a.id = l.account_id WHERE l.entry_id = $1 ORDER BY l.line_no`, id)
+	defer rows.Close()
+	for rows.Next() {
+		var v vline
+		_ = rows.Scan(&v.moen, &v.debit, &v.credit, &v.detail)
+		lines = append(lines, v)
+	}
+	return
+}
+
+func TestOpeningBalance(t *testing.T) {
+	e := setup(t)
+	fy := e.fy(t)
+	amt := func(n int64) decimal.Decimal { return decimal.NewFromInt(n) }
+	// بی‌حساب (پیش‌فرض): سندی نیست؛ کد خودکار و پشت‌سرهم
+	a, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "الف", Type: party.TypeBuyerSeller})
+	b, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "ب", Type: party.TypeBuyerSeller})
+	if err != nil || a.OpeningStatus != party.OpeningNone || a.OpeningVoucherID != nil || a.Code == "" || b.Code == a.Code {
+		t.Fatalf("بی‌حساب و کد خودکار: %v %+v %+v", code(err), a, b)
+	}
+	if id, _, _, _ := e.voucher(a.ID); id != uuid.Nil {
+		t.Error("بی‌حساب نباید سند داشته باشد")
+	}
+	// بدهکار: بدهکاران تجاری (با تفصیلی) ← تراز افتتاحیه، به تاریخ آغاز دوره
+	p, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "بدهکار", Type: party.TypeBuyerSeller,
+		OpeningStatus: party.OpeningDebtor, OpeningAmount: amt(1_000_000), FiscalYearID: fy})
+	if err != nil {
+		t.Fatalf("بدهکار: %v", code(err))
+	}
+	vid, status, date, lines := e.voucher(p.ID)
+	want := []vline{{"10301", 1_000_000, 0, true}, {"80901", 0, 1_000_000, false}}
+	if vid == uuid.Nil || p.OpeningVoucherID == nil || *p.OpeningVoucherID != vid || status != "temp" || date != "2026-03-21" || fmt.Sprint(lines) != fmt.Sprint(want) {
+		t.Fatalf("سند بدهکار: %v %s %s %v", vid, status, date, lines)
+	}
+	// بستانکار: همان سند بازنویسی می‌شود — تراز افتتاحیه ← بستانکاران تجاری (با تفصیلی)
+	in := &party.Input{Name: "بدهکار", Type: party.TypeBuyerSeller, OpeningStatus: party.OpeningCreditor, OpeningAmount: amt(500_000), FiscalYearID: fy}
+	if _, err := e.svc.Update(e.ctx, e.tn, e.user, p.ID, in); err != nil {
+		t.Fatalf("بستانکار: %v", code(err))
+	}
+	vid2, _, _, lines := e.voucher(p.ID)
+	if want := []vline{{"80901", 500_000, 0, false}, {"30101", 0, 500_000, true}}; vid2 != vid || fmt.Sprint(lines) != fmt.Sprint(want) {
+		t.Errorf("سند بستانکار (همان سند): %v→%v %v", vid, vid2, lines)
+	}
+	// تغییر نوع با سند مانده: سند کنار، تفصیلی بازطبقه‌بندی، سند دوباره
+	in.Type = party.TypeMarketer
+	if _, err := e.svc.Update(e.ctx, e.tn, e.user, p.ID, in); err != nil {
+		t.Fatalf("تغییر نوع با مانده‌ی قبلی: %v", code(err))
+	}
+	if typeID, _, _, _ := e.detail(p.AccountingDetailID); typeID != 12 {
+		t.Errorf("رده‌ی تفصیلی پس از تغییر نوع: %d", typeID)
+	}
+	if id, _, _, _ := e.voucher(p.ID); id == uuid.Nil {
+		t.Error("پس از تغییر نوع، سند مانده‌ی قبلی باید دوباره ثبت شود")
+	}
+	// بی‌حساب: سند حذف کامل (نه باطل) — تفصیلی بی‌گردش می‌ماند
+	in.OpeningStatus, in.OpeningAmount = party.OpeningNone, decimal.Zero
+	got, err := e.svc.Update(e.ctx, e.tn, e.user, p.ID, in)
+	var left int
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM journal_line_tafsilis WHERE tafsili_id = $1`, p.AccountingDetailID).Scan(&left)
+	if err != nil || got.OpeningVoucherID != nil || left != 0 {
+		t.Errorf("بی‌حساب: %v ردیف باقی=%d", code(err), left)
+	}
+	// حذف طرف حساب دارای مانده‌ی قبلی (سند موقت): سند و تفصیلی هم حذف
+	q, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "حذفی", Type: party.TypeBuyerSeller, OpeningStatus: party.OpeningDebtor, OpeningAmount: amt(7), FiscalYearID: fy})
+	if err := e.svc.Delete(e.ctx, e.tn, q.ID); err != nil {
+		t.Fatalf("حذف با مانده‌ی قبلی: %v", code(err))
+	}
+	if id, _, _, _ := e.voucher(q.ID); id != uuid.Nil {
+		t.Error("سند مانده‌ی قبلی پس از حذف طرف حساب نباید بماند")
+	}
+	// سند قطعی‌شده دست نمی‌خورد
+	r, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "قطعی", Type: party.TypeBuyerSeller, OpeningStatus: party.OpeningDebtor, OpeningAmount: amt(9), FiscalYearID: fy})
+	_, _ = e.db.Exec(e.ctx, `UPDATE journal_entries SET status = 'final', journal_number = 1 WHERE id = $1`, *r.OpeningVoucherID)
+	if err := e.svc.Delete(e.ctx, e.tn, r.ID); code(err) != "ACCOUNTING_VOUCHER_FINAL" {
+		t.Errorf("حذف با سند قطعی: %v", code(err))
+	}
+	// اعتبارسنجی
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "x", Type: party.TypeBuyerSeller, OpeningStatus: party.OpeningDebtor, FiscalYearID: fy}); code(err) != "OPENING_AMOUNT_REQUIRED" {
+		t.Errorf("مبلغ الزامی: %v", code(err))
+	}
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "x", Type: party.TypeBuyerSeller, OpeningStatus: party.OpeningCreditor, OpeningAmount: amt(5)}); code(err) != "FISCAL_YEAR_REQUIRED" {
+		t.Errorf("دوره مالی الزامی: %v", code(err))
 	}
 }

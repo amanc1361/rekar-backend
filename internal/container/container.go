@@ -562,7 +562,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.InventoryHandler.SetTransactions(invTransactions)
 
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
-	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo)))
+	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
 	c.GeoHandler = geo.NewHandler(db)
 	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
 	c.MessagingHandler = messaging.NewHandler(messagingService)

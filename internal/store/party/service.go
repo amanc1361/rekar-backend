@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
+	"github.com/shopspring/decimal"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -46,6 +48,12 @@ type DetailProvisioner interface {
 	Remove(ctx context.Context, tx pgx.Tx, tenantID, detailID uuid.UUID) error
 }
 
+// OpeningPoster — موتور سند Accounting (posting.Engine) برای سند مانده‌ی قبلی؛ در تراکنش فراخوان
+type OpeningPoster interface {
+	Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, req *pc.Request) (*pc.Result, error)
+	Discard(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) error
+}
+
 func (t Type) Valid() bool { _, ok := detailKind[t]; return ok }
 
 type LegalKind string
@@ -57,36 +65,57 @@ const (
 
 // Party — طرف حساب
 type Party struct {
-	ID                  uuid.UUID `json:"id"`
-	Code                string    `json:"code"`
-	Name                string    `json:"name"`
-	Type                Type      `json:"party_type"`
-	LegalKind           LegalKind `json:"legal_kind"`
-	NationalID          string    `json:"national_id"`
-	EconomicCode        string    `json:"economic_code"`
-	Mobile              string    `json:"mobile"`
-	Phone               string    `json:"phone"`
-	Email               string    `json:"email"`
-	CountryID           *int16    `json:"country_id"`
-	CountryName         string    `json:"country_name"`
-	ProvinceID          *int32    `json:"province_id"`
-	ProvinceName        string    `json:"province_name"`
-	CityID              *int32    `json:"city_id"`
-	CityName            string    `json:"city_name"`
-	Address             string    `json:"address"`
-	PostalCode          string    `json:"postal_code"`
-	SendActivityBySMS   bool      `json:"send_activity_by_sms"`
-	SendActivityByEmail bool      `json:"send_activity_by_email"`
-	AccountingDetailID  uuid.UUID `json:"accounting_detail_id"`
-	AccountingCode      string    `json:"accounting_detail_code"`
-	IsActive            bool      `json:"is_active"`
-	Description         string    `json:"description"`
-	CreatedAt           time.Time `json:"created_at"`
+	ID                  uuid.UUID       `json:"id"`
+	Code                string          `json:"code"`
+	Name                string          `json:"name"`
+	Type                Type            `json:"party_type"`
+	LegalKind           LegalKind       `json:"legal_kind"`
+	NationalID          string          `json:"national_id"`
+	EconomicCode        string          `json:"economic_code"`
+	Mobile              string          `json:"mobile"`
+	Phone               string          `json:"phone"`
+	Email               string          `json:"email"`
+	CountryID           *int16          `json:"country_id"`
+	CountryName         string          `json:"country_name"`
+	ProvinceID          *int32          `json:"province_id"`
+	ProvinceName        string          `json:"province_name"`
+	CityID              *int32          `json:"city_id"`
+	CityName            string          `json:"city_name"`
+	Address             string          `json:"address"`
+	PostalCode          string          `json:"postal_code"`
+	SendActivityBySMS   bool            `json:"send_activity_by_sms"`
+	SendActivityByEmail bool            `json:"send_activity_by_email"`
+	AccountingDetailID  uuid.UUID       `json:"accounting_detail_id"`
+	AccountingCode      string          `json:"accounting_detail_code"`
+	IsActive            bool            `json:"is_active"`
+	OpeningStatus       OpeningStatus   `json:"opening_status"`
+	OpeningAmount       decimal.Decimal `json:"opening_amount"`
+	OpeningVoucherID    *uuid.UUID      `json:"opening_voucher_id"`
+	Description         string          `json:"description"`
+	CreatedAt           time.Time       `json:"created_at"`
 }
 
 // Input — ساخت/ویرایش. کد خالی = شماره‌ی بعدی خودکار.
+// OpeningStatus — وضعیت قبلی طرف حساب
+type OpeningStatus string
+
+const (
+	OpeningNone     OpeningStatus = "none"     // بی‌حساب
+	OpeningDebtor   OpeningStatus = "debtor"   // بدهکار — طرف حساب به شرکت بدهکار است
+	OpeningCreditor OpeningStatus = "creditor" // بستانکار — شرکت به طرف حساب بدهکار است
+)
+
+// سند «مانده‌ی قبلی طرف حساب» در گروه اسناد فروشگاه موتور سند
+const (
+	sourceModule      = "STORE"
+	sourceDocType     = "PARTY_OPENING"
+	openingDocType    = "STORE_PARTY_OPENING"
+	fieldPartyDetail  = "STORE_PARTY_TAFS"
+	fieldDebitAmount  = "STORE_PARTY_DEBIT"
+	fieldCreditAmount = "STORE_PARTY_CREDIT"
+)
+
 type Input struct {
-	Code                string    `json:"code"`
 	Name                string    `json:"name"`
 	Type                Type      `json:"party_type"`
 	LegalKind           LegalKind `json:"legal_kind"`
@@ -103,16 +132,21 @@ type Input struct {
 	SendActivityBySMS   bool      `json:"send_activity_by_sms"`
 	SendActivityByEmail bool      `json:"send_activity_by_email"`
 	IsActive            *bool     `json:"is_active"`
-	Description         string    `json:"description"`
+	// وضعیت قبلی؛ برای بدهکار/بستانکار مبلغ و دوره مالی فعال (تاریخ سند = آغاز دوره) لازم است
+	OpeningStatus OpeningStatus   `json:"opening_status"`
+	OpeningAmount decimal.Decimal `json:"opening_amount"`
+	FiscalYearID  uuid.UUID       `json:"fiscal_year_id"`
+	Description   string          `json:"description"`
 }
 
 type Service struct {
 	db      *pgxpool.Pool
 	details DetailProvisioner
+	poster  OpeningPoster
 }
 
-func NewService(db *pgxpool.Pool, details DetailProvisioner) *Service {
-	return &Service{db: db, details: details}
+func NewService(db *pgxpool.Pool, details DetailProvisioner, poster OpeningPoster) *Service {
+	return &Service{db: db, details: details, poster: poster}
 }
 
 func bad(code, msg string) error { return apperror.New(code, msg, 400) }
@@ -141,13 +175,26 @@ var (
 // normalize — یکسان‌سازی و قواعد کسب‌وکار (منبع حقیقت؛ فرانت فقط تجربه‌ی کاربری است)
 func normalize(in *Input) error {
 	trim := func(s string) string { return strings.TrimSpace(s) }
-	in.Code, in.Name, in.Address, in.Description = trim(in.Code), trim(in.Name), trim(in.Address), trim(in.Description)
+	in.Name, in.Address, in.Description = trim(in.Name), trim(in.Address), trim(in.Description)
 	in.NationalID, in.EconomicCode = trim(faDigits.Replace(in.NationalID)), trim(faDigits.Replace(in.EconomicCode))
 	in.Mobile = strings.NewReplacer(" ", "", "-", "").Replace(trim(faDigits.Replace(in.Mobile)))
 	in.Phone, in.PostalCode = trim(faDigits.Replace(in.Phone)), trim(faDigits.Replace(in.PostalCode))
 	in.Email = strings.ToLower(trim(in.Email))
 	if in.Name == "" {
 		return bad("PARTY_NAME_REQUIRED", "نام طرف حساب الزامی است")
+	}
+	switch in.OpeningStatus {
+	case "", OpeningNone:
+		in.OpeningStatus, in.OpeningAmount = OpeningNone, decimal.Zero
+	case OpeningDebtor, OpeningCreditor:
+		if !in.OpeningAmount.IsPositive() {
+			return bad("OPENING_AMOUNT_REQUIRED", "مبلغ وضعیت قبلی را وارد کنید")
+		}
+		if in.FiscalYearID == uuid.Nil {
+			return bad("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
+		}
+	default:
+		return bad("OPENING_STATUS_INVALID", "وضعیت قبلی نامعتبر است")
 	}
 	if in.Type == "" {
 		return bad("PARTY_TYPE_REQUIRED", "نوع طرف حساب را انتخاب کنید")
@@ -225,28 +272,30 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err := checkGeo(ctx, tx, in); err != nil {
 			return err
 		}
-		if in.Code == "" {
-			var n int
-			if err := tx.QueryRow(ctx, `INSERT INTO party_sequences (tenant_id, last_number) VALUES ($1, 1)
-			                            ON CONFLICT (tenant_id) DO UPDATE SET last_number = party_sequences.last_number + 1 RETURNING last_number`,
-				tenantID).Scan(&n); err != nil {
-				return err
-			}
-			in.Code = fmt.Sprint(n)
+		// کد همیشه خودکار
+		var n int
+		if err := tx.QueryRow(ctx, `INSERT INTO party_sequences (tenant_id, last_number) VALUES ($1, 1)
+		                            ON CONFLICT (tenant_id) DO UPDATE SET last_number = party_sequences.last_number + 1 RETURNING last_number`,
+			tenantID).Scan(&n); err != nil {
+			return err
 		}
+		code := fmt.Sprint(n)
 		detailID, err := s.details.Provision(ctx, tx, tenantID, detailKind[in.Type], in.Name)
 		if err != nil {
 			return err
 		}
 		active := in.IsActive == nil || *in.IsActive
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO parties (tenant_id, code, name, party_type, legal_kind, national_id, economic_code, mobile, phone, email,
 			       country_id, province_id, city_id, address, postal_code, send_activity_sms, send_activity_email,
 			       accounting_detail_id, is_active, description, created_by, updated_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21) RETURNING id`,
-			tenantID, in.Code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
+			tenantID, code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
 			nullable(in.Phone), nullable(in.Email), in.CountryID, in.ProvinceID, in.CityID, nullable(in.Address), nullable(in.PostalCode),
-			in.SendActivityBySMS, in.SendActivityByEmail, detailID, active, nullable(in.Description), userID).Scan(&id)
+			in.SendActivityBySMS, in.SendActivityByEmail, detailID, active, nullable(in.Description), userID).Scan(&id); err != nil {
+			return err
+		}
+		return s.syncOpening(ctx, tx, tenantID, userID, id, code, detailID, in)
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -261,10 +310,14 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 	}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var detailID uuid.UUID
-		var code string
+		var code, oldName string
 		var active bool
-		err := tx.QueryRow(ctx, `SELECT accounting_detail_id, code, is_active FROM parties WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).
-			Scan(&detailID, &code, &active)
+		var oldType Type
+		var oldStatus OpeningStatus
+		var oldAmount decimal.Decimal
+		err := tx.QueryRow(ctx, `SELECT accounting_detail_id, code, is_active, name, party_type, opening_status, opening_amount
+		                           FROM parties WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).
+			Scan(&detailID, &code, &active, &oldName, &oldType, &oldStatus, &oldAmount)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperror.New("PARTY_NOT_FOUND", "طرف حساب یافت نشد", 404)
 		}
@@ -274,11 +327,15 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if err := checkGeo(ctx, tx, in); err != nil {
 			return err
 		}
-		if in.Code == "" {
-			in.Code = code
-		}
 		if in.IsActive != nil {
 			active = *in.IsActive
+		}
+		openingChanged := oldStatus != in.OpeningStatus || !oldAmount.Equal(in.OpeningAmount) || oldName != in.Name || oldType != in.Type
+		if oldType != in.Type && oldStatus != OpeningNone {
+			// تغییر نوع: سند مانده‌ی قبلی موقتاً حذف تا تفصیلی بازطبقه‌بندی شود؛ پایین دوباره ثبت می‌شود
+			if err := s.poster.Discard(ctx, tx, tenantID, sourceModule, sourceDocType, id.String()); err != nil {
+				return err
+			}
 		}
 		if err := s.details.Update(ctx, tx, tenantID, detailID, detailKind[in.Type], in.Name, active); err != nil {
 			return err
@@ -288,10 +345,13 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			       phone = $10, email = $11, country_id = $12, province_id = $13, city_id = $14, address = $15, postal_code = $16,
 			       send_activity_sms = $17, send_activity_email = $18, is_active = $19, description = $20, updated_by = $21, updated_at = NOW()
 			 WHERE id = $1 AND tenant_id = $2`,
-			id, tenantID, in.Code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
+			id, tenantID, code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
 			nullable(in.Phone), nullable(in.Email), in.CountryID, in.ProvinceID, in.CityID, nullable(in.Address), nullable(in.PostalCode),
 			in.SendActivityBySMS, in.SendActivityByEmail, active, nullable(in.Description), userID)
-		return err
+		if err != nil || !openingChanged {
+			return err
+		}
+		return s.syncOpening(ctx, tx, tenantID, userID, id, code, detailID, in)
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -310,6 +370,9 @@ func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
+		if err := s.poster.Discard(ctx, tx, tenantID, sourceModule, sourceDocType, id.String()); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM parties WHERE id = $1`, id); err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) && pe.Code == "23503" {
@@ -326,7 +389,8 @@ func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 const cols = `p.id, p.code, p.name, p.party_type, p.legal_kind, COALESCE(p.national_id, ''), COALESCE(p.economic_code, ''),
 	COALESCE(p.mobile, ''), COALESCE(p.phone, ''), COALESCE(p.email, ''), p.country_id, COALESCE(gc.name, ''), p.province_id,
 	COALESCE(gp.name, ''), p.city_id, COALESCE(gt.name, ''), COALESCE(p.address, ''), COALESCE(p.postal_code, ''),
-	p.send_activity_sms, p.send_activity_email, p.accounting_detail_id, t.code, p.is_active, COALESCE(p.description, ''), p.created_at`
+	p.send_activity_sms, p.send_activity_email, p.accounting_detail_id, t.code, p.is_active, COALESCE(p.description, ''), p.created_at,
+	p.opening_status, p.opening_amount, p.opening_voucher_id`
 
 const from = ` FROM parties p JOIN tafsili_accounts t ON t.id = p.accounting_detail_id
 	LEFT JOIN geo_countries gc ON gc.id = p.country_id LEFT JOIN geo_provinces gp ON gp.id = p.province_id LEFT JOIN geo_cities gt ON gt.id = p.city_id`
@@ -335,7 +399,8 @@ func scan(row pgx.Row) (*Party, error) {
 	p := &Party{}
 	err := row.Scan(&p.ID, &p.Code, &p.Name, &p.Type, &p.LegalKind, &p.NationalID, &p.EconomicCode, &p.Mobile, &p.Phone, &p.Email,
 		&p.CountryID, &p.CountryName, &p.ProvinceID, &p.ProvinceName, &p.CityID, &p.CityName, &p.Address, &p.PostalCode,
-		&p.SendActivityBySMS, &p.SendActivityByEmail, &p.AccountingDetailID, &p.AccountingCode, &p.IsActive, &p.Description, &p.CreatedAt)
+		&p.SendActivityBySMS, &p.SendActivityByEmail, &p.AccountingDetailID, &p.AccountingCode, &p.IsActive, &p.Description, &p.CreatedAt,
+		&p.OpeningStatus, &p.OpeningAmount, &p.OpeningVoucherID)
 	return p, err
 }
 
@@ -398,4 +463,48 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f Filter) ([]*Pa
 		out = append(out, p)
 	}
 	return out, total, rows.Err()
+}
+
+// syncOpening — سند «مانده‌ی قبلی طرف حساب» را با وضعیت قبلی هم‌سو می‌کند، در همان
+// تراکنش طرف حساب: بی‌حساب ← حذف سند (اگر هست)؛ بدهکار/بستانکار ← ثبت یا بازنویسی همان
+// سند به تاریخ آغاز دوره مالی فعال (باز). سند قطعی‌شده دست نمی‌خورد (خطای موتور).
+func (s *Service) syncOpening(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, code string, detailID uuid.UUID, in *Input) error {
+	if in.OpeningStatus == OpeningNone {
+		if err := s.poster.Discard(ctx, tx, tenantID, sourceModule, sourceDocType, id.String()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE parties SET opening_status = 'none', opening_amount = 0, opening_voucher_id = NULL WHERE id = $1`, id)
+		return err
+	}
+	var start time.Time
+	var status string
+	err := tx.QueryRow(ctx, `SELECT start_date, status FROM fiscal_years WHERE id = $1 AND tenant_id = $2`, in.FiscalYearID, tenantID).Scan(&start, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return bad("FISCAL_YEAR_NOT_FOUND", "دوره مالی فعال یافت نشد")
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" {
+		return bad("FISCAL_YEAR_CLOSED", "دوره مالی فعال بسته است؛ مانده‌ی قبلی ثبت نمی‌شود")
+	}
+	debit, credit := decimal.Zero, decimal.Zero
+	if in.OpeningStatus == OpeningDebtor {
+		debit = in.OpeningAmount
+	} else {
+		credit = in.OpeningAmount
+	}
+	res, err := s.poster.Post(ctx, tx, tenantID, userID, &pc.Request{
+		DocumentTypeCode: openingDocType, DocumentDate: start,
+		SourceModule: sourceModule, SourceDocumentType: sourceDocType, SourceDocumentID: id.String(), SourceDocumentNumber: code,
+		ExtraDescription: in.Name,
+		Amounts:          map[string]decimal.Decimal{fieldDebitAmount: debit, fieldCreditAmount: credit},
+		Details:          map[string]uuid.UUID{fieldPartyDetail: detailID},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE parties SET opening_status = $2, opening_amount = $3, opening_voucher_id = $4 WHERE id = $1`,
+		id, in.OpeningStatus, in.OpeningAmount, res.VoucherID)
+	return err
 }
