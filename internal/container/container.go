@@ -15,8 +15,10 @@ import (
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
+	storesale "github.com/saas-accounting/backend/internal/store/sale"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
+	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
 	"log/slog"
 	"net/http"
 	"os"
@@ -203,6 +205,7 @@ type Container struct {
 	PartyHandler           *party.Handler         // طرف حساب (Store)
 	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
 	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
+	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
 	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
 	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
@@ -548,6 +551,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
 	c.PurchaseInvoiceHandler = storepurchase.NewHandler(
 		storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db)), fileStorage)
+	// فاکتور فروش: Store → Inventory (حواله، بها)، Store → Accounting (یک سند)، Store → سامانه مالیاتی (قرارداد صف)
+	c.SaleInvoiceHandler = storesale.NewHandler(
+		storesale.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db), taxmoadian.NewRegistry()), fileStorage)
 
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 

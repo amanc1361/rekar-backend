@@ -76,6 +76,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.PartyHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.ServiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.PurchaseInvoiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.SaleInvoiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.GeoHandler.RegisterRoutes(r, c.AuthMW)
 		c.MessagingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.ImportHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)

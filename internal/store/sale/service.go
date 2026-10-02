@@ -1,0 +1,336 @@
+// Package sale — فاکتور فروش (ماژول فروشگاه).
+//
+// فروش مالک سند حسابداری است. ثبت آن در یک تراکنش:
+//
+//	فاکتور + حواله‌ی انبار برای ردیف‌های کالا (یکی برای هر انبار؛ فقط اثر موجودی، بدون سند
+//	حسابداری خود؛ کمبود موجودی فقط هشدار) + بهای تمام‌شده از Inventory + یک سند حسابداری
+//	(موتور سند، قالب «فاکتور فروش») + (در صورت انتخاب) ثبت در صف سامانه‌ی مالیاتی.
+//
+// ارسال به سامانه‌ی رسمی جزء ثبت فروش نیست و فقط به دست کاربر از صفحه‌ی سامانه‌ی مودیان است.
+package sale
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
+	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/store/invoicing"
+	"github.com/saas-accounting/backend/internal/taxsystem/contract"
+	"github.com/shopspring/decimal"
+)
+
+const (
+	sourceModule     = "STORE"
+	sourceDocType    = "SALE_INVOICE"
+	postingDocType   = "STORE_SALE_INVOICE"
+	issueTypeCode    = "INV_I_STORE_SALE"
+	fieldPartyDetail = "STORE_PARTY_TAFS"
+	fieldGoods       = "STORE_SALE_GOODS"
+	fieldServices    = "STORE_SALE_SERVICES"
+	fieldVAT         = "STORE_SALE_VAT"
+	fieldReceivable  = "STORE_SALE_RECEIVABLE"
+	fieldCost        = "STORE_SALE_COST"
+	// PrefSendToTaxpayer — آخرین انتخاب «ارسال به سامانه مودیان» (کاربر + شرکت)
+	PrefSendToTaxpayer = "store.sale.send_to_taxpayer"
+)
+
+type Poster interface {
+	Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, req *pc.Request) (*pc.Result, error)
+	Discard(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) error
+	FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*accdomain.PostingVoucherRef, error)
+}
+
+type Manager struct {
+	db       *pgxpool.Pool
+	inv      invoicing.Inventory
+	poster   Poster
+	balances invoicing.Balances
+	tax      contract.Registry
+}
+
+func NewManager(db *pgxpool.Pool, inv invoicing.Inventory, poster Poster, balances invoicing.Balances, tax contract.Registry) *Manager {
+	return &Manager{db: db, inv: inv, poster: poster, balances: balances, tax: tax}
+}
+
+func wrap(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ae *apperror.AppError
+	if errors.As(err, &ae) {
+		return ae
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "sale_invoices_number_unique" {
+		return apperror.New("SALE_NUMBER_CONFLICT", "شماره‌ی فاکتور هم‌زمان گرفته شد؛ دوباره ذخیره کنید", 409)
+	}
+	return apperror.ErrInternal.Wrap(err)
+}
+
+type Input struct {
+	ClientRequestID      *uuid.UUID              `json:"client_request_id"`
+	FiscalYearID         uuid.UUID               `json:"fiscal_year_id"`
+	InvoiceDate          string                  `json:"invoice_date"`
+	PartyID              uuid.UUID               `json:"party_id"`
+	SettlementType       invoicing.Settlement    `json:"settlement_type"`
+	DefaultWarehouseID   *uuid.UUID              `json:"default_warehouse_id"` // فقط پیش‌فرض ردیف‌های تازه
+	VATEnabled           bool                    `json:"vat_enabled"`
+	SendToTaxpayerSystem bool                    `json:"send_to_taxpayer_system"` // ورود به صف، نه ارسال فوری
+	Description          string                  `json:"description"`
+	Lines                []invoicing.LineInput   `json:"lines"`
+	Charges              []invoicing.ChargeInput `json:"charges"`
+}
+
+func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Input) (*invoicing.Resolved, error) {
+	if in.DefaultWarehouseID != nil {
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2)`, *in.DefaultWarehouseID, tenantID).Scan(&ok); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, invoicing.RuleErr("SALE_DEFAULT_WAREHOUSE_INVALID", "انبار پیش‌فرض نامعتبر است")
+		}
+	}
+	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{FiscalYearID: in.FiscalYearID, InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
+		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
+	if err != nil {
+		return nil, err
+	}
+	for i := range r.Lines {
+		in.Lines[i] = r.Lines[i].In
+	}
+	return r, nil
+}
+
+func (m *Manager) stockSync(tenantID, userID, id uuid.UUID, number int64, r *invoicing.Resolved, fy uuid.UUID) *invoicing.StockSync {
+	return &invoicing.StockSync{TenantID: tenantID, UserID: userID, InvoiceID: id, Number: number, Resolved: r, FiscalYearID: fy,
+		TypeCode: issueTypeCode, LinkTable: "sale_invoice_issues", WithCost: true, AllowNegative: true,
+		Description: fmt.Sprintf("حواله‌ی فروش — فاکتور فروش شماره %d", number)}
+}
+
+// effects — حواله‌ها (بها از Inventory)، یک سند حسابداری، صف مالیاتی؛ همه در تراکنش فروش
+func (m *Manager) effects(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, number int64, r *invoicing.Resolved, fy uuid.UUID, in *Input) error {
+	cost, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, number, r, fy))
+	if err != nil {
+		return err
+	}
+	t := r.Totals
+	res, err := m.poster.Post(ctx, tx, tenantID, userID, &pc.Request{
+		DocumentTypeCode: postingDocType, DocumentDate: r.Date,
+		SourceModule: sourceModule, SourceDocumentType: sourceDocType, SourceDocumentID: id.String(), SourceDocumentNumber: fmt.Sprint(number),
+		ExtraDescription: "— " + r.PartyName,
+		Amounts: map[string]decimal.Decimal{fieldGoods: t.GoodsAmount, fieldServices: t.ServicesAmount, fieldVAT: t.VAT,
+			fieldReceivable: t.Final, fieldCost: cost.Round(0)},
+		Details: map[string]uuid.UUID{fieldPartyDetail: r.PartyDetail},
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE sale_invoices SET voucher_id = $2, cost_total = $3 WHERE id = $1`, id, res.VoucherID, cost); err != nil {
+		return err
+	}
+	if !in.SendToTaxpayerSystem {
+		return m.tax.Withdraw(ctx, tx, tenantID, contract.SourceSaleInvoice, id)
+	}
+	c, err := m.candidate(ctx, tx, tenantID, id, number, r, in)
+	if err != nil {
+		return err
+	}
+	return m.tax.Register(ctx, tx, tenantID, c)
+}
+
+// candidate — نسخه‌ی عمومی سند برای سامانه‌ی مالیاتی (payload رسمی را آن ماژول می‌سازد)
+func (m *Manager) candidate(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, number int64, r *invoicing.Resolved, in *Input) (*contract.Candidate, error) {
+	c := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SourceID: id, SourceNumber: fmt.Sprint(number), SourceDate: r.Date,
+		SettlementType: string(in.SettlementType), Gross: r.Totals.Gross, Discount: r.Totals.Discount, Additions: r.Totals.Additions,
+		Deductions: r.Totals.Deductions, VAT: r.Totals.VAT, Final: r.Totals.Final}
+	p := &c.Party
+	if err := tx.QueryRow(ctx, `SELECT code, name, legal_kind, COALESCE(national_id, ''), COALESCE(economic_code, ''), COALESCE(postal_code, ''), COALESCE(mobile, '')
+	                            FROM parties WHERE id = $1 AND tenant_id = $2`, in.PartyID, tenantID).
+		Scan(&p.Code, &p.Name, &p.LegalKind, &p.NationalID, &p.EconomicCode, &p.PostalCode, &p.Mobile); err != nil {
+		return nil, err
+	}
+	for i, l := range r.Lines {
+		lr := r.Totals.Lines[i]
+		item := l.In.ServiceID
+		if l.In.LineType == invoicing.LineGoods {
+			item = l.In.VariantID
+		}
+		c.Lines = append(c.Lines, contract.Line{LineType: string(l.In.LineType), ItemID: *item, Code: l.Code, Name: l.Name, Unit: l.Unit,
+			Quantity: l.In.Quantity, UnitPrice: l.In.UnitPrice, Gross: lr.Gross, Discount: lr.DiscountAmount, Net: lr.Net,
+			Allocated: lr.Allocated, VATRate: l.VATRate, VATAmount: lr.VAT})
+	}
+	return c, nil
+}
+
+func (m *Manager) savePreference(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, v bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO user_preferences (tenant_id, user_id, key, value) VALUES ($1, $2, $3, to_jsonb($4::boolean))
+	                        ON CONFLICT (tenant_id, user_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, tenantID, userID, PrefSendToTaxpayer, v)
+	return err
+}
+
+// SendToTaxpayerDefault — پیش‌فرض تیک برای فاکتور تازه = آخرین انتخاب همین کاربر در همین شرکت
+func (m *Manager) SendToTaxpayerDefault(ctx context.Context, tenantID, userID uuid.UUID) bool {
+	var v bool
+	_ = m.db.QueryRow(ctx, `SELECT COALESCE((SELECT value::boolean FROM user_preferences WHERE tenant_id = $1 AND user_id = $2 AND key = $3), FALSE)`,
+		tenantID, userID, PrefSendToTaxpayer).Scan(&v)
+	return v
+}
+
+func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *Input) (*Invoice, error) {
+	if in.ClientRequestID != nil {
+		var existing uuid.UUID
+		if m.db.QueryRow(ctx, `SELECT id FROM sale_invoices WHERE tenant_id = $1 AND client_request_id = $2`, tenantID, *in.ClientRequestID).Scan(&existing) == nil {
+			return m.Get(ctx, tenantID, existing)
+		}
+	}
+	var id uuid.UUID
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		r, err := m.resolve(ctx, tx, tenantID, in)
+		if err != nil {
+			return err
+		}
+		number, err := invoicing.NextNumber(ctx, tx, tenantID, "sale_invoices")
+		if err != nil {
+			return err
+		}
+		t := r.Totals
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO sale_invoices (tenant_id, fiscal_year_id, invoice_number, invoice_date, party_id, settlement_type, default_warehouse_id, vat_enabled,
+			       send_to_taxpayer_system, description, gross_total, line_discount_total, lines_net_total, additions_total, deductions_total, vat_total,
+			       final_amount, line_count, client_request_id, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20) RETURNING id`,
+			tenantID, in.FiscalYearID, number, r.Date, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
+			strings.TrimSpace(in.Description), t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines),
+			in.ClientRequestID, userID).Scan(&id); err != nil {
+			return err
+		}
+		if err := invoicing.InsertDetails(ctx, tx, "sale_invoice_lines", "sale_invoice_charges", id, r, in.Charges); err != nil {
+			return err
+		}
+		if err := m.effects(ctx, tx, tenantID, userID, id, number, r, in.FiscalYearID, in); err != nil {
+			return err
+		}
+		return m.savePreference(ctx, tx, tenantID, userID, in.SendToTaxpayerSystem)
+	})
+	if err != nil {
+		var pe *pgconn.PgError
+		if in.ClientRequestID != nil && errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "sale_invoices_request_unique" {
+			var existing uuid.UUID
+			if m.db.QueryRow(ctx, `SELECT id FROM sale_invoices WHERE tenant_id = $1 AND client_request_id = $2`, tenantID, *in.ClientRequestID).Scan(&existing) == nil {
+				return m.Get(ctx, tenantID, existing)
+			}
+		}
+		return nil, wrap(err)
+	}
+	return m.Get(ctx, tenantID, id)
+}
+
+// guard — سند حسابداری قطعی یا صورتحساب ارسال‌شده به سامانه‌ی مالیاتی ← تغییر/حذف عادی ممنوع
+func (m *Manager) guard(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, action string) error {
+	if v, err := m.poster.FindVoucher(ctx, tenantID, sourceModule, sourceDocType, id.String()); err != nil {
+		return err
+	} else if v != nil && v.Status == "final" {
+		return apperror.New("SALE_VOUCHER_FINAL", "این فاکتور دارای سند حسابداری قطعی است و امکان "+action+" آن وجود ندارد", 409)
+	}
+	locked, err := m.tax.Locked(ctx, tx, tenantID, contract.SourceSaleInvoice, id)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return apperror.New("SALE_TAX_SUBMITTED", "این فاکتور به سامانه مودیان ارسال شده است؛ "+action+" آن فقط با فرآیند رسمی اصلاح/ابطال صورتحساب ممکن است", 409)
+	}
+	return nil
+}
+
+func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in *Input) (*Invoice, error) {
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		var number int64
+		var fy uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT invoice_number, fiscal_year_id FROM sale_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).Scan(&number, &fy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("SALE_NOT_FOUND", "فاکتور یافت نشد", 404)
+		}
+		if err != nil {
+			return err
+		}
+		if err := m.guard(ctx, tx, tenantID, id, "ویرایش"); err != nil {
+			return err
+		}
+		if fy != in.FiscalYearID {
+			return invoicing.RuleErr("SALE_FISCAL_YEAR_CHANGE", "فاکتور فقط در دوره مالی خودش ویرایش می‌شود؛ همان دوره را در سوییچر انتخاب کنید")
+		}
+		r, err := m.resolve(ctx, tx, tenantID, in)
+		if err != nil {
+			return err
+		}
+		t := r.Totals
+		if _, err := tx.Exec(ctx, `
+			UPDATE sale_invoices SET invoice_date = $3, party_id = $4, settlement_type = $5, default_warehouse_id = $6, vat_enabled = $7,
+			       send_to_taxpayer_system = $8, description = NULLIF($9, ''), gross_total = $10, line_discount_total = $11, lines_net_total = $12,
+			       additions_total = $13, deductions_total = $14, vat_total = $15, final_amount = $16, line_count = $17, updated_by = $18, updated_at = NOW()
+			 WHERE id = $1 AND tenant_id = $2`,
+			id, tenantID, r.Date, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
+			strings.TrimSpace(in.Description), t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines), userID); err != nil {
+			return err
+		}
+		for _, q := range []string{`DELETE FROM sale_invoice_lines WHERE invoice_id = $1`, `DELETE FROM sale_invoice_charges WHERE invoice_id = $1`} {
+			if _, err := tx.Exec(ctx, q, id); err != nil {
+				return err
+			}
+		}
+		if err := invoicing.InsertDetails(ctx, tx, "sale_invoice_lines", "sale_invoice_charges", id, r, in.Charges); err != nil {
+			return err
+		}
+		return m.effects(ctx, tx, tenantID, userID, id, number, r, fy, in)
+	})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return m.Get(ctx, tenantID, id)
+}
+
+// Delete — حواله‌ها (موتور انبار)، سند (موتور سند) و نامزد صف مالیاتی (خروج با حفظ تاریخچه) با فاکتور
+func (m *Manager) Delete(ctx context.Context, tenantID, userID, id uuid.UUID) (string, error) {
+	var attachment *string
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		var fy uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT attachment_key, fiscal_year_id FROM sale_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).Scan(&attachment, &fy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("SALE_NOT_FOUND", "فاکتور یافت نشد", 404)
+		}
+		if err != nil {
+			return err
+		}
+		if err := m.guard(ctx, tx, tenantID, id, "حذف"); err != nil {
+			return err
+		}
+		empty := &invoicing.Resolved{Totals: &invoicing.Totals{}}
+		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, 0, empty, fy)); err != nil {
+			return err
+		}
+		if err := m.poster.Discard(ctx, tx, tenantID, sourceModule, sourceDocType, id.String()); err != nil {
+			return err
+		}
+		if err := m.tax.Withdraw(ctx, tx, tenantID, contract.SourceSaleInvoice, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM sale_invoices WHERE id = $1 AND tenant_id = $2`, id, tenantID)
+		return err
+	})
+	if err != nil {
+		return "", wrap(err)
+	}
+	if attachment != nil {
+		return *attachment, nil
+	}
+	return "", nil
+}

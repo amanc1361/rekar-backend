@@ -349,7 +349,7 @@ func TestPurchaseRules(t *testing.T) {
 	if info, err := e.m.PartyInfo(e.ctx, e.tn, e.party); err != nil || !info.Balance.IsNegative() {
 		t.Errorf("مانده‌ی طرف حساب از Accounting: %v %+v", code(err), info)
 	}
-	if goods, err := e.m.SearchGoods(e.ctx, e.tn, "P1", 10); err != nil || len(goods) != 1 || len(goods[0].Units) != 1 || !goods[0].LastUnitPrice.Equal(dec("1000")) {
+	if goods, err := e.m.SearchGoods(e.ctx, e.tn, "P1", 10); err != nil || len(goods) != 1 || len(goods[0].Units) != 1 || !goods[0].DefaultPrice.Equal(dec("1000")) {
 		t.Errorf("جست‌وجوی کالا (واحدها و فی آخرین خرید): %v %+v", err, goods)
 	}
 }

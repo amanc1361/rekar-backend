@@ -2,9 +2,9 @@ package purchase
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/store/invoicing"
 	"strings"
 	"time"
 
@@ -222,139 +222,33 @@ func (m *Manager) List(ctx context.Context, tenantID uuid.UUID, q *listquery.Que
 	return out, total, rows.Err()
 }
 
-// PartyInfo — اطلاعات کاربردی طرف حساب؛ مانده از Accounting (مرجع مانده)
-type PartyInfo struct {
-	ID      uuid.UUID       `json:"id"`
-	Code    string          `json:"code"`
-	Name    string          `json:"name"`
-	Mobile  string          `json:"mobile"`
-	Balance decimal.Decimal `json:"balance"` // بدهکار − بستانکار
-}
+// ── بخش‌های مشترک فاکتورها (هسته‌ی invoicing) ──
+
+type PartyInfo = invoicing.PartyInfo
+type GoodsItem = invoicing.GoodsItem
 
 func (m *Manager) PartyInfo(ctx context.Context, tenantID, partyID uuid.UUID) (*PartyInfo, error) {
-	p := &PartyInfo{ID: partyID}
-	var detail uuid.UUID
-	err := m.db.QueryRow(ctx, `SELECT code, name, COALESCE(mobile, ''), accounting_detail_id FROM parties WHERE id = $1 AND tenant_id = $2`, partyID, tenantID).
-		Scan(&p.Code, &p.Name, &p.Mobile, &detail)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperror.New("PARTY_NOT_FOUND", "طرف حساب یافت نشد", 404)
-	}
-	if err != nil {
-		return nil, wrap(err)
-	}
-	b, err := m.balances.Balances(ctx, tenantID, []uuid.UUID{detail})
-	if err != nil {
-		return nil, wrap(err)
-	}
-	p.Balance = b[detail]
-	return p, nil
+	p, err := invoicing.LoadPartyInfo(ctx, m.db, m.balances, tenantID, partyID)
+	return p, wrap(err)
 }
 
-// GoodsItem — نتیجه‌ی جست‌وجوی کالا برای ردیف خرید
-type GoodsItem struct {
-	VariantID     uuid.UUID       `json:"variant_id"`
-	Code          string          `json:"code"`
-	Name          string          `json:"name"`
-	TrackingType  string          `json:"tracking_type"`
-	BaseUnitID    uuid.UUID       `json:"base_unit_id"`
-	Units         []GoodsUnit     `json:"units"`
-	VATRate       decimal.Decimal `json:"vat_rate"`
-	LastUnitPrice decimal.Decimal `json:"last_unit_price"` // فی آخرین خرید همین کالا (پیش‌فرض)
-}
-
-type GoodsUnit struct {
-	ID     uuid.UUID       `json:"id"`
-	Name   string          `json:"name"`
-	Factor decimal.Decimal `json:"factor"`
-}
-
-// SearchGoods — کد، نام/شرح، SKU یا بارکد؛ واحدها، نرخ مالیات و آخرین فی در همان کوئری
+// SearchGoods — قیمت پیش‌فرض خرید = فی آخرین خرید همان کالا
 func (m *Manager) SearchGoods(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]GoodsItem, error) {
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
-	rows, err := m.db.Query(ctx, `
-		SELECT c.variant_id, c.code, c.display_name, c.tracking_type::text, c.base_unit_id,
-		       (SELECT json_agg(json_build_object('id', u.id, 'name', u.name, 'factor', pu.conversion_factor) ORDER BY pu.is_base DESC, pu.conversion_factor)
-		          FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = c.product_id AND pu.is_active),
-		       COALESCE((SELECT tp.rate FROM products p JOIN tax_profiles tp ON tp.id = p.tax_profile_id AND tp.is_active WHERE p.id = c.product_id),
-		                (SELECT rate FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1), 0),
-		       COALESCE((SELECT l.unit_price FROM purchase_invoice_lines l JOIN purchase_invoices i ON i.id = l.invoice_id
-		                  WHERE i.tenant_id = $1 AND l.variant_id = c.variant_id ORDER BY i.invoice_date DESC, i.invoice_number DESC LIMIT 1), 0)
-		  FROM variant_catalog c
-		 WHERE c.tenant_id = $1 AND c.is_active
-		   AND ($2 = '' OR c.code ILIKE $2 || '%' OR c.display_name ILIKE '%' || $2 || '%' OR c.sku ILIKE $2 || '%'
-		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = c.variant_id AND b.is_active AND b.barcode = $2))
-		 ORDER BY (c.code = $2) DESC, c.code
-		 LIMIT $3`, tenantID, strings.TrimSpace(q), limit)
-	if err != nil {
-		return nil, wrap(err)
-	}
-	defer rows.Close()
-	out := []GoodsItem{}
-	for rows.Next() {
-		var g GoodsItem
-		var units []byte
-		if err := rows.Scan(&g.VariantID, &g.Code, &g.Name, &g.TrackingType, &g.BaseUnitID, &units, &g.VATRate, &g.LastUnitPrice); err != nil {
-			return nil, wrap(err)
-		}
-		_ = json.Unmarshal(units, &g.Units)
-		out = append(out, g)
-	}
-	return out, rows.Err()
+	g, err := invoicing.SearchGoods(ctx, m.db, tenantID, q, limit, invoicing.PriceLastPurchase)
+	return g, wrap(err)
 }
 
-// DefaultVATRate — نرخ پروفایل مالیاتی پیش‌فرض (برای پیش‌نمایش ردیف خدمت در فرم)
 func (m *Manager) DefaultVATRate(ctx context.Context, tenantID uuid.UUID) (decimal.Decimal, error) {
-	var r decimal.Decimal
-	err := m.db.QueryRow(ctx, `SELECT COALESCE((SELECT rate FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1), 0)`, tenantID).Scan(&r)
+	r, err := invoicing.DefaultVATRate(ctx, m.db, tenantID)
 	return r, wrap(err)
 }
 
-// ── پیوست ──────────────────────────────────────────────────────────────
-
 func (m *Manager) AttachmentKey(ctx context.Context, tenantID, id uuid.UUID) (key, name, contentType string, err error) {
-	var k, n, t *string
-	err = m.db.QueryRow(ctx, `SELECT attachment_key, attachment_name, attachment_type FROM purchase_invoices WHERE id = $1 AND tenant_id = $2`, id, tenantID).Scan(&k, &n, &t)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", apperror.New("PURCHASE_NOT_FOUND", "فاکتور یافت نشد", 404)
-	}
-	if err != nil || k == nil {
-		return "", "", "", wrap(err)
-	}
-	return *k, *n, *t, nil
+	key, name, contentType, err = invoicing.AttachmentKey(ctx, m.db, "purchase_invoices", tenantID, id)
+	return key, name, contentType, wrap(err)
 }
 
-// SetAttachment — پیوست تازه را ثبت و کلید پیوست قبلی را (برای پاک کردن از ذخیره‌سازی) برمی‌گرداند
 func (m *Manager) SetAttachment(ctx context.Context, tenantID, id uuid.UUID, key, name, contentType string, size int) (string, error) {
-	var old *string
-	err := m.db.QueryRow(ctx, `
-		WITH prev AS (SELECT attachment_key FROM purchase_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE)
-		UPDATE purchase_invoices SET attachment_key = $3, attachment_name = $4, attachment_type = NULLIF($5, ''), attachment_size = $6, updated_at = NOW()
-		 WHERE id = $1 AND tenant_id = $2 RETURNING (SELECT attachment_key FROM prev)`,
-		id, tenantID, nilIfEmpty(key), nilIfEmpty(name), contentType, nilIfZero(size)).Scan(&old)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", apperror.New("PURCHASE_NOT_FOUND", "فاکتور یافت نشد", 404)
-	}
-	if err != nil {
-		return "", wrap(err)
-	}
-	if old != nil {
-		return *old, nil
-	}
-	return "", nil
-}
-
-func nilIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func nilIfZero(n int) *int {
-	if n == 0 {
-		return nil
-	}
-	return &n
+	old, err := invoicing.SetAttachment(ctx, m.db, "purchase_invoices", tenantID, id, key, name, contentType, size)
+	return old, wrap(err)
 }

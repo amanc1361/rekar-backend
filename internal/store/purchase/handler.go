@@ -1,13 +1,9 @@
 package purchase
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
+	"github.com/saas-accounting/backend/internal/store/invoicing"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -17,12 +13,11 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
-	"github.com/saas-accounting/backend/internal/shared/upload"
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
-// MaxAttachmentBytes — حداکثر حجم پیوست فاکتور خرید
-const MaxAttachmentBytes = 200 << 10
+// MaxAttachmentBytes — حداکثر حجم پیوست (مشترک فاکتورها)
+const MaxAttachmentBytes = invoicing.MaxAttachmentBytes
 
 type Handler struct {
 	m     *Manager
@@ -196,56 +191,7 @@ func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if h.files == nil {
-		response.Error(w, apperror.New("STORAGE_UNAVAILABLE", "سرویس ذخیره‌ی فایل در دسترس نیست", 503))
-		return
-	}
-	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۲۰۰ کیلوبایت است", 413)
-	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+64<<10)
-	if err := r.ParseMultipartForm(MaxAttachmentBytes + 64<<10); err != nil {
-		response.Error(w, tooLarge)
-		return
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		response.Error(w, apperror.New("NO_FILE", "فایل ارسال نشده", 400))
-		return
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxAttachmentBytes+1))
-	if err != nil {
-		response.Error(w, apperror.New("NO_FILE", "فایل ناخواناست", 400))
-		return
-	}
-	if len(data) > MaxAttachmentBytes {
-		response.Error(w, tooLarge)
-		return
-	}
-	contentType, err := upload.Validate(header.Filename, data)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tn := contextkey.TenantID(r.Context())
-	if _, err := h.m.Get(r.Context(), tn, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	key, err := h.files.Save(r.Context(), fmt.Sprintf("purchase-invoices/%s/%s", tn, id), header.Filename, contentType, bytes.NewReader(data))
-	if err != nil {
-		response.Error(w, apperror.New("UPLOAD_FAILED", "ذخیره‌ی فایل ناموفق بود", 500))
-		return
-	}
-	old, err := h.m.SetAttachment(r.Context(), tn, id, key, filepath.Base(header.Filename), contentType, len(data))
-	if err != nil {
-		_ = h.files.Delete(r.Context(), key)
-		response.Error(w, err)
-		return
-	}
-	if old != "" {
-		_ = h.files.Delete(r.Context(), old)
-	}
-	response.OK(w, map[string]any{"attachment_name": filepath.Base(header.Filename), "attachment_size": len(data)})
+	invoicing.UploadAttachment(w, r, h.files, h.m, contextkey.TenantID(r.Context()), id, "purchase-invoices")
 }
 
 func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
@@ -254,24 +200,7 @@ func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	key, name, contentType, err := h.m.AttachmentKey(r.Context(), contextkey.TenantID(r.Context()), id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if key == "" || h.files == nil {
-		response.Error(w, apperror.New("NO_ATTACHMENT", "این فاکتور پیوست ندارد", 404))
-		return
-	}
-	rc, err := h.files.Open(r.Context(), key)
-	if err != nil {
-		response.Error(w, apperror.New("ATTACHMENT_UNAVAILABLE", "فایل پیوست در دسترس نیست", 404))
-		return
-	}
-	defer rc.Close()
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(name)))
-	_, _ = io.Copy(w, rc)
+	invoicing.DownloadAttachment(w, r, h.files, h.m, contextkey.TenantID(r.Context()), id)
 }
 
 func (h *Handler) deleteAttachment(w http.ResponseWriter, r *http.Request) {
@@ -280,13 +209,5 @@ func (h *Handler) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	old, err := h.m.SetAttachment(r.Context(), contextkey.TenantID(r.Context()), id, "", "", "", 0)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if old != "" && h.files != nil {
-		_ = h.files.Delete(r.Context(), old)
-	}
-	response.OK(w, map[string]bool{"deleted": true})
+	invoicing.DeleteAttachment(w, r, h.files, h.m, contextkey.TenantID(r.Context()), id)
 }

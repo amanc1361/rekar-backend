@@ -49,10 +49,8 @@ type Poster interface {
 	FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*accdomain.PostingVoucherRef, error)
 }
 
-// Balances — قرارداد فقط‌خواندنی مانده‌ی تفصیلی‌ها (Accounting مرجع مانده است)
-type Balances interface {
-	Balances(ctx context.Context, tenantID uuid.UUID, detailIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
-}
+// Balances — مانده‌ی تفصیلی‌ها از Accounting
+type Balances = invoicing.Balances
 
 type Manager struct {
 	db       *pgxpool.Pool
@@ -136,10 +134,9 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 
 // ── ثبت ────────────────────────────────────────────────────────────────
 
-// NextNumber — پیش‌نمایش شماره‌ی فاکتور بعدی (شماره‌ی نهایی هنگام ثبت گرفته می‌شود)
+// NextNumber — پیش‌نمایش شماره‌ی فاکتور بعدی (شماره‌ی نهایی هنگام ثبت)
 func (m *Manager) NextNumber(ctx context.Context, tenantID uuid.UUID) (int64, error) {
-	var n int64
-	err := m.db.QueryRow(ctx, `SELECT COALESCE(MAX(invoice_number), 0) + 1 FROM purchase_invoices WHERE tenant_id = $1`, tenantID).Scan(&n)
+	n, err := invoicing.PreviewNumber(ctx, m.db, tenantID, "purchase_invoices")
 	return n, wrap(err)
 }
 
