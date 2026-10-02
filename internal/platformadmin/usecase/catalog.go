@@ -269,12 +269,10 @@ func normalizeModuleCode(code string) string {
 	switch c {
 	case "acc", "accounting":
 		return "ACC"
-	case "sal", "sales":
-		return "SAL"
+	case "sal", "sales", "pur", "purchases", "purchase", "store":
+		return "SAL" // فروشگاه: خرید و فروش یک ماژول‌اند
 	case "inv", "inventory":
 		return "INV"
-	case "pur", "purchases", "purchase":
-		return "PURCHASES"
 	case "csh", "cash", "treasury":
 		return "TREASURY"
 	case "prd", "production", "manufacturing":
