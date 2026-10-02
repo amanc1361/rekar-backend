@@ -547,15 +547,14 @@ func TestEveryTypePosts(t *testing.T) {
 		}
 	}
 
-	// طرف مقابل: تأمین‌کننده با تفصیلی شخص؛ پروژه؛ مراکز هزینه‌ی تولیدی و غیرتولیدی
-	var partyDetail, supplier, project, prodCC, adminCC uuid.UUID
+	// طرف مقابل: تفصیلی شخص (Inventory → Accounting)؛ پروژه؛ مراکز هزینه‌ی تولیدی و غیرتولیدی
+	var partyDetail, project, prodCC, adminCC uuid.UUID
 	must := func(err error) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	must(e.db.QueryRow(e.ctx, `INSERT INTO tafsili_accounts (tenant_id, type_id, code, name) VALUES ($1, 11, '1100099', 'تأمین‌کننده‌ی آزمون') RETURNING id`, e.tn).Scan(&partyDetail))
-	must(e.db.QueryRow(e.ctx, `INSERT INTO suppliers (tenant_id, code, name, accounting_detail_id) VALUES ($1, 'S1', 'تأمین‌کننده‌ی آزمون', $2) RETURNING id`, e.tn, partyDetail).Scan(&supplier))
 	must(e.db.QueryRow(e.ctx, `INSERT INTO tafsili_accounts (tenant_id, type_id, code, name) VALUES ($1, 51, '5100099', 'پروژه‌ی آزمون') RETURNING id`, e.tn).Scan(&project))
 	must(e.db.QueryRow(e.ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'production' LIMIT 1`, e.tn).Scan(&prodCC))
 	must(e.db.QueryRow(e.ctx, `SELECT id FROM cost_centers WHERE tenant_id = $1 AND center_type = 'non_production' LIMIT 1`, e.tn).Scan(&adminCC))
@@ -582,12 +581,11 @@ func TestEveryTypePosts(t *testing.T) {
 	if len(types) < 20 {
 		t.Fatalf("انواع دارای حسابداری کمتر از انتظار: %d", len(types))
 	}
-	kind := domain.CounterpartySupplier
 	for _, x := range types {
 		in := &domain.SaveTransactionInput{TypeID: e.types[x.code], WarehouseID: e.wh, DocumentDate: day,
 			Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1), UnitCost: d(100)}}}
 		if x.cp {
-			in.CounterpartyKind, in.CounterpartyID = &kind, &supplier
+			in.CounterpartyDetailID = &partyDetail
 		}
 		if x.prj {
 			in.ProjectDetailID = &project
@@ -619,7 +617,7 @@ func TestEveryTypePosts(t *testing.T) {
 	// فروش، برگشت از فروش، برگشت از خرید: بدون سند انبار
 	for _, c := range []string{"INV_I_SALE", "INV_R_SALES_RETURN", "INV_I_PURCHASE_RETURN"} {
 		id, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, &domain.SaveTransactionInput{TypeID: e.types[c], WarehouseID: e.wh, DocumentDate: day,
-			CounterpartyKind: &kind, CounterpartyID: &supplier, Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1), UnitCost: d(100)}}})
+			CounterpartyDetailID: &partyDetail, Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(1), UnitCost: d(100)}}})
 		if err != nil {
 			t.Errorf("%s: %s", c, code(err))
 			continue

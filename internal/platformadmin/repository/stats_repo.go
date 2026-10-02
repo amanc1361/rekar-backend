@@ -236,7 +236,7 @@ func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*d
 	// آمار استفاده (هر کدام مستقل تا اگر جدولی نبود مشکلی نباشد)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM sales_documents WHERE tenant_id=$1`, tenantID).Scan(&d.InvoiceCount)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM products WHERE tenant_id=$1`, tenantID).Scan(&d.ProductCount)
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM customers WHERE tenant_id=$1`, tenantID).Scan(&d.CustomerCount)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM parties WHERE tenant_id=$1 AND party_type = 'buyer_seller'`, tenantID).Scan(&d.CustomerCount)
 
 	return d, nil
 }

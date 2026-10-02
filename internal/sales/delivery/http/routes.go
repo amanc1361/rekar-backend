@@ -16,17 +16,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.Use(middleware.RequireModule("SAL"))
 
 		// ── Customers ───────────────────────────────────────────
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers", h.ListCustomers)
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/search", h.SearchCustomers)
-		r.With(middleware.RequirePermission("sales:customer:create")).Get("/sales/customers/next-code", h.NextCustomerCode)
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}", h.GetCustomer)
-		r.With(middleware.RequirePermission("sales:customer:create")).Post("/sales/customers", h.CreateCustomer)
-		r.With(middleware.RequirePermission("sales:customer:update")).Put("/sales/customers/{id}", h.UpdateCustomer)
-		r.With(middleware.RequirePermission("sales:customer:delete")).Delete("/sales/customers/{id}", h.DeleteCustomer)
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/balance", h.GetCustomerBalance)
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/credit-check", h.CheckCreditLimit)
-		r.With(middleware.RequirePermission("sales:customer:read")).Post("/sales/customers/{id}/ensure-floating-sub", h.EnsureCustomerSub)
-		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/statement", h.CustomerStatement)
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/outstanding-invoices", h.ListOutstandingInvoices)
 
 		// ── Documents ───────────────────────────────────────────

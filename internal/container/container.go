@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"github.com/saas-accounting/backend/internal/onboarding"
 	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
+	"github.com/saas-accounting/backend/internal/shared/geo"
+	"github.com/saas-accounting/backend/internal/store/party"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	"log/slog"
 	"net/http"
@@ -89,7 +91,6 @@ import (
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 	searchpkg "github.com/saas-accounting/backend/internal/search"
 
-	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
 	salescustomers "github.com/saas-accounting/backend/internal/sales/usecase/customers"
@@ -193,6 +194,8 @@ type Container struct {
 	PostingEngine           *posting.Engine
 	AccountingImportHandler *accountinghttp.ImportHandler
 	InventoryHandler        *inventoryhttp.Handler
+	PartyHandler            *party.Handler // طرف حساب (Store)
+	GeoHandler              *geo.Handler   // کشور/استان/شهر
 	InventoryImportHandler  *inventoryhttp.ImportHandler
 	SearchHandler           *searchpkg.Handler
 	SalesHandler            *saleshttp.Handler
@@ -560,6 +563,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
 	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
 	c.InventoryHandler.SetTransactions(invTransactions)
+
+	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
+	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo)))
+	c.GeoHandler = geo.NewHandler(db)
 	c.InventoryHandler.SetStockCountUseCase(
 		invstockcount.NewService(db, invTransactions),
 	)
@@ -651,9 +658,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	// پیوست سند حسابداری — همان ذخیره‌ساز مشترک
 	c.AccountingHandler.SetJournalAttachments(fileStorage, accountingrepo.NewJournalAttachmentRepo(db), journalRepo)
 	// تفصیلی مشتری on-demand برای انتخاب‌گر تفصیلی سند دستی
-	c.SalesHandler.SetEnsureSubUseCase(
-		salescustomers.NewEnsureSubUseCase(salesCustomerRepo, dimTypeRepo, floatingSubRepo),
-	)
 
 	// Phase 4: Visitor Portal handlers (پس از sales تا UC ها در دسترس باشند)
 	visitorProductsAdapter := &visitorProductAdapter{catalog: catalogRepo, lookup: variantLookup}
@@ -689,9 +693,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		purchasesstatements.NewUseCase(db),
 	)
 	// تفصیلی تأمین‌کننده on-demand
-	c.PurchasesHandler.SetEnsureSubUseCase(
-		purchsuppliers.NewEnsureSubUseCase(purchSupplierRepo, dimTypeRepo, floatingSubRepo),
-	)
 	_ = purchasesdomain.SupplierTypePerson // keep import used
 
 	// ── Treasury ─────────────────────────────────────────────────

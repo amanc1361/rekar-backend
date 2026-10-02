@@ -53,11 +53,10 @@ stock AS (
 ),
 last_supplier AS (
   SELECT DISTINCT ON (pl.product_id)
-         pl.product_id, pd.supplier_id, COALESCE(s.name, '') AS supplier_name,
+         pl.product_id, pd.supplier_id, ''::text AS supplier_name, -- Inventory نام طرف حساب (Store) را نمی‌خواند
          pl.unit_price
   FROM purchase_document_lines pl
   JOIN purchase_documents pd ON pd.id = pl.document_id
-  LEFT JOIN suppliers s ON s.id = pd.supplier_id
   WHERE pd.tenant_id = $1 AND pd.status = 'confirmed'
   ORDER BY pl.product_id, pd.document_date DESC
 )

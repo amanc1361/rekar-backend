@@ -36,16 +36,15 @@ type txLineReq struct {
 }
 
 type txReq struct {
-	TypeID           uuid.UUID   `json:"transaction_type_id"`
-	WarehouseID      uuid.UUID   `json:"warehouse_id"`
-	DestinationID    *uuid.UUID  `json:"destination_warehouse_id"`
-	DocumentDate     string      `json:"document_date"`
-	Description      string      `json:"description"`
-	CounterpartyKind *string     `json:"counterparty_kind"`
-	CounterpartyID   *uuid.UUID  `json:"counterparty_id"`
-	ProjectDetailID  *uuid.UUID  `json:"project_detail_id"`
-	CostCenterID     *uuid.UUID  `json:"cost_center_id"`
-	Lines            []txLineReq `json:"lines"`
+	TypeID               uuid.UUID   `json:"transaction_type_id"`
+	WarehouseID          uuid.UUID   `json:"warehouse_id"`
+	DestinationID        *uuid.UUID  `json:"destination_warehouse_id"`
+	DocumentDate         string      `json:"document_date"`
+	Description          string      `json:"description"`
+	CounterpartyDetailID *uuid.UUID  `json:"counterparty_detail_id"` // تفصیلی حسابداری طرف مقابل
+	ProjectDetailID      *uuid.UUID  `json:"project_detail_id"`
+	CostCenterID         *uuid.UUID  `json:"cost_center_id"`
+	Lines                []txLineReq `json:"lines"`
 }
 
 func parseDate(field string, v *string) (*time.Time, error) {
@@ -79,11 +78,7 @@ func (q *txReq) toInput() (*domain.SaveTransactionInput, error) {
 		return nil, apperror.New("DATE_REQUIRED", "تاریخ سند الزامی است", 400)
 	}
 	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DestinationWarehouseID: q.DestinationID, DocumentDate: *date, Description: q.Description,
-		CounterpartyID: q.CounterpartyID, ProjectDetailID: q.ProjectDetailID, CostCenterID: q.CostCenterID}
-	if q.CounterpartyKind != nil && *q.CounterpartyKind != "" {
-		k := domain.CounterpartyKind(*q.CounterpartyKind)
-		in.CounterpartyKind = &k
-	}
+		CounterpartyDetailID: q.CounterpartyDetailID, ProjectDetailID: q.ProjectDetailID, CostCenterID: q.CostCenterID}
 	for _, l := range q.Lines {
 		qty, err := parseNum("مقدار", l.Quantity)
 		if err != nil {
@@ -130,34 +125,33 @@ type txLineResp struct {
 }
 
 type txResp struct {
-	ID               uuid.UUID    `json:"id"`
-	Direction        string       `json:"direction"`
-	Number           int          `json:"transaction_number"`
-	TypeID           uuid.UUID    `json:"transaction_type_id"`
-	TypeCode         string       `json:"type_code"`
-	TypeTitle        string       `json:"type_title"`
-	WarehouseID      uuid.UUID    `json:"warehouse_id"`
-	WarehouseName    string       `json:"warehouse_name"`
-	DestinationID    *uuid.UUID   `json:"destination_warehouse_id"`
-	DestinationName  string       `json:"destination_warehouse_name"`
-	PairedID         *uuid.UUID   `json:"paired_transaction_id"`
-	DocumentDate     string       `json:"document_date"`
-	Status           string       `json:"status"`
-	Description      string       `json:"description"`
-	CounterpartyKind *string      `json:"counterparty_kind"`
-	CounterpartyID   *uuid.UUID   `json:"counterparty_id"`
-	CounterpartyName string       `json:"counterparty_name"`
-	ProjectDetailID  *uuid.UUID   `json:"project_detail_id"`
-	ProjectName      string       `json:"project_name"`
-	CostCenterID     *uuid.UUID   `json:"cost_center_id"`
-	CostCenterName   string       `json:"cost_center_name"`
-	TotalQuantity    string       `json:"total_quantity"`
-	TotalCost        string       `json:"total_cost"`
-	VoucherID        *uuid.UUID   `json:"voucher_id"`
-	FinalizedAt      *time.Time   `json:"finalized_at"`
-	CancelledAt      *time.Time   `json:"cancelled_at"`
-	CancelReason     string       `json:"cancel_reason"`
-	Lines            []txLineResp `json:"lines,omitempty"`
+	ID                   uuid.UUID    `json:"id"`
+	Direction            string       `json:"direction"`
+	Number               int          `json:"transaction_number"`
+	TypeID               uuid.UUID    `json:"transaction_type_id"`
+	TypeCode             string       `json:"type_code"`
+	TypeTitle            string       `json:"type_title"`
+	WarehouseID          uuid.UUID    `json:"warehouse_id"`
+	WarehouseName        string       `json:"warehouse_name"`
+	DestinationID        *uuid.UUID   `json:"destination_warehouse_id"`
+	DestinationName      string       `json:"destination_warehouse_name"`
+	PairedID             *uuid.UUID   `json:"paired_transaction_id"`
+	DocumentDate         string       `json:"document_date"`
+	Status               string       `json:"status"`
+	Description          string       `json:"description"`
+	CounterpartyDetailID *uuid.UUID   `json:"counterparty_detail_id"` // تفصیلی حسابداری طرف مقابل
+	CounterpartyName     string       `json:"counterparty_name"`
+	ProjectDetailID      *uuid.UUID   `json:"project_detail_id"`
+	ProjectName          string       `json:"project_name"`
+	CostCenterID         *uuid.UUID   `json:"cost_center_id"`
+	CostCenterName       string       `json:"cost_center_name"`
+	TotalQuantity        string       `json:"total_quantity"`
+	TotalCost            string       `json:"total_cost"`
+	VoucherID            *uuid.UUID   `json:"voucher_id"`
+	FinalizedAt          *time.Time   `json:"finalized_at"`
+	CancelledAt          *time.Time   `json:"cancelled_at"`
+	CancelReason         string       `json:"cancel_reason"`
+	Lines                []txLineResp `json:"lines,omitempty"`
 }
 
 func ymdPtr(t *time.Time) *string {
@@ -172,13 +166,9 @@ func toTxResp(t *domain.Transaction, money bool) txResp {
 	r := txResp{ID: t.ID, Direction: string(t.Direction), Number: t.Number, TypeID: t.TypeID, TypeCode: t.TypeCode, TypeTitle: t.TypeTitle,
 		WarehouseID: t.WarehouseID, WarehouseName: t.WarehouseName, DestinationID: t.DestinationWarehouseID,
 		DestinationName: t.DestinationWarehouseName, PairedID: t.PairedTransactionID, DocumentDate: t.DocumentDate.Format("2006-01-02"), Status: string(t.Status),
-		Description: t.Description, CounterpartyID: t.CounterpartyID, CounterpartyName: t.CounterpartyName, ProjectDetailID: t.ProjectDetailID,
+		Description: t.Description, CounterpartyDetailID: t.CounterpartyDetailID, CounterpartyName: t.CounterpartyName, ProjectDetailID: t.ProjectDetailID,
 		ProjectName: t.ProjectName, CostCenterID: t.CostCenterID, CostCenterName: t.CostCenterName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, FinalizedAt: t.FinalizedAt,
 		CancelledAt: t.CancelledAt, CancelReason: t.CancelReason}
-	if t.CounterpartyKind != nil {
-		k := string(*t.CounterpartyKind)
-		r.CounterpartyKind = &k
-	}
 	if money {
 		r.TotalCost = t.TotalCost.String()
 	}

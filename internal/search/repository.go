@@ -60,18 +60,11 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 		}()
 	}
 
-	// مشتریان
+	// طرف حساب‌ها (Store)
 	run(func() []SearchHit {
-		return r.queryHits(ctx, "customer",
-			`SELECT id, name, COALESCE(NULLIF(phone,''), code, '') FROM customers
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR phone ILIKE $2)
-			 ORDER BY name LIMIT $3`, tenantID, like)
-	})
-	// تأمین‌کنندگان
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "supplier",
-			`SELECT id, name, COALESCE(NULLIF(phone,''), code, '') FROM suppliers
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR phone ILIKE $2)
+		return r.queryHits(ctx, "party",
+			`SELECT id, name, COALESCE(mobile, phone, code) FROM parties
+			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR mobile ILIKE $2 OR phone ILIKE $2 OR national_id ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// کالاها
@@ -94,7 +87,7 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			`SELECT sd.id, 'فاکتور فروش #'||sd.document_number,
 			        COALESCE(c.name,'') || ' — ' || COALESCE(sd.total_amount::text,'0')
 			 FROM sales_documents sd
-			 LEFT JOIN customers c ON c.id = sd.customer_id
+			 LEFT JOIN parties c ON c.id = sd.customer_id
 			 WHERE sd.tenant_id=$1 AND (
 			   sd.document_number::text ILIKE $2 OR sd.description ILIKE $2 OR c.name ILIKE $2
 			 )
@@ -106,7 +99,7 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			`SELECT pd.id, 'فاکتور خرید #'||pd.document_number,
 			        COALESCE(s.name,'') || ' — ' || COALESCE(pd.total_amount::text,'0')
 			 FROM purchase_documents pd
-			 LEFT JOIN suppliers s ON s.id = pd.supplier_id
+			 LEFT JOIN parties s ON s.id = pd.supplier_id
 			 WHERE pd.tenant_id=$1 AND (
 			   pd.document_number::text ILIKE $2 OR pd.description ILIKE $2 OR s.name ILIKE $2
 			 )
