@@ -1,0 +1,362 @@
+package moadian
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
+	"github.com/saas-accounting/backend/internal/taxsystem/contract"
+	"github.com/shopspring/decimal"
+)
+
+// وضعیت‌های داخلی صف
+const (
+	StatusReady     = "ready"
+	StatusSending   = "sending"
+	StatusSubmitted = "submitted"
+	StatusAccepted  = "accepted"
+	StatusRejected  = "rejected"
+	StatusSendError = "send_error"
+	StatusWithdrawn = "withdrawn"
+)
+
+// sendable — فقط این وضعیت‌ها ارسال/تلاش مجدد می‌شوند (ارسال‌شده دوباره ارسال نمی‌شود)
+var sendable = map[string]bool{StatusReady: true, StatusSendError: true, StatusRejected: true}
+
+type Submission struct {
+	ID                  uuid.UUID           `json:"id"`
+	SourceType          string              `json:"source_type"`
+	SourceID            uuid.UUID           `json:"source_id"`
+	SourceNumber        string              `json:"source_number"`
+	SourceDate          time.Time           `json:"source_date"`
+	PartyName           string              `json:"party_name"`
+	TotalAmount         decimal.Decimal     `json:"total_amount"`
+	TaxAmount           decimal.Decimal     `json:"tax_amount"`
+	Status              string              `json:"status"`
+	OfficialReference   string              `json:"official_reference"`
+	OfficialTaxID       string              `json:"official_tax_id"`
+	OfficialStatus      string              `json:"official_status"`
+	SubmittedAt         *time.Time          `json:"submitted_at"`
+	LastInquiryAt       *time.Time          `json:"last_inquiry_at"`
+	LastResponseCode    string              `json:"last_response_code"`
+	LastResponseMessage string              `json:"last_response_message"`
+	RetryCount          int                 `json:"retry_count"`
+	Document            *contract.Candidate `json:"document,omitempty"`
+	Attempts            []Attempt           `json:"attempts,omitempty"`
+}
+
+type Attempt struct {
+	Kind              string    `json:"kind"`
+	AttemptedAt       time.Time `json:"attempted_at"`
+	Result            string    `json:"result"`
+	ResponseCode      string    `json:"response_code"`
+	ResponseMessage   string    `json:"response_message"`
+	TrackingReference string    `json:"tracking_reference"`
+}
+
+type Queue struct {
+	db       *pgxpool.Pool
+	gw       Gateway
+	settings *Settings
+}
+
+func NewQueue(db *pgxpool.Pool, gw Gateway, settings *Settings) *Queue {
+	return &Queue{db: db, gw: gw, settings: settings}
+}
+
+const subCols = `id, source_type, source_id, source_number, source_date, party_name, total_amount, tax_amount, status,
+	COALESCE(official_reference, ''), COALESCE(official_tax_id, ''), COALESCE(official_status, ''), submitted_at, last_inquiry_at,
+	COALESCE(last_response_code, ''), COALESCE(last_response_message, ''), retry_count`
+
+func scanSub(row pgx.Row) (*Submission, error) {
+	s := &Submission{}
+	err := row.Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
+		&s.OfficialReference, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount)
+	return s, err
+}
+
+var ListSpec = listquery.Spec{
+	Columns: map[string]listquery.Column{
+		"source_date":   {SQL: "source_date", Kind: listquery.Date},
+		"source_type":   {SQL: "source_type", Kind: listquery.Enum},
+		"source_number": {SQL: "source_number", Kind: listquery.Text},
+		"party_name":    {SQL: "party_name", Kind: listquery.Text},
+		"total_amount":  {SQL: "total_amount", Kind: listquery.Number},
+		"tax_amount":    {SQL: "tax_amount", Kind: listquery.Number},
+		"status":        {SQL: "status", Kind: listquery.Enum},
+	},
+	DefaultSort: "source_date",
+	TieBreaker:  "id",
+}
+
+// List — صف (پیش‌فرض بدون خارج‌شده‌ها)
+func (q *Queue) List(ctx context.Context, tenantID uuid.UUID, lq *listquery.Query, includeWithdrawn bool) ([]*Submission, int64, error) {
+	conds, args := lq.Where(2)
+	args = append([]any{tenantID}, args...)
+	where := ` WHERE tenant_id = $1`
+	if !includeWithdrawn {
+		where += ` AND status <> 'withdrawn'`
+	}
+	for _, c := range conds {
+		where += " AND " + c
+	}
+	var total int64
+	if err := q.db.QueryRow(ctx, `SELECT count(*) FROM tax_submissions`+where, args...).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	limit, largs := lq.LimitOffset(len(args) + 1)
+	rows, err := q.db.Query(ctx, `SELECT `+subCols+` FROM tax_submissions`+where+lq.OrderBy()+` `+limit, append(args, largs...)...)
+	if err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*Submission{}
+	for rows.Next() {
+		s, err := scanSub(rows)
+		if err != nil {
+			return nil, 0, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, s)
+	}
+	return out, total, rows.Err()
+}
+
+// Get — جزئیات، نسخه‌ی عمومی سند و گزارش تلاش‌ها
+func (q *Queue) Get(ctx context.Context, tenantID, id uuid.UUID) (*Submission, error) {
+	var doc []byte
+	s := &Submission{}
+	err := q.db.QueryRow(ctx, `SELECT `+subCols+`, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2`, id, tenantID).
+		Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
+			&s.OfficialReference, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount, &doc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("TAX_SUBMISSION_NOT_FOUND", "صورتحساب یافت نشد", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	s.Document = &contract.Candidate{}
+	_ = json.Unmarshal(doc, s.Document)
+	rows, err := q.db.Query(ctx, `SELECT kind, attempted_at, result, COALESCE(response_code, ''), COALESCE(response_message, ''), COALESCE(tracking_reference, '')
+	                              FROM tax_submission_attempts WHERE submission_id = $1 ORDER BY attempted_at DESC LIMIT 50`, id)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a Attempt
+		if err := rows.Scan(&a.Kind, &a.AttemptedAt, &a.Result, &a.ResponseCode, &a.ResponseMessage, &a.TrackingReference); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		s.Attempts = append(s.Attempts, a)
+	}
+	return s, nil
+}
+
+var (
+	nationalIndividualRe = regexp.MustCompile(`^[0-9]{10}$`)
+	nationalLegalRe      = regexp.MustCompile(`^[0-9]{11}$`)
+	postalRe             = regexp.MustCompile(`^[0-9]{10}$`)
+)
+
+// validate — کامل بودن داده‌های لازم صورتحساب؛ هر ایراد با نشانی صورتحساب/ردیف
+func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Candidate, settingsProblems []string) []string {
+	ref := "صورتحساب " + d.SourceNumber
+	var out []string
+	for _, p := range settingsProblems {
+		out = append(out, p)
+	}
+	p := d.Party
+	switch {
+	case p.LegalKind == "legal" && !nationalLegalRe.MatchString(p.NationalID) && p.EconomicCode == "":
+		out = append(out, ref+": شناسه‌ی ملی (۱۱ رقمی) یا کد اقتصادی خریدار حقوقی «"+p.Name+"» ثبت نشده است")
+	case p.LegalKind != "legal" && !nationalIndividualRe.MatchString(p.NationalID):
+		out = append(out, ref+": کد ملی (۱۰ رقمی) خریدار «"+p.Name+"» ثبت نشده یا نامعتبر است")
+	}
+	if p.PostalCode != "" && !postalRe.MatchString(p.PostalCode) {
+		out = append(out, ref+": کد پستی خریدار باید ۱۰ رقم باشد")
+	}
+	codes := map[string]bool{}
+	rows, err := q.db.Query(ctx, `SELECT item_type || ':' || item_id FROM tax_item_codes WHERE tenant_id = $1`, tenantID)
+	if err == nil {
+		for rows.Next() {
+			var k string
+			_ = rows.Scan(&k)
+			codes[k] = true
+		}
+		rows.Close()
+	}
+	for i, l := range d.Lines {
+		if !codes[l.LineType+":"+l.ItemID.String()] {
+			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): شناسه‌ی مالیاتی کالا/خدمت تعریف نشده است", ref, i+1, l.Name))
+		}
+		if l.VATAmount.IsPositive() && !l.VATRate.IsPositive() {
+			out = append(out, fmt.Sprintf("%s، ردیف %d: نرخ مالیات ردیف ناقص است", ref, i+1))
+		}
+	}
+	return out
+}
+
+// Result — نتیجه‌ی هر سند در ارسال/استعلام گروهی
+type Result struct {
+	ID       uuid.UUID `json:"id"`
+	Number   string    `json:"number"`
+	Outcome  string    `json:"outcome"` // sent | invalid | failed | skipped | inquired
+	Status   string    `json:"status"`
+	Messages []string  `json:"messages"`
+}
+
+func (q *Queue) logAttempt(ctx context.Context, id uuid.UUID, kind, result, code, msg, ref string, userID uuid.UUID) {
+	_, _ = q.db.Exec(ctx, `INSERT INTO tax_submission_attempts (submission_id, kind, result, response_code, response_message, tracking_reference, user_id)
+	                      VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), $7)`, id, kind, result, code, msg, ref, userID)
+}
+
+// SendSelected — فقط موارد انتخاب‌شده؛ نامعتبرها می‌مانند و بقیه ارسال می‌شوند؛ ارسال‌شده یا در حال
+// ارسال دوباره ارسال نمی‌شود (قفل ردیف + وضعیت sending ← کلیک دوباره یا تکرار شبکه بی‌اثر).
+// خطای ارسال فقط وضعیت همین رکورد را خطا می‌کند؛ فروش، انبار و حسابداری دست نمی‌خورند.
+func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID) ([]Result, error) {
+	if len(ids) == 0 {
+		return nil, apperror.New("TAX_NOTHING_SELECTED", "صورتحسابی انتخاب نشده است", 400)
+	}
+	creds, settingsProblems := q.settings.credentials(ctx, tenantID)
+	out := make([]Result, 0, len(ids))
+	for _, id := range ids {
+		res := Result{ID: id}
+		var claimed *Submission
+		err := pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
+			var doc []byte
+			s := &Submission{}
+			err := tx.QueryRow(ctx, `SELECT id, source_number, status, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2 FOR UPDATE SKIP LOCKED`,
+				id, tenantID).Scan(&s.ID, &s.SourceNumber, &s.Status, &doc)
+			if errors.Is(err, pgx.ErrNoRows) {
+				res.Outcome, res.Messages = "skipped", []string{"یافت نشد یا هم‌اکنون در حال پردازش است"}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			res.Number, res.Status = s.SourceNumber, s.Status
+			if !sendable[s.Status] {
+				res.Outcome, res.Messages = "skipped", []string{"در وضعیت فعلی (" + s.Status + ") ارسال نمی‌شود"}
+				return nil
+			}
+			s.Document = &contract.Candidate{}
+			_ = json.Unmarshal(doc, s.Document)
+			if problems := q.validate(ctx, tenantID, s.Document, settingsProblems); len(problems) > 0 {
+				res.Outcome, res.Messages = "invalid", problems
+				_, err := tx.Exec(ctx, `UPDATE tax_submissions SET last_response_code = 'VALIDATION', last_response_message = $2, updated_at = NOW() WHERE id = $1`,
+					id, strings.Join(problems, "\n"))
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status = 'sending', updated_at = NOW() WHERE id = $1`, id); err != nil {
+				return err
+			}
+			claimed = s
+			return nil
+		})
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if res.Outcome == "invalid" {
+			q.logAttempt(ctx, id, "validate", "invalid", "VALIDATION", strings.Join(res.Messages, "\n"), "", userID)
+		}
+		if claimed == nil {
+			out = append(out, res)
+			continue
+		}
+		sr, sendErr := q.gw.Send(ctx, creds, claimed)
+		if sendErr != nil {
+			res.Outcome, res.Status, res.Messages = "failed", StatusSendError, []string{sendErr.Error()}
+			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'send_error', retry_count = retry_count + 1, last_response_code = 'SEND_ERROR',
+			                      last_response_message = $2, updated_at = NOW() WHERE id = $1`, id, sendErr.Error())
+			q.logAttempt(ctx, id, "send", "error", "SEND_ERROR", sendErr.Error(), "", userID)
+		} else {
+			res.Outcome, res.Status = "sent", StatusSubmitted
+			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'submitted', official_reference = $2, official_tax_id = NULLIF($3, ''), official_status = NULLIF($4, ''),
+			                      submitted_at = NOW(), last_response_code = NULLIF($5, ''), last_response_message = NULLIF($6, ''), updated_at = NOW() WHERE id = $1`,
+				id, sr.Reference, sr.TaxID, sr.OfficialStatus, sr.ResponseCode, sr.Message)
+			q.logAttempt(ctx, id, "send", "submitted", sr.ResponseCode, sr.Message, sr.Reference, userID)
+		}
+		out = append(out, res)
+	}
+	return out, nil
+}
+
+// Inquire — استعلام وضعیت رسمی موارد ارسال‌شده (وضعیت فقط از پاسخ رسمی؛ حدس ممنوع)
+func (q *Queue) Inquire(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID) ([]Result, error) {
+	creds, problems := q.settings.credentials(ctx, tenantID)
+	out := make([]Result, 0, len(ids))
+	for _, id := range ids {
+		s, err := q.Get(ctx, tenantID, id)
+		if err != nil {
+			out = append(out, Result{ID: id, Outcome: "skipped", Messages: []string{"یافت نشد"}})
+			continue
+		}
+		res := Result{ID: id, Number: s.SourceNumber, Status: s.Status}
+		switch {
+		case s.OfficialReference == "":
+			res.Outcome, res.Messages = "skipped", []string{"هنوز به سامانه‌ی رسمی ارسال نشده است"}
+		case len(problems) > 0:
+			res.Outcome, res.Messages = "failed", problems
+		default:
+			ir, err := q.gw.Inquire(ctx, creds, s.OfficialReference)
+			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET last_inquiry_at = NOW() WHERE id = $1`, id)
+			if err != nil {
+				res.Outcome, res.Messages = "failed", []string{err.Error()}
+				q.logAttempt(ctx, id, "inquiry", "error", "INQUIRY_ERROR", err.Error(), s.OfficialReference, userID)
+			} else {
+				res.Outcome, res.Status = "inquired", ir.Status
+				_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = $2, official_status = $3, last_response_code = NULLIF($4, ''), last_response_message = NULLIF($5, ''),
+				                      updated_at = NOW() WHERE id = $1`, id, ir.Status, ir.OfficialStatus, ir.ResponseCode, ir.Message)
+				q.logAttempt(ctx, id, "inquiry", ir.Status, ir.ResponseCode, ir.Message, s.OfficialReference, userID)
+			}
+		}
+		out = append(out, res)
+	}
+	return out, nil
+}
+
+var taxCodeRe = regexp.MustCompile(`^[0-9]{13}$`)
+
+// SetItemCode — شناسه‌ی مالیاتی ۱۳ رقمی کالا/خدمت (نگاشت در همین ماژول)
+func (q *Queue) SetItemCode(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, code string) error {
+	if itemType != "goods" && itemType != "service" {
+		return bad("TAX_ITEM_TYPE_INVALID", "نوع قلم باید کالا یا خدمت باشد")
+	}
+	if !taxCodeRe.MatchString(strings.TrimSpace(code)) {
+		return bad("TAX_ITEM_CODE_INVALID", "شناسه‌ی مالیاتی کالا/خدمت باید ۱۳ رقم باشد")
+	}
+	_, err := q.db.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id, item_type, item_id, tax_item_code) VALUES ($1, $2, $3, $4)
+	                         ON CONFLICT (tenant_id, item_type, item_id) DO UPDATE SET tax_item_code = EXCLUDED.tax_item_code, updated_at = NOW()`,
+		tenantID, itemType, itemID, strings.TrimSpace(code))
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// ItemCodes — شناسه‌های تعریف‌شده برای اقلام یک صورتحساب
+func (q *Queue) ItemCodes(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	rows, err := q.db.Query(ctx, `SELECT item_type || ':' || item_id, tax_item_code FROM tax_item_codes WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}

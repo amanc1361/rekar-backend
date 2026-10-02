@@ -119,9 +119,7 @@ import (
 	purchasesreports "github.com/saas-accounting/backend/internal/purchases/usecase/reports"
 	purchasesstatements "github.com/saas-accounting/backend/internal/purchases/usecase/statements"
 
-	moadianclient "github.com/saas-accounting/backend/internal/moadian/client"
 	moadiandelivery "github.com/saas-accounting/backend/internal/moadian/delivery/http"
-	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
 	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
@@ -206,6 +204,7 @@ type Container struct {
 	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
 	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
 	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
+	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
 	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
 	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
@@ -755,17 +754,13 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 
 	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────
-	moadianConfigRepo := moadianrepo.NewConfigRepo(db)
-	moadianSubmissionRepo := moadianrepo.NewSubmissionRepo(db)
-	moadianClient := moadianclient.NewClient()
-
-	moadianConfigUC := moadianuc.NewConfigUseCase(moadianConfigRepo)
-	moadianSubmissionUC := moadianuc.NewSubmissionUseCase(
-		moadianConfigRepo, moadianSubmissionRepo, moadianClient, db,
-	)
 	moadianSeasonalUC := moadianuc.NewSeasonalReportUseCase(db)
 	moadianVATUC := moadianuc.NewVATReturnUseCase(db)
-	c.MoadianHandler = moadiandelivery.NewHandler(moadianConfigUC, moadianSubmissionUC, moadianSeasonalUC, moadianVATUC)
+	c.MoadianHandler = moadiandelivery.NewHandler(moadianSeasonalUC, moadianVATUC)
+	// سامانه مالیاتی: درگاه رسمی تا پیاده‌سازی بر اساس مستند فنی رسمی فعلی، خطای صریح می‌دهد (نه ارسال جعلی)
+	taxGateway := taxmoadian.PendingGateway{}
+	taxSettings := taxmoadian.NewSettings(db, taxGateway)
+	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
 
 	// ── Subscription (پلن، اشتراک، خرید) ─────────────────
 	subPlanRepo := subrepo.NewPlanRepo(db)
