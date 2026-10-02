@@ -473,7 +473,7 @@ func (e *Engine) runInvoiceOverdue(
 		       COALESCE(c.name, '—') AS customer_name,
 		       (CURRENT_DATE - sd.due_date)::INT AS days_overdue
 		FROM sales_documents sd
-		LEFT JOIN customers c ON c.id = sd.customer_id
+		LEFT JOIN parties c ON c.id = sd.customer_id
 		WHERE sd.tenant_id = $1
 		  AND sd.document_type = 'invoice'
 		  AND sd.status = 'confirmed'
