@@ -1,8 +1,8 @@
 package sms
 
 import (
-	"log"
 	"context"
+	"log"
 
 	"github.com/saas-accounting/backend/pkg/logger"
 	"go.uber.org/zap"
@@ -23,7 +23,6 @@ func (m *MockSender) SendOTP(_ context.Context, mobile, code string) error {
 	)
 	return nil
 }
-
 
 // SendText — در حالت mock فقط لاگ می‌کند
 func (m *MockSender) SendText(_ context.Context, mobile, text string) error {
