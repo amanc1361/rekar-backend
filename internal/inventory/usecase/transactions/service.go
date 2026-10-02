@@ -363,7 +363,8 @@ func (s *Service) createDraftTx(ctx context.Context, tx pgx.Tx, tenantID, userID
 // موجود ولی خارج‌شده در رسید دوباره «موجود» می‌شود (سریال یافت‌شده در شمارش).
 func (s *Service) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput, src *SourceRef,
 	reactivateSerials bool) (uuid.UUID, *FinalizeResult, error) {
-	id, err := s.createDraftTx(ctx, tx, tenantID, userID, in, src, false)
+	// سند ساخته‌ی ماژول مبدأ (src) را «خود سیستم» می‌سازد؛ نوع سیستمی مجاز است
+	id, err := s.createDraftTx(ctx, tx, tenantID, userID, in, src, src != nil)
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
@@ -461,55 +462,114 @@ func (s *Service) Save(ctx context.Context, tenantID, userID, id uuid.UUID, in *
 func (s *Service) Revise(ctx context.Context, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput) (*FinalizeResult, error) {
 	res := &FinalizeResult{}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		st, dir, fy, err := lockHeader(ctx, tx, tenantID, id)
-		if err != nil {
+		if err := guardForeignSource(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
-		if st != domain.TxFinalized {
-			return apperror.New("NOT_FINALIZED", "فقط سند قطعی با ثبت مجدد ویرایش می‌شود", 409)
-		}
-		old, err := loadLines(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if err := s.cancelTx(ctx, tx, tenantID, userID, id, "ویرایش سند", cancelOpts{keepVoucher: true, transient: true}); err != nil {
-			return err
-		}
-		p, err := s.prepare(ctx, tx, tenantID, in, false)
-		if err != nil {
-			return err
-		}
-		if p.typ.Direction != dir {
-			return bad("DIRECTION_CHANGE", "جهت سند (رسید/حواله) پس از ساخت تغییر نمی‌کند")
-		}
-		if p.fyID != fy {
-			return bad("FISCAL_YEAR_CHANGE", "تاریخ سند باید در همان سال مالی بماند")
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE inventory_transactions SET status = 'draft', transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
-			       counterparty_detail_id = $7, project_detail_id = $8, destination_warehouse_id = $9, cost_center_id = $10,
-			       paired_transaction_id = NULL, cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL,
-			       revision = revision + 1, updated_at = NOW(), updated_by = $11
-			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyDetailID, in.ProjectDetailID, in.DestinationWarehouseID, in.CostCenterID, userID); err != nil {
-			return err
-		}
-		// حرکت‌های نسخه‌ی قبل (و برگشتشان) همراه ردیف‌ها می‌روند؛ کاردکس فقط نسخه‌ی جاری را دارد
-		if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
-			return err
-		}
-		if err := insertLines(ctx, tx, id, p.lines); err != nil {
-			return err
-		}
-		if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{}); err != nil {
-			return err
-		}
-		return checkFinalStock(ctx, tx, tenantID, old, p.lines)
+		return s.reviseTx(ctx, tx, tenantID, userID, id, in, res, false)
 	})
 	if err != nil {
 		return nil, wrap(err)
 	}
 	return res, nil
+}
+
+// ReviseInTx — ثبت مجدد سند قطعی در تراکنش فراخوان (برای ماژول مبدأ، مثل فاکتور خرید)
+func (s *Service) ReviseInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput) (*FinalizeResult, error) {
+	res := &FinalizeResult{}
+	if err := s.reviseTx(ctx, tx, tenantID, userID, id, in, res, true); err != nil {
+		return nil, wrap(err)
+	}
+	return res, nil
+}
+
+func (s *Service) reviseTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, in *domain.SaveTransactionInput, res *FinalizeResult, allowSystem bool) error {
+	st, dir, fy, err := lockHeader(ctx, tx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if st != domain.TxFinalized {
+		return apperror.New("NOT_FINALIZED", "فقط سند قطعی با ثبت مجدد ویرایش می‌شود", 409)
+	}
+	old, err := loadLines(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.cancelTx(ctx, tx, tenantID, userID, id, "ویرایش سند", cancelOpts{keepVoucher: true, transient: true}); err != nil {
+		return err
+	}
+	p, err := s.prepare(ctx, tx, tenantID, in, allowSystem)
+	if err != nil {
+		return err
+	}
+	if p.typ.Direction != dir {
+		return bad("DIRECTION_CHANGE", "جهت سند (رسید/حواله) پس از ساخت تغییر نمی‌کند")
+	}
+	if p.fyID != fy {
+		return bad("FISCAL_YEAR_CHANGE", "تاریخ سند باید در همان سال مالی بماند")
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE inventory_transactions SET status = 'draft', transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
+		       counterparty_detail_id = $7, project_detail_id = $8, destination_warehouse_id = $9, cost_center_id = $10,
+		       paired_transaction_id = NULL, cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL,
+		       revision = revision + 1, updated_at = NOW(), updated_by = $11
+		 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
+		in.CounterpartyDetailID, in.ProjectDetailID, in.DestinationWarehouseID, in.CostCenterID, userID); err != nil {
+		return err
+	}
+	// حرکت‌های نسخه‌ی قبل (و برگشتشان) همراه ردیف‌ها می‌روند؛ کاردکس فقط نسخه‌ی جاری را دارد
+	if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
+		return err
+	}
+	if err := insertLines(ctx, tx, id, p.lines); err != nil {
+		return err
+	}
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{}); err != nil {
+		return err
+	}
+	return checkFinalStock(ctx, tx, tenantID, old, p.lines)
+}
+
+// RemoveInTx — حذف کامل سند قطعیِ ساخته‌شده توسط ماژول مبدأ (مثلاً حذف فاکتور خرید)،
+// در تراکنش فراخوان: اثر موجودی با همان برگشتِ گذرای ثبت مجدد برداشته و سند حذف می‌شود؛
+// اگر کالای این رسید مصرف شده باشد (موجودی منفی شود) رد می‌شود.
+func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID) error {
+	st, _, _, err := lockHeader(ctx, tx, tenantID, id)
+	if err != nil {
+		return wrap(err)
+	}
+	if st != domain.TxFinalized {
+		return wrap(apperror.New("NOT_FINALIZED", "فقط سند قطعی این‌گونه حذف می‌شود", 409))
+	}
+	old, err := loadLines(ctx, tx, id)
+	if err != nil {
+		return wrap(err)
+	}
+	if err := s.cancelTx(ctx, tx, tenantID, userID, id, "حذف مدرک مبدأ", cancelOpts{keepVoucher: true, transient: true}); err != nil {
+		return wrap(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
+		return wrap(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID); err != nil {
+		return wrap(err)
+	}
+	return wrap(checkFinalStock(ctx, tx, tenantID, old, nil))
+}
+
+// guardForeignSource — سندی که ماژول دیگری (مثل فاکتور خرید فروشگاه) ساخته، فقط از همان‌جا
+// ویرایش یا ابطال می‌شود تا با مدرک مبدأ ناهمخوان نشود
+func guardForeignSource(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error {
+	var module *string
+	if err := tx.QueryRow(ctx, `SELECT source_module FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID).Scan(&module); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if module != nil && *module == "STORE" {
+		return apperror.New("SOURCE_OWNED", "این رسید از فاکتور خرید ساخته شده؛ از همان فاکتور ویرایش یا حذف کنید", 409)
+	}
+	return nil
 }
 
 // checkFinalStock — پس از ویرایش: موجودی هیچ کالا و بچی که در نسخه‌ی قبل یا جدید
@@ -790,6 +850,9 @@ func (s *Service) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID, re
 		var system bool
 		if err := tx.QueryRow(ctx, `SELECT t.is_system FROM inventory_transactions x JOIN inventory_transaction_types t ON t.id = x.transaction_type_id
 		                            WHERE x.id = $1 AND x.tenant_id = $2`, id, tenantID).Scan(&system); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err := guardForeignSource(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
 		if system {

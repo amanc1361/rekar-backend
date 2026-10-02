@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
+	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	"log/slog"
@@ -197,28 +198,29 @@ type Container struct {
 	AuthHandler       *authhttp.Handler
 	AccountingHandler *accountinghttp.Handler
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
-	PostingEngine         *posting.Engine
-	InventoryHandler      *inventoryhttp.Handler
-	PartyHandler          *party.Handler         // طرف حساب (Store)
-	ServiceHandler        *storeservices.Handler // تعریف خدمات (Store)
-	GeoHandler            *geo.Handler           // کشور/استان/شهر
-	MessagingHandler      *messaging.Handler     // پیامک و ایمیل با provider شرکت
-	PartyActivityNotifier *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
-	ImportHandler         *imports.Handler       // ورود از اکسل (حسابداری و انبار)
-	SearchHandler         *searchpkg.Handler
-	SalesHandler          *saleshttp.Handler
-	PurchasesHandler      *purchaseshttp.Handler
-	TreasuryHandler       *treasurydelivery.Handler
-	MoadianHandler        *moadiandelivery.Handler
-	SubscriptionHandler   *subdelivery.Handler
-	BackupHandler         *backupdelivery.Handler
-	PlatformAdminHandler  *platformadminhttp.Handler
-	ManufacturingHandler  *mfghttp.Handler
-	PayrollHandler        *payhttp.Handler
-	FixedAssetsHandler    *fahttp.Handler
-	TicketingHandler      *tickethttp.Handler
-	TenantHandler         *tenanthttp.Handler
-	RBACHandler           *rbachttp.Handler
+	PostingEngine          *posting.Engine
+	InventoryHandler       *inventoryhttp.Handler
+	PartyHandler           *party.Handler         // طرف حساب (Store)
+	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
+	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
+	GeoHandler             *geo.Handler           // کشور/استان/شهر
+	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
+	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
+	ImportHandler          *imports.Handler       // ورود از اکسل (حسابداری و انبار)
+	SearchHandler          *searchpkg.Handler
+	SalesHandler           *saleshttp.Handler
+	PurchasesHandler       *purchaseshttp.Handler
+	TreasuryHandler        *treasurydelivery.Handler
+	MoadianHandler         *moadiandelivery.Handler
+	SubscriptionHandler    *subdelivery.Handler
+	BackupHandler          *backupdelivery.Handler
+	PlatformAdminHandler   *platformadminhttp.Handler
+	ManufacturingHandler   *mfghttp.Handler
+	PayrollHandler         *payhttp.Handler
+	FixedAssetsHandler     *fahttp.Handler
+	TicketingHandler       *tickethttp.Handler
+	TenantHandler          *tenanthttp.Handler
+	RBACHandler            *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -542,6 +544,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		}
 	}
 	c.fileStorage = fileStorage
+
+	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
+	c.PurchaseInvoiceHandler = storepurchase.NewHandler(
+		storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db)), fileStorage)
 
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 

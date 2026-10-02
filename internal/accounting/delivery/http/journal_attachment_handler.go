@@ -3,12 +3,12 @@ package http
 import (
 	"bytes"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/shared/upload"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -32,23 +32,6 @@ import (
 // SetJournalAttachments — تزریق ذخیره‌ساز و repository پیوست (nil-safe)
 func (h *Handler) SetJournalAttachments(st storage.Storage, repo domain.JournalAttachmentRepository, journals domain.JournalRepository) {
 	h.attStorage, h.attachments, h.journalRepo = st, repo, journals
-}
-
-// پسوند مجاز → نوع محتوای ذخیره‌شده، و پیشوند مورد انتظار در بررسی محتوا.
-// نوع ذخیره‌شده از پسوند می‌آید نه از سربرگ کلاینت (که قابل جعل است).
-var journalAttachmentTypes = map[string]struct {
-	contentType string
-	sniff       []string // خالی = بدون بررسی محتوا
-}{
-	".pdf":  {"application/pdf", []string{"application/pdf"}},
-	".jpg":  {"image/jpeg", []string{"image/jpeg"}},
-	".jpeg": {"image/jpeg", []string{"image/jpeg"}},
-	".png":  {"image/png", []string{"image/png"}},
-	".webp": {"image/webp", []string{"image/webp"}},
-	".xlsx": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", []string{"application/zip"}},
-	".docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", []string{"application/zip"}},
-	".xls":  {"application/vnd.ms-excel", []string{"application/octet-stream"}},
-	".doc":  {"application/msword", []string{"application/octet-stream"}},
 }
 
 type journalAttachmentDTO struct {
@@ -135,12 +118,6 @@ func (h *Handler) UploadJournalAttachment(w http.ResponseWriter, r *http.Request
 	}
 	defer file.Close()
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	kind, ok := journalAttachmentTypes[ext]
-	if !ok {
-		response.Error(w, apperror.New("INVALID_FILE_TYPE", "نوع فایل مجاز نیست (PDF، تصویر، Excel یا Word)", 400))
-		return
-	}
 	data, err := io.ReadAll(io.LimitReader(file, domain.MaxJournalAttachmentsBytes+1))
 	if err != nil || len(data) == 0 {
 		response.Error(w, apperror.New("NO_FILE", "فایل خالی یا ناخواناست", 400))
@@ -150,17 +127,10 @@ func (h *Handler) UploadJournalAttachment(w http.ResponseWriter, r *http.Request
 		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۵۰۰ کیلوبایت است", 413))
 		return
 	}
-	// محتوا باید با پسوند بخواند — فایل اجرایی تغییرنام‌داده به .pdf رد می‌شود
-	sniffed := http.DetectContentType(data)
-	match := false
-	for _, p := range kind.sniff {
-		if strings.HasPrefix(sniffed, p) {
-			match = true
-			break
-		}
-	}
-	if !match {
-		response.Error(w, apperror.New("INVALID_FILE_CONTENT", "محتوای فایل با نوع آن ("+ext+") نمی‌خواند", 400))
+	// پسوند مجاز و محتوای سازگار (اعتبارسنجی مشترک پیوست‌ها)
+	contentType, err := upload.Validate(header.Filename, data)
+	if err != nil {
+		response.Error(w, err)
 		return
 	}
 
@@ -177,7 +147,7 @@ func (h *Handler) UploadJournalAttachment(w http.ResponseWriter, r *http.Request
 	}
 
 	prefix := fmt.Sprintf("journal-attachments/%s/%s", entry.TenantID, entry.ID)
-	key, err := h.attStorage.Save(r.Context(), prefix, header.Filename, kind.contentType, bytes.NewReader(data))
+	key, err := h.attStorage.Save(r.Context(), prefix, header.Filename, contentType, bytes.NewReader(data))
 	if err != nil {
 		response.Error(w, apperror.New("UPLOAD_FAILED", "ذخیره‌ی فایل ناموفق بود", 500))
 		return
@@ -185,7 +155,7 @@ func (h *Handler) UploadJournalAttachment(w http.ResponseWriter, r *http.Request
 	uid := contextkey.UserID(r.Context())
 	a, err := h.attachments.Create(r.Context(), &domain.JournalAttachment{
 		TenantID: entry.TenantID, EntryID: entry.ID, FileName: filepath.Base(header.Filename),
-		ContentType: kind.contentType, SizeBytes: len(data), StorageKey: key, UploadedBy: &uid,
+		ContentType: contentType, SizeBytes: len(data), StorageKey: key, UploadedBy: &uid,
 	})
 	if err != nil {
 		_ = h.attStorage.Delete(r.Context(), key)
