@@ -1,0 +1,218 @@
+package party_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/accounting/adapter"
+	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/store/party"
+)
+
+//	REKAR_TEST_DB='postgres:///v14?host=/tmp&port=5433&user=postgres'
+
+type env struct {
+	ctx  context.Context
+	db   *pgxpool.Pool
+	tn   uuid.UUID
+	user uuid.UUID
+	svc  *party.Service
+}
+
+func setup(t *testing.T) *env {
+	dsn := os.Getenv("REKAR_TEST_DB")
+	if dsn == "" {
+		t.Skip("REKAR_TEST_DB تنظیم نشده")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(db.Close)
+	e := &env{ctx: ctx, db: db}
+	_ = db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&e.user)
+	if err := db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('طرف', $1, $2) RETURNING id`, "pt"+uuid.NewString()[:8], e.user).Scan(&e.tn); err != nil {
+		t.Fatal(err)
+	}
+	e.svc = party.NewService(db, adapter.NewDetailService(accrepo.NewTafsiliRepo(db)))
+	return e
+}
+
+func code(err error) string {
+	var ae *apperror.AppError
+	if errors.As(err, &ae) {
+		return ae.Code
+	}
+	if err != nil {
+		return "OTHER:" + err.Error()
+	}
+	return ""
+}
+
+// detail — رده و شرکتِ تفصیلی مرتبط، از خود جدول Accounting
+func (e *env) detail(id uuid.UUID) (typeID int16, tenant uuid.UUID, name, code string) {
+	_ = e.db.QueryRow(e.ctx, `SELECT type_id, tenant_id, name, code FROM tafsili_accounts WHERE id = $1`, id).Scan(&typeID, &tenant, &name, &code)
+	return
+}
+
+func TestTypesAndAccountingDetail(t *testing.T) {
+	e := setup(t)
+	want := map[party.Type]int16{party.TypeBuyerSeller: 11, party.TypeMarketer: 12, party.TypeEmployee: 14}
+	for typ, kind := range want {
+		p, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "شرکت آرمان تجارت " + string(typ), Type: typ})
+		if err != nil {
+			t.Fatalf("%s: %s", typ, code(err))
+		}
+		tid, tenant, name, dcode := e.detail(p.AccountingDetailID)
+		if p.AccountingDetailID == uuid.Nil || tid != kind || tenant != e.tn || name != p.Name || dcode != p.AccountingCode || len(dcode) != 7 {
+			t.Errorf("%s ← تفصیلی رده %d (انتظار %d)، شرکت %v، نام %q، کد %q", typ, tid, kind, tenant == e.tn, name, dcode)
+		}
+	}
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "بی‌نوع"}); code(err) != "PARTY_TYPE_REQUIRED" {
+		t.Errorf("نوع الزامی: %v", err)
+	}
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "ناشناخته", Type: "supplier"}); code(err) != "PARTY_TYPE_INVALID" {
+		t.Errorf("نوع ناشناخته: %v", err)
+	}
+	// شکست بعد از ساخت تفصیلی ← هیچ تفصیلی یتیمی نمی‌ماند (یک تراکنش)
+	before := 0
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM tafsili_accounts WHERE tenant_id = $1`, e.tn).Scan(&before)
+	p1, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "X1", Name: "اول", Type: party.TypeBuyerSeller})
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "X1", Name: "کد تکراری", Type: party.TypeBuyerSeller}); code(err) != "PARTY_CODE_DUPLICATE" {
+		t.Errorf("کد تکراری: %v", err)
+	}
+	after := 0
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM tafsili_accounts WHERE tenant_id = $1`, e.tn).Scan(&after)
+	if after != before+1 || p1 == nil {
+		t.Errorf("تفصیلی یتیم پس از شکست: %d ← %d", before, after)
+	}
+}
+
+func TestChangeType(t *testing.T) {
+	e := setup(t)
+	p, _ := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "پویا", Type: party.TypeBuyerSeller, Mobile: "09121234567", SendActivityBySMS: true})
+	for _, step := range []struct {
+		to   party.Type
+		kind int16
+	}{{party.TypeEmployee, 14}, {party.TypeMarketer, 12}, {party.TypeBuyerSeller, 11}} {
+		u, err := e.svc.Update(e.ctx, e.tn, e.user, p.ID, &party.Input{Name: "پویا نو", Type: step.to, Mobile: "09121234567", SendActivityBySMS: true})
+		if err != nil {
+			t.Fatalf("← %s: %s", step.to, code(err))
+		}
+		tid, _, name, dcode := e.detail(u.AccountingDetailID)
+		if tid != step.kind || name != "پویا نو" || u.AccountingDetailID != p.AccountingDetailID || dcode != u.AccountingCode {
+			t.Errorf("← %s: رده %d (انتظار %d)، نام %q، همان تفصیلی %v", step.to, tid, step.kind, name, u.AccountingDetailID == p.AccountingDetailID)
+		}
+		if step.to != party.TypeBuyerSeller && (u.SendActivityBySMS || u.SendActivityByEmail) {
+			t.Errorf("نوع غیر خریدار/فروشنده ← ارسال گردش خاموش")
+		}
+	}
+	// تفصیلیِ دارای سند حسابداری رده عوض نمی‌کند
+	var moen, other uuid.UUID
+	_ = e.db.QueryRow(e.ctx, `SELECT a.id FROM ledger_accounts a JOIN moen_tafsili_types m ON m.moen_id = a.id AND m.type_id = 11 WHERE a.tenant_id = $1 LIMIT 1`, e.tn).Scan(&moen)
+	_ = e.db.QueryRow(e.ctx, `SELECT a.id FROM ledger_accounts a WHERE a.tenant_id = $1 AND a.is_postable AND NOT EXISTS (SELECT 1 FROM moen_tafsili_types m WHERE m.moen_id = a.id) LIMIT 1`, e.tn).Scan(&other)
+	var fy, entry, line uuid.UUID
+	_ = e.db.QueryRow(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, 'س', '2026-03-21', '2027-03-20') RETURNING id`, e.tn).Scan(&fy)
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO journal_entries (tenant_id, fiscal_year_id, document_number, entry_date, description, created_by)
+	                               VALUES ($1, $2, 1, '2026-05-01', 'آزمون', $3) RETURNING id`, e.tn, fy, e.user).Scan(&entry); err != nil {
+		t.Fatalf("ساخت سند آزمون: %v", err)
+	}
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO journal_lines (entry_id, line_no, account_id, debit, credit) VALUES ($1, 1, $2, 10, 0) RETURNING id`, entry, moen).Scan(&line); err != nil {
+		t.Fatalf("ردیف سند آزمون: %v", err)
+	}
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO journal_line_tafsilis (line_id, tafsili_id) VALUES ($1, $2)`, line, p.AccountingDetailID); err != nil {
+		t.Fatalf("تفصیلی ردیف: %v", err)
+	}
+	if _, err := e.svc.Update(e.ctx, e.tn, e.user, p.ID, &party.Input{Name: "پویا", Type: party.TypeEmployee}); code(err) != "DETAIL_IN_USE" {
+		t.Errorf("تغییر نوع طرف حساب دارای گردش: %v", err)
+	}
+	if err := e.svc.Delete(e.ctx, e.tn, p.ID); code(err) != "DETAIL_IN_USE" {
+		t.Errorf("حذف طرف حساب دارای گردش: %v", err)
+	}
+	_ = other
+}
+
+func TestNotificationRules(t *testing.T) {
+	e := setup(t)
+	ok := func(in party.Input, want string) {
+		t.Helper()
+		_, err := e.svc.Create(e.ctx, e.tn, e.user, &in)
+		if code(err) != want {
+			t.Errorf("%+v ← %q (انتظار %q)", in, code(err), want)
+		}
+	}
+	ok(party.Input{Name: "a", Type: party.TypeBuyerSeller, SendActivityBySMS: true, Mobile: "۰۹۱۲۱۲۳۴۵۶۷"}, "")
+	ok(party.Input{Name: "b", Type: party.TypeBuyerSeller, SendActivityBySMS: true}, "SMS_NEEDS_MOBILE")
+	ok(party.Input{Name: "c", Type: party.TypeBuyerSeller, SendActivityByEmail: true, Email: "info@example.com"}, "")
+	ok(party.Input{Name: "d", Type: party.TypeBuyerSeller, SendActivityByEmail: true}, "EMAIL_NEEDS_EMAIL")
+	ok(party.Input{Name: "e", Type: party.TypeBuyerSeller, Email: "نامعتبر"}, "EMAIL_INVALID")
+	ok(party.Input{Name: "f", Type: party.TypeBuyerSeller, Mobile: "12345"}, "MOBILE_INVALID")
+	// بازاریاب و کارکن: ترجیح ارسال نرمال‌سازی می‌شود (خاموش)
+	m, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "g", Type: party.TypeMarketer, SendActivityBySMS: true})
+	if err != nil || m.SendActivityBySMS {
+		t.Errorf("بازاریاب + پیامک ← خاموش: %v %+v", err, m)
+	}
+	w, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "h", Type: party.TypeEmployee, SendActivityByEmail: true})
+	if err != nil || w.SendActivityByEmail {
+		t.Errorf("کارکن + ایمیل ← خاموش: %v", err)
+	}
+}
+
+func TestAddress(t *testing.T) {
+	e := setup(t)
+	var tehran, isfahan, tehranCity, isfahanCity int32
+	_ = e.db.QueryRow(e.ctx, `SELECT id FROM geo_provinces WHERE name = 'تهران'`).Scan(&tehran)
+	_ = e.db.QueryRow(e.ctx, `SELECT id FROM geo_provinces WHERE name = 'اصفهان'`).Scan(&isfahan)
+	_ = e.db.QueryRow(e.ctx, `SELECT id FROM geo_cities WHERE province_id = $1 AND name = 'تهران'`, tehran).Scan(&tehranCity)
+	_ = e.db.QueryRow(e.ctx, `SELECT id FROM geo_cities WHERE province_id = $1 AND name = 'اصفهان'`, isfahan).Scan(&isfahanCity)
+	if tehran == 0 || tehranCity == 0 || isfahanCity == 0 {
+		t.Fatal("داده‌ی جغرافیا")
+	}
+	ir := int16(1)
+	bad := int16(99)
+	cases := []struct {
+		name string
+		in   party.Input
+		want string
+	}{
+		{"خالی", party.Input{}, ""},
+		{"فقط کشور", party.Input{CountryID: &ir}, ""},
+		{"کشور و استان", party.Input{CountryID: &ir, ProvinceID: &tehran}, ""},
+		{"کامل", party.Input{CountryID: &ir, ProvinceID: &tehran, CityID: &tehranCity, Address: "خیابان آزادی", PostalCode: "۱۲۳۴۵۶۷۸۹۰"}, ""},
+		{"استان بیرون از کشور", party.Input{CountryID: &bad, ProvinceID: &tehran}, "COUNTRY_INVALID"},
+		{"شهر بیرون از استان", party.Input{CountryID: &ir, ProvinceID: &tehran, CityID: &isfahanCity}, "CITY_NOT_IN_PROVINCE"},
+		{"شهر بی‌استان", party.Input{CountryID: &ir, CityID: &tehranCity}, "ADDRESS_INCOMPLETE"},
+	}
+	for _, c := range cases {
+		c.in.Name, c.in.Type = "آدرس "+c.name, party.TypeBuyerSeller
+		p, err := e.svc.Create(e.ctx, e.tn, e.user, &c.in)
+		if code(err) != c.want {
+			t.Errorf("%s: %q (انتظار %q)", c.name, code(err), c.want)
+		}
+		if c.name == "کامل" && err == nil && (p.CityName != "تهران" || p.ProvinceName != "تهران" || p.CountryName != "ایران" || p.PostalCode != "1234567890") {
+			t.Errorf("آدرس کامل: %+v", p)
+		}
+	}
+	// فهرست: فیلتر نوع، جست‌وجو، صفحه‌بندی، محدوده‌ی شرکت
+	_, _ = e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "بازاریاب جست‌وجو", Type: party.TypeMarketer, Mobile: "09351112233"})
+	list, total, err := e.svc.List(e.ctx, e.tn, party.Filter{Type: party.TypeMarketer})
+	if err != nil || total != 1 || len(list) != 1 {
+		t.Errorf("فیلتر نوع: %d %v", total, err)
+	}
+	if _, total, _ := e.svc.List(e.ctx, e.tn, party.Filter{Search: "۰۹۳۵۱"}); total != 1 {
+		t.Errorf("جست‌وجوی موبایل با ارقام فارسی: %d", total)
+	}
+	other := setup(t)
+	if _, total, _ := other.svc.List(other.ctx, other.tn, party.Filter{}); total != 0 {
+		t.Errorf("محدوده‌ی شرکت: %d", total)
+	}
+	if _, err := other.svc.Get(other.ctx, other.tn, list[0].ID); code(err) != "PARTY_NOT_FOUND" {
+		t.Errorf("خواندن طرف حساب شرکت دیگر: %v", err)
+	}
+}
