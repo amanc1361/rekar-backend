@@ -40,6 +40,7 @@ type txReq struct {
 	WarehouseID          uuid.UUID   `json:"warehouse_id"`
 	DestinationID        *uuid.UUID  `json:"destination_warehouse_id"`
 	DocumentDate         string      `json:"document_date"`
+	FiscalYearID         uuid.UUID   `json:"fiscal_year_id"` // دوره مالی فعال (الزامی)
 	Description          string      `json:"description"`
 	CounterpartyDetailID *uuid.UUID  `json:"counterparty_detail_id"` // تفصیلی حسابداری طرف مقابل
 	ProjectDetailID      *uuid.UUID  `json:"project_detail_id"`
@@ -77,7 +78,10 @@ func (q *txReq) toInput() (*domain.SaveTransactionInput, error) {
 	if date == nil {
 		return nil, apperror.New("DATE_REQUIRED", "تاریخ سند الزامی است", 400)
 	}
-	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DestinationWarehouseID: q.DestinationID, DocumentDate: *date, Description: q.Description,
+	if q.FiscalYearID == uuid.Nil {
+		return nil, apperror.New("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست", 400)
+	}
+	in := &domain.SaveTransactionInput{TypeID: q.TypeID, WarehouseID: q.WarehouseID, DestinationWarehouseID: q.DestinationID, DocumentDate: *date, Description: q.Description, FiscalYearID: q.FiscalYearID,
 		CounterpartyDetailID: q.CounterpartyDetailID, ProjectDetailID: q.ProjectDetailID, CostCenterID: q.CostCenterID}
 	for _, l := range q.Lines {
 		qty, err := parseNum("مقدار", l.Quantity)

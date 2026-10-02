@@ -141,7 +141,26 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		return nil, bad("INVALID_WAREHOUSE", "انبار نامعتبر یا غیرفعال است")
 	}
 	var fyID uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 AND $2::date BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1`,
+	if in.FiscalYearID != uuid.Nil {
+		// دوره مالی فعال کاربر: باید باز باشد و تاریخ برگه در محدوده‌اش
+		var status string
+		var inRange bool
+		err := tx.QueryRow(ctx, `SELECT status, $3::date BETWEEN start_date AND end_date FROM fiscal_years WHERE id = $1 AND tenant_id = $2`,
+			in.FiscalYearID, tenantID, in.DocumentDate).Scan(&status, &inRange)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, bad("FISCAL_YEAR_NOT_FOUND", "دوره مالی فعال یافت نشد")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if status != "open" {
+			return nil, bad("FISCAL_YEAR_CLOSED", "دوره مالی فعال بسته است")
+		}
+		if !inRange {
+			return nil, bad("DATE_OUTSIDE_FISCAL_YEAR", "تاریخ برگه در محدوده‌ی دوره مالی فعال نیست")
+		}
+		fyID = in.FiscalYearID
+	} else if err := tx.QueryRow(ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 AND $2::date BETWEEN start_date AND end_date ORDER BY start_date DESC LIMIT 1`,
 		tenantID, in.DocumentDate).Scan(&fyID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, bad("NO_FISCAL_YEAR", "تاریخ سند در هیچ سال مالی‌ای نیست")

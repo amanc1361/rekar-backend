@@ -174,9 +174,11 @@ type SaveTransactionInput struct {
 	Description            string
 	// CounterpartyDetailID — طرف مقابل = تفصیلی حسابداری (Inventory → Accounting)؛ انبار موجودیت Store را نمی‌شناسد
 	CounterpartyDetailID *uuid.UUID
-	ProjectDetailID      *uuid.UUID
-	CostCenterID         *uuid.UUID
-	Lines                []TransactionLineInput
+	// FiscalYearID — دوره مالی فعال کاربر (فرم)؛ تاریخ برگه باید در آن باشد. خالی = سال مالیِ تاریخ (فراخوان‌های داخلی)
+	FiscalYearID    uuid.UUID
+	ProjectDetailID *uuid.UUID
+	CostCenterID    *uuid.UUID
+	Lines           []TransactionLineInput
 }
 
 type TransactionFilter struct {

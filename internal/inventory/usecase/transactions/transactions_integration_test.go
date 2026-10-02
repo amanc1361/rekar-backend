@@ -734,3 +734,49 @@ func TestReviseAndJournalEdits(t *testing.T) {
 		t.Errorf("رد ویرایش (سند دائم) نباید اثری بگذارد: موجودی %s (۷)", q)
 	}
 }
+
+// TestActiveFiscalYearDate — برگه‌ی انبار فقط با تاریخی در محدوده‌ی دوره مالی فعال
+// ثبت می‌شود؛ سندش هم در همان دوره و در فهرست اسناد حسابداری همان دوره است.
+func TestActiveFiscalYearDate(t *testing.T) {
+	e := setup(t)
+	var fy1405, fy1404 uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 AND $2::date BETWEEN start_date AND end_date`, e.tn, day).Scan(&fy1405); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO fiscal_years (tenant_id, name, start_date, end_date) VALUES ($1, '۱۴۰۴', '2025-03-21', '2026-03-20') RETURNING id`, e.tn).Scan(&fy1404); err != nil {
+		t.Fatal(err)
+	}
+	v := e.product("960", domain.TrackingNone)
+	in := func(fy uuid.UUID, date time.Time) *domain.SaveTransactionInput {
+		return &domain.SaveTransactionInput{TypeID: e.types["INV_R_OPENING"], WarehouseID: e.wh, DocumentDate: date, FiscalYearID: fy, CostCenterID: &e.cc,
+			Lines: []domain.TransactionLineInput{{VariantID: v, Quantity: d(2), UnitCost: d(100)}}}
+	}
+	outside := time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC) // در ۱۴۰۴
+	if _, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, in(fy1405, outside)); code(err) != "DATE_OUTSIDE_FISCAL_YEAR" {
+		t.Errorf("تاریخ بیرون از دوره مالی فعال باید رد شود: %v", code(err))
+	}
+	id, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, in(fy1405, day))
+	if err != nil {
+		t.Fatalf("تاریخ درون دوره: %v", code(err))
+	}
+	if err := e.svc.UpdateDraft(e.ctx, e.tn, e.user, id, in(fy1405, outside)); code(err) != "DATE_OUTSIDE_FISCAL_YEAR" {
+		t.Errorf("ویرایش به تاریخ بیرون از دوره باید رد شود: %v", code(err))
+	}
+	res, err := e.svc.Finalize(e.ctx, e.tn, e.user, id)
+	if err != nil || res.VoucherID == nil {
+		t.Fatalf("قطعی‌سازی: %v", code(err))
+	}
+	// سند در فهرست اسناد حسابداری همان دوره مالی فعال
+	list, _, err := accrepo.NewJournalRepo(e.db).List(e.ctx, e.tn, accdomain.JournalFilter{FiscalYearID: &fy1405}, 1, 100)
+	found := false
+	for _, j := range list {
+		found = found || j.ID == *res.VoucherID
+	}
+	if err != nil || !found {
+		t.Errorf("سند برگه باید در فهرست اسناد دوره‌ی فعال باشد: %v", err)
+	}
+	_, _ = e.db.Exec(e.ctx, `UPDATE fiscal_years SET status = 'closed' WHERE id = $1`, fy1404)
+	if _, err := e.svc.CreateDraft(e.ctx, e.tn, e.user, in(fy1404, outside)); code(err) != "FISCAL_YEAR_CLOSED" {
+		t.Errorf("دوره مالی بسته: %v", code(err))
+	}
+}
