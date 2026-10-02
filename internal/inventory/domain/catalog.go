@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5"
 	"sort"
 	"strings"
 	"time"
@@ -308,6 +309,7 @@ type SaveProductInput struct {
 type CatalogRepository interface {
 	// کالا
 	CreateProduct(ctx context.Context, tenantID uuid.UUID, in *SaveProductInput) (uuid.UUID, error)
+	CreateProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *SaveProductInput) (uuid.UUID, error)
 	UpdateProduct(ctx context.Context, tenantID, productID uuid.UUID, in *SaveProductInput) error
 	GetProductDetail(ctx context.Context, tenantID, productID uuid.UUID) (*ProductDetail, error)
 	ListProducts(ctx context.Context, tenantID uuid.UUID, q *listquery.Query) ([]*ProductListRow, int64, error)

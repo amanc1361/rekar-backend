@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5"
 	"sort"
 	"strings"
 	"time"
@@ -107,6 +108,14 @@ func validate(in *domain.SaveProductInput) error {
 		}
 	}
 	return nil
+}
+
+// CreateProductTx — همان CreateProduct (همان اعتبارسنجی) در تراکنش فراخوان
+func (s *Service) CreateProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *domain.SaveProductInput) (uuid.UUID, error) {
+	if err := validate(in); err != nil {
+		return uuid.Nil, err
+	}
+	return s.repo.CreateProductTx(ctx, tx, tenantID, in)
 }
 
 func (s *Service) CreateProduct(ctx context.Context, tenantID uuid.UUID, in *domain.SaveProductInput) (uuid.UUID, error) {

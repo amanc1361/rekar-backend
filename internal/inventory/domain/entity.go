@@ -270,12 +270,6 @@ func (t InvDocType) String() string { return string(t) }
 
 // ── Stock Count (انبارگردانی) ─────────────────────────────────────
 
-
-
-
-
-
-
 // UpdateWarehouseInput — ویرایش انبار؛ کد هم قابل تغییر است
 type UpdateWarehouseInput struct {
 	Code        string

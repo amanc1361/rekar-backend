@@ -122,30 +122,46 @@ func detailValue(d string) string {
 func (r *catalogRepo) CreateProduct(ctx context.Context, tenantID uuid.UUID, in *domain.SaveProductInput) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		if err := r.checkRefs(ctx, tx, tenantID, in); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO products (tenant_id, code, name, description, category_id, product_type, base_unit_id,
-			                      structure_type, tracking_type, reorder_point, tax_profile_id, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-			tenantID, in.Code, in.Name, in.Description, in.CategoryID, in.ProductType, in.BaseUnitID,
-			in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive).Scan(&id); err != nil {
-			return err
-		}
-		unitMap, err := r.syncUnits(ctx, tx, tenantID, id, in, false)
-		if err != nil {
-			return err
-		}
-		if err := r.syncParametric(ctx, tx, tenantID, id, in.Parametric); err != nil {
-			return err
-		}
-		return r.syncVariants(ctx, tx, tenantID, id, in, unitMap, false)
+		var err error
+		id, err = r.createProductTx(ctx, tx, tenantID, in)
+		return err
 	})
 	if err != nil {
 		return uuid.Nil, catalogErr(err)
 	}
 	return id, nil
+}
+
+// CreateProductTx — ساخت کالا در تراکنش فراخوان (ورود گروهی اتمی)؛ همان مسیر CreateProduct
+func (r *catalogRepo) CreateProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *domain.SaveProductInput) (uuid.UUID, error) {
+	id, err := r.createProductTx(ctx, tx, tenantID, in)
+	if err != nil {
+		return uuid.Nil, catalogErr(err)
+	}
+	return id, nil
+}
+
+func (r *catalogRepo) createProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *domain.SaveProductInput) (uuid.UUID, error) {
+	var id uuid.UUID
+	if err := r.checkRefs(ctx, tx, tenantID, in); err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO products (tenant_id, code, name, description, category_id, product_type, base_unit_id,
+		                      structure_type, tracking_type, reorder_point, tax_profile_id, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		tenantID, in.Code, in.Name, in.Description, in.CategoryID, in.ProductType, in.BaseUnitID,
+		in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive).Scan(&id); err != nil {
+		return uuid.Nil, err
+	}
+	unitMap, err := r.syncUnits(ctx, tx, tenantID, id, in, false)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := r.syncParametric(ctx, tx, tenantID, id, in.Parametric); err != nil {
+		return uuid.Nil, err
+	}
+	return id, r.syncVariants(ctx, tx, tenantID, id, in, unitMap, false)
 }
 
 // ── ویرایش کالا ─────────────────────────────────────────────────────────
