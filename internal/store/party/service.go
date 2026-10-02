@@ -116,6 +116,8 @@ const (
 )
 
 type Input struct {
+	// Code — خالی = خودکار (بیشترین کد عددی + ۱)؛ وگرنه همان کد (یکتا در شرکت)
+	Code                string    `json:"code"`
 	Name                string    `json:"name"`
 	Type                Type      `json:"party_type"`
 	LegalKind           LegalKind `json:"legal_kind"`
@@ -160,7 +162,7 @@ func wrap(err error) error {
 		return ae
 	}
 	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23505" && strings.Contains(pe.ConstraintName, "code") {
+	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "parties_tenant_id_code_key" {
 		return apperror.New("PARTY_CODE_DUPLICATE", "طرف حسابی با این کد وجود دارد", 409)
 	}
 	return apperror.ErrInternal.Wrap(err)
@@ -175,13 +177,16 @@ var (
 // normalize — یکسان‌سازی و قواعد کسب‌وکار (منبع حقیقت؛ فرانت فقط تجربه‌ی کاربری است)
 func normalize(in *Input) error {
 	trim := func(s string) string { return strings.TrimSpace(s) }
-	in.Name, in.Address, in.Description = trim(in.Name), trim(in.Address), trim(in.Description)
+	in.Code, in.Name, in.Address, in.Description = trim(faDigits.Replace(in.Code)), trim(in.Name), trim(in.Address), trim(in.Description)
 	in.NationalID, in.EconomicCode = trim(faDigits.Replace(in.NationalID)), trim(faDigits.Replace(in.EconomicCode))
 	in.Mobile = strings.NewReplacer(" ", "", "-", "").Replace(trim(faDigits.Replace(in.Mobile)))
 	in.Phone, in.PostalCode = trim(faDigits.Replace(in.Phone)), trim(faDigits.Replace(in.PostalCode))
 	in.Email = strings.ToLower(trim(in.Email))
 	if in.Name == "" {
 		return bad("PARTY_NAME_REQUIRED", "نام طرف حساب الزامی است")
+	}
+	if len([]rune(in.Code)) > 30 {
+		return bad("PARTY_CODE_TOO_LONG", "کد طرف حساب حداکثر ۳۰ نویسه است")
 	}
 	switch in.OpeningStatus {
 	case "", OpeningNone:
@@ -272,14 +277,13 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err := checkGeo(ctx, tx, in); err != nil {
 			return err
 		}
-		// کد همیشه خودکار
-		var n int
-		if err := tx.QueryRow(ctx, `INSERT INTO party_sequences (tenant_id, last_number) VALUES ($1, 1)
-		                            ON CONFLICT (tenant_id) DO UPDATE SET last_number = party_sequences.last_number + 1 RETURNING last_number`,
-			tenantID).Scan(&n); err != nil {
-			return err
+		code := in.Code
+		if code == "" {
+			var err error
+			if code, err = nextCode(ctx, tx, tenantID); err != nil {
+				return err
+			}
 		}
-		code := fmt.Sprint(n)
 		detailID, err := s.details.Provision(ctx, tx, tenantID, detailKind[in.Type], in.Name)
 		if err != nil {
 			return err
@@ -326,6 +330,9 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		}
 		if err := checkGeo(ctx, tx, in); err != nil {
 			return err
+		}
+		if in.Code != "" {
+			code = in.Code
 		}
 		if in.IsActive != nil {
 			active = *in.IsActive
@@ -507,4 +514,28 @@ func (s *Service) syncOpening(ctx context.Context, tx pgx.Tx, tenantID, userID, 
 	_, err = tx.Exec(ctx, `UPDATE parties SET opening_status = $2, opening_amount = $3, opening_voucher_id = $4 WHERE id = $1`,
 		id, in.OpeningStatus, in.OpeningAmount, res.VoucherID)
 	return err
+}
+
+// nextCode — بیشترین کد عددی + ۱؛ قفل مشورتی هر شرکت تا دو ساخت هم‌زمان یک کد نگیرند
+func nextCode(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (string, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('parties:' || $1::text))`, tenantID); err != nil {
+		return "", err
+	}
+	var n int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(code::bigint) FILTER (WHERE code ~ '^[0-9]{1,18}$'), 0) + 1 FROM parties WHERE tenant_id = $1`, tenantID).Scan(&n)
+	return fmt.Sprint(n), err
+}
+
+// NextCode — پیشنهاد کد برای فرم (قابل ویرایش)
+func (s *Service) NextCode(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	var code string
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
+		code, err = nextCode(ctx, tx, tenantID)
+		return err
+	})
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	return code, nil
 }

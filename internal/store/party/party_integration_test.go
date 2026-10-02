@@ -363,3 +363,41 @@ func TestOpeningBalance(t *testing.T) {
 		t.Errorf("دوره مالی الزامی: %v", code(err))
 	}
 }
+
+// TestPartyCode — پیشنهاد خودکار (بیشترین کد عددی + ۱) و قابل ویرایش
+func TestPartyCode(t *testing.T) {
+	e := setup(t)
+	// سناریوی خطای گزارش‌شده: طرف حسابی با کد دستی «1» از قبل هست
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "1", Name: "قدیمی", Type: party.TypeBuyerSeller}); err != nil {
+		t.Fatal(code(err))
+	}
+	if next, err := e.svc.NextCode(e.ctx, e.tn); err != nil || next != "2" {
+		t.Errorf("پیشنهاد کد: %q %v", next, err)
+	}
+	auto, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Name: "خودکار", Type: party.TypeBuyerSeller})
+	if err != nil || auto.Code != "2" {
+		t.Fatalf("کد خودکار پس از کد دستی موجود: %v %+v", code(err), auto)
+	}
+	manual, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "۵۰۰", Name: "دستی", Type: party.TypeBuyerSeller})
+	if err != nil || manual.Code != "500" {
+		t.Fatalf("کد دستی (ارقام فارسی): %v %+v", code(err), manual)
+	}
+	_, _ = e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "A-900", Name: "غیرعددی", Type: party.TypeBuyerSeller})
+	if next, _ := e.svc.NextCode(e.ctx, e.tn); next != "501" {
+		t.Errorf("پیشنهاد = بیشترین کد عددی + ۱ (کد غیرعددی بی‌اثر): %q", next)
+	}
+	if _, err := e.svc.Create(e.ctx, e.tn, e.user, &party.Input{Code: "500", Name: "تکراری", Type: party.TypeBuyerSeller}); code(err) != "PARTY_CODE_DUPLICATE" {
+		t.Errorf("کد تکراری: %v", code(err))
+	}
+	// ویرایش کد؛ خالی = همان کد قبلی
+	got, err := e.svc.Update(e.ctx, e.tn, e.user, manual.ID, &party.Input{Code: "600", Name: "دستی", Type: party.TypeBuyerSeller})
+	if err != nil || got.Code != "600" {
+		t.Errorf("ویرایش کد: %v %+v", code(err), got)
+	}
+	if got, err := e.svc.Update(e.ctx, e.tn, e.user, manual.ID, &party.Input{Name: "دستی", Type: party.TypeBuyerSeller}); err != nil || got.Code != "600" {
+		t.Errorf("کد خالی در ویرایش باید همان بماند: %v %+v", code(err), got)
+	}
+	if _, err := e.svc.Update(e.ctx, e.tn, e.user, manual.ID, &party.Input{Code: "1", Name: "دستی", Type: party.TypeBuyerSeller}); code(err) != "PARTY_CODE_DUPLICATE" {
+		t.Errorf("ویرایش به کد تکراری: %v", code(err))
+	}
+}

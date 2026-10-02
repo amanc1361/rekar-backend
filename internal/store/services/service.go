@@ -120,7 +120,7 @@ func checkUnit(ctx context.Context, tx pgx.Tx, tenantID, unitID uuid.UUID) error
 	return nil
 }
 
-// nextCode — شماره‌ی بعدی (الگوی party_sequences)؛ اگر کد دستی‌ای هم‌شماره باشد، شماره‌ی بعد
+// nextCode — شماره‌ی بعدی (جدول شمارنده‌ی هر موجودیت)؛ اگر کد دستی‌ای هم‌شماره باشد، شماره‌ی بعد
 func nextCode(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (string, error) {
 	for {
 		var n int64

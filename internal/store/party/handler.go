@@ -22,6 +22,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant)
 		r.With(middleware.RequirePermission("store:party:read")).Get("/store/parties", h.list)
+		r.With(middleware.RequirePermission("store:party:create")).Get("/store/parties/next-code", h.nextCode)
 		r.With(middleware.RequirePermission("store:party:read")).Get("/store/parties/{id}", h.get)
 		r.With(middleware.RequirePermission("store:party:create")).Post("/store/parties", h.create)
 		r.With(middleware.RequirePermission("store:party:update")).Put("/store/parties/{id}", h.update)
@@ -127,4 +128,14 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]bool{"deleted": true})
+}
+
+// nextCode GET /store/parties/next-code — پیشنهاد کد (بیشترین کد عددی + ۱)
+func (h *Handler) nextCode(w http.ResponseWriter, r *http.Request) {
+	code, err := h.svc.NextCode(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"code": code})
 }
