@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/admincrm"
 	"github.com/saas-accounting/backend/internal/messaging"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
 	tenantrepo "github.com/saas-accounting/backend/internal/tenant/repository"
 	tenantuc "github.com/saas-accounting/backend/internal/tenant/usecase"
 )
@@ -85,9 +87,16 @@ func (e *env) company(owner uuid.UUID, name string, subs ...[3]any) uuid.UUID { 
 	return id
 }
 
-func (e *env) names(f admincrm.Filter) []string {
-	f.Search = e.mark
-	list, _, err := e.svc.ListUsers(e.ctx, f)
+func (e *env) names(segment string, params ...string) []string {
+	v := url.Values{"f.full_name": {e.mark}, "sort": {"full_name"}, "dir": {"asc"}}
+	for i := 0; i+1 < len(params); i += 2 {
+		v.Set(params[i], params[i+1])
+	}
+	q, err := listquery.Parse(v, admincrm.UsersSpec)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	list, _, err := e.svc.ListUsers(e.ctx, q, segment)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -103,38 +112,38 @@ func TestUserListFilters(t *testing.T) {
 	now := time.Now()
 	ago := func(d int) *time.Time { x := now.AddDate(0, 0, -d); return &x }
 	in := func(d int) time.Time { return now.AddDate(0, 0, d) }
-	e.user("هرگز", nil)
-	e.company(e.user("فعال", ago(2)), "شرکت فعال", [3]any{"monthly", false, in(5)}, [3]any{"annual", false, in(200)})
-	e.company(e.user("آزمایشی", ago(40)), "شرکت آزمایشی", [3]any{"trial", true, in(10)})
-	e.company(e.user("منقضی", ago(100)), "شرکت منقضی", [3]any{"monthly", false, in(-3)})
-	e.company(e.user("دائمی", ago(10)), "شرکت دائمی", [3]any{"lifetime", false, nil})
-
-	check := func(label string, f admincrm.Filter, want ...string) {
+	e.user("1 هرگز", nil)
+	e.company(e.user("2 فعال", ago(2)), "شرکت فعال", [3]any{"monthly", false, in(5)}, [3]any{"annual", false, in(200)})
+	e.company(e.user("3 آزمایشی", ago(40)), "شرکت آزمایشی", [3]any{"trial", true, in(10)})
+	e.company(e.user("4 منقضی", ago(100)), "شرکت منقضی", [3]any{"monthly", false, in(-3)})
+	e.company(e.user("5 دائمی", ago(10)), "شرکت دائمی", [3]any{"lifetime", false, nil})
+	check := func(label string, got []string, want ...string) {
 		t.Helper()
-		got := e.names(f)
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Errorf("%s: %v، انتظار %v", label, got, want)
 		}
 	}
-	check("هرگز وارد نشده", admincrm.Filter{Login: "never"}, "هرگز")
-	check("فعال ۷ روز", admincrm.Filter{Login: "active_7"}, "فعال")
-	check("غیرفعال ۳۰ روز (مرتب: آخرین ورود نزولی)", admincrm.Filter{Login: "inactive_30", Sort: "last_login", Desc: true}, "آزمایشی", "منقضی", "هرگز")
-	check("اشتراک فعال", admincrm.Filter{Subscription: "active"}, "فعال")
-	check("در شرف انقضا ۷ روز (تمدید)", admincrm.Filter{Subscription: "expiring_7"}, "فعال")
-	check("آزمایشی", admincrm.Filter{Subscription: "trial"}, "آزمایشی")
-	check("منقضی", admincrm.Filter{Subscription: "expired"}, "منقضی")
-	check("دائمی", admincrm.Filter{Subscription: "lifetime"}, "دائمی")
-	check("بدون اشتراک", admincrm.Filter{Subscription: "none"}, "هرگز")
-	check("هرگز پرداخت نکرده", admincrm.Filter{Subscription: "never_paid", Sort: "name"}, "آزمایشی", "هرگز")
-	check("بدون شرکت", admincrm.Filter{HasCompany: "no"}, "هرگز")
-	check("مرتب: روز باقی‌مانده صعودی", admincrm.Filter{Subscription: "active", Sort: "days_left"}, "فعال")
-	list, _, _ := e.svc.ListUsers(e.ctx, admincrm.Filter{Search: e.mark + " فعال"})
-	if len(list) != 1 || list[0].DaysLeft == nil || *list[0].DaysLeft < 199 || *list[0].DaysLeft > 201 || list[0].NextExpiry == nil ||
-		list[0].NextExpiry.Sub(now) > 6*24*time.Hour || len(list[0].Companies) != 1 || *list[0].DaysSinceSeen != 2 {
-		t.Errorf("جزئیات کاربر فعال: %+v", list[0])
+	// بخش‌های بازاریابی
+	check("هرگز وارد نشده", e.names("never_login"), "1 هرگز")
+	check("فعال ۷ روز", e.names("active_7"), "2 فعال")
+	check("بی‌ورود ۳۰ روز", e.names("inactive_30"), "1 هرگز", "3 آزمایشی", "4 منقضی")
+	check("انقضا تا ۷ روز", e.names("expiring_7"), "2 فعال")
+	check("منقضی", e.names("expired"), "4 منقضی")
+	check("آزمایشی", e.names("trial"), "3 آزمایشی")
+	check("هرگز پرداخت نکرده", e.names("never_paid"), "1 هرگز", "3 آزمایشی")
+	check("بدون شرکت", e.names("no_company"), "1 هرگز")
+	// فیلتر و مرتب‌سازی ستون‌ها (پروتکل مشترک)
+	check("وضعیت = دائمی یا فعال", e.names("", "f.subscription.in", "lifetime,active"), "2 فعال", "5 دائمی")
+	check("مرتب: آخرین ورود نزولی", e.names("", "sort", "last_login_at", "dir", "desc"), "2 فعال", "5 دائمی", "3 آزمایشی", "4 منقضی", "1 هرگز")
+	check("روز از آخرین ورود ۳۰ تا ۲۰۰", e.names("", "f.days_since_login.min", "30", "f.days_since_login.max", "200"), "3 آزمایشی", "4 منقضی")
+	check("روز باقی‌مانده دست‌کم ۱۰۰", e.names("", "f.days_left.min", "100"), "2 فعال")
+	check("پرداخت داشته", e.names("", "f.has_paid.in", "yes"), "2 فعال", "4 منقضی", "5 دائمی")
+	sum, err := e.svc.Summary(e.ctx)
+	if err != nil || len(sum) != 9 || sum[0].Key != "all" || sum[0].Count < 5 {
+		t.Errorf("خلاصه‌ی بخش‌ها: %v %+v", err, sum)
 	}
-	if _, _, err := e.svc.ListUsers(e.ctx, admincrm.Filter{Login: "x"}); code(err) != "FILTER_INVALID" {
-		t.Errorf("فیلتر نامعتبر: %v", err)
+	if _, _, err := e.svc.ListUsers(e.ctx, &listquery.Query{}, "x"); code(err) != "SEGMENT_INVALID" {
+		t.Errorf("بخش نامعتبر: %v", err)
 	}
 }
 
@@ -177,7 +186,7 @@ func TestDeleteUserAndTenant(t *testing.T) {
 	if _, err := e.db.Exec(e.ctx, `INSERT INTO users (phone, full_name, password_hash) VALUES ($1, 'ثبت‌نام دوباره', 'x')`, phone); err != nil {
 		t.Errorf("موبایل کاربر حذف‌شده باید آزاد باشد: %v", err)
 	}
-	if list, _, _ := e.svc.ListUsers(e.ctx, admincrm.Filter{Search: e.mark + " کارمند"}); len(list) != 0 {
+	if got := e.names("", "f.full_name", e.mark+" کارمند"); len(got) != 0 {
 		t.Error("کاربر حذف‌شده در فهرست نمی‌آید")
 	}
 	if _, err := e.svc.DeleteUser(e.ctx, member, false); code(err) != "USER_NOT_FOUND" {

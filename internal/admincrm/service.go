@@ -6,7 +6,6 @@ package admincrm
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
 	tenantuc "github.com/saas-accounting/backend/internal/tenant/usecase"
 )
 
@@ -54,21 +54,6 @@ type User struct {
 	PaidEver   bool       `json:"has_paid"`
 }
 
-type Filter struct {
-	Search       string // نام، موبایل، ایمیل، نام شرکت
-	Login        string // never | active_7 | active_30 | inactive_30 | inactive_90
-	Subscription string // none | trial | active | expiring_7 | expiring_30 | expired | lifetime | paid | never_paid
-	HasCompany   string // yes | no
-	Verified     string // yes | no
-	Active       string // yes | no
-	CreatedFrom  *time.Time
-	CreatedTo    *time.Time
-	Sort         string // last_login | created | days_left | next_expiry | companies | name
-	Desc         bool
-	Limit        int
-	Offset       int
-}
-
 // usersCTE — یک کوئری: شرکت‌ها و اشتراک ماژولی هر کاربر (بدون N+1)
 const usersCTE = `
 WITH owned AS (
@@ -97,94 +82,65 @@ WITH owned AS (
 	 WHERE u.deleted_at IS NULL
 )`
 
-func (f Filter) where() (string, []any, error) {
-	conds := []string{"TRUE"}
-	var args []any
-	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	if q := strings.TrimSpace(f.Search); q != "" {
-		p := arg("%" + q + "%")
-		conds = append(conds, fmt.Sprintf(`(x.full_name ILIKE %[1]s OR x.phone ILIKE %[1]s OR x.email ILIKE %[1]s OR array_to_string(x.names, ' ') ILIKE %[1]s)`, p))
-	}
-	switch f.Login {
-	case "":
-	case "never":
-		conds = append(conds, "x.last_login_at IS NULL")
-	case "active_7":
-		conds = append(conds, "x.last_login_at >= NOW() - interval '7 days'")
-	case "active_30":
-		conds = append(conds, "x.last_login_at >= NOW() - interval '30 days'")
-	case "inactive_30":
-		conds = append(conds, "(x.last_login_at IS NULL OR x.last_login_at < NOW() - interval '30 days')")
-	case "inactive_90":
-		conds = append(conds, "(x.last_login_at IS NULL OR x.last_login_at < NOW() - interval '90 days')")
-	default:
-		return "", nil, bad("FILTER_INVALID", "فیلتر آخرین ورود نامعتبر است")
-	}
-	switch f.Subscription {
-	case "":
-	case "none", "trial", "active", "expired", "lifetime":
-		conds = append(conds, "x.status = "+arg(f.Subscription))
-	case "expiring_7":
-		conds = append(conds, "x.next_expiry <= NOW() + interval '7 days'")
-	case "expiring_30":
-		conds = append(conds, "x.next_expiry <= NOW() + interval '30 days'")
-	case "paid":
-		conds = append(conds, "x.paid")
-	case "never_paid":
-		conds = append(conds, "NOT x.paid")
-	default:
-		return "", nil, bad("FILTER_INVALID", "فیلتر اشتراک نامعتبر است")
-	}
-	yn := func(v, cond string) {
-		switch v {
-		case "yes":
-			conds = append(conds, cond)
-		case "no":
-			conds = append(conds, "NOT ("+cond+")")
-		}
-	}
-	yn(f.HasCompany, "x.owned > 0")
-	yn(f.Verified, "x.is_verified")
-	yn(f.Active, "x.is_active")
-	if f.CreatedFrom != nil {
-		conds = append(conds, "x.created_at >= "+arg(*f.CreatedFrom))
-	}
-	if f.CreatedTo != nil {
-		conds = append(conds, "x.created_at < "+arg(f.CreatedTo.AddDate(0, 0, 1)))
-	}
-	return " WHERE " + strings.Join(conds, " AND "), args, nil
+// UsersSpec — ستون‌های قابل مرتب‌سازی و فیلتر (پروتکل مشترک listquery؛ ServerDataTable)
+var UsersSpec = listquery.Spec{
+	Columns: map[string]listquery.Column{
+		"full_name":        {SQL: "x.full_name", Kind: listquery.Text},
+		"phone":            {SQL: "x.phone", Kind: listquery.Text},
+		"email":            {SQL: "x.email", Kind: listquery.Text},
+		"companies":        {SQL: "array_to_string(x.names, ' ')", Kind: listquery.Text, NoSort: true},
+		"owned_companies":  {SQL: "x.owned", Kind: listquery.Number},
+		"created_at":       {SQL: "x.created_at::date", Kind: listquery.Date},
+		"last_login_at":    {SQL: "x.last_login_at::date", Kind: listquery.Date},
+		"days_since_login": {SQL: "(CURRENT_DATE - x.last_login_at::date)", Kind: listquery.Number},
+		"subscription":     {SQL: "x.status", Kind: listquery.Enum},
+		"next_expiry_at":   {SQL: "x.next_expiry::date", Kind: listquery.Date},
+		"days_left":        {SQL: "(x.ends_at::date - CURRENT_DATE + 1)", Kind: listquery.Number},
+		"has_paid":         {SQL: "CASE WHEN x.paid THEN 'yes' ELSE 'no' END", Kind: listquery.Enum},
+		"is_active":        {SQL: "CASE WHEN x.is_active THEN 'yes' ELSE 'no' END", Kind: listquery.Enum},
+	},
+	DefaultSort: "created_at",
+	TieBreaker:  "x.id",
 }
 
-var sorts = map[string]string{
-	"last_login": "x.last_login_at", "created": "x.created_at", "days_left": "x.ends_at",
-	"next_expiry": "x.next_expiry", "companies": "x.owned", "name": "x.full_name",
+// Segment — بخش‌های آماده‌ی بازاریابی (کارت‌های بالای فهرست)
+var Segments = map[string]string{
+	"all":         "TRUE",
+	"active_7":    "x.last_login_at >= NOW() - interval '7 days'",
+	"inactive_30": "(x.last_login_at IS NULL OR x.last_login_at < NOW() - interval '30 days')",
+	"never_login": "x.last_login_at IS NULL",
+	"expiring_7":  "x.next_expiry <= NOW() + interval '7 days'",
+	"expired":     "x.status = 'expired'",
+	"trial":       "x.status = 'trial'",
+	"never_paid":  "NOT x.paid",
+	"no_company":  "x.owned = 0",
 }
 
-func (s *Service) ListUsers(ctx context.Context, f Filter) ([]*User, int64, error) {
-	where, args, err := f.where()
-	if err != nil {
-		return nil, 0, err
+var segmentOrder = []string{"all", "active_7", "inactive_30", "never_login", "expiring_7", "expired", "trial", "never_paid", "no_company"}
+
+func (s *Service) ListUsers(ctx context.Context, q *listquery.Query, segment string) ([]*User, int64, error) {
+	seg, ok := Segments[segment]
+	if segment == "" {
+		seg, ok = "TRUE", true
+	}
+	if !ok {
+		return nil, 0, bad("SEGMENT_INVALID", "بخش انتخاب‌شده نامعتبر است")
+	}
+	conds, args := q.Where(1)
+	where := " WHERE " + seg
+	if len(conds) > 0 {
+		where += " AND " + strings.Join(conds, " AND ")
 	}
 	var total int64
 	if err := s.db.QueryRow(ctx, usersCTE+` SELECT count(*) FROM x`+where, args...).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
-	col, ok := sorts[f.Sort]
-	if !ok {
-		col, f.Desc = "x.created_at", true
-	}
-	dir := "ASC NULLS LAST"
-	if f.Desc {
-		dir = "DESC NULLS LAST"
-	}
-	if f.Limit <= 0 || f.Limit > 50000 {
-		f.Limit = 50
-	}
-	args = append(args, f.Limit, f.Offset)
+	limit, largs := q.LimitOffset(len(args) + 1)
+	args = append(args, largs...)
 	rows, err := s.db.Query(ctx, usersCTE+`
 		SELECT x.id, x.full_name, x.phone, x.email, x.is_active, x.is_verified, x.created_at, x.last_login_at, x.owned, x.member, x.names,
 		       x.status, x.next_expiry, x.ends_at, x.paid
-		  FROM x`+where+fmt.Sprintf(` ORDER BY %s %s, x.created_at DESC LIMIT $%d OFFSET $%d`, col, dir, len(args)-1, len(args)), args...)
+		  FROM x`+where+q.OrderBy()+` `+limit, args...) // OrderBy خودش «ORDER BY» دارد
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -208,6 +164,32 @@ func (s *Service) ListUsers(ctx context.Context, f Filter) ([]*User, int64, erro
 		out = append(out, u)
 	}
 	return out, total, rows.Err()
+}
+
+type SegmentCount struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
+}
+
+// Summary — تعداد کاربران هر بخش (یک کوئری)
+func (s *Service) Summary(ctx context.Context) ([]SegmentCount, error) {
+	parts := make([]string, len(segmentOrder))
+	for i, k := range segmentOrder {
+		parts[i] = "count(*) FILTER (WHERE " + Segments[k] + ")"
+	}
+	vals := make([]int64, len(segmentOrder))
+	ptrs := make([]any, len(vals))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := s.db.QueryRow(ctx, usersCTE+` SELECT `+strings.Join(parts, ", ")+` FROM x`).Scan(ptrs...); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	out := make([]SegmentCount, len(vals))
+	for i, k := range segmentOrder {
+		out[i] = SegmentCount{k, vals[i]}
+	}
+	return out, nil
 }
 
 // ═══════════════════════════════════════════════════════════════════════

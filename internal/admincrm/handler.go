@@ -1,16 +1,13 @@
 package admincrm
 
 import (
-	"encoding/csv"
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/saas-accounting/backend/internal/shared/response"
 )
 
@@ -21,28 +18,11 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) Register(r chi.Router) {
 	r.Get("/platform-admin/crm/users", h.listUsers)
-	r.Get("/platform-admin/crm/users/export", h.exportUsers)
+	r.Get("/platform-admin/crm/users/summary", h.summary)
 	r.Delete("/platform-admin/crm/users/{id}", h.deleteUser)
 	r.Delete("/platform-admin/crm/tenants/{id}", h.deleteTenant)
 	r.Get("/platform-admin/crm/tenants/{id}/sms", h.tenantSMS)
 	r.Put("/platform-admin/crm/tenants/{id}/sms", h.setTenantSMS)
-}
-
-func filterFrom(r *http.Request) Filter {
-	q := r.URL.Query()
-	f := Filter{Search: q.Get("q"), Login: q.Get("login"), Subscription: q.Get("subscription"), HasCompany: q.Get("has_company"),
-		Verified: q.Get("verified"), Active: q.Get("active"), Sort: q.Get("sort"), Desc: q.Get("dir") != "asc"}
-	for _, p := range []struct {
-		key string
-		dst **time.Time
-	}{{"created_from", &f.CreatedFrom}, {"created_to", &f.CreatedTo}} {
-		if v := q.Get(p.key); v != "" {
-			if t, err := time.Parse("2006-01-02", v); err == nil {
-				*p.dst = &t
-			}
-		}
-	}
-	return f
 }
 
 func idParam(r *http.Request) (uuid.UUID, error) {
@@ -53,67 +33,29 @@ func idParam(r *http.Request) (uuid.UUID, error) {
 	return id, nil
 }
 
-// listUsers GET ?q=&login=&subscription=&has_company=&verified=&active=&created_from=&created_to=&sort=&dir=&page=&per_page=
+// listUsers GET — پروتکل مشترک فهرست (page، sort، dir، f.<ستون>، export) + segment
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	f := filterFrom(r)
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-	if page < 1 {
-		page = 1
-	}
-	if per < 1 || per > 200 {
-		per = 50
-	}
-	f.Limit, f.Offset = per, (page-1)*per
-	list, total, err := h.svc.ListUsers(r.Context(), f)
+	q, err := listquery.Parse(r.URL.Query(), UsersSpec)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	// قالب رایج پنل ادمین: {data, total}
-	response.OK(w, map[string]any{"data": list, "total": total, "page": page, "per_page": per})
+	list, total, err := h.svc.ListUsers(r.Context(), q, r.URL.Query().Get("segment"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"items": list, "total": total}) // ListPage
 }
 
-// exportUsers — همان فیلترها، بدون صفحه‌بندی (تا ۵۰٬۰۰۰)، CSV با BOM برای اکسل
-func (h *Handler) exportUsers(w http.ResponseWriter, r *http.Request) {
-	f := filterFrom(r)
-	f.Limit = 50000
-	list, _, err := h.svc.ListUsers(r.Context(), f)
+// summary GET — تعداد کاربران هر بخش بازاریابی
+func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Summary(r.Context())
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="rekar-users-%s.csv"`, time.Now().Format("20060102")))
-	_, _ = w.Write([]byte("\ufeff"))
-	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"نام", "موبایل", "ایمیل", "تاریخ ثبت‌نام", "آخرین ورود", "روز از آخرین ورود", "شرکت‌ها", "وضعیت اشتراک", "نزدیک‌ترین انقضا", "روز باقی‌مانده", "پرداخت داشته", "فعال"})
-	day := func(t *time.Time) string {
-		if t == nil {
-			return ""
-		}
-		return t.Format("2006-01-02")
-	}
-	num := func(p *int) string {
-		if p == nil {
-			return ""
-		}
-		return strconv.Itoa(*p)
-	}
-	yes := map[bool]string{true: "بله", false: "خیر"}
-	status := map[string]string{"none": "بدون اشتراک", "trial": "آزمایشی", "active": "فعال", "expired": "منقضی", "lifetime": "دائمی"}
-	for _, u := range list {
-		names := ""
-		for i, c := range u.Companies {
-			if i > 0 {
-				names += "، "
-			}
-			names += c
-		}
-		_ = cw.Write([]string{u.FullName, u.Phone, u.Email, u.CreatedAt.Format("2006-01-02"), day(u.LastLoginAt), num(u.DaysSinceSeen), names,
-			status[u.SubStatus], day(u.NextExpiry), num(u.DaysLeft), yes[u.PaidEver], yes[u.IsActive]})
-	}
-	cw.Flush()
+	response.OK(w, out)
 }
 
 // deleteUser DELETE ?with_companies=true
