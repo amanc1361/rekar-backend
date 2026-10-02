@@ -323,7 +323,7 @@ func TestDetailProvisioning_AtomicWithEntity(t *testing.T) {
 	}
 	// ساخت مشتری شکست خورد (rollback): تفصیلی هم نماند
 	tx, _ := it.db.Begin(it.ctx)
-	if _, err := prov.Provision(it.ctx, tx, tn, EntityCustomer, "مشتری آزمون"); err != nil {
+	if _, err := prov.Provision(it.ctx, tx, tn, EntityBuyerSeller, "مشتری آزمون"); err != nil {
 		t.Fatal(err)
 	}
 	_ = tx.Rollback(it.ctx)
@@ -333,12 +333,12 @@ func TestDetailProvisioning_AtomicWithEntity(t *testing.T) {
 	// ساخت موفق: تفصیلی با کد خودکار، وصل به مشتری با FK
 	tx, _ = it.db.Begin(it.ctx)
 	defer func() { _ = tx.Rollback(it.ctx) }() // اگر آزمون وسط راه متوقف شد، اتصال آزاد شود
-	detailID, err := prov.Provision(it.ctx, tx, tn, EntityCustomer, "مشتری آزمون")
+	detailID, err := prov.Provision(it.ctx, tx, tn, EntityBuyerSeller, "مشتری آزمون")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var custID uuid.UUID
-	if err := tx.QueryRow(it.ctx, `INSERT INTO customers (tenant_id, code, name, accounting_detail_id) VALUES ($1, 'C-1', 'مشتری آزمون', $2) RETURNING id`,
+	if err := tx.QueryRow(it.ctx, `INSERT INTO parties (tenant_id, code, name, party_type, accounting_detail_id) VALUES ($1, 'C-1', 'مشتری آزمون', 'buyer_seller', $2) RETURNING id`,
 		tn, detailID).Scan(&custID); err != nil {
 		t.Fatal(err)
 	}

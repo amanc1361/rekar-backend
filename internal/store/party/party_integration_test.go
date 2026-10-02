@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/saas-accounting/backend/internal/accounting/adapter"
+	"github.com/saas-accounting/backend/internal/accounting/posting"
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/store/party"
@@ -40,7 +40,7 @@ func setup(t *testing.T) *env {
 	if err := db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('طرف', $1, $2) RETURNING id`, "pt"+uuid.NewString()[:8], e.user).Scan(&e.tn); err != nil {
 		t.Fatal(err)
 	}
-	e.svc = party.NewService(db, adapter.NewDetailService(accrepo.NewTafsiliRepo(db)))
+	e.svc = party.NewService(db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(db)))
 	return e
 }
 

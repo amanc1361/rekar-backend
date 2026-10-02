@@ -16,15 +16,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.Use(middleware.RequireModule("SAL"))
 
 		// ── Suppliers ───────────────────────────────────────────
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers", h.ListSuppliers)
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/search", h.SearchSuppliers)
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}", h.GetSupplier)
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}/balance", h.GetSupplierBalance)
 		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}/outstanding-invoices", h.ListSupplierOutstandingInvoices)
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Post("/purchases/suppliers/{id}/ensure-floating-sub", h.EnsureSupplierSub)
-		r.With(middleware.RequirePermission("purchases:supplier:create")).Post("/purchases/suppliers", h.CreateSupplier)
-		r.With(middleware.RequirePermission("purchases:supplier:update")).Put("/purchases/suppliers/{id}", h.UpdateSupplier)
-		r.With(middleware.RequirePermission("purchases:supplier:delete")).Delete("/purchases/suppliers/{id}", h.DeleteSupplier)
 
 		// ── Documents ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("purchases:invoice:read")).Get("/purchases/documents", h.ListPurchaseDocs)
@@ -55,6 +47,5 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("purchases:report:read")).Get("/purchases/reports/aging", h.PayablesAging)
 
 		// ── Supplier Statement ──────────────────────────────────
-		r.With(middleware.RequirePermission("purchases:supplier:read")).Get("/purchases/suppliers/{id}/statement", h.SupplierStatement)
 	})
 }

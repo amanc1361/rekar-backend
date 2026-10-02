@@ -58,13 +58,6 @@ func (v ValueSource) IsAmount() bool {
 	return v == SourceDocumentTotalCost || v == SourceDocumentTotalQuantity
 }
 
-type CounterpartyKind string
-
-const (
-	CounterpartyCustomer CounterpartyKind = "customer"
-	CounterpartySupplier CounterpartyKind = "supplier"
-)
-
 // TransactionType — نوع عملیات (سراسری؛ پنل پلتفرم)
 type TransactionType struct {
 	ID                       uuid.UUID
@@ -116,23 +109,23 @@ type Transaction struct {
 	DocumentDate             time.Time
 	Status                   TxStatus
 	Description              string
-	CounterpartyKind         *CounterpartyKind
-	CounterpartyID           *uuid.UUID
-	CounterpartyName         string
-	ProjectDetailID          *uuid.UUID
-	ProjectName              string
-	CostCenterID             *uuid.UUID
-	CostCenterName           string
-	TotalQuantity            decimal.Decimal
-	TotalCost                decimal.Decimal
-	VoucherID                *uuid.UUID
-	FinalizedAt              *time.Time
-	CancelledAt              *time.Time
-	CancelReason             string
-	CreatedAt                time.Time
-	CreatedBy                uuid.UUID
-	UpdatedAt                time.Time
-	Lines                    []*TransactionLine
+	// CounterpartyDetailID — طرف مقابل = تفصیلی حسابداری (Inventory → Accounting)؛ انبار موجودیت Store را نمی‌شناسد
+	CounterpartyDetailID *uuid.UUID
+	CounterpartyName     string
+	ProjectDetailID      *uuid.UUID
+	ProjectName          string
+	CostCenterID         *uuid.UUID
+	CostCenterName       string
+	TotalQuantity        decimal.Decimal
+	TotalCost            decimal.Decimal
+	VoucherID            *uuid.UUID
+	FinalizedAt          *time.Time
+	CancelledAt          *time.Time
+	CancelReason         string
+	CreatedAt            time.Time
+	CreatedBy            uuid.UUID
+	UpdatedAt            time.Time
+	Lines                []*TransactionLine
 }
 
 type TransactionLine struct {
@@ -179,11 +172,11 @@ type SaveTransactionInput struct {
 	DestinationWarehouseID *uuid.UUID // انتقال
 	DocumentDate           time.Time
 	Description            string
-	CounterpartyKind       *CounterpartyKind
-	CounterpartyID         *uuid.UUID
-	ProjectDetailID        *uuid.UUID
-	CostCenterID           *uuid.UUID
-	Lines                  []TransactionLineInput
+	// CounterpartyDetailID — طرف مقابل = تفصیلی حسابداری (Inventory → Accounting)؛ انبار موجودیت Store را نمی‌شناسد
+	CounterpartyDetailID *uuid.UUID
+	ProjectDetailID      *uuid.UUID
+	CostCenterID         *uuid.UUID
+	Lines                []TransactionLineInput
 }
 
 type TransactionFilter struct {

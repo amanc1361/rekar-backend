@@ -13,7 +13,6 @@ import (
 	"github.com/saas-accounting/backend/internal/purchases/usecase"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/reports"
 	"github.com/saas-accounting/backend/internal/purchases/usecase/statements"
-	supplieruc "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
@@ -28,7 +27,6 @@ type Handler struct {
 	settings   *usecase.SettingsUseCase
 	reports    *reports.UseCase
 	statements *statements.UseCase
-	ensureSub  *supplieruc.EnsureSubUseCase // اختیاری — با Setter تزریق می‌شود
 }
 
 func NewHandler(
@@ -85,165 +83,12 @@ func optionalUUID(s string) *uuid.UUID {
 //   Supplier Handlers
 // ═══════════════════════════════════════════════════════════════════
 
-func (h *Handler) CreateSupplier(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateSupplierRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if errs := validator.Validate(&req); errs != nil {
-		response.ValidationError(w, errs)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
 
-	in := &domain.CreateSupplierInput{
-		TenantID: tenantID, Code: req.Code, Name: req.Name,
-		SupplierType: domain.SupplierType(req.SupplierType),
-		Phone:        req.Phone, Email: req.Email, Address: req.Address,
-		PostalCode: req.PostalCode, City: req.City,
-		NationalID: req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
-		PaymentTermsDays: req.PaymentTermsDays,
-		Notes:            req.Notes,
-	}
-	if req.PayableAccountID != nil {
-		in.PayableAccountID = optionalUUID(*req.PayableAccountID)
-	}
 
-	s, err := h.suppliers.Create(r.Context(), in)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.Created(w, dto.ToSupplierResponse(s))
-}
 
-func (h *Handler) ListSuppliers(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	f := &domain.ListSuppliersFilter{
-		TenantID: tenantID,
-		Search:   r.URL.Query().Get("search"),
-	}
-	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil {
-		f.Page = p
-	}
-	if pp, err := strconv.Atoi(r.URL.Query().Get("per_page")); err == nil {
-		f.PerPage = pp
-	}
-	if act := r.URL.Query().Get("is_active"); act != "" {
-		b := act == "true"
-		f.IsActive = &b
-	}
 
-	items, total, err := h.suppliers.List(r.Context(), f)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]*dto.SupplierResponse, len(items))
-	for i, s := range items {
-		out[i] = dto.ToSupplierResponse(s)
-	}
-	if f.PerPage > 0 {
-		response.OKWithMeta(w, out, response.NewMeta(f.Page, f.PerPage, total))
-	} else {
-		response.OK(w, out)
-	}
-}
 
-func (h *Handler) SearchSuppliers(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	q := r.URL.Query().Get("q")
-	items, err := h.suppliers.Search(r.Context(), tenantID, q, 10)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]*dto.SupplierResponse, len(items))
-	for i, s := range items {
-		out[i] = dto.ToSupplierResponse(s)
-	}
-	response.OK(w, out)
-}
 
-func (h *Handler) GetSupplier(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	s, err := h.suppliers.Get(r.Context(), id, contextkey.TenantID(r.Context()))
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToSupplierResponse(s))
-}
-
-func (h *Handler) GetSupplierBalance(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	bal, err := h.suppliers.GetBalance(r.Context(), id, contextkey.TenantID(r.Context()))
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]string{"balance": bal.String()})
-}
-
-func (h *Handler) UpdateSupplier(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	var req dto.UpdateSupplierRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	if errs := validator.Validate(&req); errs != nil {
-		response.ValidationError(w, errs)
-		return
-	}
-
-	in := &domain.UpdateSupplierInput{
-		Name:         req.Name,
-		SupplierType: domain.SupplierType(req.SupplierType),
-		Phone:        req.Phone, Email: req.Email, Address: req.Address,
-		PostalCode: req.PostalCode, City: req.City,
-		NationalID: req.NationalID, TaxID: req.TaxID, EconomicCode: req.EconomicCode,
-		PaymentTermsDays: req.PaymentTermsDays,
-		IsActive:         req.IsActive,
-		Notes:            req.Notes,
-	}
-	if req.PayableAccountID != nil {
-		in.PayableAccountID = optionalUUID(*req.PayableAccountID)
-	}
-
-	s, err := h.suppliers.Update(r.Context(), id, contextkey.TenantID(r.Context()), in)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToSupplierResponse(s))
-}
-
-func (h *Handler) DeleteSupplier(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.suppliers.Delete(r.Context(), id, contextkey.TenantID(r.Context())); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.NoContent(w)
-}
 
 // ═══════════════════════════════════════════════════════════════════
 //   Document Handlers
@@ -694,33 +539,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 // ── EnsureSupplierSub — تضمین تفصیلی شناور تأمین‌کننده ────────────
 // POST /purchases/suppliers/{id}/ensure-floating-sub
 
-func (h *Handler) SetEnsureSubUseCase(uc *supplieruc.EnsureSubUseCase) {
-	h.ensureSub = uc
-}
 
-func (h *Handler) EnsureSupplierSub(w http.ResponseWriter, r *http.Request) {
-	if h.ensureSub == nil {
-		response.Error(w, apperror.New("NOT_AVAILABLE", "سرویس در دسترس نیست", 500))
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	sub, err := h.ensureSub.Execute(r.Context(), tenantID, id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{
-		"id":                sub.ID,
-		"dimension_type_id": sub.DimensionTypeID,
-		"code":              sub.Code,
-		"name":              sub.Name,
-	})
-}
 
 // ListSupplierOutstandingInvoices — GET /purchases/suppliers/{id}/outstanding-invoices
 // فاکتورهای باز (پرداخت‌نشده) یک تأمین‌کننده برای تسویه‌ی پرداخت

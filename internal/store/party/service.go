@@ -1,6 +1,6 @@
 // Package party — طرف حساب در ماژول Store.
 //
-// وابستگی‌ها: Store → Accounting (فقط از راه detailcontract). هر طرف حساب دقیقاً
+// وابستگی‌ها: Store → Accounting (فقط از راه سرویس تفصیلی موجودیت‌های Accounting). هر طرف حساب دقیقاً
 // یک نوع دارد و یک تفصیلی حسابداری از رده‌ی متناظر؛ Store هیچ مانده یا گردش
 // مالی نگه نمی‌دارد (Accounting منبع حقیقت است).
 package party
@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/saas-accounting/backend/internal/accounting/detailcontract"
+	"github.com/saas-accounting/backend/internal/accounting/posting"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
@@ -31,11 +31,19 @@ const (
 	TypeEmployee    Type = "employee"     // کارکن
 )
 
-// detailKind — نگاشت مرکزی نوع طرف حساب ← رده‌ی تفصیلی حسابداری
-var detailKind = map[Type]detailcontract.Kind{
-	TypeBuyerSeller: detailcontract.KindBuyerSeller,
-	TypeMarketer:    detailcontract.KindMarketer,
-	TypeEmployee:    detailcontract.KindEmployee,
+// detailKind — نگاشت مرکزی نوع طرف حساب ← نوع تفصیلی (ثابت‌های Accounting)
+var detailKind = map[Type]posting.EntityKind{
+	TypeBuyerSeller: posting.EntityBuyerSeller,
+	TypeMarketer:    posting.EntityMarketer,
+	TypeEmployee:    posting.EntityEmployee,
+}
+
+// DetailProvisioner — سرویس موجود Accounting برای تفصیلیِ موجودیت‌ها
+// (posting.DetailProvisioning)؛ در تراکنش فراخوان
+type DetailProvisioner interface {
+	Provision(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, kind posting.EntityKind, name string) (uuid.UUID, error)
+	Update(ctx context.Context, tx pgx.Tx, tenantID, detailID uuid.UUID, kind posting.EntityKind, name string, active bool) error
+	Remove(ctx context.Context, tx pgx.Tx, tenantID, detailID uuid.UUID) error
 }
 
 func (t Type) Valid() bool { _, ok := detailKind[t]; return ok }
@@ -100,10 +108,10 @@ type Input struct {
 
 type Service struct {
 	db      *pgxpool.Pool
-	details detailcontract.Service
+	details DetailProvisioner
 }
 
-func NewService(db *pgxpool.Pool, details detailcontract.Service) *Service {
+func NewService(db *pgxpool.Pool, details DetailProvisioner) *Service {
 	return &Service{db: db, details: details}
 }
 
@@ -226,7 +234,7 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 			}
 			in.Code = fmt.Sprint(n)
 		}
-		det, err := s.details.Create(ctx, tx, tenantID, detailKind[in.Type], in.Name)
+		detailID, err := s.details.Provision(ctx, tx, tenantID, detailKind[in.Type], in.Name)
 		if err != nil {
 			return err
 		}
@@ -238,7 +246,7 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21) RETURNING id`,
 			tenantID, in.Code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
 			nullable(in.Phone), nullable(in.Email), in.CountryID, in.ProvinceID, in.CityID, nullable(in.Address), nullable(in.PostalCode),
-			in.SendActivityBySMS, in.SendActivityByEmail, det.ID, active, nullable(in.Description), userID).Scan(&id)
+			in.SendActivityBySMS, in.SendActivityByEmail, detailID, active, nullable(in.Description), userID).Scan(&id)
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -272,7 +280,7 @@ func (s *Service) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if in.IsActive != nil {
 			active = *in.IsActive
 		}
-		if _, err := s.details.Update(ctx, tx, tenantID, detailID, detailKind[in.Type], in.Name, active); err != nil {
+		if err := s.details.Update(ctx, tx, tenantID, detailID, detailKind[in.Type], in.Name, active); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `
@@ -309,7 +317,7 @@ func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 			}
 			return err
 		}
-		return s.details.Delete(ctx, tx, tenantID, detailID)
+		return s.details.Remove(ctx, tx, tenantID, detailID)
 	}))
 }
 

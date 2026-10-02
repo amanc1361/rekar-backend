@@ -1268,3 +1268,23 @@ ALTER TABLE purchase_payments  ADD CONSTRAINT purchase_payments_party_fk  FOREIG
 ALTER TABLE inventory_transactions DROP COLUMN counterparty_kind, DROP COLUMN counterparty_id;
 ALTER TABLE inventory_transactions ADD COLUMN counterparty_detail_id UUID REFERENCES tafsili_accounts(id);
 DROP TYPE IF EXISTS inv_counterparty_kind;
+
+-- ── دسترسی‌ها: store:party:* به‌جای sales:customer:* و purchases:supplier:* ──
+INSERT INTO permissions (id, code, module_code, resource, action, description) VALUES
+    (gen_random_uuid(), 'store:party:read',   'SALES', 'party', 'read',   'مشاهده طرف حساب‌ها'),
+    (gen_random_uuid(), 'store:party:create', 'SALES', 'party', 'create', 'افزودن طرف حساب'),
+    (gen_random_uuid(), 'store:party:update', 'SALES', 'party', 'update', 'ویرایش طرف حساب'),
+    (gen_random_uuid(), 'store:party:delete', 'SALES', 'party', 'delete', 'حذف طرف حساب')
+ON CONFLICT (code) DO NOTHING;
+-- نقش‌هایی که دسترسی متناظر مشتری یا تأمین‌کننده داشتند، همان را برای طرف حساب می‌گیرند
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT DISTINCT rp.role_id, np.id
+  FROM role_permissions rp JOIN permissions op ON op.id = rp.permission_id
+  JOIN permissions np ON np.code = 'store:party:' || op.action
+ WHERE op.code IN ('sales:customer:read', 'sales:customer:create', 'sales:customer:update', 'sales:customer:delete',
+                   'purchases:supplier:read', 'purchases:supplier:create', 'purchases:supplier:update', 'purchases:supplier:delete')
+ON CONFLICT DO NOTHING;
+DELETE FROM role_permissions WHERE permission_id IN (SELECT id FROM permissions WHERE code IN
+    ('sales:customer:create', 'sales:customer:update', 'sales:customer:delete', 'purchases:supplier:create', 'purchases:supplier:update', 'purchases:supplier:delete'));
+DELETE FROM permissions WHERE code IN
+    ('sales:customer:create', 'sales:customer:update', 'sales:customer:delete', 'purchases:supplier:create', 'purchases:supplier:update', 'purchases:supplier:delete');

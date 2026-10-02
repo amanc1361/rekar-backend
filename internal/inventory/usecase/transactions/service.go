@@ -149,26 +149,21 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		return nil, err
 	}
 	// طرف مقابل و پروژه — قاعده از متادیتای نوع، نه switch پراکنده
-	if typ.RequiresCounterparty && in.CounterpartyID == nil {
+	if typ.RequiresCounterparty && in.CounterpartyDetailID == nil {
 		return nil, bad("COUNTERPARTY_REQUIRED", "برای «"+typ.Title+"» طرف مقابل الزامی است")
 	}
 	if typ.RequiresProject && in.ProjectDetailID == nil {
 		return nil, bad("PROJECT_REQUIRED", "برای «"+typ.Title+"» پروژه الزامی است")
 	}
-	if in.CounterpartyID != nil {
-		if in.CounterpartyKind == nil {
-			return nil, bad("COUNTERPARTY_KIND_REQUIRED", "نوع طرف مقابل (مشتری یا تأمین‌کننده) مشخص نیست")
-		}
-		table := map[domain.CounterpartyKind]string{domain.CounterpartyCustomer: "customers", domain.CounterpartySupplier: "suppliers"}[*in.CounterpartyKind]
-		if table == "" {
-			return nil, bad("INVALID_COUNTERPARTY_KIND", "نوع طرف مقابل نامعتبر است")
-		}
+	if in.CounterpartyDetailID != nil {
+		// طرف مقابل: تفصیلی فعالِ اشخاص (انواع ۱۱ تا ۱۶) در همین شرکت
 		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id = $1 AND tenant_id = $2)`, *in.CounterpartyID, tenantID).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tafsili_accounts WHERE id = $1 AND tenant_id = $2 AND is_active AND type_id BETWEEN 11 AND 16)`,
+			*in.CounterpartyDetailID, tenantID).Scan(&ok); err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, bad("INVALID_COUNTERPARTY", "طرف مقابل یافت نشد")
+			return nil, bad("INVALID_COUNTERPARTY", "طرف مقابل یافت نشد یا غیرفعال است")
 		}
 	}
 	if typ.RequiresCostCenter && in.CostCenterID == nil {
@@ -333,11 +328,11 @@ func (s *Service) createDraftTx(ctx context.Context, tx pgx.Tx, tenantID, userID
 	var id uuid.UUID
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO inventory_transactions (tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id,
-		       destination_warehouse_id, document_date, description, counterparty_kind, counterparty_id, project_detail_id,
+		       destination_warehouse_id, document_date, description, counterparty_detail_id, project_detail_id,
 		       total_quantity, total_cost, created_by, updated_by, cost_center_id, source_module, source_document_id, source_document_number)
-		VALUES ($1, $2, $3, $4, $5, $6, $15, $7, $8, $9, $10, $11, $12, $13, $14, $14, $16, $17, $18, $19) RETURNING id`,
+		VALUES ($1, $2, $3, $4, $5, $6, $14, $7, $8, $9, $10, $11, $12, $13, $13, $15, $16, $17, $18) RETURNING id`,
 		tenantID, p.fyID, p.typ.ID, p.typ.Direction, num, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-		in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID,
+		in.CounterpartyDetailID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID,
 		srcModule, srcID, srcNumber).Scan(&id); err != nil {
 		return uuid.Nil, err
 	}
@@ -411,10 +406,10 @@ func (s *Service) UpdateDraft(ctx context.Context, tenantID, userID, id uuid.UUI
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE inventory_transactions SET transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
-			       counterparty_kind = $7, counterparty_id = $8, project_detail_id = $9, total_quantity = $10, total_cost = $11,
-			       updated_at = NOW(), updated_by = $12, destination_warehouse_id = $13, cost_center_id = $14
+			       counterparty_detail_id = $7, project_detail_id = $8, total_quantity = $9, total_cost = $10,
+			       updated_at = NOW(), updated_by = $11, destination_warehouse_id = $12, cost_center_id = $13
 			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID); err != nil {
+			in.CounterpartyDetailID, in.ProjectDetailID, p.qty, p.cost, userID, in.DestinationWarehouseID, in.CostCenterID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM inventory_transaction_lines WHERE transaction_id = $1`, id); err != nil {
@@ -473,11 +468,11 @@ func (s *Service) Revise(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE inventory_transactions SET status = 'draft', transaction_type_id = $3, warehouse_id = $4, document_date = $5, description = $6,
-			       counterparty_kind = $7, counterparty_id = $8, project_detail_id = $9, destination_warehouse_id = $10, cost_center_id = $11,
+			       counterparty_detail_id = $7, project_detail_id = $8, destination_warehouse_id = $9, cost_center_id = $10,
 			       paired_transaction_id = NULL, cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL,
-			       revision = revision + 1, updated_at = NOW(), updated_by = $12
+			       revision = revision + 1, updated_at = NOW(), updated_by = $11
 			 WHERE id = $1 AND tenant_id = $2`, id, tenantID, p.typ.ID, in.WarehouseID, in.DocumentDate, strings.TrimSpace(in.Description),
-			in.CounterpartyKind, in.CounterpartyID, in.ProjectDetailID, in.DestinationWarehouseID, in.CostCenterID, userID); err != nil {
+			in.CounterpartyDetailID, in.ProjectDetailID, in.DestinationWarehouseID, in.CostCenterID, userID); err != nil {
 			return err
 		}
 		// حرکت‌های نسخه‌ی قبل (و برگشتشان) همراه ردیف‌ها می‌روند؛ کاردکس فقط نسخه‌ی جاری را دارد
@@ -644,7 +639,7 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	}
 	// ۲–۶. اعتبارسنجی دوباره با وضعیت فعلی (انبار، گونه، واحد، مقدار، ردیابی)
 	in := &domain.SaveTransactionInput{TypeID: h.TypeID, WarehouseID: h.WarehouseID, DestinationWarehouseID: h.DestinationWarehouseID, DocumentDate: h.DocumentDate,
-		Description: h.Description, CounterpartyKind: h.CounterpartyKind, CounterpartyID: h.CounterpartyID, ProjectDetailID: h.ProjectDetailID,
+		Description: h.Description, CounterpartyDetailID: h.CounterpartyDetailID, ProjectDetailID: h.ProjectDetailID,
 		CostCenterID: h.CostCenterID}
 	for _, l := range lines {
 		u := l.UnitID
@@ -1146,12 +1141,7 @@ func buildPostingRequest(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ
 		var detail *uuid.UUID
 		switch m.src {
 		case domain.SourceCounterpartyDetail:
-			if h.CounterpartyID != nil && h.CounterpartyKind != nil {
-				table := map[domain.CounterpartyKind]string{domain.CounterpartyCustomer: "customers", domain.CounterpartySupplier: "suppliers"}[*h.CounterpartyKind]
-				if err := tx.QueryRow(ctx, `SELECT accounting_detail_id FROM `+table+` WHERE id = $1 AND tenant_id = $2`, *h.CounterpartyID, tenantID).Scan(&detail); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return nil, err
-				}
-			}
+			detail = h.CounterpartyDetailID
 		case domain.SourceProjectDetail:
 			detail = h.ProjectDetailID
 		case domain.SourceCostCenterDetail:
@@ -1180,14 +1170,14 @@ func buildPostingRequest(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ
 func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool) (*domain.Transaction, error) {
 	h := &domain.Transaction{}
 	sql := `SELECT id, tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id, document_date, status,
-	               description, counterparty_kind, counterparty_id, project_detail_id, total_quantity, total_cost, voucher_id,
+	               description, counterparty_detail_id, project_detail_id, total_quantity, total_cost, voucher_id,
 	               destination_warehouse_id, paired_transaction_id, cost_center_id, revision
 	          FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`
 	if lock {
 		sql += " FOR UPDATE"
 	}
 	err := q.QueryRow(ctx, sql, id, tenantID).Scan(&h.ID, &h.TenantID, &h.FiscalYearID, &h.TypeID, &h.Direction, &h.Number, &h.WarehouseID,
-		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyKind, &h.CounterpartyID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
+		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyDetailID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
 		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID, &h.Revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
@@ -1250,8 +1240,7 @@ func (s *Service) Get(ctx context.Context, tenantID, id uuid.UUID) (*domain.Tran
 		}
 		if err := tx.QueryRow(ctx, `
 			SELECT t.code, t.title, w.name, COALESCE((SELECT name FROM warehouses WHERE id = x.destination_warehouse_id), ''),
-			       COALESCE((SELECT name FROM customers WHERE id = x.counterparty_id AND x.counterparty_kind = 'customer'),
-			                (SELECT name FROM suppliers WHERE id = x.counterparty_id AND x.counterparty_kind = 'supplier'), ''),
+			       COALESCE((SELECT name FROM tafsili_accounts WHERE id = x.counterparty_detail_id), ''),
 			       COALESCE((SELECT name FROM tafsili_accounts WHERE id = x.project_detail_id), ''),
 			       COALESCE((SELECT name FROM cost_centers WHERE id = x.cost_center_id), ''),
 			       x.finalized_at, x.cancelled_at, COALESCE(x.cancel_reason, ''), x.created_at, x.created_by, x.updated_at
