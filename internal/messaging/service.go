@@ -23,6 +23,8 @@ import (
 
 // Settings — نمای تنظیمات (بدون رمزها)
 type Settings struct {
+	// SMSSource — فقط ادمین پلتفرم تعیین می‌کند: platform (خط و حساب ریکار) یا own (provider خود شرکت)
+	SMSSource     string `json:"sms_source"`
 	SMSEnabled    bool   `json:"sms_enabled"`
 	SMSProvider   string `json:"sms_provider"`
 	SMSSender     string `json:"sms_sender"`
@@ -51,9 +53,19 @@ type Input struct {
 	ClearSMTPPasswrd bool   `json:"clear_smtp_password"`
 }
 
-type Service struct{ db *pgxpool.Pool }
+type Service struct {
+	db       *pgxpool.Pool
+	platform sms.Sender // خط و حساب پیامک خود ریکار (برای شرکت‌های با منبع platform)
+}
 
-func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
+func NewService(db *pgxpool.Pool, platform sms.Sender) *Service {
+	return &Service{db: db, platform: platform}
+}
+
+const (
+	SourcePlatform = "platform"
+	SourceOwn      = "own"
+)
 
 func bad(code, msg string) error { return apperror.New(code, msg, 400) }
 
@@ -81,10 +93,16 @@ func (s *Service) load(ctx context.Context, q interface {
 		&r.ActivityMode, &r.ActivityHour, &r.ActivityWeekday)
 	if errors.Is(err, pgx.ErrNoRows) {
 		r.ActivityMode, r.ActivityHour, r.ActivityWeekday = "off", 20, 5
-		return r, nil
+		err = nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	r.SMSSecretSet, r.SMTPPassSet = r.smsSecret != "", r.smtpPass != ""
-	return r, err
+	if err := q.QueryRow(ctx, `SELECT sms_source FROM tenants WHERE id = $1`, tenantID).Scan(&r.SMSSource); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (s *Service) Get(ctx context.Context, tenantID uuid.UUID) (*Settings, error) {
@@ -147,14 +165,18 @@ func (s *Service) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Inpu
 				return err
 			}
 		}
-		if in.SMSProvider != "" {
+		if cur.SMSSource != SourceOwn {
+			// منبع platform: شرکت فقط روشن/خاموش می‌کند؛ تنظیمات provider دست نمی‌خورد
+			in.SMSProvider, in.SMSSender, in.SMSUsername, smsSecret = cur.SMSProvider, cur.SMSSender, cur.SMSUsername, cur.smsSecret
+		}
+		if cur.SMSSource == SourceOwn && in.SMSProvider != "" {
 			switch sms.Provider(in.SMSProvider) {
 			case sms.ProviderSMSIR, sms.ProviderKavenegar, sms.ProviderMelipayamak:
 			default:
 				return bad("SMS_PROVIDER_INVALID", "سرویس پیامک نامعتبر است")
 			}
 		}
-		if in.SMSEnabled {
+		if in.SMSEnabled && cur.SMSSource == SourceOwn {
 			if in.SMSProvider == "" || in.SMSSender == "" || smsSecret == "" ||
 				sms.Provider(in.SMSProvider) == sms.ProviderMelipayamak && strings.TrimSpace(in.SMSUsername) == "" {
 				return bad("SMS_INCOMPLETE", "برای فعال‌سازی پیامک، سرویس، شماره‌ی خط و کلید/رمز را کامل کنید")
@@ -237,6 +259,20 @@ func (s *Service) sendSMS(ctx context.Context, tenantID, userID uuid.UUID, mobil
 	r, err := s.load(ctx, s.db, tenantID, false)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
+	}
+	if r.SMSSource == SourcePlatform {
+		if requireEnabled && !r.SMSEnabled {
+			return bad("SMS_DISABLED", "ارسال پیامک برای این شرکت فعال نیست؛ آن را در تنظیمات شرکت روشن کنید")
+		}
+		if s.platform == nil {
+			return apperror.New("SMS_PLATFORM_UNAVAILABLE", "سرویس پیامک ریکار در دسترس نیست", 503)
+		}
+		err := s.platform.SendText(ctx, mobile, text)
+		s.log(ctx, tenantID, userID, "sms", "platform", mobile, purpose, err)
+		if err != nil {
+			return apperror.New("SMS_SEND_FAILED", "ارسال پیامک ناموفق بود: "+err.Error(), 502)
+		}
+		return nil
 	}
 	if r.smsSecret == "" || r.SMSProvider == "" {
 		return bad("SMS_NOT_CONFIGURED", "تنظیمات پیامک کامل نیست؛ سرویس، شماره‌ی خط و کلید را ذخیره کنید")

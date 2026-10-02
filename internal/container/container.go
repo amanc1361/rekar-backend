@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
+	"github.com/saas-accounting/backend/internal/admincrm"
 	"github.com/saas-accounting/backend/internal/imports"
 	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
 	"github.com/saas-accounting/backend/internal/messaging"
@@ -410,7 +411,8 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewRemoveMemberUseCase(memberRepo),
 		invitationRepo,
 	)
-	c.TenantHandler.SetDeleteTenant(tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo))
+	deleteTenantUC := tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo)
+	c.TenantHandler.SetDeleteTenant(deleteTenantUC)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),
@@ -562,7 +564,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
 	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo)))
 	c.GeoHandler = geo.NewHandler(db)
-	messagingService := messaging.NewService(db)
+	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
 	c.MessagingHandler = messaging.NewHandler(messagingService)
 	// Store → Accounting (قرارداد فقط‌خواندنی گردش تفصیلی) و ارسال با provider شرکت
 	c.PartyActivityNotifier = partynotify.New(db, detailactivity.NewReader(db), messagingService)
@@ -831,6 +833,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
+	// مدیریت کاربران و شرکت‌ها برای بازاریابی، حذف، و منبع پیامک (زیر احراز هویت ادمین)
+	c.PlatformAdminHandler.AddProtectedRoutes(admincrm.NewHandler(admincrm.NewService(db, deleteTenantUC)).Register)
 
 	postingHandler := accountinghttp.NewPostingHandler(
 		posting.NewAdmin(postingRepo, c.PostingEngine),

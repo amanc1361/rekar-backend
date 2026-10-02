@@ -42,13 +42,29 @@ func (uc *DeleteTenantUseCase) Execute(ctx context.Context, actorID, tenantID uu
 	if strings.TrimSpace(confirmName) != strings.TrimSpace(t.Name) {
 		return apperror.New("CONFIRM_NAME_MISMATCH", "برای حذف، نام شرکت را دقیقاً وارد کنید", 400)
 	}
-	return pgx.BeginFunc(ctx, uc.db, func(tx pgx.Tx) error {
-		if _, err := dataerase.ByColumn(ctx, tx, "tenant_id", tenantID, "tenants"); err != nil {
-			return apperror.New("TENANT_DELETE_FAILED", "حذف داده‌های شرکت ممکن نشد: "+err.Error(), 409)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenantID); err != nil {
-			return apperror.ErrInternal.Wrap(err)
-		}
-		return nil
-	})
+	return pgx.BeginFunc(ctx, uc.db, func(tx pgx.Tx) error { return EraseTenantTx(ctx, tx, tenantID) })
+}
+
+// ExecuteAsPlatform — حذف شرکت از پنل ادمین پلتفرم (بدون شرط مالکیت؛ تأیید با نام)
+func (uc *DeleteTenantUseCase) ExecuteAsPlatform(ctx context.Context, tenantID uuid.UUID, confirmName string) error {
+	t, err := uc.tenants.GetByID(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(confirmName) != strings.TrimSpace(t.Name) {
+		return apperror.New("CONFIRM_NAME_MISMATCH", "برای حذف، نام شرکت را دقیقاً وارد کنید", 400)
+	}
+	return pgx.BeginFunc(ctx, uc.db, func(tx pgx.Tx) error { return EraseTenantTx(ctx, tx, tenantID) })
+}
+
+// EraseTenantTx — حذف کامل شرکت و همه‌ی داده‌هایش در تراکنش فراخوان (مسیر واحد
+// برای حذف توسط مالک، ادمین پلتفرم، و حذف کاربر همراه شرکت‌هایش)
+func EraseTenantTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
+	if _, err := dataerase.ByColumn(ctx, tx, "tenant_id", tenantID, "tenants"); err != nil {
+		return apperror.New("TENANT_DELETE_FAILED", "حذف داده‌های شرکت ممکن نشد: "+err.Error(), 409)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenantID); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

@@ -42,7 +42,8 @@ func TestTenantMessaging(t *testing.T) {
 	if err := db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('پیام', $1, $2) RETURNING id`, "ms"+uuid.NewString()[:8], user).Scan(&tn); err != nil {
 		t.Fatal(err)
 	}
-	svc := messaging.NewService(db)
+	_, _ = db.Exec(ctx, `UPDATE tenants SET sms_source = 'own' WHERE id = $1`, tn) // provider خود شرکت
+	svc := messaging.NewService(db, nil)
 
 	if s, err := svc.Get(ctx, tn); err != nil || s.SMSEnabled || s.EmailEnabled {
 		t.Fatalf("پیش‌فرض: خاموش %v %+v", err, s)
