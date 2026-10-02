@@ -28,7 +28,8 @@ func main() {
 	notifCtx, cancelNotif := context.WithCancel(context.Background())
 	defer cancelNotif()
 	c.NotificationScheduler.Start(notifCtx)
-	c.RenewalScheduler.Start(notifCtx) // تمدید خودکار اشتراک
+	c.RenewalScheduler.Start(notifCtx)      // تمدید خودکار اشتراک
+	c.PartyActivityNotifier.Start(notifCtx) // ارسال گردش حساب به طرف حساب‌ها
 
 	// اجرای خودکار migration ها قبل از شروع سرور (skip with SKIP_MIGRATIONS=true)
 	if os.Getenv("SKIP_MIGRATIONS") != "true" {

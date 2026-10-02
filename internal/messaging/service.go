@@ -36,6 +36,10 @@ type Settings struct {
 	SMTPPassSet   bool   `json:"smtp_password_set"`
 	EmailFrom     string `json:"email_from"`
 	EmailFromName string `json:"email_from_name"`
+	// ارسال گردش حساب به طرف حساب‌ها: off | per_transaction | daily | weekly | monthly
+	ActivityMode    string `json:"activity_mode"`
+	ActivityHour    int    `json:"activity_hour"`    // ساعت ارسال خلاصه (وقت تهران)
+	ActivityWeekday int    `json:"activity_weekday"` // روز خلاصه‌ی هفتگی (۰ = شنبه)
 }
 
 // Input — ذخیره. رمز خالی = رمز قبلی بماند؛ ClearSecret = حذف رمز.
@@ -66,14 +70,17 @@ func (s *Service) load(ctx context.Context, q interface {
 	r := &row{}
 	sql := `SELECT sms_enabled, COALESCE(sms_provider, ''), COALESCE(sms_sender, ''), COALESCE(sms_username, ''), COALESCE(sms_secret_enc, ''),
 	               email_enabled, COALESCE(smtp_host, ''), COALESCE(smtp_port, 0), COALESCE(smtp_security, ''), COALESCE(smtp_username, ''),
-	               COALESCE(smtp_password_enc, ''), COALESCE(email_from, ''), COALESCE(email_from_name, '')
+	               COALESCE(smtp_password_enc, ''), COALESCE(email_from, ''), COALESCE(email_from_name, ''),
+	               activity_mode, activity_hour, activity_weekday
 	          FROM tenant_messaging_settings WHERE tenant_id = $1`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
 	err := q.QueryRow(ctx, sql, tenantID).Scan(&r.SMSEnabled, &r.SMSProvider, &r.SMSSender, &r.SMSUsername, &r.smsSecret,
-		&r.EmailEnabled, &r.SMTPHost, &r.SMTPPort, &r.SMTPSecurity, &r.SMTPUsername, &r.smtpPass, &r.EmailFrom, &r.EmailFromName)
+		&r.EmailEnabled, &r.SMTPHost, &r.SMTPPort, &r.SMTPSecurity, &r.SMTPUsername, &r.smtpPass, &r.EmailFrom, &r.EmailFromName,
+		&r.ActivityMode, &r.ActivityHour, &r.ActivityWeekday)
 	if errors.Is(err, pgx.ErrNoRows) {
+		r.ActivityMode, r.ActivityHour, r.ActivityWeekday = "off", 20, 5
 		return r, nil
 	}
 	r.SMSSecretSet, r.SMTPPassSet = r.smsSecret != "", r.smtpPass != ""
@@ -160,19 +167,32 @@ func (s *Service) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Inpu
 				return bad("EMAIL_SETTINGS_INVALID", err.Error())
 			}
 		}
+		switch in.ActivityMode {
+		case "":
+			in.ActivityMode = "off"
+		case "off", "per_transaction", "daily", "weekly", "monthly":
+		default:
+			return bad("ACTIVITY_MODE_INVALID", "زمان ارسال گردش حساب نامعتبر است")
+		}
+		if in.ActivityHour < 0 || in.ActivityHour > 23 || in.ActivityWeekday < 0 || in.ActivityWeekday > 6 {
+			return bad("ACTIVITY_TIME_INVALID", "ساعت یا روز ارسال خلاصه نامعتبر است")
+		}
 		var port *int
 		if in.SMTPPort > 0 {
 			port = &in.SMTPPort
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO tenant_messaging_settings (tenant_id, sms_enabled, sms_provider, sms_sender, sms_username, sms_secret_enc,
-			       email_enabled, smtp_host, smtp_port, smtp_security, smtp_username, smtp_password_enc, email_from, email_from_name, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+			       email_enabled, smtp_host, smtp_port, smtp_security, smtp_username, smtp_password_enc, email_from, email_from_name, updated_by, updated_at,
+			       activity_mode, activity_hour, activity_weekday)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), $16, $17, $18)
 			ON CONFLICT (tenant_id) DO UPDATE SET sms_enabled = $2, sms_provider = $3, sms_sender = $4, sms_username = $5, sms_secret_enc = $6,
 			       email_enabled = $7, smtp_host = $8, smtp_port = $9, smtp_security = $10, smtp_username = $11, smtp_password_enc = $12,
-			       email_from = $13, email_from_name = $14, updated_by = $15, updated_at = NOW()`,
+			       email_from = $13, email_from_name = $14, updated_by = $15, updated_at = NOW(),
+			       activity_mode = $16, activity_hour = $17, activity_weekday = $18`,
 			tenantID, in.SMSEnabled, nz(in.SMSProvider), nz(in.SMSSender), nz(in.SMSUsername), nz(smsSecret),
-			in.EmailEnabled, nz(in.SMTPHost), port, nz(in.SMTPSecurity), nz(in.SMTPUsername), nz(smtpPass), nz(in.EmailFrom), nz(in.EmailFromName), userID)
+			in.EmailEnabled, nz(in.SMTPHost), port, nz(in.SMTPSecurity), nz(in.SMTPUsername), nz(smtpPass), nz(in.EmailFrom), nz(in.EmailFromName), userID,
+			in.ActivityMode, in.ActivityHour, in.ActivityWeekday)
 		return err
 	})
 	if err != nil {

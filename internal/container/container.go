@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
 	"github.com/saas-accounting/backend/internal/imports"
 	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
@@ -11,6 +12,7 @@ import (
 	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
+	"github.com/saas-accounting/backend/internal/store/partynotify"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	"log/slog"
 	"net/http"
@@ -193,26 +195,27 @@ type Container struct {
 	AuthHandler       *authhttp.Handler
 	AccountingHandler *accountinghttp.Handler
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
-	PostingEngine        *posting.Engine
-	InventoryHandler     *inventoryhttp.Handler
-	PartyHandler         *party.Handler     // طرف حساب (Store)
-	GeoHandler           *geo.Handler       // کشور/استان/شهر
-	MessagingHandler     *messaging.Handler // پیامک و ایمیل با provider شرکت
-	ImportHandler        *imports.Handler   // ورود از اکسل (حسابداری و انبار)
-	SearchHandler        *searchpkg.Handler
-	SalesHandler         *saleshttp.Handler
-	PurchasesHandler     *purchaseshttp.Handler
-	TreasuryHandler      *treasurydelivery.Handler
-	MoadianHandler       *moadiandelivery.Handler
-	SubscriptionHandler  *subdelivery.Handler
-	BackupHandler        *backupdelivery.Handler
-	PlatformAdminHandler *platformadminhttp.Handler
-	ManufacturingHandler *mfghttp.Handler
-	PayrollHandler       *payhttp.Handler
-	FixedAssetsHandler   *fahttp.Handler
-	TicketingHandler     *tickethttp.Handler
-	TenantHandler        *tenanthttp.Handler
-	RBACHandler          *rbachttp.Handler
+	PostingEngine         *posting.Engine
+	InventoryHandler      *inventoryhttp.Handler
+	PartyHandler          *party.Handler        // طرف حساب (Store)
+	GeoHandler            *geo.Handler          // کشور/استان/شهر
+	MessagingHandler      *messaging.Handler    // پیامک و ایمیل با provider شرکت
+	PartyActivityNotifier *partynotify.Notifier // ارسال گردش حساب به طرف حساب‌ها
+	ImportHandler         *imports.Handler      // ورود از اکسل (حسابداری و انبار)
+	SearchHandler         *searchpkg.Handler
+	SalesHandler          *saleshttp.Handler
+	PurchasesHandler      *purchaseshttp.Handler
+	TreasuryHandler       *treasurydelivery.Handler
+	MoadianHandler        *moadiandelivery.Handler
+	SubscriptionHandler   *subdelivery.Handler
+	BackupHandler         *backupdelivery.Handler
+	PlatformAdminHandler  *platformadminhttp.Handler
+	ManufacturingHandler  *mfghttp.Handler
+	PayrollHandler        *payhttp.Handler
+	FixedAssetsHandler    *fahttp.Handler
+	TicketingHandler      *tickethttp.Handler
+	TenantHandler         *tenanthttp.Handler
+	RBACHandler           *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -559,7 +562,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
 	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo)))
 	c.GeoHandler = geo.NewHandler(db)
-	c.MessagingHandler = messaging.NewHandler(messaging.NewService(db))
+	messagingService := messaging.NewService(db)
+	c.MessagingHandler = messaging.NewHandler(messagingService)
+	// Store → Accounting (قرارداد فقط‌خواندنی گردش تفصیلی) و ارسال با provider شرکت
+	c.PartyActivityNotifier = partynotify.New(db, detailactivity.NewReader(db), messagingService)
 
 	// ── ورود از اکسل: چارچوب مشترک + importer هر ماژول ──
 	c.ImportHandler = imports.NewHandler(
