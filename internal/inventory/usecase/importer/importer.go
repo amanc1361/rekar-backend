@@ -690,9 +690,10 @@ func (s *Service) ImportDocuments(ctx context.Context, tenantID, userID uuid.UUI
 	res := &x.Result{DryRun: dryRun, TotalRows: len(rows), Info: map[string]any{}}
 	var errs x.Errs
 	type doc struct {
-		row int
-		in  *domain.SaveTransactionInput
-		typ *domain.TransactionType
+		row     int
+		in      *domain.SaveTransactionInput
+		typ     *domain.TransactionType
+		invalid bool // ردیفی نامعتبر داشت؛ خطایش ثبت شده و سند به موتور نمی‌رود
 	}
 	docs := map[string]*doc{}
 	var order []string
@@ -748,11 +749,16 @@ func (s *Service) ImportDocuments(ctx context.Context, tenantID, userID uuid.UUI
 		l, ok := s.line(r, row, d.typ.Direction == domain.DirectionReceipt, &errs)
 		if ok {
 			d.in.Lines = append(d.in.Lines, l)
+		} else {
+			d.invalid = true
 		}
 	}
 	var groups []group
 	for _, num := range order {
 		d := docs[num]
+		if d.invalid {
+			continue
+		}
 		groups = append(groups, group{row: d.row, run: func(ctx context.Context, tx pgx.Tx) error {
 			_, _, err := s.tx.PostInTx(ctx, tx, tenantID, userID, d.in, nil, false)
 			return err
