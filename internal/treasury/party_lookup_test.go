@@ -20,7 +20,7 @@ func TestPartyLookup(t *testing.T) {
 	router := chi.NewRouter()
 	h.RegisterRoutes(router, func(n http.Handler) http.Handler { return n }, func(n http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			n.ServeHTTP(w, r.WithContext(contextkey.WithPermissions(contextkey.WithTenantID(r.Context(), e.tn), []string{"treasury:read"})))
+			n.ServeHTTP(w, r.WithContext(contextkey.WithPermissions(contextkey.WithActiveModules(contextkey.WithTenantID(r.Context(), e.tn), []string{"TREASURY"}), []string{"treasury:read"})))
 		})
 	})
 	w := httptest.NewRecorder()

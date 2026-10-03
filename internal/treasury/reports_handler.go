@@ -23,11 +23,12 @@ func (h *Handler) registerReports(r chi.Router) {
 	if h.rep == nil {
 		return
 	}
-	read := middleware.RequirePermission("treasury:report:read")
+	feat := middleware.RequireFeature("tre.reports")
+	read := chi.Chain(middleware.RequirePermission("treasury:report:read"), feat).Handler
 	r.With(read).Get("/treasury/reports/cheques-status/summary", h.chequeSummary)
 	r.With(read).Get("/treasury/reports/liquidity", h.liquidity)
 	r.With(read).Get("/treasury/reports/cash-account-turnover/{id}", h.cashTurnover)
-	r.Get("/treasury/reports/party-turnover/{id}", h.partyTurnover) // دسترسی: گزارش خزانه یا گزارش حسابداری
+	r.With(feat).Get("/treasury/reports/party-turnover/{id}", h.partyTurnover) // دسترسی: گزارش خزانه یا گزارش حسابداری
 	r.With(read).Get("/treasury/reports/{name}", h.tabularReport)
 }
 

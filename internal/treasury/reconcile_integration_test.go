@@ -136,7 +136,7 @@ func TestBankReconciliation(t *testing.T) {
 	router := chi.NewRouter()
 	h.RegisterRoutes(router, func(n http.Handler) http.Handler { return n }, func(n http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := contextkey.WithPermissions(contextkey.WithTenantID(r.Context(), e.tn), []string{"treasury:report:read"})
+			ctx := contextkey.WithPermissions(contextkey.WithActiveModules(contextkey.WithTenantID(r.Context(), e.tn), []string{"TREASURY"}), []string{"treasury:report:read"})
 			n.ServeHTTP(w, r.WithContext(ctx))
 		})
 	})

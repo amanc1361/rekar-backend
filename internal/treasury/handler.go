@@ -40,19 +40,24 @@ var createPerm = map[VoucherKind]string{Receipt: "treasury:receipt:create", Paym
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant)
+		// دسترسی شرکت (پنل مدیریت): ماژول خزانه برای همه؛ زیرمجموعه برای عملیات نوشتنی هر بخش. خواندن‌های مشترک
+		// (فهرست حساب‌ها، طرف حساب، چک‌ها، مشاهده‌ی قبض) فقط ماژول می‌خواهند تا فرم قبض به منوی دیگری وابسته نباشد.
+		r.Use(middleware.RequireModule("TREASURY"))
+		feat := middleware.RequireFeature
 		read := middleware.RequirePermission("treasury:read")
-		manage := middleware.RequirePermission("treasury:account:manage")
+		manage := chi.Chain(middleware.RequirePermission("treasury:account:manage"), feat("tre.accounts")).Handler
 		r.With(read).Get("/treasury/accounts", h.listAccounts)
 		r.With(read).Get("/treasury/accounts/{id}", h.getAccount)
 		r.With(manage).Post("/treasury/accounts", h.createAccount)
 		r.With(manage).Put("/treasury/accounts/{id}", h.updateAccount)
 		r.With(manage).Delete("/treasury/accounts/{id}", h.deleteAccount)
+		createFeat := map[VoucherKind]string{Receipt: "tre.receipts", Payment: "tre.payments"}
 		for kind, path := range map[VoucherKind]string{Receipt: "/treasury/receipts", Payment: "/treasury/payments"} {
 			k := kind
 			r.With(read).Get(path, h.listVouchers(k))
 			r.With(read).Get(path+"/{id}", h.getVoucher(k))
-			r.With(middleware.RequirePermission(createPerm[k])).Post(path, h.createVoucher(k))
-			r.With(middleware.RequirePermission("treasury:voucher:cancel")).Post(path+"/{id}/cancel", h.cancelVoucher(k))
+			r.With(middleware.RequirePermission(createPerm[k]), feat(createFeat[k])).Post(path, h.createVoucher(k))
+			r.With(middleware.RequirePermission("treasury:voucher:cancel"), feat("tre.vouchers")).Post(path+"/{id}/cancel", h.cancelVoucher(k))
 		}
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}", h.listCheques)
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}/{id}", h.getCheque)
@@ -60,14 +65,15 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		h.registerReconciliation(r)
 		r.With(read).Get("/treasury/party-lookup", h.partyLookup)
 		r.With(read).Get("/treasury/party-lookup/{id}", h.partyInfo)
-		operate := middleware.RequirePermission("treasury:cheque:operate")
+		operate := chi.Chain(middleware.RequirePermission("treasury:cheque:operate"), feat("tre.cheques")).Handler
 		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/{op:deposit|collect|bounce|clear}", h.chequeOp)
 		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/revert", h.chequeRevert)
-		r.With(middleware.RequirePermission("treasury:message:send")).Post("/treasury/cheques/received/reminders", h.reminders)
-		r.With(read).Get("/treasury/internal-transfers", h.listTransfers)
-		r.With(read).Get("/treasury/internal-transfers/{id}", h.getTransfer)
-		r.With(middleware.RequirePermission("treasury:transfer:create")).Post("/treasury/internal-transfers", h.createTransfer)
-		r.With(middleware.RequirePermission("treasury:voucher:cancel")).Post("/treasury/internal-transfers/{id}/cancel", h.cancelTransfer)
+		r.With(middleware.RequirePermission("treasury:message:send"), feat("tre.cheques")).Post("/treasury/cheques/received/reminders", h.reminders)
+		trf := feat("tre.transfers")
+		r.With(read, trf).Get("/treasury/internal-transfers", h.listTransfers)
+		r.With(read, trf).Get("/treasury/internal-transfers/{id}", h.getTransfer)
+		r.With(middleware.RequirePermission("treasury:transfer:create"), trf).Post("/treasury/internal-transfers", h.createTransfer)
+		r.With(middleware.RequirePermission("treasury:voucher:cancel"), trf).Post("/treasury/internal-transfers/{id}/cancel", h.cancelTransfer)
 	})
 }
 

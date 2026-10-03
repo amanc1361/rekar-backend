@@ -122,7 +122,7 @@ func TestReports(t *testing.T) {
 	router := chi.NewRouter()
 	h.RegisterRoutes(router, func(n http.Handler) http.Handler { return n }, func(n http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := contextkey.WithTenantID(r.Context(), e.tn)
+			ctx := contextkey.WithActiveModules(contextkey.WithTenantID(r.Context(), e.tn), []string{"TREASURY"})
 			ctx = contextkey.WithPermissions(ctx, []string{"treasury:report:read", "treasury:read"})
 			n.ServeHTTP(w, r.WithContext(ctx))
 		})

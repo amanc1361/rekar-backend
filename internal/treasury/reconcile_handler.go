@@ -20,8 +20,9 @@ func (h *Handler) registerReconciliation(r chi.Router) {
 	if h.rec == nil {
 		return
 	}
-	read := middleware.RequirePermission("treasury:read")
-	m := middleware.RequirePermission("treasury:reconcile:manage")
+	feat := middleware.RequireFeature("tre.reconcile")
+	read := chi.Chain(middleware.RequirePermission("treasury:read"), feat).Handler
+	m := chi.Chain(middleware.RequirePermission("treasury:reconcile:manage"), feat).Handler
 	b := "/treasury/reconciliations"
 	r.With(read).Get("/treasury/reconciliation-adapters", func(w http.ResponseWriter, _ *http.Request) { response.OK(w, Adapters()) })
 	r.With(read).Get(b, h.listRecs)
@@ -37,7 +38,7 @@ func (h *Handler) registerReconciliation(r chi.Router) {
 	r.With(m).Post(b+"/{id}/finalize", h.recAction("finalize"))
 	r.With(m).Post(b+"/{id}/reopen", h.recAction("reopen"))
 	r.With(m).Post(b+"/{id}/cancel", h.recAction("cancel"))
-	r.With(middleware.RequirePermission("treasury:report:read")).Get("/treasury/reports/reconciliation/{id}", h.recReport)
+	r.With(middleware.RequirePermission("treasury:report:read"), feat).Get("/treasury/reports/reconciliation/{id}", h.recReport)
 }
 
 func (h *Handler) listRecs(w http.ResponseWriter, r *http.Request) {
