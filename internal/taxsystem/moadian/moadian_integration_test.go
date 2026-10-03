@@ -87,9 +87,9 @@ func keyPEM(t *testing.T) string {
 // enqueue — نامزد صف (همان مسیر قرارداد که فروش استفاده می‌کند)
 func enqueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, tn uuid.UUID, n string, nationalID string) (uuid.UUID, uuid.UUID) {
 	src, item := uuid.New(), uuid.New()
-	c := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SourceID: src, SourceNumber: n, SourceDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+	c := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SourceID: src, SourceNumber: n, SourceDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), SettlementType: "cash",
 		Party: contract.Party{Name: "خریدار " + n, LegalKind: "individual", NationalID: nationalID},
-		Lines: []contract.Line{{LineType: "service", ItemID: item, Name: "خدمت", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(1000),
+		Lines: []contract.Line{{LineType: "service", ItemID: item, Name: "خدمت", Unit: "مورد", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(1000), Gross: decimal.NewFromInt(1000),
 			Net: decimal.NewFromInt(1000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(100)}},
 		VAT: decimal.NewFromInt(100), Final: decimal.NewFromInt(1100)}
 	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return moadian.NewRegistry().Register(ctx, tx, tn, c) }); err != nil {
@@ -134,6 +134,7 @@ func TestSettingsSecurity(t *testing.T) {
 	q := moadian.NewQueue(db, moadian.PendingGateway{}, s)
 	id, item := enqueue(t, ctx, db, tn, "1", "0012345678")
 	_ = q.SetItemCode(ctx, tn, "service", item, "1234567890123")
+	_ = q.SetUnitCode(ctx, tn, "مورد", "1627")
 	res, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
 	if err != nil || res[0].Outcome != "failed" || res[0].Status != moadian.StatusSendError {
 		t.Errorf("درگاه پیاده‌نشده باید خطای صریح بدهد: %v %+v", err, res)
@@ -148,6 +149,7 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	}
 	gw := &fakeGateway{}
 	q := moadian.NewQueue(db, gw, s)
+	_ = q.SetUnitCode(ctx, tn, "مورد", "1627")
 	var ids []uuid.UUID
 	for i, nid := range []string{"0012345678", "0012345679", "", "0012345671", "123"} { // ۳ و ۵: کد ملی نامعتبر
 		id, item := enqueue(t, ctx, db, tn, string(rune('1'+i)), nid)
@@ -201,4 +203,8 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	if sub, _ := q.Get(ctx, tn, ids[3]); len(sub.Attempts) < 2 || sub.RetryCount != 1 || sub.OfficialReference == "" {
 		t.Errorf("گزارش تلاش‌ها: %+v", sub)
 	}
+}
+
+func pemOf(k *rsa.PrivateKey) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
 }

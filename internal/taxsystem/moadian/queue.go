@@ -184,19 +184,24 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 	if p.PostalCode != "" && !postalRe.MatchString(p.PostalCode) {
 		out = append(out, ref+": کد پستی خریدار باید ۱۰ رقم باشد")
 	}
-	codes := map[string]bool{}
-	rows, err := q.db.Query(ctx, `SELECT item_type || ':' || item_id FROM tax_item_codes WHERE tenant_id = $1`, tenantID)
-	if err == nil {
-		for rows.Next() {
-			var k string
-			_ = rows.Scan(&k)
-			codes[k] = true
+	items, units, err := lineCodes(ctx, q.db, tenantID)
+	if err != nil {
+		return append(out, "خواندن نگاشت‌های مالیاتی ناموفق بود")
+	}
+	if d.SettlementType == "mixed" {
+		out = append(out, ref+": تسویه‌ی ترکیبی نیازمند سهم نقد و نسیه است که هنوز ثبت نمی‌شود (cap/insp)")
+	}
+	if d.SourceType == contract.SourceSaleReturn {
+		if t, err := originalTaxID(ctx, q.db, tenantID, d); err != nil || t == "" {
+			out = append(out, ref+": صورتحساب فروش اصلی ("+d.OriginalSourceNumber+") هنوز با شماره‌ی منحصربه‌فرد مالیاتی به سامانه ارسال نشده است")
 		}
-		rows.Close()
 	}
 	for i, l := range d.Lines {
-		if !codes[l.LineType+":"+l.ItemID.String()] {
+		if items[l.LineType+":"+l.ItemID.String()] == "" {
 			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): شناسه‌ی مالیاتی کالا/خدمت تعریف نشده است", ref, i+1, l.Name))
+		}
+		if units[l.Unit] == "" {
+			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): کد واحد اندازه‌گیری سامانه برای واحد «%s» تعریف نشده است", ref, i+1, l.Name, l.Unit))
 		}
 		if l.VATAmount.IsPositive() && !l.VATRate.IsPositive() {
 			out = append(out, fmt.Sprintf("%s، ردیف %d: نرخ مالیات ردیف ناقص است", ref, i+1))
@@ -234,8 +239,9 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 		err := pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
 			var doc []byte
 			s := &Submission{}
-			err := tx.QueryRow(ctx, `SELECT id, source_number, status, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2 FOR UPDATE SKIP LOCKED`,
-				id, tenantID).Scan(&s.ID, &s.SourceNumber, &s.Status, &doc)
+			err := tx.QueryRow(ctx, `SELECT id, source_type, source_number, source_date, status, retry_count, document FROM tax_submissions
+			                         WHERE id = $1 AND tenant_id = $2 FOR UPDATE SKIP LOCKED`,
+				id, tenantID).Scan(&s.ID, &s.SourceType, &s.SourceNumber, &s.SourceDate, &s.Status, &s.RetryCount, &doc)
 			if errors.Is(err, pgx.ErrNoRows) {
 				res.Outcome, res.Messages = "skipped", []string{"یافت نشد یا هم‌اکنون در حال پردازش است"}
 				return nil
@@ -359,4 +365,27 @@ func (q *Queue) ItemCodes(ctx context.Context, tenantID uuid.UUID) (map[string]s
 		out[k] = v
 	}
 	return out, rows.Err()
+}
+
+// SetUnitCode — کد واحد اندازه‌گیری سامانه (mu) برای نام واحد (جدول پیوست ۸ دستورالعمل صدور صورتحساب الکترونیکی)
+func (q *Queue) SetUnitCode(ctx context.Context, tenantID uuid.UUID, unitName, code string) error {
+	unitName, code = strings.TrimSpace(unitName), strings.TrimSpace(code)
+	if unitName == "" || !regexp.MustCompile(`^[0-9]{1,5}$`).MatchString(code) {
+		return bad("TAX_UNIT_CODE_INVALID", "کد واحد اندازه‌گیری باید عدد (حداکثر ۵ رقم) باشد")
+	}
+	_, err := q.db.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id, unit_name, unit_code) VALUES ($1, $2, $3)
+	                         ON CONFLICT (tenant_id, unit_name) DO UPDATE SET unit_code = EXCLUDED.unit_code, updated_at = NOW()`, tenantID, unitName, code)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// UnitCodes — نگاشت نام واحد ← کد سامانه
+func (q *Queue) UnitCodes(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	_, units, err := lineCodes(ctx, q.db, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return units, nil
 }

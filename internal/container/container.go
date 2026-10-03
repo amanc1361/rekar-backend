@@ -21,6 +21,7 @@ import (
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
+	taxofficial "github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 	"log/slog"
 	"net/http"
 	"os"
@@ -767,8 +768,13 @@ func Build(cfg *config.Config) (*Container, error) {
 	moadianSeasonalUC := moadianuc.NewSeasonalReportUseCase(db)
 	moadianVATUC := moadianuc.NewVATReturnUseCase(db)
 	c.MoadianHandler = moadiandelivery.NewHandler(moadianSeasonalUC, moadianVATUC)
-	// سامانه مالیاتی: درگاه رسمی تا پیاده‌سازی بر اساس مستند فنی رسمی فعلی، خطای صریح می‌دهد (نه ارسال جعلی)
-	taxGateway := taxmoadian.PendingGateway{}
+	// سامانه مالیاتی: اتصال مستقیم طبق دستورالعمل RC_TICS.IS_V01؛ آدرس از پیکربندی سرور (نه ورودی کاربر)؛
+	// شماره‌ی منحصربه‌فرد مالیاتی تا دریافت سند قالب رسمی آن خطای صریح می‌دهد
+	moadianBase := os.Getenv("MOADIAN_BASE_URL")
+	if moadianBase == "" {
+		moadianBase = taxofficial.DefaultBaseURL
+	}
+	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.PendingTaxID{})
 	taxSettings := taxmoadian.NewSettings(db, taxGateway)
 	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
 

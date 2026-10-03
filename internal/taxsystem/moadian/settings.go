@@ -42,6 +42,7 @@ type SettingsInput struct {
 
 // Credentials — اعتبارنامه‌ی رمزگشایی‌شده فقط برای درگاه رسمی (هرگز لاگ یا پاسخ نمی‌شود)
 type Credentials struct {
+	TenantID     uuid.UUID
 	MemoryID     string
 	EconomicCode string
 	PrivateKey   crypto.Signer
@@ -150,7 +151,7 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 
 // credentials — رمزگشایی برای درگاه رسمی؛ ایرادها به‌صورت فهرست خطای قابل نمایش
 func (s *Settings) credentials(ctx context.Context, tenantID uuid.UUID) (*Credentials, []string) {
-	var c Credentials
+	c := Credentials{TenantID: tenantID}
 	var enc, cert *string
 	var active bool
 	err := s.db.QueryRow(ctx, `SELECT memory_id, economic_code, private_key_enc, certificate_pem, is_active FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).
