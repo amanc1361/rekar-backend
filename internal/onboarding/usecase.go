@@ -22,7 +22,7 @@ import (
 	salesdomain "github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
-	treasdomain "github.com/saas-accounting/backend/internal/treasury/domain"
+	treasdomain "github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 )
 
 // ChartSeeder — seed کدینگ استاندارد (SeedDefaultUseCase حسابداری)

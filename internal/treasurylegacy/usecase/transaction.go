@@ -6,8 +6,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	"github.com/saas-accounting/backend/internal/treasury/domain"
-	"github.com/saas-accounting/backend/internal/treasury/posting"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/domain"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/posting"
 	"github.com/shopspring/decimal"
 )
 

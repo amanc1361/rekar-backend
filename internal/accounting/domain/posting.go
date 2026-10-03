@@ -223,6 +223,8 @@ type PostingRepository interface {
 	// VoidSourceVoucher — سند خودکار مدرک مبدأ (اگر هست و موقت است) باطل؛ قفل ردیفی در تراکنش فراخوان.
 	// برگشتی: وضعیت سند پیش از ابطال (خالی = سندی نبود).
 	VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) (status string, err error)
+	// ReverseSourceVoucher — ابطال سند مدرک در تراکنش فراخوان: موقت ← باطل؛ قطعی ← سند معکوس. حالت: none | voided | reversed
+	ReverseSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID string, date time.Time, reason string) (string, *uuid.UUID, error)
 	// DiscardSourceVoucher — حذف کامل سند موقت/پیش‌نویس مدرک مبدأ (مدرک پیش از اثر ماندگار حذف یا
 	// صفر شده)؛ سند قطعی دست نمی‌خورد و وضعیتش برمی‌گردد
 	DiscardSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (string, error)

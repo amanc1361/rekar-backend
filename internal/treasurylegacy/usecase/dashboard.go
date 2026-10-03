@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
-	"github.com/saas-accounting/backend/internal/treasury/domain"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 )
 
 // DashboardUseCase — خلاصه و آمار خزانه‌داری برای داشبورد

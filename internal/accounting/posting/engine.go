@@ -166,6 +166,16 @@ func (e *Engine) Unpost(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UU
 	return nil
 }
 
+// Reverse — ابطال اثر حسابداری مدرک مبدأ در تراکنش فراخوان (اتمی با ابطال مدرک): سند موقت باطل می‌شود
+// و سند قطعی دست نمی‌خورد و سند معکوس آن (سازوکار «سند معکوس» حسابداری) در تاریخ ابطال ثبت می‌شود.
+// حالت: none (مدرک سند نداشت) | voided | reversed.
+func (e *Engine) Reverse(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID string, date time.Time, reason string) (string, *uuid.UUID, error) {
+	if module == "" || documentType == "" || documentID == "" {
+		return "", nil, postingErr(pc.ErrInvalidSource, "هویت مدرک مبدأ (ماژول، نوع، شناسه) الزامی است")
+	}
+	return e.repo.ReverseSourceVoucher(ctx, tx, tenantID, userID, module, documentType, documentID, date, reason)
+}
+
 // FindVoucher — سند خودکار یک مدرک مبدأ؛ ماژول‌ها برای پیدا کردن سند
 // مدرک خودشان (مثلاً نمایش «سند حسابداری» روی فاکتور). nil اگر ندارد.
 func (e *Engine) FindVoucher(ctx context.Context, tenantID uuid.UUID, module, documentType, documentID string) (*domain.PostingVoucherRef, error) {

@@ -844,3 +844,63 @@ func (r *postingRepo) querier(tx pgx.Tx) interface {
 	}
 	return r.db
 }
+
+// ReverseSourceVoucher — ابطال سند خودکار یک مدرک مبدأ در تراکنش فراخوان:
+// سند موقت ← باطل (مانند VoidSourceVoucher)؛ سند قطعی ← سند معکوس (ردیف‌ها و تفصیلی‌ها با جابه‌جایی
+// بدهکار/بستانکار، source='reversal'، source_ref = سند اصلی) در دوره‌ی باز تاریخ ابطال. سند اصلی دست نمی‌خورد.
+func (r *postingRepo) ReverseSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID string, date time.Time, reason string) (string, *uuid.UUID, error) {
+	var id, fyID uuid.UUID
+	var status string
+	var docNum int
+	var srcNumber *string
+	err := tx.QueryRow(ctx, `SELECT id, status, document_number, fiscal_year_id, source_document_number FROM journal_entries
+	                         WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4
+	                           AND deleted_at IS NULL AND status <> 'voided' FOR UPDATE`,
+		tenantID, module, documentType, documentID).Scan(&id, &status, &docNum, &fyID, &srcNumber)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "none", nil, nil
+	}
+	if err != nil {
+		return "", nil, apperror.ErrInternal.Wrap(err)
+	}
+	if status != "final" {
+		if _, err := r.VoidSourceVoucher(ctx, tx, tenantID, userID, module, documentType, documentID, reason); err != nil {
+			return "", nil, err
+		}
+		return "voided", nil, nil
+	}
+	period, err := r.FindPeriod(ctx, tx, tenantID, date)
+	if err != nil {
+		return "", nil, err
+	}
+	if period == nil || period.Status != domain.FYOpen {
+		return "", nil, apperror.New("ACCOUNTING_PERIOD_CLOSED", "برای تاریخ ابطال دوره‌ی مالی باز وجود ندارد؛ سند معکوس ثبت نشد", 422)
+	}
+	num, err := allocateNextNumberTx(ctx, tx, tenantID, period.ID, domain.SequenceDocument)
+	if err != nil {
+		return "", nil, apperror.ErrInternal.Wrap(err)
+	}
+	desc := fmt.Sprintf("معکوس سند شماره %d", docNum)
+	if reason != "" {
+		desc += " — " + reason
+	}
+	var rev uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO journal_entries (tenant_id, fiscal_year_id, document_number, entry_date, description, status, source, source_ref,
+		       total_debit, total_credit, created_by, posting_document_type_id, source_module, source_document_type, source_document_id, source_document_number)
+		SELECT tenant_id, $2, $3, $4, $5, 'temp', 'reversal', id, total_credit, total_debit, $6, posting_document_type_id,
+		       source_module, source_document_type || '.REVERSAL', source_document_id, source_document_number
+		  FROM journal_entries WHERE id = $1 RETURNING id`, id, period.ID, num, date, desc, userID).Scan(&rev); err != nil {
+		return "", nil, apperror.ErrInternal.Wrap(fmt.Errorf("insert reversal: %w", err))
+	}
+	if _, err := tx.Exec(ctx, `
+		WITH src AS (SELECT id, gen_random_uuid() AS nid, line_no, account_id, description, debit, credit, template_line_id
+		               FROM journal_lines WHERE entry_id = $1),
+		     ins AS (INSERT INTO journal_lines (id, entry_id, line_no, account_id, description, debit, credit, template_line_id)
+		             SELECT nid, $2, line_no, account_id, 'معکوس: ' || COALESCE(description, ''), credit, debit, template_line_id FROM src RETURNING id)
+		INSERT INTO journal_line_tafsilis (line_id, tafsili_id, sort_order)
+		SELECT src.nid, t.tafsili_id, t.sort_order FROM src JOIN journal_line_tafsilis t ON t.line_id = src.id`, id, rev); err != nil {
+		return "", nil, apperror.ErrInternal.Wrap(fmt.Errorf("insert reversal lines: %w", err))
+	}
+	return "reversed", &rev, nil
+}

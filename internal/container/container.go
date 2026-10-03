@@ -150,10 +150,10 @@ import (
 	ticketrepo "github.com/saas-accounting/backend/internal/ticketing/repository"
 	ticketuc "github.com/saas-accounting/backend/internal/ticketing/usecase"
 
-	treasurydelivery "github.com/saas-accounting/backend/internal/treasury/delivery/http"
-	treasuryposting "github.com/saas-accounting/backend/internal/treasury/posting"
-	treasuryrepo "github.com/saas-accounting/backend/internal/treasury/repository"
-	treasuryuc "github.com/saas-accounting/backend/internal/treasury/usecase"
+	treasurydelivery "github.com/saas-accounting/backend/internal/treasurylegacy/delivery/http"
+	treasuryposting "github.com/saas-accounting/backend/internal/treasurylegacy/posting"
+	treasuryrepo "github.com/saas-accounting/backend/internal/treasurylegacy/repository"
+	treasuryuc "github.com/saas-accounting/backend/internal/treasurylegacy/usecase"
 
 	accountingtemplates "github.com/saas-accounting/backend/internal/accounting/usecase/templates"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"

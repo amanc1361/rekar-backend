@@ -11,9 +11,9 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
-	"github.com/saas-accounting/backend/internal/treasury/delivery/dto"
-	"github.com/saas-accounting/backend/internal/treasury/domain"
-	"github.com/saas-accounting/backend/internal/treasury/usecase"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/delivery/dto"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/domain"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/usecase"
 )
 
 type Handler struct {

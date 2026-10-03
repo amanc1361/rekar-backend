@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/saas-accounting/backend/internal/treasury/domain"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 	"github.com/shopspring/decimal"
 )
 

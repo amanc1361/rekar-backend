@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/shared/numbering"
 	"strings"
 	"time"
 
@@ -280,12 +281,7 @@ func NextNumber(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, table string
 	return NextNumberOf(ctx, tx, tenantID, table, "invoice_number")
 }
 
-// NextNumberOf — همان، برای ستون شماره‌ی دلخواه (مثلاً return_number)
+// NextNumberOf — همان، برای ستون شماره‌ی دلخواه (مثلاً return_number) — زیرساخت مشترک شماره‌گذاری
 func NextNumberOf(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, table, column string) (int64, error) {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($2 || ':' || $1::text))`, tenantID, table); err != nil {
-		return 0, err
-	}
-	var n int64
-	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(`+pgx.Identifier{column}.Sanitize()+`), 0) + 1 FROM `+pgx.Identifier{table}.Sanitize()+` WHERE tenant_id = $1`, tenantID).Scan(&n)
-	return n, err
+	return numbering.Next(ctx, tx, tenantID, table, column, "", "")
 }

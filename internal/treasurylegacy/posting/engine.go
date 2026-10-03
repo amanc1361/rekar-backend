@@ -12,7 +12,7 @@ import (
 	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	accjournal "github.com/saas-accounting/backend/internal/accounting/usecase/journal"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	treasurydomain "github.com/saas-accounting/backend/internal/treasury/domain"
+	treasurydomain "github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 	"github.com/shopspring/decimal"
 )
 

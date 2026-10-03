@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	"github.com/saas-accounting/backend/internal/treasury/domain"
+	"github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 )
 
 type transferRepo struct{ db *pgxpool.Pool }

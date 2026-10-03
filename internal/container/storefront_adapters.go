@@ -20,8 +20,8 @@ import (
 	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
 	sessionuc "github.com/saas-accounting/backend/internal/storefront/usecase/session"
 	tenantdom "github.com/saas-accounting/backend/internal/tenant/domain"
-	treasurydomain "github.com/saas-accounting/backend/internal/treasury/domain"
-	treasuryuc "github.com/saas-accounting/backend/internal/treasury/usecase"
+	treasurydomain "github.com/saas-accounting/backend/internal/treasurylegacy/domain"
+	treasuryuc "github.com/saas-accounting/backend/internal/treasurylegacy/usecase"
 )
 
 // ════════════════════════════════════════════════════════════════════
