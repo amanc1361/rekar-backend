@@ -1,0 +1,368 @@
+package treasury
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
+	"github.com/saas-accounting/backend/internal/shared/numbering"
+	"github.com/shopspring/decimal"
+)
+
+// VoucherKind — قبض دریافت یا پرداخت
+type VoucherKind string
+
+const (
+	Receipt VoucherKind = "receipt"
+	Payment VoucherKind = "payment"
+)
+
+// Method — روش هر ردیف
+type Method string
+
+const (
+	MCash        Method = "cash"         // دریافت/پرداخت نقدی (صندوق)
+	MPOS         Method = "pos"          // دستگاه کارت‌خوان (بانک)
+	MTransfer    Method = "transfer"     // حواله‌ی بانکی دریافتی (بانک)
+	MBank        Method = "bank"         // پرداخت بانکی
+	MPetty       Method = "petty"        // پرداخت از تنخواه
+	MChequeIn    Method = "cheque_in"    // دریافت چک
+	MChequeOut   Method = "cheque_out"   // صدور چک
+	MChequeSpend Method = "cheque_spend" // خرج چک دریافتی
+)
+
+// methods — روش‌های مجاز هر نوع قبض و نوع حساب نقدی هر روش (nil = بی‌حساب نقدی)
+var methods = map[VoucherKind]map[Method][]AccountKind{
+	Receipt: {MCash: {KindCash}, MPOS: {KindBank}, MTransfer: {KindBank}, MChequeIn: nil},
+	Payment: {MBank: {KindBank}, MCash: {KindCash}, MPetty: {KindPetty}, MChequeOut: {KindBank}, MChequeSpend: nil},
+}
+
+var voucherTitle = map[VoucherKind]string{Receipt: "قبض دریافت", Payment: "قبض پرداخت"}
+var docType = map[VoucherKind]string{Receipt: "TREASURY_RECEIPT", Payment: "TREASURY_PAYMENT"}
+
+type LineInput struct {
+	Method        Method          `json:"method"`
+	CashAccountID *uuid.UUID      `json:"cash_account_id"`
+	Amount        decimal.Decimal `json:"amount"`
+	Reference     string          `json:"reference"`
+	LineDate      string          `json:"line_date"`
+	Description   string          `json:"description"`
+	Cheque        *ChequeInput    `json:"cheque"`    // دریافت/صدور چک
+	ChequeID      *uuid.UUID      `json:"cheque_id"` // خرج چک
+}
+
+type VoucherInput struct {
+	ClientRequestID *uuid.UUID  `json:"client_request_id"`
+	Date            string      `json:"voucher_date"`
+	PartyID         uuid.UUID   `json:"party_id"`
+	Description     string      `json:"description"`
+	Lines           []LineInput `json:"lines"`
+}
+
+type Vouchers struct {
+	db     *pgxpool.Pool
+	poster Poster
+}
+
+func NewVouchers(db *pgxpool.Pool, poster Poster) *Vouchers { return &Vouchers{db: db, poster: poster} }
+
+// resolved — ردیف اعتبارسنجی‌شده
+type resolved struct {
+	in      LineInput
+	account *accountRef
+	cheque  *chequeRow // خرج چک
+	due     time.Time
+	issue   *time.Time
+	date    *time.Time
+}
+
+func (v *Vouchers) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, kind VoucherKind, in *VoucherInput) (time.Time, *partyRef, []*resolved, decimal.Decimal, error) {
+	total := decimal.Zero
+	date, err := parseDate(in.Date, "تاریخ قبض")
+	if err != nil {
+		return date, nil, nil, total, err
+	}
+	party, err := loadParty(ctx, tx, tenantID, in.PartyID)
+	if err != nil {
+		return date, nil, nil, total, err
+	}
+	if len(in.Lines) == 0 {
+		return date, nil, nil, total, ruleErr("VOUCHER_LINES_REQUIRED", "دست‌کم یک ردیف دریافت/پرداخت لازم است")
+	}
+	spent := map[uuid.UUID]bool{}
+	out := make([]*resolved, 0, len(in.Lines))
+	for i, l := range in.Lines {
+		pre := fmt.Sprintf("ردیف %d: ", i+1)
+		allowed, ok := methods[kind][l.Method]
+		if !ok {
+			return date, nil, nil, total, ruleErr("VOUCHER_METHOD_INVALID", pre+"روش برای "+voucherTitle[kind]+" مجاز نیست")
+		}
+		if !l.Amount.IsPositive() {
+			return date, nil, nil, total, ruleErr("VOUCHER_AMOUNT_INVALID", pre+"مبلغ باید بیشتر از صفر باشد")
+		}
+		r := &resolved{in: l}
+		if allowed != nil {
+			if l.CashAccountID == nil {
+				return date, nil, nil, total, ruleErr("VOUCHER_ACCOUNT_REQUIRED", pre+"حساب "+kindLabel[allowed[0]]+" را انتخاب کنید")
+			}
+			if r.account, err = loadAccount(ctx, tx, tenantID, *l.CashAccountID, allowed...); err != nil {
+				return date, nil, nil, total, err
+			}
+		}
+		if clean(l.LineDate) != "" {
+			d, err := parseDate(l.LineDate, pre+"تاریخ")
+			if err != nil {
+				return date, nil, nil, total, err
+			}
+			r.date = &d
+		}
+		switch l.Method {
+		case MChequeIn, MChequeOut:
+			if l.Cheque == nil {
+				return date, nil, nil, total, ruleErr("CHEQUE_REQUIRED", pre+"مشخصات چک الزامی است")
+			}
+			if r.due, r.issue, err = l.Cheque.validate(i + 1); err != nil {
+				return date, nil, nil, total, err
+			}
+		case MChequeSpend:
+			if l.ChequeID == nil {
+				return date, nil, nil, total, ruleErr("CHEQUE_REQUIRED", pre+"چک دریافتی را انتخاب کنید")
+			}
+			if spent[*l.ChequeID] {
+				return date, nil, nil, total, ruleErr("CHEQUE_DUPLICATE_LINE", pre+"این چک دو بار در قبض آمده است")
+			}
+			spent[*l.ChequeID] = true
+			c, err := lockCheque(ctx, tx, tenantID, *l.ChequeID)
+			if err != nil {
+				return date, nil, nil, total, err
+			}
+			if c.Direction != "received" || c.Status != ChqOnHand {
+				return date, nil, nil, total, conflict("CHEQUE_NOT_SPENDABLE", pre+"فقط چک دریافتیِ نزد صندوق قابل خرج است")
+			}
+			if c.PartyID == party.ID {
+				return date, nil, nil, total, ruleErr("CHEQUE_SPEND_SAME_PARTY", pre+"خرج چک به صادرکننده‌ی خودش مجاز نیست؛ برای استرداد، قبض دریافت آن را ابطال کنید")
+			}
+			if !c.Amount.Equal(l.Amount) {
+				return date, nil, nil, total, ruleErr("CHEQUE_AMOUNT_MISMATCH", pre+"مبلغ ردیف باید برابر مبلغ چک باشد")
+			}
+			r.cheque = c
+		}
+		total = total.Add(l.Amount)
+		out = append(out, r)
+	}
+	return date, party, out, total, nil
+}
+
+// Create — ثبت قبض در یک تراکنش: شماره، ردیف‌ها، چک‌ها (دریافت/صدور/خرج)، یک سند حسابداری و تاریخچه‌ی چک
+func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind VoucherKind, in *VoucherInput) (*Voucher, error) {
+	if _, ok := methods[kind]; !ok {
+		return nil, ruleErr("VOUCHER_KIND_INVALID", "نوع قبض نامعتبر است")
+	}
+	if in.ClientRequestID != nil { // درخواست تکراری ← همان قبض
+		var existing uuid.UUID
+		if v.db.QueryRow(ctx, `SELECT id FROM treasury_vouchers WHERE tenant_id = $1 AND client_request_id = $2`, tenantID, *in.ClientRequestID).Scan(&existing) == nil {
+			return v.Get(ctx, tenantID, kind, existing)
+		}
+	}
+	var id uuid.UUID
+	err := pgx.BeginFunc(ctx, v.db, func(tx pgx.Tx) error {
+		date, party, lines, total, err := v.resolve(ctx, tx, tenantID, kind, in)
+		if err != nil {
+			return err
+		}
+		number, err := numbering.Next(ctx, tx, tenantID, "treasury_vouchers", "voucher_number", "kind", string(kind))
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO treasury_vouchers (tenant_id, kind, voucher_number, voucher_date, party_id, total_amount, description,
+		       client_request_id, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $9) RETURNING id`,
+			tenantID, kind, number, date, party.ID, total, clean(in.Description), in.ClientRequestID, userID).Scan(&id); err != nil {
+			return err
+		}
+		return v.apply(ctx, tx, tenantID, userID, kind, id, number, date, party, lines, total, clean(in.Description))
+	})
+	if err != nil {
+		var pe *pgconn.PgError
+		if in.ClientRequestID != nil && errors.As(err, &pe) && pe.ConstraintName == "treasury_vouchers_request_unique" {
+			var existing uuid.UUID
+			if v.db.QueryRow(ctx, `SELECT id FROM treasury_vouchers WHERE tenant_id = $1 AND client_request_id = $2`, tenantID, *in.ClientRequestID).Scan(&existing) == nil {
+				return v.Get(ctx, tenantID, kind, existing)
+			}
+		}
+		return nil, wrap(err)
+	}
+	return v.Get(ctx, tenantID, kind, id)
+}
+
+// apply — ردیف‌ها و چک‌ها، سپس سند حسابداری (یک سند با اجزای تفکیکی) و پیوند سند به رویدادهای چک
+func (v *Vouchers) apply(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, kind VoucherKind, id uuid.UUID, number int64,
+	date time.Time, party *partyRef, lines []*resolved, total decimal.Decimal, desc string) error {
+	req := &pc.Request{DocumentTypeCode: docType[kind], DocumentDate: date, SourceModule: SourceModule, SourceDocumentType: strings.ToUpper(string(kind)),
+		SourceDocumentID: id.String(), SourceDocumentNumber: fmt.Sprintf("%s %d", voucherTitle[kind], number), ExtraDescription: desc,
+		Amounts: map[string]decimal.Decimal{}, Details: map[string]uuid.UUID{"TR_PARTY_TAFS": party.Detail}, Splits: map[string][]pc.Split{}}
+	split := func(key string, amount decimal.Decimal, detailKey string, detail uuid.UUID) {
+		req.Splits[key] = append(req.Splits[key], pc.Split{Amount: amount, Details: map[string]uuid.UUID{detailKey: detail}})
+	}
+	add := func(key string, amount decimal.Decimal) { req.Amounts[key] = req.Amounts[key].Add(amount) }
+	var chequeEvents []*event
+	for i, r := range lines {
+		var accountID, chequeID *uuid.UUID
+		if r.account != nil {
+			accountID = &r.account.ID
+		}
+		switch r.in.Method {
+		case MCash:
+			if kind == Receipt {
+				split("TR_RCPT_CASH", r.in.Amount, "TR_ACCOUNT_TAFS", r.account.Detail)
+			} else {
+				split("TR_PAY_CASH", r.in.Amount, "TR_ACCOUNT_TAFS", r.account.Detail)
+			}
+		case MPOS, MTransfer:
+			split("TR_RCPT_BANK", r.in.Amount, "TR_ACCOUNT_TAFS", r.account.Detail)
+		case MBank:
+			split("TR_PAY_BANK", r.in.Amount, "TR_ACCOUNT_TAFS", r.account.Detail)
+		case MPetty:
+			split("TR_PAY_PETTY", r.in.Amount, "TR_ACCOUNT_TAFS", r.account.Detail)
+		case MChequeIn, MChequeOut:
+			c := r.in.Cheque
+			dir, status, ev := "received", ChqOnHand, "received"
+			if r.in.Method == MChequeOut {
+				dir, status, ev = "issued", ChqIssued, "issued"
+				add("TR_PAY_CHEQUE_ISSUED", r.in.Amount)
+			} else {
+				add("TR_RCPT_CHEQUE", r.in.Amount)
+			}
+			var cid uuid.UUID
+			if err := tx.QueryRow(ctx, `INSERT INTO treasury_cheques (tenant_id, direction, cheque_number, sayad_id, amount, issue_date, due_date, bank_name,
+			       branch_name, account_number, drawer_name, party_id, phone, cash_account_id, status, origin_voucher_id, description, created_by, updated_by)
+			       VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12, NULLIF($13, ''),
+			               $14, $15, $16, NULLIF($17, ''), $18, $18) RETURNING id`,
+				tenantID, dir, c.Number, c.SayadID, r.in.Amount, r.issue, r.due, clean(c.BankName), clean(c.BranchName), clean(c.AccountNumber),
+				clean(c.DrawerName), party.ID, clean(c.Phone), accountID, status, id, clean(c.Description), userID).Scan(&cid); err != nil {
+				return err
+			}
+			chequeID = &cid
+			chequeEvents = append(chequeEvents, &event{Cheque: cid, Event: ev, To: status, Date: date, Party: &party.ID, Account: accountID, Voucher: &id, User: userID})
+		case MChequeSpend:
+			split("TR_PAY_CHEQUE_SPENT", r.in.Amount, "TR_PARTY_TAFS", r.cheque.PartyDetail) // به تفصیلی صادرکننده‌ی چک
+			chequeID = &r.cheque.ID
+			e := &event{Event: "spent", Date: date, Party: &party.ID, Voucher: &id, User: userID}
+			if err := setStatus(ctx, tx, tenantID, r.cheque, ChqSpent, &party.ID, nil, e); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO treasury_voucher_lines (voucher_id, line_no, method, cash_account_id, cheque_id, amount, reference, line_date, description)
+		       VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, NULLIF($9, ''))`,
+			id, i+1, r.in.Method, accountID, chequeID, r.in.Amount, clean(r.in.Reference), r.date, clean(r.in.Description)); err != nil {
+			return err
+		}
+	}
+	if kind == Receipt {
+		req.Amounts["TR_RCPT_TOTAL"] = total
+	} else {
+		req.Amounts["TR_PAY_TOTAL"] = total
+	}
+	res, err := v.poster.Post(ctx, tx, tenantID, userID, req)
+	if err != nil {
+		return err
+	}
+	for _, e := range chequeEvents {
+		e.Journal = &res.VoucherID
+		if err := logEvent(ctx, tx, tenantID, e); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE treasury_vouchers SET journal_voucher_id = $2 WHERE id = $1`, id, res.VoucherID)
+	return err
+}
+
+// Cancel — ابطال قبض: چک‌های قبض نباید عملیات بعدی داشته باشند؛ چک دریافتی/صادره ابطال، چک خرج‌شده نزد صندوق
+// برمی‌گردد؛ اثر حسابداری با موتور سند باطل (سند موقت) یا معکوس (سند قطعی) می‌شود. قبض حذف نمی‌شود.
+func (v *Vouchers) Cancel(ctx context.Context, tenantID, userID uuid.UUID, kind VoucherKind, id uuid.UUID, reason string) (*Voucher, error) {
+	reason = clean(reason)
+	if reason == "" {
+		return nil, ruleErr("VOUCHER_CANCEL_REASON_REQUIRED", "دلیل ابطال را بنویسید")
+	}
+	err := pgx.BeginFunc(ctx, v.db, func(tx pgx.Tx) error {
+		var status string
+		err := tx.QueryRow(ctx, `SELECT status FROM treasury_vouchers WHERE id = $1 AND tenant_id = $2 AND kind = $3 FOR UPDATE`, id, tenantID, kind).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return notFound(voucherTitle[kind] + " یافت نشد")
+		}
+		if err != nil {
+			return err
+		}
+		if status == "cancelled" {
+			return conflict("VOUCHER_ALREADY_CANCELLED", "این قبض قبلاً ابطال شده است")
+		}
+		today := time.Now()
+		rows, err := tx.Query(ctx, `SELECT method, cheque_id FROM treasury_voucher_lines WHERE voucher_id = $1 AND cheque_id IS NOT NULL ORDER BY line_no`, id)
+		if err != nil {
+			return err
+		}
+		type cl struct {
+			m  Method
+			id uuid.UUID
+		}
+		var cls []cl
+		for rows.Next() {
+			var x cl
+			if err := rows.Scan(&x.m, &x.id); err != nil {
+				rows.Close()
+				return err
+			}
+			cls = append(cls, x)
+		}
+		rows.Close()
+		for _, x := range cls {
+			c, err := lockCheque(ctx, tx, tenantID, x.id)
+			if err != nil {
+				return err
+			}
+			e := &event{Date: today, Voucher: &id, Reason: reason, User: userID}
+			switch x.m {
+			case MChequeIn:
+				if c.Status != ChqOnHand {
+					return conflict("CHEQUE_HAS_OPERATIONS", "چک "+c.Number+" پس از دریافت عملیات دیگری داشته است؛ ابتدا آن عملیات را برگردانید")
+				}
+				e.Event = "cancelled"
+				if err := setStatus(ctx, tx, tenantID, c, ChqCancelled, nil, nil, e); err != nil {
+					return err
+				}
+			case MChequeOut:
+				if c.Status != ChqIssued {
+					return conflict("CHEQUE_HAS_OPERATIONS", "چک صادره‌ی "+c.Number+" وصول یا برگشت شده است و ابطال قبض ممکن نیست")
+				}
+				e.Event = "cancelled"
+				if err := setStatus(ctx, tx, tenantID, c, ChqCancelled, nil, nil, e); err != nil {
+					return err
+				}
+			case MChequeSpend:
+				if c.Status != ChqSpent {
+					return conflict("CHEQUE_HAS_OPERATIONS", "وضعیت چک "+c.Number+" تغییر کرده است")
+				}
+				e.Event = "spend_reversed"
+				if err := setStatus(ctx, tx, tenantID, c, ChqOnHand, nil, nil, e); err != nil {
+					return err
+				}
+			}
+		}
+		if _, _, err := v.poster.Reverse(ctx, tx, tenantID, userID, SourceModule, strings.ToUpper(string(kind)), id.String(), today, reason); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE treasury_vouchers SET status = 'cancelled', cancelled_by = $2, cancelled_at = NOW(), cancel_reason = $3,
+		       version = version + 1, updated_by = $2, updated_at = NOW() WHERE id = $1`, id, userID, reason)
+		return err
+	})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return v.Get(ctx, tenantID, kind, id)
+}
