@@ -114,14 +114,6 @@ import (
 	salessettings "github.com/saas-accounting/backend/internal/sales/usecase/settings"
 	salesstatements "github.com/saas-accounting/backend/internal/sales/usecase/statements"
 
-	purchaseshttp "github.com/saas-accounting/backend/internal/purchases/delivery/http"
-	purchasesdomain "github.com/saas-accounting/backend/internal/purchases/domain"
-	purchasesposting "github.com/saas-accounting/backend/internal/purchases/posting"
-	purchasesrepo "github.com/saas-accounting/backend/internal/purchases/repository"
-	purchasesuc "github.com/saas-accounting/backend/internal/purchases/usecase"
-	purchasesreports "github.com/saas-accounting/backend/internal/purchases/usecase/reports"
-	purchasesstatements "github.com/saas-accounting/backend/internal/purchases/usecase/statements"
-
 	moadiandelivery "github.com/saas-accounting/backend/internal/moadian/delivery/http"
 	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
 
@@ -217,7 +209,6 @@ type Container struct {
 	ImportHandler          *imports.Handler       // ورود از اکسل (حسابداری و انبار)
 	SearchHandler          *searchpkg.Handler
 	SalesHandler           *saleshttp.Handler
-	PurchasesHandler       *purchaseshttp.Handler
 	TreasuryHandler        *treasurydelivery.Handler
 	MoadianHandler         *moadiandelivery.Handler
 	SubscriptionHandler    *subdelivery.Handler
@@ -700,33 +691,6 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	_ = invdomain.InvDocReceipt // keep import used
 
-	// ── Purchases module ──────────────────────────────────────────
-	purchSupplierRepo := purchasesrepo.NewSupplierRepo(db)
-	purchDocRepo := purchasesrepo.NewPurchaseDocumentRepo(db)
-	purchPaymentRepo := purchasesrepo.NewPurchasePaymentRepo(db)
-	purchSettingsRepo := purchasesrepo.NewPurchasesSettingsRepo(db)
-
-	// purchases inventory adapter — creates receipt docs (incoming inventory)
-	purchInvAdapter := &purchasesInventoryAdapter{}
-
-	purchPostingEngine := purchasesposting.NewPostingEngine(
-		purchSettingsRepo, purchSupplierRepo, purchInvAdapter,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-	)
-
-	purchDocsUseCase := purchasesuc.NewDocumentCRUD(purchDocRepo, purchPostingEngine)
-	purchPaymentsUseCase := purchasesuc.NewPaymentCRUD(purchPaymentRepo, purchDocRepo, purchPostingEngine)
-	purchSuppliersUseCase := purchasesuc.NewSupplierCRUD(purchSupplierRepo, purchSettingsRepo)
-
-	c.PurchasesHandler = purchaseshttp.NewHandler(
-		purchSuppliersUseCase, purchDocsUseCase, purchPaymentsUseCase,
-		purchasesuc.NewSettings(purchSettingsRepo),
-		purchasesreports.NewUseCase(db),
-		purchasesstatements.NewUseCase(db),
-	)
-	// تفصیلی تأمین‌کننده on-demand
-	_ = purchasesdomain.SupplierTypePerson // keep import used
-
 	// ── Treasury ─────────────────────────────────────────────────
 	treasCashBoxRepo := treasuryrepo.NewCashBoxRepo(db)
 	treasBankRepo := treasuryrepo.NewBankAccountRepo(db)
@@ -740,7 +704,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// همه‌ی repoهای لازم تا اینجا تعریف شده‌اند؛ با setter به TenantHandler تزریق می‌شود.
 	onboardingUC := onboarding.NewUseCase(
 		tenantRepo, accountRepo, seedDefaultUC, warehouseRepo,
-		salesSettingsRepo, invSettingsRepo, purchSettingsRepo, treasSettingsRepo,
+		salesSettingsRepo, invSettingsRepo, treasSettingsRepo,
 	)
 	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
 
@@ -1287,24 +1251,6 @@ func (a *inventoryAdapter) CreateAndConfirmReceipt(
 // adapts inventory.CRUDUseCase to purchases posting.InventoryAdapter
 // — purchase invoice creates an inventory RECEIPT (incoming stock)
 // — purchase return creates an inventory ISSUE (outgoing stock back to supplier)
-
-type purchasesInventoryAdapter struct{}
-
-func (a *purchasesInventoryAdapter) CreateDocFromPurchase(
-	ctx context.Context,
-	doc *purchasesdomain.PurchaseDocument,
-	userID uuid.UUID,
-) (*uuid.UUID, error) {
-	return nil, errInventoryLinkPending
-}
-
-func (a *purchasesInventoryAdapter) ReverseDoc(
-	ctx context.Context,
-	tenantID, invDocID, userID uuid.UUID,
-	reason string,
-) error {
-	return errInventoryLinkPending
-}
 
 // FileStorage — خودِ storage، برای استریم کردن فایل‌ها از router
 // وقتی provider=s3 و باکت خصوصی است.

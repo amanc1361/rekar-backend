@@ -35,14 +35,22 @@ func (r *reorderRepo) Suggestions(
 
 	q := `
 WITH sold AS (
-  SELECT sl.product_id, SUM(sl.quantity)::numeric AS qty
-  FROM sales_document_lines sl
-  JOIN sales_documents sd ON sd.id = sl.document_id
-  WHERE sd.tenant_id = $1
-    AND sd.status = 'confirmed'
-    AND sd.document_type = 'invoice'
-    AND sd.document_date >= CURRENT_DATE - ($2 || ' days')::interval
-  GROUP BY sl.product_id
+  -- فروش دوره: فروش صندوق/فروشگاه آنلاین (اسناد فروش) + فاکتورهای فروش فروشگاه (به واحد اصلی)
+  SELECT x.product_id, SUM(x.qty)::numeric AS qty FROM (
+    SELECT sl.product_id, sl.quantity AS qty
+      FROM sales_document_lines sl
+      JOIN sales_documents sd ON sd.id = sl.document_id
+     WHERE sd.tenant_id = $1 AND sd.status = 'confirmed' AND sd.document_type = 'invoice'
+       AND sd.document_date >= CURRENT_DATE - ($2 || ' days')::interval
+    UNION ALL
+    SELECT l.variant_id, l.quantity * COALESCE(pu.conversion_factor, 1)
+      FROM sale_invoice_lines l
+      JOIN sale_invoices si ON si.id = l.invoice_id
+      JOIN product_variants v ON v.id = l.variant_id
+      LEFT JOIN product_units pu ON pu.product_id = v.product_id AND pu.unit_id = l.unit_id
+     WHERE si.tenant_id = $1 AND l.line_type = 'goods' AND si.invoice_date >= CURRENT_DATE - ($2 || ' days')::interval
+  ) x
+  GROUP BY x.product_id
 ),
 stock AS (
   SELECT si.variant_id, SUM(si.quantity)::numeric AS qty
@@ -52,13 +60,13 @@ stock AS (
   GROUP BY si.variant_id
 ),
 last_supplier AS (
-  SELECT DISTINCT ON (pl.product_id)
-         pl.product_id, pd.supplier_id, ''::text AS supplier_name, -- Inventory نام طرف حساب (Store) را نمی‌خواند
-         pl.unit_price
-  FROM purchase_document_lines pl
-  JOIN purchase_documents pd ON pd.id = pl.document_id
-  WHERE pd.tenant_id = $1 AND pd.status = 'confirmed'
-  ORDER BY pl.product_id, pd.document_date DESC
+  -- آخرین خرید هر کالا از فاکتورهای خرید فروشگاه (Inventory نام طرف حساب Store را نمی‌خواند)
+  SELECT DISTINCT ON (l.variant_id)
+         l.variant_id AS product_id, pi.party_id AS supplier_id, ''::text AS supplier_name, l.unit_price
+  FROM purchase_invoice_lines l
+  JOIN purchase_invoices pi ON pi.id = l.invoice_id
+  WHERE pi.tenant_id = $1 AND l.line_type = 'goods'
+  ORDER BY l.variant_id, pi.invoice_date DESC, pi.invoice_number DESC
 )
 SELECT
   p.variant_id, p.code, p.name, p.label, p.base_unit,

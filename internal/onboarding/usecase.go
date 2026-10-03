@@ -19,7 +19,6 @@ import (
 
 	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
-	purdomain "github.com/saas-accounting/backend/internal/purchases/domain"
 	salesdomain "github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
@@ -38,7 +37,6 @@ type UseCase struct {
 	warehouses invdomain.WarehouseRepository
 	salesSet   salesdomain.SettingsRepository
 	invSet     invdomain.SettingsRepository
-	purSet     purdomain.PurchasesSettingsRepository
 	treasSet   treasdomain.TreasurySettingsRepository
 }
 
@@ -49,12 +47,11 @@ func NewUseCase(
 	warehouses invdomain.WarehouseRepository,
 	salesSet salesdomain.SettingsRepository,
 	invSet invdomain.SettingsRepository,
-	purSet purdomain.PurchasesSettingsRepository,
 	treasSet treasdomain.TreasurySettingsRepository,
 ) *UseCase {
 	return &UseCase{
 		tenants: tenants, accounts: accounts, seeder: seeder, warehouses: warehouses,
-		salesSet: salesSet, invSet: invSet, purSet: purSet, treasSet: treasSet,
+		salesSet: salesSet, invSet: invSet, treasSet: treasSet,
 	}
 }
 
@@ -241,25 +238,6 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	fill(&invIn.DefaultInventoryGainAccountID, codeOtherIncome)
 	fill(&invIn.DefaultInventoryLossAccountID, codeInventoryLoss)
 	if _, err := uc.invSet.Upsert(ctx, in.TenantID, invIn); err != nil {
-		return nil, err
-	}
-
-	// خرید
-	ps, err := uc.purSet.Get(ctx, in.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	if ps == nil {
-		ps = &purdomain.PurchasesSettings{TenantID: in.TenantID, DefaultTaxRate: decimal.NewFromInt(10)}
-	}
-	if ps.DefaultWarehouseID == nil {
-		ps.DefaultWarehouseID = defaultWarehouseID
-	}
-	fill(&ps.DefaultPayableAccountID, codePayable)
-	fill(&ps.DefaultCashAccountID, codeCash)
-	fill(&ps.DefaultPurchaseAccountID, codeInventory)
-	fill(&ps.DefaultTaxAccountID, codeVAT)
-	if err := uc.purSet.Upsert(ctx, ps); err != nil {
 		return nil, err
 	}
 

@@ -92,25 +92,14 @@ func (uc *VATReturnUseCase) Generate(
 func (uc *VATReturnUseCase) sideTotals(
 	ctx context.Context, tenantID uuid.UUID, from, to time.Time, kind string,
 ) (VATSide, error) {
-	table := "sales_documents"
-	extra := "AND document_type = 'invoice'"
-	if kind == "purchases" {
-		table = "purchase_documents"
-		extra = ""
-	}
-
 	query := `
-		SELECT
-			COUNT(*) AS cnt,
-			COALESCE(SUM(CASE WHEN tax_amount > 0 THEN subtotal ELSE 0 END), 0) AS taxable_base,
-			COALESCE(SUM(CASE WHEN tax_amount = 0 THEN subtotal ELSE 0 END), 0) AS exempt_base,
-			COALESCE(SUM(subtotal), 0) AS total_base,
-			COALESCE(SUM(tax_amount), 0) AS vat_amount
-		FROM ` + table + `
-		WHERE tenant_id = $1
-		  AND status = 'confirmed'
-		  AND document_date >= $2 AND document_date < $3
-		  ` + extra
+		WITH docs AS (` + docsSQL(kind) + `)
+		SELECT COALESCE(SUM(cnt), 0),
+		       COALESCE(SUM(CASE WHEN tax <> 0 THEN base ELSE 0 END), 0) AS taxable_base,
+		       COALESCE(SUM(CASE WHEN tax = 0 THEN base ELSE 0 END), 0) AS exempt_base,
+		       COALESCE(SUM(base), 0) AS total_base,
+		       COALESCE(SUM(tax), 0) AS vat_amount
+		  FROM docs`
 
 	var s VATSide
 	err := uc.db.QueryRow(ctx, query, tenantID, from, to).Scan(

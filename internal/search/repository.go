@@ -96,14 +96,14 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 	// فاکتورهای خرید
 	run(func() []SearchHit {
 		return r.queryHits(ctx, "purchase_invoice",
-			`SELECT pd.id, 'فاکتور خرید #'||pd.document_number,
-			        COALESCE(s.name,'') || ' — ' || COALESCE(pd.total_amount::text,'0')
-			 FROM purchase_documents pd
-			 LEFT JOIN parties s ON s.id = pd.supplier_id
-			 WHERE pd.tenant_id=$1 AND (
-			   pd.document_number::text ILIKE $2 OR pd.description ILIKE $2 OR s.name ILIKE $2
+			`SELECT pi.id, 'فاکتور خرید #'||pi.invoice_number,
+			        COALESCE(s.name,'') || ' — ' || COALESCE(pi.final_amount::text,'0')
+			 FROM purchase_invoices pi
+			 JOIN parties s ON s.id = pi.party_id
+			 WHERE pi.tenant_id=$1 AND (
+			   pi.invoice_number::text ILIKE $2 OR pi.description ILIKE $2 OR s.name ILIKE $2 OR s.code ILIKE $2
 			 )
-			 ORDER BY pd.document_number DESC LIMIT $3`, tenantID, like)
+			 ORDER BY pi.invoice_number DESC LIMIT $3`, tenantID, like)
 	})
 	// اسناد حسابداری
 	run(func() []SearchHit {

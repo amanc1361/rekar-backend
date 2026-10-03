@@ -123,39 +123,44 @@ func (uc *SeasonalReportUseCase) Generate(
 	}, nil
 }
 
-// aggregate — تجمیع اسناد فروش یا خرید بر اساس طرف معامله.
+// docsSQL — اسناد یک طرف در بازه‌ی [$2, $3) با اثر علامت‌دار: party_id، مأخذ قبل از مالیات، مالیات، مبلغ کل، شمار فاکتور.
+// فروش: فروش صندوق/فروشگاه آنلاین (اسناد فروش) + فاکتورهای فروش − برگشت از فروش؛
+// خرید: فاکتورهای خرید − برگشت از خرید. (مشترک گزارش فصلی و اظهارنامه)
+func docsSQL(kind string) string {
+	if kind == "sales" {
+		return `
+			SELECT d.customer_id AS party_id, d.subtotal AS base, d.tax_amount AS tax, d.total_amount AS total, 1 AS cnt
+			  FROM sales_documents d
+			 WHERE d.tenant_id = $1 AND d.document_type = 'invoice' AND d.status = 'confirmed' AND d.document_date >= $2 AND d.document_date < $3
+			UNION ALL
+			SELECT i.party_id, i.final_amount - i.vat_total, i.vat_total, i.final_amount, 1
+			  FROM sale_invoices i WHERE i.tenant_id = $1 AND i.invoice_date >= $2 AND i.invoice_date < $3
+			UNION ALL
+			SELECT r.party_id, -(r.final_amount - r.vat_total), -r.vat_total, -r.final_amount, 0
+			  FROM sale_returns r WHERE r.tenant_id = $1 AND r.return_date >= $2 AND r.return_date < $3`
+	}
+	return `
+			SELECT i.party_id, i.final_amount - i.vat_total AS base, i.vat_total AS tax, i.final_amount AS total, 1 AS cnt
+			  FROM purchase_invoices i WHERE i.tenant_id = $1 AND i.invoice_date >= $2 AND i.invoice_date < $3
+			UNION ALL
+			SELECT r.party_id, -(r.final_amount - r.vat_total), -r.vat_total, -r.final_amount, 0
+			  FROM purchase_returns r WHERE r.tenant_id = $1 AND r.return_date >= $2 AND r.return_date < $3`
+}
+
+// aggregate — تجمیع اسناد فروش یا خرید بر اساس طرف معامله (مشخصات هویتی از طرف حساب)
 func (uc *SeasonalReportUseCase) aggregate(
 	ctx context.Context, tenantID uuid.UUID, from, to time.Time, kind string,
 ) ([]CounterpartyRow, ReportTotals, error) {
-	var query string
-	if kind == "sales" {
-		query = `
-			SELECT c.name, COALESCE(c.national_id,''), COALESCE(c.tax_id,''),
-			       COALESCE(c.economic_code,''), (c.customer_type = 'company') AS is_legal,
-			       COUNT(*) AS cnt,
-			       COALESCE(SUM(d.subtotal),0), COALESCE(SUM(d.tax_amount),0), COALESCE(SUM(d.total_amount),0)
-			FROM sales_documents d
-			JOIN customers c ON c.id = d.customer_id
-			WHERE d.tenant_id = $1
-			  AND d.document_type = 'invoice'
-			  AND d.status = 'confirmed'
-			  AND d.document_date >= $2 AND d.document_date < $3
-			GROUP BY c.name, c.national_id, c.tax_id, c.economic_code, c.customer_type
-			ORDER BY SUM(d.total_amount) DESC`
-	} else {
-		query = `
-			SELECT s.name, COALESCE(s.national_id,''), COALESCE(s.tax_id,''),
-			       COALESCE(s.economic_code,''), (s.supplier_type = 'company') AS is_legal,
-			       COUNT(*) AS cnt,
-			       COALESCE(SUM(d.subtotal),0), COALESCE(SUM(d.tax_amount),0), COALESCE(SUM(d.total_amount),0)
-			FROM purchase_documents d
-			JOIN suppliers s ON s.id = d.supplier_id
-			WHERE d.tenant_id = $1
-			  AND d.status = 'confirmed'
-			  AND d.document_date >= $2 AND d.document_date < $3
-			GROUP BY s.name, s.national_id, s.tax_id, s.economic_code, s.supplier_type
-			ORDER BY SUM(d.total_amount) DESC`
-	}
+	query := `
+		WITH docs AS (` + docsSQL(kind) + `)
+		SELECT p.name,
+		       CASE WHEN p.legal_kind = 'legal' THEN '' ELSE COALESCE(p.national_id, '') END,
+		       CASE WHEN p.legal_kind = 'legal' THEN COALESCE(p.national_id, '') ELSE '' END,
+		       COALESCE(p.economic_code, ''), p.legal_kind = 'legal',
+		       SUM(d.cnt), COALESCE(SUM(d.base), 0), COALESCE(SUM(d.tax), 0), COALESCE(SUM(d.total), 0)
+		  FROM docs d JOIN parties p ON p.id = d.party_id
+		 GROUP BY p.id, p.name, p.national_id, p.economic_code, p.legal_kind
+		 ORDER BY SUM(d.total) DESC`
 
 	rows, err := uc.db.Query(ctx, query, tenantID, from, to)
 	if err != nil {

@@ -58,10 +58,6 @@ var domainTables = map[string][]purgeTable{
 		{"product_storefront", false}, {"customer_orders", false}, {"customers", false},
 		{"shipping_methods", false}, {"storefront_settings", false}, {"sales_settings", false},
 	},
-	"purchases": {
-		{"purchase_payments", true}, {"purchase_documents", true},
-		{"suppliers", false}, {"purchases_settings", false},
-	},
 	"moadian": {
 		{"moadian_submissions", false}, {"moadian_config", false},
 	},
