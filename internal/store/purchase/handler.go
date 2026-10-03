@@ -29,6 +29,8 @@ func NewHandler(m *Manager, files storage.Storage) *Handler { return &Handler{m:
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant)
+		// دسترسی شرکت (پنل مدیریت): ماژول فروشگاه و زیرمجموعه‌ی sal.invoices
+		r.Use(middleware.RequireModule("SAL"), middleware.RequireFeature("sal.invoices"))
 		read, create := middleware.RequirePermission("store:purchase:read"), middleware.RequirePermission("store:purchase:create")
 		update, del := middleware.RequirePermission("store:purchase:update"), middleware.RequirePermission("store:purchase:delete")
 		r.With(read).Get("/store/purchase-invoices", h.list)

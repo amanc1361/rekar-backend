@@ -10,6 +10,7 @@ import (
 	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
 	"github.com/saas-accounting/backend/internal/messaging"
 	"github.com/saas-accounting/backend/internal/onboarding"
+	"github.com/saas-accounting/backend/internal/platformadmin/entitlement"
 	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
@@ -942,7 +943,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.AuthMW = middleware.NewAuth(jwtSvc, func(token string) bool {
 		return tokenStore.IsBlacklisted(context.Background(), token)
 	})
-	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo})
+	// دسترسی‌های مؤثر (پنل مدیریت ← منو و API): کش ۳۰ ثانیه‌ای، پاک‌سازی فوری روی هر تغییر پنل
+	entCache := entitlement.NewCache(30*time.Second, paCatalogUC.EffectiveModules)
+	paCatalogUC.OnEntitlementsChange(entCache.Invalidate)
+	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo, ent: entCache})
 	c.VerifiedMW = middleware.RequireVerified(&verifiedChecker{users: userRepo})
 
 	// ── Health ────────────────────────────────────────────────────
@@ -1186,21 +1190,32 @@ func (u *userLookupAdapter) GetByEmail(ctx context.Context, email string) (uuid.
 }
 
 // tenantLoader — implementer of middleware.TenantLoader
-type tenantLoader struct{ repo tenantdomain.MemberRepository }
+// tenantLoader — زمینه‌ی شرکت برای هر درخواست. ماژول‌های روشن و زیرمجموعه‌های خاموش از همان منطق پنل
+// مدیریت (entitlement) می‌آیند تا منو و API یکسان باشند؛ اگر در دسترس نبود، رفتار پیشین (اشتراک‌ها + override).
+type tenantLoader struct {
+	repo tenantdomain.MemberRepository
+	ent  *entitlement.Cache
+}
 
 func (l *tenantLoader) LoadTenantContext(ctx context.Context, tenantID, userID uuid.UUID) (*middleware.TenantCtxData, error) {
 	data, err := l.repo.LoadContextData(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
-	return &middleware.TenantCtxData{
+	out := &middleware.TenantCtxData{
 		TenantUserID:  data.MemberID,
 		IsOwner:       data.IsOwner,
 		IsActive:      data.IsActive,
 		ActiveModules: data.ActiveModules,
 		FiscalYearID:  data.FiscalYearID,
 		Permissions:   data.Permissions,
-	}, nil
+	}
+	if l.ent != nil {
+		if mods, disabled, err := l.ent.Get(ctx, tenantID); err == nil {
+			out.ActiveModules, out.DisabledFeatures = mods, disabled
+		}
+	}
+	return out, nil
 }
 
 // verifiedChecker — implements middleware.VerifiedChecker

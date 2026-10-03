@@ -19,9 +19,9 @@ var perm = map[Kind]string{Sale: "store:sale:read", Purchase: "store:purchase:re
 
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth, tenant)
-		r.Get("/store/dashboard", h.dashboard)
-		r.Get("/store/reports/{report}", h.report)
+		r.Use(auth, tenant, middleware.RequireModule("SAL"))
+		r.With(middleware.RequireFeature("sal.dashboard")).Get("/store/dashboard", h.dashboard)
+		r.With(middleware.RequireFeature("sal.reports")).Get("/store/reports/{report}", h.report)
 	})
 }
 

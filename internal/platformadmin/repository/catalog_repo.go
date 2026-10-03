@@ -22,7 +22,7 @@ func NewCatalogRepo(db *pgxpool.Pool) *CatalogRepo { return &CatalogRepo{db: db}
 // ListModules — همه‌ی ماژول‌های قابل فروش
 func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT code, name, COALESCE(description,''), sort_order, is_active
+		SELECT code, name, COALESCE(description,''), sort_order, is_active, is_sellable
 		FROM modules ORDER BY sort_order`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -31,7 +31,7 @@ func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error)
 	out := make([]*domain.Module, 0)
 	for rows.Next() {
 		m := &domain.Module{}
-		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive); err != nil {
+		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive, &m.IsSellable); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, m)
