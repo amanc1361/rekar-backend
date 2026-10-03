@@ -30,6 +30,10 @@ func NewReader(db *pgxpool.Pool) *Reader { return &Reader{db: db} }
 
 const live = `j.status IN ('temp', 'final') AND j.deleted_at IS NULL`
 
+// LiveEntries — شرط سندهای زنده‌ی دفتر (موقت و قطعی، بدون باطل و حذف‌شده) با نام مستعار j برای journal_entries؛
+// همان قاعده‌ی مانده‌ی فرم‌ها، گزارش‌ها و تطبیق بانکی
+const LiveEntries = live
+
 func (r *Reader) query(ctx context.Context, where string, args ...any) ([]Movement, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT j.id, j.document_number, j.entry_date, COALESCE(NULLIF(l.description, ''), j.description, ''), t.tafsili_id, l.debit, l.credit

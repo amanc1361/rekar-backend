@@ -107,7 +107,7 @@ func (t *Transfers) Create(ctx context.Context, tenantID, userID uuid.UUID, in *
 		}
 		res, err := t.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: "TREASURY_TRANSFER", DocumentDate: date,
 			SourceModule: SourceModule, SourceDocumentType: "TRANSFER", SourceDocumentID: id.String(),
-			SourceDocumentNumber: fmt.Sprintf("انتقال وجه داخلی %d", number), ExtraDescription: clean(in.Description),
+			SourceDocumentNumber: fmt.Sprint(number), ExtraDescription: clean(in.Description),
 			Amounts: map[string]decimal.Decimal{trfIn[dst.Kind]: in.Amount, trfOut[src.Kind]: in.Amount.Add(in.Fee), "TR_TRF_FEE": in.Fee},
 			Details: map[string]uuid.UUID{"TR_SRC_TAFS": src.Detail, "TR_DEST_TAFS": dst.Detail}})
 		if err != nil {

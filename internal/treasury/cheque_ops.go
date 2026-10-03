@@ -112,7 +112,7 @@ func (o *ChequeOps) Operate(ctx context.Context, tenantID, userID uuid.UUID, dir
 		}
 		ev := &event{ID: uuid.New(), Event: op, Date: date, Party: &c.PartyID, Reason: in.Reason, Description: clean(in.Description), User: userID}
 		req := &pc.Request{DocumentTypeCode: rule.doc, DocumentDate: date, SourceModule: SourceModule, SourceDocumentType: "CHEQUE_" + strings.ToUpper(op),
-			SourceDocumentID: ev.ID.String(), SourceDocumentNumber: "چک " + c.Number, ExtraDescription: clean(in.Description),
+			SourceDocumentID: ev.ID.String(), SourceDocumentNumber: c.Number, ExtraDescription: clean(in.Description),
 			Amounts: map[string]decimal.Decimal{}, Details: map[string]uuid.UUID{"TR_PARTY_TAFS": c.PartyDetail}}
 		fromKey := "TR_CHQ_FROM_HAND"
 		if c.Status == ChqDeposited {

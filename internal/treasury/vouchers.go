@@ -205,7 +205,7 @@ func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind 
 func (v *Vouchers) apply(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, kind VoucherKind, id uuid.UUID, number int64,
 	date time.Time, party *partyRef, lines []*resolved, total decimal.Decimal, desc string) error {
 	req := &pc.Request{DocumentTypeCode: docType[kind], DocumentDate: date, SourceModule: SourceModule, SourceDocumentType: strings.ToUpper(string(kind)),
-		SourceDocumentID: id.String(), SourceDocumentNumber: fmt.Sprintf("%s %d", voucherTitle[kind], number), ExtraDescription: desc,
+		SourceDocumentID: id.String(), SourceDocumentNumber: fmt.Sprint(number), ExtraDescription: desc,
 		Amounts: map[string]decimal.Decimal{}, Details: map[string]uuid.UUID{"TR_PARTY_TAFS": party.Detail}, Splits: map[string][]pc.Split{}}
 	split := func(key string, amount decimal.Decimal, detailKey string, detail uuid.UUID) {
 		req.Splits[key] = append(req.Splits[key], pc.Split{Amount: amount, Details: map[string]uuid.UUID{detailKey: detail}})

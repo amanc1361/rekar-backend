@@ -557,6 +557,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db)),
 		treasury.NewVouchers(db, c.PostingEngine),
 		treasury.NewReports(db, detailactivity.NewReader(db)))
+	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))
 	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
 	c.ProformaHandler = storeproforma.NewHandler(storeproforma.NewManager(db, detailactivity.NewReader(db)), fileStorage)
 	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی

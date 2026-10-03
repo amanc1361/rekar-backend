@@ -22,6 +22,7 @@ type Handler struct {
 	ops *ChequeOps
 	trf *Transfers
 	rem *Reminders
+	rec *Reconciliations
 }
 
 // SetOperations — عملیات چک، انتقال وجه داخلی و یادآوری (پیام‌رسانی پس از ساخت سرویس پیام)
@@ -56,6 +57,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}", h.listCheques)
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}/{id}", h.getCheque)
 		h.registerReports(r)
+		h.registerReconciliation(r)
 		operate := middleware.RequirePermission("treasury:cheque:operate")
 		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/{op:deposit|collect|bounce|clear}", h.chequeOp)
 		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/revert", h.chequeRevert)
