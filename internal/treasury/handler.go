@@ -18,10 +18,11 @@ type Handler struct {
 	acc *Accounts
 	v   *Vouchers
 	chq *Cheques
+	rep *Reports
 }
 
-func NewHandler(db *pgxpool.Pool, acc *Accounts, v *Vouchers) *Handler {
-	return &Handler{acc: acc, v: v, chq: &Cheques{db: db}}
+func NewHandler(db *pgxpool.Pool, acc *Accounts, v *Vouchers, rep *Reports) *Handler {
+	return &Handler{acc: acc, v: v, chq: &Cheques{db: db}, rep: rep}
 }
 
 // دسترسی ثبت هر نوع قبض
@@ -46,6 +47,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		}
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}", h.listCheques)
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}/{id}", h.getCheque)
+		h.registerReports(r)
 	})
 }
 

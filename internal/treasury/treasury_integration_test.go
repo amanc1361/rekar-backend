@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -276,4 +277,12 @@ func TestSpendConcurrencyAndIdempotency(t *testing.T) {
 	if err := e.acc.Delete(e.ctx, e.tn, e.petty.ID); err != nil {
 		t.Errorf("حذف حساب بی‌گردش: %v", code(err))
 	}
+}
+
+func mustDate(s string) time.Time {
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		panic(err)
+	}
+	return t
 }

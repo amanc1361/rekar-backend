@@ -71,6 +71,11 @@ func (r *Reader) InPeriod(ctx context.Context, tenantID uuid.UUID, detailIDs []u
 
 // Balances — مانده‌ی هر تفصیلی (بدهکار − بستانکار) در همه‌ی اسناد موقت و دائم
 func (r *Reader) Balances(ctx context.Context, tenantID uuid.UUID, detailIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	return r.BalancesAsOf(ctx, tenantID, detailIDs, nil)
+}
+
+// BalancesAsOf — مانده‌ی تفصیلی‌ها تا پایان یک روز (nil = همه‌ی ثبت‌ها)؛ همان قاعده‌ی مانده‌ی فرم‌ها
+func (r *Reader) BalancesAsOf(ctx context.Context, tenantID uuid.UUID, detailIDs []uuid.UUID, asOf *time.Time) (map[uuid.UUID]decimal.Decimal, error) {
 	out := map[uuid.UUID]decimal.Decimal{}
 	if len(detailIDs) == 0 {
 		return out, nil
@@ -78,8 +83,8 @@ func (r *Reader) Balances(ctx context.Context, tenantID uuid.UUID, detailIDs []u
 	rows, err := r.db.Query(ctx, `
 		SELECT t.tafsili_id, COALESCE(SUM(l.debit - l.credit), 0)
 		  FROM journal_line_tafsilis t JOIN journal_lines l ON l.id = t.line_id JOIN journal_entries j ON j.id = l.entry_id
-		 WHERE j.tenant_id = $1 AND t.tafsili_id = ANY($2) AND `+live+`
-		 GROUP BY t.tafsili_id`, tenantID, detailIDs)
+		 WHERE j.tenant_id = $1 AND t.tafsili_id = ANY($2) AND `+live+` AND ($3::date IS NULL OR j.entry_date <= $3)
+		 GROUP BY t.tafsili_id`, tenantID, detailIDs, asOf)
 	if err != nil {
 		return nil, err
 	}

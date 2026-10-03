@@ -555,7 +555,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
 	c.TreasuryV2Handler = treasury.NewHandler(db,
 		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db)),
-		treasury.NewVouchers(db, c.PostingEngine))
+		treasury.NewVouchers(db, c.PostingEngine),
+		treasury.NewReports(db, detailactivity.NewReader(db)))
 	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
 	c.ProformaHandler = storeproforma.NewHandler(storeproforma.NewManager(db, detailactivity.NewReader(db)), fileStorage)
 	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی
