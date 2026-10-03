@@ -334,8 +334,11 @@ func TestPurchaseRules(t *testing.T) {
 		{"مقدار صفر", func(x *purchase.Input) { x.Lines[0].Quantity = dec("0") }, "PURCHASE_LINE_INVALID"},
 		{"فی منفی", func(x *purchase.Input) { x.Lines[0].UnitPrice = dec("-1") }, "PURCHASE_LINE_INVALID"},
 		{"تاریخ بیرون از دوره", func(x *purchase.Input) { x.InvoiceDate = "2025-06-01" }, "DATE_OUTSIDE_FISCAL_YEAR"},
-		{"اضافه بی‌شرح", func(x *purchase.Input) {
+		{"اضافه بی‌شرح (مجاز)", func(x *purchase.Input) {
 			x.Charges = []purchase.ChargeInput{{Kind: purchase.Addition, CalcType: purchase.Fixed, Amount: dec("1")}}
+		}, ""},
+		{"اضافه بی‌مبلغ", func(x *purchase.Input) {
+			x.Charges = []purchase.ChargeInput{{Kind: purchase.Addition, CalcType: purchase.Fixed}}
 		}, "PURCHASE_CHARGE_INVALID"},
 	}
 	for _, c := range cases {
@@ -349,7 +352,7 @@ func TestPurchaseRules(t *testing.T) {
 	if info, err := e.m.PartyInfo(e.ctx, e.tn, e.party); err != nil || !info.Balance.IsNegative() {
 		t.Errorf("مانده‌ی طرف حساب از Accounting: %v %+v", code(err), info)
 	}
-	if goods, err := e.m.SearchGoods(e.ctx, e.tn, "P1", 10); err != nil || len(goods) != 1 || len(goods[0].Units) != 1 || !goods[0].DefaultPrice.Equal(dec("1000")) {
+	if goods, err := e.m.SearchGoods(e.ctx, e.tn, "P1", 10, nil); err != nil || len(goods) != 1 || len(goods[0].Units) != 1 || !goods[0].DefaultPrice.Equal(dec("1000")) {
 		t.Errorf("جست‌وجوی کالا (واحدها و فی آخرین خرید): %v %+v", err, goods)
 	}
 }

@@ -256,9 +256,6 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 		if c.Kind != Addition && c.Kind != Deduction {
 			return nil, RuleErr("PURCHASE_CHARGE_INVALID", "نوع ردیف باید اضافه یا کسر باشد")
 		}
-		if c.Description == "" {
-			return nil, ChargeErr(c.Kind, i, "شرح الزامی است")
-		}
 		if len([]rune(c.Description)) > 200 {
 			return nil, ChargeErr(c.Kind, i, "شرح حداکثر ۲۰۰ نویسه است")
 		}

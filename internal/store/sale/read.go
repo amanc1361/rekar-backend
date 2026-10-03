@@ -149,13 +149,13 @@ func (m *Manager) PartyInfo(ctx context.Context, tenantID, partyID uuid.UUID) (*
 }
 
 // SearchGoods / FindByBarcode — قیمت پیش‌فرض فروش = قیمت فعال فهرست قیمت پیش‌فرض
-func (m *Manager) SearchGoods(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]invoicing.GoodsItem, error) {
-	g, err := invoicing.SearchGoods(ctx, m.db, tenantID, q, limit, invoicing.PriceSaleList)
+func (m *Manager) SearchGoods(ctx context.Context, tenantID uuid.UUID, q string, limit int, warehouseID *uuid.UUID) ([]invoicing.GoodsItem, error) {
+	g, err := invoicing.SearchGoods(ctx, m.db, tenantID, q, limit, invoicing.PriceSaleList, warehouseID)
 	return g, wrap(err)
 }
 
-func (m *Manager) FindByBarcode(ctx context.Context, tenantID uuid.UUID, code string) (*invoicing.GoodsItem, error) {
-	g, err := invoicing.FindByBarcode(ctx, m.db, tenantID, code, invoicing.PriceSaleList)
+func (m *Manager) FindByBarcode(ctx context.Context, tenantID uuid.UUID, code string, warehouseID *uuid.UUID) (*invoicing.GoodsItem, error) {
+	g, err := invoicing.FindByBarcode(ctx, m.db, tenantID, code, invoicing.PriceSaleList, warehouseID)
 	return g, wrap(err)
 }
 

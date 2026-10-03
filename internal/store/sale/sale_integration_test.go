@@ -204,10 +204,10 @@ func TestSaleMultiWarehouseAndNegativeStock(t *testing.T) {
 		t.Errorf("موجودی هر انبار: %+v", lv)
 	}
 	// بارکد
-	if g, err := e.s.FindByBarcode(e.ctx, e.tn, "6260000000017"); err != nil || g == nil || g.VariantID != e.g1 {
+	if g, err := e.s.FindByBarcode(e.ctx, e.tn, "6260000000017", nil); err != nil || g == nil || g.VariantID != e.g1 {
 		t.Errorf("بارکد: %v %+v", err, g)
 	}
-	if g, _ := e.s.FindByBarcode(e.ctx, e.tn, "999"); g != nil {
+	if g, _ := e.s.FindByBarcode(e.ctx, e.tn, "999", nil); g != nil {
 		t.Error("بارکد ناموجود باید nil باشد")
 	}
 	// حذف: حواله‌ها و سند برمی‌گردند
@@ -275,4 +275,69 @@ func TestSaleTaxQueueAndPreference(t *testing.T) {
 	if c1 == nil || c2 == nil || c1.ID != c2.ID {
 		t.Error("ارسال تکراری باید همان فاکتور را برگرداند")
 	}
+}
+
+// TestGoodsSearch — جست‌وجوی نام کالا در ردیف: حروف عربی/فارسی، چند واژه، کالای چندگونه، موجودی انبار ردیف
+func TestGoodsSearch(t *testing.T) {
+	e := setup(t)
+	// نام با «ي» عربی (مثل ورود از اکسل)
+	arabic := e.product("A1", "پيچ گوشتي دوسو", "")
+	// کالای دوگونه: رنگ آبی/قرمز
+	var prod, attr, blue, red, v1, v2 uuid.UUID
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(e.db.QueryRow(e.ctx, `INSERT INTO products (tenant_id, code, name, product_type, base_unit_id, structure_type, tracking_type, is_active)
+	    VALUES ($1, 'SH', 'پیراهن مردانه', 'goods', $2, 'variable', 'none', TRUE) RETURNING id`, e.tn, e.unit).Scan(&prod))
+	must(e.db.QueryRow(e.ctx, `INSERT INTO product_units (tenant_id, product_id, unit_id, conversion_factor, is_base, is_active) VALUES ($1, $2, $3, 1, TRUE, TRUE) RETURNING product_id`, e.tn, prod, e.unit).Scan(&prod))
+	must(e.db.QueryRow(e.ctx, `INSERT INTO product_attributes (tenant_id, code, name) VALUES ($1, 'COLOR', 'رنگ') RETURNING id`, e.tn).Scan(&attr))
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO product_attribute_assignments (product_id, attribute_id, sequence) VALUES ($1, $2, 1)`, prod, attr); err != nil {
+		t.Fatal(err)
+	}
+	must(e.db.QueryRow(e.ctx, `INSERT INTO product_attribute_values (attribute_id, code, value) VALUES ($1, 'BLUE', 'آبی') RETURNING id`, attr).Scan(&blue))
+	must(e.db.QueryRow(e.ctx, `INSERT INTO product_attribute_values (attribute_id, code, value) VALUES ($1, 'RED', 'قرمز') RETURNING id`, attr).Scan(&red))
+	for _, x := range []struct {
+		v   *uuid.UUID
+		val uuid.UUID
+		def bool
+	}{{&v1, blue, true}, {&v2, red, false}} {
+		must(e.db.QueryRow(e.ctx, `INSERT INTO product_variants (tenant_id, product_id, is_default, is_active, combination_key) VALUES ($1, $2, $3, TRUE, $4) RETURNING id`, e.tn, prod, x.def, x.val.String()).Scan(x.v))
+		_, err := e.db.Exec(e.ctx, `INSERT INTO product_variant_attribute_values (variant_id, product_id, attribute_id, value_id) VALUES ($1, $2, $3, $4)`, *x.v, prod, attr, x.val)
+		must(err)
+	}
+	e.buy(v2, e.w1, "4", "100")
+	names := func(q string, wh *uuid.UUID) (out []string, stock map[string]string) {
+		g, err := e.s.SearchGoods(e.ctx, e.tn, q, 20, wh)
+		if err != nil {
+			t.Fatalf("جست‌وجوی %q: %v", q, err)
+		}
+		stock = map[string]string{}
+		for _, x := range g {
+			out = append(out, x.Name)
+			stock[x.Name] = x.Stock.String()
+		}
+		return
+	}
+	cases := map[string][]string{
+		"پیچ":         {"پيچ گوشتي دوسو"},                              // ی فارسی، نام با ي عربی
+		"گوشتی":       {"پيچ گوشتي دوسو"},                              // واژه‌ی میانی
+		"دوسو پیچ":    {"پيچ گوشتي دوسو"},                              // ترتیب واژه‌ها مهم نیست
+		"پیراهن":      {"پیراهن مردانه (آبی)", "پیراهن مردانه (قرمز)"}, // هر دو گونه
+		"پیراهن قرمز": {"پیراهن مردانه (قرمز)"},                        // گونه با ویژگی
+		"مردانه آبی":  {"پیراهن مردانه (آبی)"},
+		"sh":          {"پیراهن مردانه (آبی)", "پیراهن مردانه (قرمز)"}, // کد
+	}
+	for q, want := range cases {
+		if got, _ := names(q, nil); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("جست‌وجوی %q: %v (انتظار %v)", q, got, want)
+		}
+	}
+	// موجودی انبار ردیف در نتیجه
+	if _, st := names("پیراهن", &e.w1); st["پیراهن مردانه (قرمز)"] != "4" || st["پیراهن مردانه (آبی)"] != "0" {
+		t.Errorf("موجودی انبار در نتایج: %v", st)
+	}
+	_ = arabic
 }

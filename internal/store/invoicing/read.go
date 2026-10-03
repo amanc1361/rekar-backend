@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -56,6 +57,8 @@ type GoodsItem struct {
 	Units        []GoodsUnit     `json:"units"`
 	VATRate      decimal.Decimal `json:"vat_rate"`
 	DefaultPrice decimal.Decimal `json:"default_price"` // قیمت پیش‌فرض ردیف (قابل تغییر)
+	Stock        decimal.Decimal `json:"stock"`         // موجودی در انبار ردیف (به واحد اصلی)
+	TotalStock   decimal.Decimal `json:"total_stock"`   // موجودی همه‌ی انبارها
 }
 
 type GoodsUnit struct {
@@ -91,7 +94,7 @@ func scanGoods(rows pgx.Rows) ([]GoodsItem, error) {
 	for rows.Next() {
 		var g GoodsItem
 		var units []byte
-		if err := rows.Scan(&g.VariantID, &g.Code, &g.Name, &g.TrackingType, &g.BaseUnitID, &units, &g.VATRate, &g.DefaultPrice); err != nil {
+		if err := rows.Scan(&g.VariantID, &g.Code, &g.Name, &g.TrackingType, &g.BaseUnitID, &units, &g.VATRate, &g.DefaultPrice, &g.Stock, &g.TotalStock); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(units, &g.Units)
@@ -100,16 +103,41 @@ func scanGoods(rows pgx.Rows) ([]GoodsItem, error) {
 	return out, rows.Err()
 }
 
-// SearchGoods — کد، نام/شرح، SKU یا بارکد؛ واحدها، نرخ مالیات و قیمت پیش‌فرض در همان کوئری
-func SearchGoods(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, q string, limit int, price PriceRule) ([]GoodsItem, error) {
+// normSQL — یکسان‌سازی متن در SQL: ي/ى←ی، ك←ک، ۀ/ة←ه، نیم‌فاصله←فاصله، حروف کوچک
+func normSQL(expr string) string {
+	return `lower(translate(` + expr + `, 'يىكۀة` + "\u200c" + `', 'ییکهه '))`
+}
+
+var searchNorm = strings.NewReplacer("ي", "ی", "ى", "ی", "ك", "ک", "ۀ", "ه", "ة", "ه", "\u200c", " ")
+
+// stockCols — موجودی انبار ردیف ($3) و همه‌ی انبارها؛ به واحد اصلی، از Inventory
+const stockCols = `,
+	COALESCE((SELECT SUM(s.quantity) FROM stock_items s WHERE s.tenant_id = $1 AND s.variant_id = c.variant_id AND s.warehouse_id = $3::uuid), 0),
+	COALESCE((SELECT SUM(s.quantity) FROM stock_items s WHERE s.tenant_id = $1 AND s.variant_id = c.variant_id), 0)`
+
+// SearchGoods — هر واژه‌ی جست‌وجو باید در نام/گونه، کد یا SKU باشد (حروف عربی/فارسی و نیم‌فاصله
+// یکسان)، یا تطابق دقیق بارکد/کد؛ واحدها، نرخ مالیات، قیمت پیش‌فرض و موجودی در همان کوئری
+func SearchGoods(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, q string, limit int, price PriceRule, warehouseID *uuid.UUID) ([]GoodsItem, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	rows, err := db.Query(ctx, `SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0) FROM variant_catalog c
-		 WHERE c.tenant_id = $1 AND c.is_active
-		   AND ($2 = '' OR c.code ILIKE $2 || '%' OR c.display_name ILIKE '%' || $2 || '%' OR c.sku ILIKE $2 || '%'
-		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = c.variant_id AND b.is_active AND b.barcode = $2))
-		 ORDER BY (c.code = $2) DESC, c.code LIMIT $3`, tenantID, strings.TrimSpace(q), limit)
+	q = strings.TrimSpace(q)
+	words := strings.Fields(strings.ToLower(searchNorm.Replace(q)))
+	args := []any{tenantID, q, warehouseID, limit}
+	where := ""
+	if len(words) > 0 {
+		hay := normSQL(`c.display_name || ' ' || c.code || ' ' || COALESCE(c.sku, '')`)
+		var conds []string
+		for _, w := range words {
+			args = append(args, "%"+w+"%")
+			conds = append(conds, fmt.Sprintf("%s LIKE $%d", hay, len(args)))
+		}
+		where = ` AND ((` + strings.Join(conds, " AND ") + `)
+		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = c.variant_id AND b.is_active AND b.barcode = $2))`
+	}
+	rows, err := db.Query(ctx, `SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0)`+stockCols+` FROM variant_catalog c
+		 WHERE c.tenant_id = $1 AND c.is_active`+where+`
+		 ORDER BY (c.code = $2) DESC, (`+normSQL("c.display_name")+` LIKE lower($2) || '%') DESC, c.display_name, c.code LIMIT $4`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,15 +145,15 @@ func SearchGoods(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, q st
 }
 
 // FindByBarcode — تطابق دقیق بارکد (یا کد/SKU) برای ورود سریع با اسکنر؛ nil = یافت نشد
-func FindByBarcode(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, code string, price PriceRule) (*GoodsItem, error) {
+func FindByBarcode(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, code string, price PriceRule, warehouseID *uuid.UUID) (*GoodsItem, error) {
 	code = strings.TrimSpace(code)
 	if code == "" {
 		return nil, nil
 	}
-	rows, err := db.Query(ctx, `SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0) FROM variant_catalog c
+	rows, err := db.Query(ctx, `SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0)`+stockCols+` FROM variant_catalog c
 		 WHERE c.tenant_id = $1 AND c.is_active
 		   AND (EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = c.variant_id AND b.is_active AND b.barcode = $2) OR c.code = $2 OR c.sku = $2)
-		 LIMIT 1`, tenantID, code)
+		 LIMIT 1`, tenantID, code, warehouseID)
 	if err != nil {
 		return nil, err
 	}

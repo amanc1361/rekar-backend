@@ -108,7 +108,7 @@ func (h *Handler) meta(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) goods(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	g, err := h.m.SearchGoods(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("q"), limit)
+	g, err := h.m.SearchGoods(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("q"), limit, optUUID(r, "warehouse_id"))
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -118,7 +118,7 @@ func (h *Handler) goods(w http.ResponseWriter, r *http.Request) {
 
 // barcode GET — تطابق دقیق برای اسکنر؛ یافت نشد = data null (هشدار غیرمسدودکننده در فرم)
 func (h *Handler) barcode(w http.ResponseWriter, r *http.Request) {
-	g, err := h.m.FindByBarcode(r.Context(), contextkey.TenantID(r.Context()), chi.URLParam(r, "code"))
+	g, err := h.m.FindByBarcode(r.Context(), contextkey.TenantID(r.Context()), chi.URLParam(r, "code"), optUUID(r, "warehouse_id"))
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -221,4 +221,12 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		_ = h.files.Delete(r.Context(), key)
 	}
 	response.OK(w, map[string]bool{"deleted": true})
+}
+
+// optUUID — پارامتر اختیاری شناسه در query
+func optUUID(r *http.Request, name string) *uuid.UUID {
+	if v, err := uuid.Parse(r.URL.Query().Get(name)); err == nil {
+		return &v
+	}
+	return nil
 }

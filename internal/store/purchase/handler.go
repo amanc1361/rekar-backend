@@ -34,6 +34,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read).Get("/store/purchase-invoices", h.list)
 		r.With(read).Get("/store/purchase-invoices/meta", h.meta)
 		r.With(read).Get("/store/purchase-invoices/goods", h.goods)
+		r.With(read).Post("/store/purchase-invoices/stock", h.stock)
 		r.With(read).Get("/store/purchase-invoices/party-info/{partyId}", h.partyInfo)
 		r.With(read).Get("/store/purchase-invoices/{id}", h.get)
 		r.With(create).Post("/store/purchase-invoices", h.create)
@@ -98,7 +99,7 @@ func (h *Handler) meta(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) goods(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	list, err := h.m.SearchGoods(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("q"), limit)
+	list, err := h.m.SearchGoods(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("q"), limit, optUUID(r, "warehouse_id"))
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -210,4 +211,27 @@ func (h *Handler) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invoicing.DeleteAttachment(w, r, h.files, h.m, contextkey.TenantID(r.Context()), id)
+}
+
+// optUUID — پارامتر اختیاری شناسه در query
+func optUUID(r *http.Request, name string) *uuid.UUID {
+	if v, err := uuid.Parse(r.URL.Query().Get(name)); err == nil {
+		return &v
+	}
+	return nil
+}
+
+// stock POST — موجودی چند (کالا، انبار) در یک درخواست
+func (h *Handler) stock(w http.ResponseWriter, r *http.Request) {
+	var keys []invoicing.StockKey
+	if err := json.NewDecoder(r.Body).Decode(&keys); err != nil || len(keys) > 500 {
+		response.Error(w, apperror.New("INVALID_JSON", "فهرست کالا/انبار نامعتبر است (حداکثر ۵۰۰)", 400))
+		return
+	}
+	l, err := h.m.StockLevels(r.Context(), contextkey.TenantID(r.Context()), keys)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, l)
 }

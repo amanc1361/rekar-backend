@@ -233,8 +233,8 @@ func (m *Manager) PartyInfo(ctx context.Context, tenantID, partyID uuid.UUID) (*
 }
 
 // SearchGoods — قیمت پیش‌فرض خرید = فی آخرین خرید همان کالا
-func (m *Manager) SearchGoods(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]GoodsItem, error) {
-	g, err := invoicing.SearchGoods(ctx, m.db, tenantID, q, limit, invoicing.PriceLastPurchase)
+func (m *Manager) SearchGoods(ctx context.Context, tenantID uuid.UUID, q string, limit int, warehouseID *uuid.UUID) ([]invoicing.GoodsItem, error) {
+	g, err := invoicing.SearchGoods(ctx, m.db, tenantID, q, limit, invoicing.PriceLastPurchase, warehouseID)
 	return g, wrap(err)
 }
 
@@ -251,4 +251,9 @@ func (m *Manager) AttachmentKey(ctx context.Context, tenantID, id uuid.UUID) (ke
 func (m *Manager) SetAttachment(ctx context.Context, tenantID, id uuid.UUID, key, name, contentType string, size int) (string, error) {
 	old, err := invoicing.SetAttachment(ctx, m.db, "purchase_invoices", tenantID, id, key, name, contentType, size)
 	return old, wrap(err)
+}
+
+func (m *Manager) StockLevels(ctx context.Context, tenantID uuid.UUID, keys []invoicing.StockKey) ([]invoicing.StockLevel, error) {
+	l, err := invoicing.StockLevels(ctx, m.db, tenantID, keys)
+	return l, wrap(err)
 }
