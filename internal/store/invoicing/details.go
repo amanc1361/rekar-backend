@@ -41,13 +41,20 @@ type Charge struct {
 	Amount      decimal.Decimal `json:"amount"`
 }
 
+// noWarehouseLines — جدول ردیف‌های سند بی‌انبار (پیش‌فاکتور)
+var noWarehouseLines = map[string]bool{"proforma_invoice_lines": true}
+
 // LoadDetails — ردیف‌ها و اضافات/کسورات یک فاکتور (هرکدام یک کوئری)؛ تعداد ردیف‌های کالا
 func LoadDetails(ctx context.Context, db *pgxpool.Pool, linesTable, chargesTable string, id uuid.UUID) ([]Line, []Charge, int, error) {
+	wh, join := "l.warehouse_id, COALESCE(w.name, '')", " LEFT JOIN warehouses w ON w.id = l.warehouse_id"
+	if noWarehouseLines[linesTable] {
+		wh, join = "NULL::uuid, ''", ""
+	}
 	rows, err := db.Query(ctx, `
-		SELECT l.line_no, l.line_type, l.variant_id, l.warehouse_id, COALESCE(w.name, ''), l.unit_id, l.service_id, l.item_code, l.item_name, l.unit_name,
+		SELECT l.line_no, l.line_type, l.variant_id, `+wh+`, l.unit_id, l.service_id, l.item_code, l.item_name, l.unit_name,
 		       l.quantity, l.unit_price, l.discount_percent, l.discount_amount, l.gross_amount, l.net_amount, l.allocated_charges, l.vat_rate, l.vat_amount,
 		       COALESCE(l.description, '')
-		  FROM `+pgx.Identifier{linesTable}.Sanitize()+` l LEFT JOIN warehouses w ON w.id = l.warehouse_id
+		  FROM `+pgx.Identifier{linesTable}.Sanitize()+` l`+join+`
 		 WHERE l.invoice_id = $1 ORDER BY l.line_no`, id)
 	if err != nil {
 		return nil, nil, 0, err

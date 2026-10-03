@@ -59,16 +59,15 @@ func errConverted(action string) error {
 }
 
 type Input struct {
-	ClientRequestID    *uuid.UUID              `json:"client_request_id"`
-	InvoiceDate        string                  `json:"invoice_date"` // تاریخ پیش‌فاکتور
-	ValidUntil         string                  `json:"valid_until"`
-	PartyID            uuid.UUID               `json:"party_id"`
-	SettlementType     invoicing.Settlement    `json:"settlement_type"`
-	DefaultWarehouseID *uuid.UUID              `json:"default_warehouse_id"`
-	VATEnabled         bool                    `json:"vat_enabled"`
-	Description        string                  `json:"description"`
-	Lines              []invoicing.LineInput   `json:"lines"`
-	Charges            []invoicing.ChargeInput `json:"charges"`
+	ClientRequestID *uuid.UUID              `json:"client_request_id"`
+	InvoiceDate     string                  `json:"invoice_date"` // تاریخ پیش‌فاکتور
+	ValidUntil      string                  `json:"valid_until"`
+	PartyID         uuid.UUID               `json:"party_id"`
+	SettlementType  invoicing.Settlement    `json:"settlement_type"`
+	VATEnabled      bool                    `json:"vat_enabled"`
+	Description     string                  `json:"description"`
+	Lines           []invoicing.LineInput   `json:"lines"`
+	Charges         []invoicing.ChargeInput `json:"charges"`
 }
 
 // resolve — همان اعتبارسنجی و محاسبه‌ی فاکتور فروش (بدون قاعده‌ی دوره‌ی مالی: سند مالی نیست)
@@ -77,17 +76,8 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if err != nil {
 		return nil, valid, invoicing.RuleErr("PROFORMA_VALID_UNTIL_REQUIRED", "تاریخ اعتبار پیش‌فاکتور الزامی است")
 	}
-	if in.DefaultWarehouseID != nil {
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2)`, *in.DefaultWarehouseID, tenantID).Scan(&ok); err != nil {
-			return nil, valid, err
-		}
-		if !ok {
-			return nil, valid, invoicing.RuleErr("PROFORMA_DEFAULT_WAREHOUSE_INVALID", "انبار پیش‌فرض نامعتبر است")
-		}
-	}
 	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
-		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
+		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges, NoWarehouse: true})
 	if err != nil {
 		return nil, valid, err
 	}
@@ -107,7 +97,7 @@ func converted(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
 	return ok, err
 }
 
-const insertCols = `tenant_id, invoice_number, invoice_date, valid_until, party_id, settlement_type, default_warehouse_id, vat_enabled, description,
+const insertCols = `tenant_id, invoice_number, invoice_date, valid_until, party_id, settlement_type, vat_enabled, description,
 	gross_total, line_discount_total, lines_net_total, additions_total, deductions_total, vat_total, final_amount, line_count, client_request_id, created_by, updated_by`
 
 func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *Input) (*Proforma, error) {
@@ -129,8 +119,8 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		}
 		t := r.Totals
 		if err := tx.QueryRow(ctx, `INSERT INTO proforma_invoices (`+insertCols+`)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $19) RETURNING id`,
-			tenantID, number, r.Date, valid, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, strings.TrimSpace(in.Description),
+			VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18) RETURNING id`,
+			tenantID, number, r.Date, valid, in.PartyID, in.SettlementType, in.VATEnabled, strings.TrimSpace(in.Description),
 			t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines), in.ClientRequestID, userID).Scan(&id); err != nil {
 			return err
 		}
@@ -168,11 +158,11 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			return err
 		}
 		t := r.Totals
-		if _, err := tx.Exec(ctx, `UPDATE proforma_invoices SET invoice_date = $3, valid_until = $4, party_id = $5, settlement_type = $6, default_warehouse_id = $7,
-		       vat_enabled = $8, description = NULLIF($9, ''), gross_total = $10, line_discount_total = $11, lines_net_total = $12, additions_total = $13,
-		       deductions_total = $14, vat_total = $15, final_amount = $16, line_count = $17, updated_by = $18, updated_at = NOW()
+		if _, err := tx.Exec(ctx, `UPDATE proforma_invoices SET invoice_date = $3, valid_until = $4, party_id = $5, settlement_type = $6,
+		       vat_enabled = $7, description = NULLIF($8, ''), gross_total = $9, line_discount_total = $10, lines_net_total = $11, additions_total = $12,
+		       deductions_total = $13, vat_total = $14, final_amount = $15, line_count = $16, updated_by = $17, updated_at = NOW()
 		       WHERE id = $1 AND tenant_id = $2`,
-			id, tenantID, r.Date, valid, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, strings.TrimSpace(in.Description),
+			id, tenantID, r.Date, valid, in.PartyID, in.SettlementType, in.VATEnabled, strings.TrimSpace(in.Description),
 			t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines), userID); err != nil {
 			return err
 		}

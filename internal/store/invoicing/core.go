@@ -73,6 +73,7 @@ type Resolved struct {
 	PartyName   string
 	Lines       []ResolvedLine
 	Totals      *Totals
+	NoWarehouse bool
 }
 
 type ResolvedLine struct {
@@ -91,12 +92,14 @@ type Header struct {
 	VATEnabled     bool
 	Lines          []LineInput
 	Charges        []ChargeInput
+	// NoWarehouse — سند بدون اثر انباری (پیش‌فاکتور): ردیف کالا انبار ندارد
+	NoWarehouse bool
 }
 
 // Resolve — اعتبارسنجی سرفاکتور (دوره مالی فعال، طرف حساب)، ردیف‌ها (کالا با انبار و واحد
 // همان کالا، خدمت بدون انبار) و اضافات/کسورات، غنی‌سازی (نام‌ها، نرخ مالیات) و محاسبه‌ی مبالغ
 func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*Resolved, error) {
-	r := &Resolved{}
+	r := &Resolved{NoWarehouse: in.NoWarehouse}
 	var err error
 	if r.Date, err = time.Parse("2006-01-02", strings.TrimSpace(in.InvoiceDate)); err != nil {
 		return nil, RuleErr("PURCHASE_DATE_REQUIRED", "تاریخ فاکتور الزامی است")
@@ -166,7 +169,9 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 			if l.VariantID == nil {
 				return nil, LineErr(i, "کالا را انتخاب کنید")
 			}
-			if l.WarehouseID == nil {
+			if in.NoWarehouse {
+				rl.In.WarehouseID = nil
+			} else if l.WarehouseID == nil {
 				return nil, LineErr(i, "انبار ردیف کالا الزامی است")
 			}
 			if l.ServiceID != nil {

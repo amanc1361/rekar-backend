@@ -25,7 +25,6 @@ type Proforma struct {
 	PartyCode           string               `json:"party_code"`
 	PartyName           string               `json:"party_name"`
 	SettlementType      invoicing.Settlement `json:"settlement_type"`
-	DefaultWarehouseID  *uuid.UUID           `json:"default_warehouse_id"`
 	VATEnabled          bool                 `json:"vat_enabled"`
 	Description         string               `json:"description"`
 	GrossTotal          decimal.Decimal      `json:"gross_total"`
@@ -47,7 +46,7 @@ type Proforma struct {
 }
 
 const headCols = `f.id, f.invoice_number, f.invoice_date, f.valid_until, f.valid_until < CURRENT_DATE, f.party_id, p.code, p.name, f.settlement_type,
-	f.default_warehouse_id, f.vat_enabled, COALESCE(f.description, ''), f.gross_total, f.line_discount_total, f.lines_net_total, f.additions_total,
+	f.vat_enabled, COALESCE(f.description, ''), f.gross_total, f.line_discount_total, f.lines_net_total, f.additions_total,
 	f.deductions_total, f.vat_total, f.final_amount, f.line_count, COALESCE(f.attachment_name, ''), COALESCE(f.attachment_size, 0), f.created_at, s.id, s.invoice_number`
 
 const headFrom = ` FROM proforma_invoices f JOIN parties p ON p.id = f.party_id LEFT JOIN sale_invoices s ON s.source_proforma_id = f.id`
@@ -55,7 +54,7 @@ const headFrom = ` FROM proforma_invoices f JOIN parties p ON p.id = f.party_id 
 func scanHead(row pgx.Row) (*Proforma, error) {
 	v := &Proforma{}
 	err := row.Scan(&v.ID, &v.InvoiceNumber, &v.InvoiceDate, &v.ValidUntil, &v.Expired, &v.PartyID, &v.PartyCode, &v.PartyName, &v.SettlementType,
-		&v.DefaultWarehouseID, &v.VATEnabled, &v.Description, &v.GrossTotal, &v.LineDiscountTotal, &v.LinesNetTotal, &v.AdditionsTotal,
+		&v.VATEnabled, &v.Description, &v.GrossTotal, &v.LineDiscountTotal, &v.LinesNetTotal, &v.AdditionsTotal,
 		&v.DeductionsTotal, &v.VATTotal, &v.FinalAmount, &v.LineCount, &v.AttachmentName, &v.AttachmentSize, &v.CreatedAt, &v.ConvertedSaleID, &v.ConvertedSaleNumber)
 	return v, err
 }

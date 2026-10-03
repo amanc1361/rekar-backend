@@ -109,7 +109,7 @@ func (e *env) service(qty, price string) invoicing.LineInput {
 
 func (e *env) input(vat bool, lines ...invoicing.LineInput) *proforma.Input {
 	return &proforma.Input{InvoiceDate: "2026-07-01", ValidUntil: "2099-01-01", PartyID: e.party, SettlementType: invoicing.SettleMixed,
-		DefaultWarehouseID: &e.w1, VATEnabled: vat, Lines: lines}
+		VATEnabled: vat, Lines: lines}
 }
 
 // effects — شمار اثرهای عملیاتی شرکت: اسناد حسابداری، اسناد انبار، حرکت موجودی، صف مالیاتی
@@ -130,9 +130,16 @@ func (e *env) effects() [4]int {
 
 func (e *env) saleFrom(pf *proforma.Proforma) *sale.Input {
 	in := &sale.Input{FiscalYearID: e.fy, InvoiceDate: "2026-07-05", PartyID: pf.PartyID, SettlementType: pf.SettlementType,
-		DefaultWarehouseID: pf.DefaultWarehouseID, VATEnabled: pf.VATEnabled, SourceProformaID: &pf.ID}
-	for _, l := range pf.Lines {
-		in.Lines = append(in.Lines, invoicing.LineInput{LineType: l.LineType, VariantID: l.VariantID, WarehouseID: l.WarehouseID, UnitID: l.UnitID,
+		DefaultWarehouseID: &e.w1, VATEnabled: pf.VATEnabled, SourceProformaID: &pf.ID}
+	for i, l := range pf.Lines {
+		var wh *uuid.UUID
+		if l.LineType == invoicing.LineGoods { // انبار در فاکتور فروش: پیش‌فرض فروش، ردیف دوم انبار B
+			wh = &e.w1
+			if i == 1 {
+				wh = &e.w2
+			}
+		}
+		in.Lines = append(in.Lines, invoicing.LineInput{LineType: l.LineType, VariantID: l.VariantID, WarehouseID: wh, UnitID: l.UnitID,
 			ServiceID: l.ServiceID, Quantity: l.Quantity, UnitPrice: l.UnitPrice, DiscountMode: invoicing.DiscountByAmount, DiscountAmount: l.DiscountAmount})
 	}
 	return in
@@ -151,8 +158,8 @@ func TestProformaNoEffectsAndCalculations(t *testing.T) {
 	if after := e.effects(); after != before {
 		t.Errorf("پیش‌فاکتور نباید اثری داشته باشد (سند/انبار/حرکت/مالیات): پیش %v پس %v", before, after)
 	}
-	if *pf.Lines[0].WarehouseID != e.w1 || *pf.Lines[1].WarehouseID != e.w2 || pf.Lines[2].WarehouseID != nil {
-		t.Error("انبار هر ردیف مستقل بماند؛ خدمت بدون انبار")
+	if pf.Lines[0].WarehouseID != nil || pf.Lines[1].WarehouseID != nil || pf.Lines[2].WarehouseID != nil {
+		t.Error("پیش‌فاکتور انبار ندارد (حتی اگر ارسال شود، نادیده گرفته می‌شود)")
 	}
 	// مالیات از پیکربندی (پروفایل پیش‌فرض ۱۰٪) — فقط محاسبه
 	if !pf.VATTotal.Equal(dec("1150")) || !pf.FinalAmount.Equal(dec("12650")) {

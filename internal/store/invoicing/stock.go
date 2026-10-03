@@ -124,10 +124,16 @@ func InsertDetails(ctx context.Context, tx pgx.Tx, linesTable, chargesTable stri
 	lt, ct := pgx.Identifier{linesTable}.Sanitize(), pgx.Identifier{chargesTable}.Sanitize()
 	for i, l := range r.Lines {
 		lr := r.Totals.Lines[i]
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO `+lt+` (invoice_id, line_no, line_type, variant_id, warehouse_id, unit_id, service_id, item_code, item_name,
+		// سند بی‌انبار (پیش‌فاکتور): جدول ردیف‌ها ستون انبار ندارد
+		q := `INSERT INTO ` + lt + ` (invoice_id, line_no, line_type, variant_id, warehouse_id, unit_id, service_id, item_code, item_name,
 			       unit_name, quantity, unit_price, discount_percent, discount_amount, gross_amount, net_amount, allocated_charges, vat_rate, vat_amount, description)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''))`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''))`
+		if r.NoWarehouse {
+			q = `INSERT INTO ` + lt + ` (invoice_id, line_no, line_type, variant_id, unit_id, service_id, item_code, item_name,
+			       unit_name, quantity, unit_price, discount_percent, discount_amount, gross_amount, net_amount, allocated_charges, vat_rate, vat_amount, description)
+			SELECT $1, $2, $3, $4, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, '') WHERE $5::uuid IS NULL`
+		}
+		if _, err := tx.Exec(ctx, q,
 			id, i+1, l.In.LineType, l.In.VariantID, l.In.WarehouseID, l.In.UnitID, l.In.ServiceID, l.Code, l.Name, l.Unit,
 			l.In.Quantity, l.In.UnitPrice, lr.DiscountPercent, lr.DiscountAmount, lr.Gross, lr.Net, lr.Allocated, l.VATRate, lr.VAT, l.In.Description); err != nil {
 			return err
