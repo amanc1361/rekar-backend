@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"github.com/saas-accounting/backend/internal/shared/pdfrender"
 	"net/http"
 	"os"
 
@@ -24,7 +25,7 @@ func (h *Handler) JournalLedgerPrintPDF(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	renderer := getPDFRenderer()
+	renderer := pdfrender.Get()
 	if renderer == nil {
 		response.Error(w, apperror.ErrInternal.Wrap(
 			errors.New("سرویس تولید PDF پیکربندی نشده است (CHROME_REMOTE_URL ست نشده)")))
@@ -50,7 +51,7 @@ func (h *Handler) JournalLedgerPrintPDF(w http.ResponseWriter, r *http.Request) 
 		"X-Tenant-ID":   r.Header.Get("X-Tenant-ID"),
 	}
 
-	if err := renderer.renderURLToPDF(r.Context(), target, headers, w, "journal-ledger.pdf"); err != nil {
+	if err := renderer.RenderURLToPDF(r.Context(), target, headers, w, "journal-ledger.pdf"); err != nil {
 		// در حالت شکستِ پیش از نوشتنِ اولین بایت (Chrome در دسترس نیست، خطای
 		// navigation و ...) پاسخ خطای تمیز فرستاده می‌شود.
 		response.Error(w, apperror.ErrInternal.Wrap(err))

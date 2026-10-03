@@ -1,4 +1,5 @@
-package http
+// Package pdfrender — تبدیل صفحه‌ی HTML یک endpoint گزارش به PDF با Headless Chrome (مشترک گزارش‌ها).
+package pdfrender
 
 import (
 	"context"
@@ -30,21 +31,21 @@ import (
 // می‌کند، و ما PDF را به‌صورت stream (chunk‌به‌chunk) به مشتری می‌فرستیم.
 //
 // راه‌اندازی: کانتینر chromedp/headless-shell کنار اپ اجرا شود و متغیر محیطی
-// CHROME_REMOTE_URL=http://chrome:9222 ست شود. اگر ست نباشد، getPDFRenderer
+// CHROME_REMOTE_URL=http://chrome:9222 ست شود. اگر ست نباشد، Get
 // مقدار nil برمی‌گرداند و endpointِ PDF خطای واضح می‌دهد (چاپ HTML قدیمی
 // همچنان به‌عنوان fallback در دسترس است).
 
-type chromePDF struct {
+type Renderer struct {
 	remote string
 }
 
-// getPDFRenderer اگر CHROME_REMOTE_URL ست باشد یک renderer برمی‌گرداند.
-func getPDFRenderer() *chromePDF {
+// Get اگر CHROME_REMOTE_URL ست باشد یک renderer برمی‌گرداند.
+func Get() *Renderer {
 	remote := os.Getenv("CHROME_REMOTE_URL")
 	if remote == "" {
 		return nil
 	}
-	return &chromePDF{remote: remote}
+	return &Renderer{remote: remote}
 }
 
 // resolveChromeURL نام میزبان را با IP جایگزین می‌کند.
@@ -83,7 +84,7 @@ func resolveChromeURL(raw string) (string, error) {
 // منتظر آماده‌شدن فونت‌ها بماند، سپس PDF را به‌صورت stream در w بنویسد.
 // هدرهای پاسخ (Content-Type و ...) دقیقاً پیش از نوشتنِ اولین بایت ست می‌شوند
 // تا در صورت خطای پیش از رندر، بتوان پاسخ خطای تمیز فرستاد.
-func (c *chromePDF) renderURLToPDF(
+func (c *Renderer) RenderURLToPDF(
 	reqCtx context.Context,
 	targetURL string,
 	headers map[string]interface{},

@@ -604,9 +604,17 @@ func OperationLabel(r *detailactivity.TurnoverRow) string {
 		return "سند اختتامیه"
 	case r.Source == "reversal":
 		return "سند معکوس"
+	case r.Source != "manual":
+		// سند خودکار بی‌نوع سند (مثلاً از ماژول‌های قدیمی): «دستی» نیست
+		if m := sourceModuleLabel[r.SourceModule]; m != "" {
+			return "سند خودکار " + m
+		}
+		return "سند خودکار"
 	}
 	return "سند دستی"
 }
+
+var sourceModuleLabel = map[string]string{"STORE": "فروشگاه", "TREASURY": "خزانه‌داری", "INVENTORY": "انبار", "SALES": "فروش", "PAYROLL": "حقوق", "FA": "دارایی ثابت", "PRD": "تولید"}
 
 func turnoverFilter(v url.Values) (detailactivity.TurnoverFilter, error) {
 	var f detailactivity.TurnoverFilter

@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
+	"github.com/saas-accounting/backend/internal/store/partyreports"
 	storeproforma "github.com/saas-accounting/backend/internal/store/proforma"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
 	storereports "github.com/saas-accounting/backend/internal/store/reports"
@@ -206,6 +207,7 @@ type Container struct {
 	SaleReturnHandler      *storereturns.Handler  // برگشت از فروش
 	ProformaHandler        *storeproforma.Handler // پیش‌فاکتور (بدون هیچ اثر)
 	StoreReportsHandler    *storereports.Handler  // پیشخوان و گزارش‌های فروشگاه
+	PartyReportsHandler    *partyreports.Handler  // گزارش‌های طرف حساب (مالی از دفتر، تحلیل مشتری از فروش)
 	TreasuryV2Handler      *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
 	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
@@ -559,6 +561,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		treasury.NewVouchers(db, c.PostingEngine),
 		treasury.NewReports(db, detailactivity.NewReader(db)))
 	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))
+	c.PartyReportsHandler = partyreports.NewHandler(partyreports.New(db, detailactivity.NewReader(db)))
 	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
 	c.ProformaHandler = storeproforma.NewHandler(storeproforma.NewManager(db, detailactivity.NewReader(db)), fileStorage)
 	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی

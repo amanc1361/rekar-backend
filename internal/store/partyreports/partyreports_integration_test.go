@@ -1,8 +1,16 @@
 package partyreports_test
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+
 	"context"
 	"fmt"
+	"github.com/go-chi/chi/v5"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/xuri/excelize/v2"
 	"net/url"
 	"os"
 	"testing"
@@ -282,4 +290,54 @@ func TestLastTransactions(t *testing.T) {
 func mustDate(s string) time.Time {
 	t, _ := time.Parse("2006-01-02", s)
 	return t
+}
+
+// خروجی‌ها: صورت‌حساب HTML رسمی، Excel گردش، نگهبان ماژول/زیرمجموعه/دسترسی
+func TestOutputsAndGuards(t *testing.T) {
+	e := setup(t)
+	pid, det := e.party("50", "مشتری چاپی", "buyer_seller")
+	e.entry(det, "2026-06-01", "final", 700, 0, "STORE", "PARTY_OPENING", "50")
+	e.entry(det, "2026-07-02", "temp", 1200, 0, "STORE", "SALE_INVOICE", "88")
+	router := chi.NewRouter()
+	perms := []string{"store:party_report:read"}
+	mods := []string{"SAL"}
+	partyreports.NewHandler(e.svc).RegisterRoutes(router, func(n http.Handler) http.Handler { return n }, func(n http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := contextkey.WithActiveModules(contextkey.WithTenantID(r.Context(), e.tn), mods)
+			n.ServeHTTP(w, r.WithContext(contextkey.WithPermissions(ctx, perms)))
+		})
+	})
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+	w := get("/store/party-reports/statement/" + pid.String() + "/print?from=2026-07-01&to=2026-07-31&auto=0")
+	body := w.Body.String()
+	// سند خودکار بی‌نوع سند ← «سند خودکار فروشگاه 88»، نه «سند دستی»
+	for _, want := range []string{"صورت‌حساب شخص", "مشتری چاپی", "مانده‌ی ابتدای دوره", "700", "1,900", "سند خودکار فروشگاه 88"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("صورت‌حساب HTML فاقد %q (%d)", want, w.Code)
+		}
+	}
+	if strings.Contains(body, "سند دستی") {
+		t.Error("سند خودکار نباید «سند دستی» نمایش داده شود")
+	}
+	w = get("/store/party-reports/ledger/" + pid.String() + "?from=2026-07-01&to=2026-07-31&format=xlsx&statement=1")
+	f, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+	if w.Code != 200 || err != nil {
+		t.Fatalf("Excel صورت‌حساب: %d %v", w.Code, err)
+	}
+	rows, _ := f.GetRows("Sheet1")
+	if last := rows[len(rows)-1]; last[0] != "جمع و مانده‌ی نهایی" {
+		t.Errorf("ردیف پایانی Excel: %v", last)
+	}
+	// بدون دسترسی تحلیل مشتری ← رد؛ بدون ماژول فروشگاه ← رد
+	if w = get("/store/party-reports/customers?from=2026-07-01&to=2026-07-31"); w.Code != 403 {
+		t.Errorf("دسترسی تحلیل مشتری: %d", w.Code)
+	}
+	mods = []string{"ACC"}
+	if w = get("/store/party-reports/balances/debtors"); w.Code == 200 {
+		t.Errorf("بدون ماژول فروشگاه باید بسته باشد")
+	}
 }
