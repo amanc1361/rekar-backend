@@ -40,8 +40,20 @@ type Request struct {
 	// Details — شناسه‌ی تفصیلی (tafsili_accounts.id)، کلید = DetailKey.
 	// موجودیت‌هایی مثل مشتری شناسه‌ی تفصیلی خود را از قبل دارند.
 	Details map[string]uuid.UUID
+	// Splits — شکستن یک مبلغ به چند جزء با تفصیلی جدا (کلید = AmountKey)، برای عملیاتی که یک ردیف قالب
+	// را به چند حساب هم‌نوع می‌برد (مثلاً دریافت ترکیبی: دو صندوق و دو حساب بانکی). برای هر جزء یک ردیف
+	// ساخته می‌شود؛ تفصیلی جزء جای Details[DetailKey] همان ردیف را می‌گیرد. جمع اجزا مبلغ آن کلید است و
+	// نباید هم‌زمان در Amounts هم بیاید. جزء صفر ردیف نمی‌سازد (همان قاعده‌ی ثابت موتور).
+	Splits map[string][]Split
 	// Metadata — فقط برای شرح و ردیابی؛ هرگز قاعده یا اسکریپت نیست.
 	Metadata map[string]string
+}
+
+// Split — یک جزء از مبلغ تقسیم‌شده
+type Split struct {
+	Amount decimal.Decimal
+	// Details — تفصیلی‌های این جزء (کلید = DetailKey)؛ کلید نیامده از Details درخواست گرفته می‌شود
+	Details map[string]uuid.UUID
 }
 
 // Operation — نتیجه‌ی ثبت برای مدرک مبدأ

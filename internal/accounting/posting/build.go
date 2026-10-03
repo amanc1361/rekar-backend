@@ -67,8 +67,27 @@ func validateRequest(c *Compiled, req *pc.Request) error {
 			return postingErr(pc.ErrUnknownPostingField, fmt.Sprintf("تفصیلی «%s» در قرارداد «%s» نیست", k, c.DocType.Code))
 		}
 	}
+	for k, parts := range req.Splits {
+		if _, ok := c.AmountFields[k]; !ok {
+			return postingErr(pc.ErrUnknownPostingField, fmt.Sprintf("مبلغ «%s» در قرارداد «%s» نیست", k, c.DocType.Code))
+		}
+		if _, dup := req.Amounts[k]; dup {
+			return postingErr(pc.ErrInvalidPostingAmount, fmt.Sprintf("مبلغ «%s» هم یکجا و هم به‌صورت اجزا آمده است", k))
+		}
+		for _, p := range parts {
+			if p.Amount.IsNegative() {
+				return postingErr(pc.ErrInvalidPostingAmount, fmt.Sprintf("جزء مبلغ «%s» منفی است", k))
+			}
+			for dk := range p.Details {
+				if _, ok := c.DetailFields[dk]; !ok {
+					return postingErr(pc.ErrUnknownPostingField, fmt.Sprintf("تفصیلی «%s» در قرارداد «%s» نیست", dk, c.DocType.Code))
+				}
+			}
+		}
+	}
 	for k, required := range c.AmountFields {
-		if _, sent := req.Amounts[k]; required && !sent {
+		_, split := req.Splits[k]
+		if _, sent := req.Amounts[k]; required && !sent && !split {
 			return postingErr(pc.ErrRequiredAmountMissing, fmt.Sprintf("مبلغ الزامی «%s» ارسال نشده است", k))
 		}
 	}
@@ -92,42 +111,30 @@ func build(c *Compiled, mapping map[uuid.UUID]*domain.ResolvedLineAccount, req *
 	var out []*proposedLine
 	td, tc := decimal.Zero, decimal.Zero
 	for _, l := range c.Lines {
-		amount, ok := req.Amounts[l.AmountKey]
-		if !ok || amount.IsZero() {
-			continue
-		}
-		m := mapping[l.ID]
-		if m == nil || m.MoenID == nil {
-			return nil, td, tc, postingErr(pc.ErrAccountMappingNotFound,
-				fmt.Sprintf("سرفصل حسابداری «%s» برای این عملیات تنظیم نشده است", l.Title))
-		}
-		p := &proposedLine{line: l, moenID: *m.MoenID, moenCode: m.MoenCode, moenName: m.MoenName}
-		switch l.DetailSource {
-		case domain.DetailSourceFixed:
-			if m.TafsiliID == nil {
-				return nil, td, tc, postingErr(pc.ErrAccountMappingNotFound,
-					fmt.Sprintf("تفصیلی ثابت ردیف «%s» در کدینگ این شرکت پیدا نشد", l.Title))
+		// اجزای ردیف: یک جزء با مبلغ یکجا، یا اجزای تقسیم‌شده با تفصیلی خودشان
+		parts := req.Splits[l.AmountKey]
+		if parts == nil {
+			amount, ok := req.Amounts[l.AmountKey]
+			if !ok {
+				continue
 			}
-			p.tafsiliID = m.TafsiliID
-		case domain.DetailSourceFromRequest:
-			if id, ok := req.Details[l.DetailKey]; ok && id != uuid.Nil {
-				id := id
-				p.tafsiliID = &id
+			parts = []pc.Split{{Amount: amount}}
+		}
+		for _, part := range parts {
+			if part.Amount.IsZero() {
+				continue
 			}
+			p, err := buildLine(c, mapping, req, l, part)
+			if err != nil {
+				return nil, td, tc, err
+			}
+			if l.PostingSide == domain.PostingDebit {
+				td = td.Add(part.Amount)
+			} else {
+				tc = tc.Add(part.Amount)
+			}
+			out = append(out, p)
 		}
-		if l.PostingSide == domain.PostingDebit {
-			p.debit = amount
-			td = td.Add(amount)
-		} else {
-			p.credit = amount
-			tc = tc.Add(amount)
-		}
-		tpl := l.DescriptionTemplate
-		if tpl == "" {
-			tpl = c.DocType.DescriptionTemplate
-		}
-		p.desc = renderDescription(tpl, c.DocType, l, req)
-		out = append(out, p)
 	}
 	if len(out) == 0 {
 		return nil, td, tc, postingErr(pc.ErrEmptyVoucher, "همه‌ی مبالغ صفرند؛ سند خالی ثبت نمی‌شود")
@@ -137,6 +144,43 @@ func build(c *Compiled, mapping map[uuid.UUID]*domain.ResolvedLineAccount, req *
 			fmt.Sprintf("سند تراز نیست: بدهکار %s، بستانکار %s", td.StringFixed(0), tc.StringFixed(0)))
 	}
 	return out, td, tc, nil
+}
+
+// buildLine — یک ردیف سند از ردیف قالب و یک جزء مبلغ (تفصیلی جزء بر تفصیلی درخواست مقدم است)
+func buildLine(c *Compiled, mapping map[uuid.UUID]*domain.ResolvedLineAccount, req *pc.Request, l *domain.PostingTemplateLine, part pc.Split) (*proposedLine, error) {
+	m := mapping[l.ID]
+	if m == nil || m.MoenID == nil {
+		return nil, postingErr(pc.ErrAccountMappingNotFound,
+			fmt.Sprintf("سرفصل حسابداری «%s» برای این عملیات تنظیم نشده است", l.Title))
+	}
+	p := &proposedLine{line: l, moenID: *m.MoenID, moenCode: m.MoenCode, moenName: m.MoenName}
+	switch l.DetailSource {
+	case domain.DetailSourceFixed:
+		if m.TafsiliID == nil {
+			return nil, postingErr(pc.ErrAccountMappingNotFound,
+				fmt.Sprintf("تفصیلی ثابت ردیف «%s» در کدینگ این شرکت پیدا نشد", l.Title))
+		}
+		p.tafsiliID = m.TafsiliID
+	case domain.DetailSourceFromRequest:
+		id, ok := part.Details[l.DetailKey]
+		if !ok {
+			id, ok = req.Details[l.DetailKey]
+		}
+		if ok && id != uuid.Nil {
+			p.tafsiliID = &id
+		}
+	}
+	if l.PostingSide == domain.PostingDebit {
+		p.debit = part.Amount
+	} else {
+		p.credit = part.Amount
+	}
+	tpl := l.DescriptionTemplate
+	if tpl == "" {
+		tpl = c.DocType.DescriptionTemplate
+	}
+	p.desc = renderDescription(tpl, c.DocType, l, req)
+	return p, nil
 }
 
 // validateAccounts — هر حساب و تفصیلی نهایی: موجود در همین شرکت، فعال،

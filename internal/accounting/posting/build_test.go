@@ -231,3 +231,38 @@ func TestCache_CompanyIsolationAndRevision(t *testing.T) {
 		t.Error("تغییر revision قالب باید نگاشت همه‌ی شرکت‌ها را کهنه کند")
 	}
 }
+
+// اجزای یک مبلغ با تفصیلی جدا: هر جزء یک ردیف؛ جزء صفر بی‌ردیف؛ سند تراز
+func TestBuild_Splits(t *testing.T) {
+	f := newFixture()
+	other := uuid.New()
+	req := f.request(0, 1000, 100)
+	delete(req.Amounts, "TOTAL_RECEIVABLE")
+	req.Splits = map[string][]pc.Split{"TOTAL_RECEIVABLE": {
+		{Amount: decimal.NewFromInt(700)}, // تفصیلی درخواست (CUSTOMER)
+		{Amount: decimal.NewFromInt(400), Details: map[string]uuid.UUID{"CUSTOMER": other}}, // تفصیلی خود جزء
+		{Amount: decimal.Zero, Details: map[string]uuid.UUID{"CUSTOMER": other}},            // صفر ← بی‌ردیف
+	}}
+	lines, td, tc, err := build(f.c, f.mapping, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 4 || !td.Equal(decimal.NewFromInt(1100)) || !tc.Equal(td) {
+		t.Fatalf("ردیف‌ها=%d بدهکار=%s بستانکار=%s", len(lines), td, tc)
+	}
+	if *lines[0].tafsiliID != f.customer || !lines[0].debit.Equal(decimal.NewFromInt(700)) ||
+		*lines[1].tafsiliID != other || !lines[1].debit.Equal(decimal.NewFromInt(400)) {
+		t.Errorf("تفصیلی/مبلغ اجزا نادرست است")
+	}
+	// هم یکجا و هم جزء ← رد
+	req.Amounts["TOTAL_RECEIVABLE"] = decimal.NewFromInt(1100)
+	if _, _, _, err := build(f.c, f.mapping, req); code(err) != pc.ErrInvalidPostingAmount {
+		t.Errorf("دوبار آمدن مبلغ: %v", code(err))
+	}
+	// اجزای نامتوازن ← رد
+	delete(req.Amounts, "TOTAL_RECEIVABLE")
+	req.Splits["TOTAL_RECEIVABLE"] = []pc.Split{{Amount: decimal.NewFromInt(100)}}
+	if _, _, _, err := build(f.c, f.mapping, req); code(err) != pc.ErrUnbalancedVoucher {
+		t.Errorf("اجزای نامتوازن: %v", code(err))
+	}
+}

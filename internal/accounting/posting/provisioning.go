@@ -32,6 +32,7 @@ const (
 	EntityEmployee    EntityKind = 14 // کارکنان
 	EntityBankAccount EntityKind = 21 // حساب‌های بانکی
 	EntityCashBox     EntityKind = 22 // صندوق
+	EntityPettyCash   EntityKind = 23 // تنخواه گردان‌ها
 )
 
 type DetailProvisioning struct {
