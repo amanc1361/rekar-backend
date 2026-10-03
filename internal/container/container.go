@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
+	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	storesale "github.com/saas-accounting/backend/internal/store/sale"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
@@ -204,6 +205,8 @@ type Container struct {
 	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
 	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
 	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
+	PurchaseReturnHandler  *storereturns.Handler  // برگشت از خرید
+	SaleReturnHandler      *storereturns.Handler  // برگشت از فروش
 	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
 	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
@@ -550,6 +553,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
 	c.PurchaseInvoiceHandler = storepurchase.NewHandler(
 		storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db)), fileStorage)
+	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی
+	c.PurchaseReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Purchase, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)
+	c.SaleReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Sale, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)
 	// فاکتور فروش: Store → Inventory (حواله، بها)، Store → Accounting (یک سند)، Store → سامانه مالیاتی (قرارداد صف)
 	c.SaleInvoiceHandler = storesale.NewHandler(
 		storesale.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db), taxmoadian.NewRegistry()), fileStorage)

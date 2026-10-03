@@ -144,6 +144,7 @@ type TransactionLine struct {
 	BatchID          *uuid.UUID
 	Serials          []string
 	Description      string
+	CostSourceLineID *uuid.UUID
 	// خواندنی
 	ProductCode  string
 	ProductName  string
@@ -164,6 +165,9 @@ type TransactionLineInput struct {
 	BatchID        *uuid.UUID // حواله
 	Serials        []string
 	Description    string
+	// CostSourceLineID — مرجع بها: ردیف سند انبار اصلی (برگشت از فروش ← حواله‌ی فروش؛ برگشت از خرید ← رسید خرید)؛
+	// بهای این ردیف از حرکت همان ردیف گرفته می‌شود، نه بهای ورودی یا میانگین روز
+	CostSourceLineID *uuid.UUID
 }
 
 type SaveTransactionInput struct {

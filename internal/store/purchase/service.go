@@ -92,6 +92,11 @@ func wrap(err error) error {
 	if err == nil {
 		return nil
 	}
+	// فاکتور دارای برگشت: ردیف برگشت یا مرجع بهای سند انبار برگشت به آن ارجاع دارد (پیش از خطای پیچیده‌شده)
+	var fk *pgconn.PgError
+	if errors.As(err, &fk) && fk.Code == "23503" && (strings.Contains(fk.ConstraintName, "_return") || strings.Contains(fk.ConstraintName, "cost_source")) {
+		return apperror.New("INVOICE_HAS_RETURNS", "این فاکتور برگشت دارد؛ ابتدا برگشت‌های آن را حذف کنید", 409)
+	}
 	var ae *apperror.AppError
 	if errors.As(err, &ae) {
 		return ae

@@ -58,7 +58,7 @@ func SyncStock(ctx context.Context, tx pgx.Tx, inv Inventory, s *StockSync) (dec
 			order = append(order, wh)
 		}
 		groups[wh] = append(groups[wh], invdomain.TransactionLineInput{VariantID: *l.In.VariantID, UnitID: l.In.UnitID, Quantity: l.In.Quantity,
-			UnitCost: s.Resolved.Totals.Lines[i].UnitCost(l.In.Quantity), Description: l.In.Description})
+			UnitCost: s.Resolved.Totals.Lines[i].UnitCost(l.In.Quantity), Description: l.In.Description, CostSourceLineID: l.CostSource})
 	}
 	link := pgx.Identifier{s.LinkTable}.Sanitize()
 	existing := map[uuid.UUID]uuid.UUID{}

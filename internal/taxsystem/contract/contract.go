@@ -52,19 +52,23 @@ type Line struct {
 
 // Candidate — نسخه‌ی عمومی سند مبدأ برای صف سامانه‌ی مالیاتی
 type Candidate struct {
-	SourceType     SourceType      `json:"source_type"`
-	SourceID       uuid.UUID       `json:"source_id"`
-	SourceNumber   string          `json:"source_number"`
-	SourceDate     time.Time       `json:"source_date"`
-	SettlementType string          `json:"settlement_type"`
-	Party          Party           `json:"party"`
-	Lines          []Line          `json:"lines"`
-	Gross          decimal.Decimal `json:"gross"`
-	Discount       decimal.Decimal `json:"discount"`
-	Additions      decimal.Decimal `json:"additions"`
-	Deductions     decimal.Decimal `json:"deductions"`
-	VAT            decimal.Decimal `json:"vat"`
-	Final          decimal.Decimal `json:"final"`
+	SourceType     SourceType `json:"source_type"`
+	SourceID       uuid.UUID  `json:"source_id"`
+	SourceNumber   string     `json:"source_number"`
+	SourceDate     time.Time  `json:"source_date"`
+	SettlementType string     `json:"settlement_type"`
+	// مدرک اصلی (برای برگشت از فروش: فاکتور فروش اصلی)؛ شناسه‌های رسمی آن را ماژول مالیاتی از صف خودش می‌یابد
+	OriginalSourceType   SourceType      `json:"original_source_type,omitempty"`
+	OriginalSourceID     *uuid.UUID      `json:"original_source_id,omitempty"`
+	OriginalSourceNumber string          `json:"original_source_number,omitempty"`
+	Party                Party           `json:"party"`
+	Lines                []Line          `json:"lines"`
+	Gross                decimal.Decimal `json:"gross"`
+	Discount             decimal.Decimal `json:"discount"`
+	Additions            decimal.Decimal `json:"additions"`
+	Deductions           decimal.Decimal `json:"deductions"`
+	VAT                  decimal.Decimal `json:"vat"`
+	Final                decimal.Decimal `json:"final"`
 }
 
 // Registry — ثبت/به‌روزرسانی/خروج نامزد صف، در تراکنش ماژول مبدأ

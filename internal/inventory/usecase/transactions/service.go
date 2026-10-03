@@ -246,7 +246,8 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		base := l.Quantity.Mul(factor).Round(4)
 		line := &domain.TransactionLine{LineNo: n, VariantID: l.VariantID, UnitID: unit, ConversionFactor: factor,
 			Quantity: l.Quantity, BaseQuantity: base, Description: strings.TrimSpace(l.Description), TrackingType: m.tracking,
-			BatchNumber: strings.TrimSpace(l.BatchNumber), ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID}
+			BatchNumber: strings.TrimSpace(l.BatchNumber), ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
+			CostSourceLineID: l.CostSourceLineID}
 		// بها: رسید از ورودی (برای یک واحد ورود)، حواله در قطعی‌سازی از میانگین موزون
 		if receipt {
 			if l.UnitCost.IsNegative() {
@@ -648,10 +649,10 @@ func insertLines(ctx context.Context, tx pgx.Tx, txID uuid.UUID, lines []*domain
 	for _, l := range lines {
 		l.ID = uuid.New()
 		b.Queue(`INSERT INTO inventory_transaction_lines (id, transaction_id, line_no, variant_id, unit_id, conversion_factor, quantity,
-		         base_quantity, unit_cost, total_cost, batch_number, production_date, expiration_date, batch_id, description)
-		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15)`,
+		         base_quantity, unit_cost, total_cost, batch_number, production_date, expiration_date, batch_id, description, cost_source_line_id)
+		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16)`,
 			l.ID, txID, l.LineNo, l.VariantID, l.UnitID, l.ConversionFactor, l.Quantity, l.BaseQuantity, l.UnitCost, l.TotalCost,
-			l.BatchNumber, l.ProductionDate, l.ExpirationDate, l.BatchID, l.Description)
+			l.BatchNumber, l.ProductionDate, l.ExpirationDate, l.BatchID, l.Description, l.CostSourceLineID)
 		for _, sn := range l.Serials {
 			b.Queue(`INSERT INTO inventory_transaction_line_serials (line_id, serial_number) VALUES ($1, $2)`, l.ID, sn)
 		}
@@ -729,7 +730,7 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 		u := l.UnitID
 		in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: &u, Quantity: l.Quantity, UnitCost: l.UnitCost,
 			BatchNumber: l.BatchNumber, ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
-			Serials: l.Serials, Description: l.Description})
+			Serials: l.Serials, Description: l.Description, CostSourceLineID: l.CostSourceLineID})
 	}
 	p, err := s.prepare(ctx, tx, tenantID, in, true)
 	if err != nil {
@@ -760,12 +761,29 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	for _, l := range p.lines {
 		st := state[l.VariantID]
 		var unitCostBase decimal.Decimal
+		srcCost, hasSrc, err := sourceUnitCost(ctx, tx, tenantID, l)
+		if err != nil {
+			return err
+		}
 		if receipt {
 			if t, ok := opt.lineTotals[l.LineNo]; ok {
 				l.TotalCost = t
 			}
+			if hasSrc { // بهای حرکت اصلی (مثلاً بهای حواله‌ی فروش برای برگشت از فروش)
+				l.TotalCost = srcCost.Mul(l.BaseQuantity).Round(4)
+				l.UnitCost = srcCost.Mul(l.ConversionFactor).Round(4)
+			}
 			unitCostBase = l.TotalCost.Div(l.BaseQuantity).Round(6)
 			st.qty, st.value = st.qty.Add(l.BaseQuantity), st.value.Add(l.TotalCost)
+		} else if hasSrc { // خروج با بهای حرکت اصلی (مثلاً بهای رسید خرید برای برگشت از خرید)
+			if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
+				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: موجودی کافی نیست — موجود %s، درخواست %s (به واحد اصلی)",
+					l.LineNo, st.qty.String(), l.BaseQuantity.String()), 409)
+			}
+			unitCostBase = srcCost.Round(6)
+			l.TotalCost = srcCost.Mul(l.BaseQuantity).Round(4)
+			l.UnitCost = srcCost.Mul(l.ConversionFactor).Round(4)
+			st.qty, st.value = st.qty.Sub(l.BaseQuantity), st.value.Sub(l.TotalCost)
 		} else {
 			if !allowNegative && st.qty.LessThan(l.BaseQuantity) {
 				return apperror.New("INSUFFICIENT_STOCK", fmt.Sprintf("ردیف %d: موجودی کافی نیست — موجود %s، درخواست %s (به واحد اصلی)",
@@ -1278,7 +1296,7 @@ func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool
 func loadLines(ctx context.Context, q pgx.Tx, txID uuid.UUID) ([]*domain.TransactionLine, error) {
 	rows, err := q.Query(ctx, `
 		SELECT l.id, l.line_no, l.variant_id, l.unit_id, l.conversion_factor, l.quantity, l.base_quantity, l.unit_cost, l.total_cost,
-		       COALESCE(l.batch_number, ''), l.production_date, l.expiration_date, l.batch_id, l.description,
+		       COALESCE(l.batch_number, ''), l.production_date, l.expiration_date, l.batch_id, l.description, l.cost_source_line_id,
 		       COALESCE(c.code, ''), COALESCE(c.display_name, ''), COALESCE(u.name, ''), COALESCE(c.tracking_type, 'none')
 		  FROM inventory_transaction_lines l
 		  LEFT JOIN variant_catalog c ON c.variant_id = l.variant_id
@@ -1292,7 +1310,7 @@ func loadLines(ctx context.Context, q pgx.Tx, txID uuid.UUID) ([]*domain.Transac
 	for rows.Next() {
 		l := &domain.TransactionLine{}
 		if err := rows.Scan(&l.ID, &l.LineNo, &l.VariantID, &l.UnitID, &l.ConversionFactor, &l.Quantity, &l.BaseQuantity, &l.UnitCost, &l.TotalCost,
-			&l.BatchNumber, &l.ProductionDate, &l.ExpirationDate, &l.BatchID, &l.Description, &l.ProductCode, &l.ProductName, &l.UnitName, &l.TrackingType); err != nil {
+			&l.BatchNumber, &l.ProductionDate, &l.ExpirationDate, &l.BatchID, &l.Description, &l.CostSourceLineID, &l.ProductCode, &l.ProductName, &l.UnitName, &l.TrackingType); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1455,4 +1473,18 @@ func issueAverage(ctx context.Context, tx pgx.Tx, tenantID, warehouseID, variant
 		  (SELECT avg_cost_after FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND avg_cost_after > 0
 		    ORDER BY created_at DESC, id DESC LIMIT 1), 0)`, tenantID, variantID, warehouseID).Scan(&avg)
 	return avg, err
+}
+
+// sourceUnitCost — بهای واحد (به واحد اصلی) حرکت ردیف مرجع بها؛ ردیف مرجع باید از همین شرکت و همان کالا باشد
+func sourceUnitCost(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, l *domain.TransactionLine) (decimal.Decimal, bool, error) {
+	if l.CostSourceLineID == nil {
+		return decimal.Zero, false, nil
+	}
+	var c decimal.Decimal
+	err := tx.QueryRow(ctx, `SELECT m.unit_cost FROM stock_movements m WHERE m.transaction_line_id = $1 AND m.tenant_id = $2 AND m.variant_id = $3
+	                         ORDER BY m.created_at LIMIT 1`, *l.CostSourceLineID, tenantID, l.VariantID).Scan(&c)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return decimal.Zero, false, apperror.New("COST_SOURCE_INVALID", fmt.Sprintf("ردیف %d: مرجع بهای کالا (حرکت سند اصلی) یافت نشد", l.LineNo), 400)
+	}
+	return c, err == nil, err
 }

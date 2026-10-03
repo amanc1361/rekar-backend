@@ -79,6 +79,7 @@ type ResolvedLine struct {
 	In               LineInput
 	Code, Name, Unit string
 	VATRate          decimal.Decimal
+	CostSource       *uuid.UUID // مرجع بها در Inventory (برگشت‌ها: ردیف سند انبار اصلی)
 }
 
 // Header — ورودی مشترک اعتبارسنجی هر نوع فاکتور (خرید، فروش، …)
@@ -269,10 +270,15 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 
 // NextNumber — بیشترین شماره + ۱ در شرکت، با قفل مشورتی (دو ثبت هم‌زمان یک شماره نگیرند)
 func NextNumber(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, table string) (int64, error) {
+	return NextNumberOf(ctx, tx, tenantID, table, "invoice_number")
+}
+
+// NextNumberOf — همان، برای ستون شماره‌ی دلخواه (مثلاً return_number)
+func NextNumberOf(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, table, column string) (int64, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($2 || ':' || $1::text))`, tenantID, table); err != nil {
 		return 0, err
 	}
 	var n int64
-	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(invoice_number), 0) + 1 FROM `+pgx.Identifier{table}.Sanitize()+` WHERE tenant_id = $1`, tenantID).Scan(&n)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(`+pgx.Identifier{column}.Sanitize()+`), 0) + 1 FROM `+pgx.Identifier{table}.Sanitize()+` WHERE tenant_id = $1`, tenantID).Scan(&n)
 	return n, err
 }
