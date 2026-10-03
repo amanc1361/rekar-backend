@@ -67,9 +67,9 @@ func get(t *testing.T, ctx context.Context, c *entitlement.Cache, tn uuid.UUID) 
 
 func TestEntitlementsGlobalAndPerTenant(t *testing.T) {
 	ctx, db, uc, cache, a, b := setup(t)
-	// بدون ماژول خریداری‌شده (دوره‌ی آزمایشی): همه‌ی ماژول‌های فعال روشن، هیچ زیرمجموعه‌ای خاموش نیست
+	// دوره‌ی آزمایشی: ماژول‌های فعال (از جمله خزانه‌داری مستقل) روشن، ماژول سراسری خاموش (CSH) خاموش، هیچ زیرمجموعه‌ای خاموش نیست
 	mods, dis := get(t, ctx, cache, a)
-	if !slices.Contains(mods, "SAL") || !slices.Contains(mods, "MOADIAN") || slices.Contains(mods, "TREASURY") || len(dis) != 0 {
+	if !slices.Contains(mods, "SAL") || !slices.Contains(mods, "MOADIAN") || slices.Contains(mods, "CSH") || !slices.Contains(mods, "TREASURY") || len(dis) != 0 {
 		t.Fatalf("پایه: ماژول‌ها=%v خاموش‌ها=%v", mods, dis)
 	}
 
