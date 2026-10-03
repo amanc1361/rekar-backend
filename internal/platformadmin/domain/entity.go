@@ -98,6 +98,7 @@ type Module struct {
 	Description string `json:"description"`
 	SortOrder   int    `json:"sort_order"`
 	IsActive    bool   `json:"is_active"`
+	IsSellable  bool   `json:"is_sellable"` // فروختنی؛ غیرفروختنی = ماژول پایه‌ی رایگان (همیشه روشن مگر تنظیم دستی)
 
 	// ── حفظ‌شده از مخزن ──
 	PriceIRR        int64   `json:"price_irr"`        // قیمت پایهٔ ماژول (ریال)

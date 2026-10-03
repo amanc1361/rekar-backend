@@ -14,9 +14,10 @@ import (
 
 // CatalogUseCase — مدیریت پلن‌ها، ماژول‌ها و وضعیت کاربران
 type CatalogUseCase struct {
-	plans   subdomain.PlanRepository
-	catalog domain.CatalogRepository
-	billing *BillingUseCase // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
+	onChange func(tenantID *uuid.UUID) // تازه‌سازی کش دسترسی‌های اعمال‌شده
+	plans    subdomain.PlanRepository
+	catalog  domain.CatalogRepository
+	billing  *BillingUseCase // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 }
 
 func NewCatalogUseCase(plans subdomain.PlanRepository, catalog domain.CatalogRepository) *CatalogUseCase {
@@ -37,12 +38,20 @@ func (uc *CatalogUseCase) SetUserActive(ctx context.Context, userID uuid.UUID, a
 
 // SetModuleActive — فعال/غیرفعال‌کردن سراسری یک ماژول برای همه‌ی شرکت‌ها
 func (uc *CatalogUseCase) SetModuleActive(ctx context.Context, moduleCode string, active bool) error {
-	return uc.catalog.SetModuleActive(ctx, moduleCode, active)
+	if err := uc.catalog.SetModuleActive(ctx, moduleCode, active); err != nil {
+		return err
+	}
+	uc.changed(nil)
+	return nil
 }
 
 // SetFeatureActive — فعال/غیرفعال‌کردن سراسری یک زیرمجموعه برای همه‌ی شرکت‌ها
 func (uc *CatalogUseCase) SetFeatureActive(ctx context.Context, featureID uuid.UUID, active bool) error {
-	return uc.catalog.SetFeatureActive(ctx, featureID, active)
+	if err := uc.catalog.SetFeatureActive(ctx, featureID, active); err != nil {
+		return err
+	}
+	uc.changed(nil)
+	return nil
 }
 
 // ── Plans ────────────────────────────────────────────────────────
@@ -300,12 +309,20 @@ func (uc *CatalogUseCase) SetOverride(ctx context.Context, o *domain.TenantModul
 	if o.ModuleCode == "" {
 		return apperror.New("INVALID_MODULE", "کد ماژول الزامی است", 400)
 	}
-	return uc.catalog.UpsertOverride(ctx, o)
+	if err := uc.catalog.UpsertOverride(ctx, o); err != nil {
+		return err
+	}
+	uc.changed(&o.TenantID)
+	return nil
 }
 
 // ClearOverride — حذف override و بازگشت به رفتار پلن
 func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID, moduleCode, featureCode string) error {
-	return uc.catalog.DeleteOverride(ctx, tenantID, strings.TrimSpace(moduleCode), strings.TrimSpace(featureCode))
+	if err := uc.catalog.DeleteOverride(ctx, tenantID, strings.TrimSpace(moduleCode), strings.TrimSpace(featureCode)); err != nil {
+		return err
+	}
+	uc.changed(&tenantID)
+	return nil
 }
 
 // EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
@@ -364,22 +381,22 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 	// گروه‌بندی زیرمجموعه‌ها per ماژول
 	featByModule := map[string][]*domain.ModuleFeature{}
 	for _, f := range features {
-		if !f.IsActive {
-			continue // زیرمجموعه‌ی سراسری خاموش
-		}
 		featByModule[f.ModuleCode] = append(featByModule[f.ModuleCode], f)
 	}
 
 	out := make([]*domain.EffectiveModule, 0, len(modules))
 	for _, m := range modules {
 		if !m.IsActive {
-			continue // ماژول سراسری خاموش
+			// ماژول سراسری خاموش: برای همه خاموش (override هم روشنش نمی‌کند). پیش‌تر از خروجی حذف می‌شد و
+			// منو «نبودن» را روشن می‌فهمید؛ زیرمجموعه‌هایش گزارش نمی‌شوند چون دروازه‌ی ماژول همه را می‌بندد.
+			out = append(out, &domain.EffectiveModule{Code: m.Code, Name: m.Name, Enabled: false, Source: "global_off", Features: []domain.EffectiveFeature{}})
+			continue
 		}
 		// تصمیم ماژول
 		enabled := planEmpty || planSet[m.Code]
 		source := "plan"
-		if planEmpty {
-			source = "plan" // trial = دسترسی کامل
+		if !m.IsSellable { // ماژول پایه‌ی رایگان (مثل سامانه مالیاتی): برای همه روشن، مگر تنظیم دستی خاموشش کند
+			enabled, source = true, "core"
 		}
 		if ov, ok := moduleOverride[m.Code]; ok {
 			enabled = ov
@@ -394,6 +411,10 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 		}
 		// زیرمجموعه‌ها فقط وقتی معنا دارند که ماژول روشن باشد
 		for _, f := range featByModule[m.Code] {
+			if !f.IsActive { // زیرمجموعه‌ی سراسری خاموش: برای همه خاموش
+				em.Features = append(em.Features, domain.EffectiveFeature{FeatureCode: f.FeatureCode, Name: f.Name, Enabled: false, Source: "global_off"})
+				continue
+			}
 			// پایه: زیرمجموعه با ماژول روشن است، مگر پلن محدودیت زیرمجموعه داشته باشد.
 			// اگر پلن لیست features دارد (غیرخالی) و این زیرمجموعه در آن نیست → خاموش.
 			fEnabled := enabled
@@ -564,3 +585,13 @@ type PublicModule struct {
 
 // SetBilling — تزریق قیمت‌گذاری برای کاتالوگ عمومی
 func (uc *CatalogUseCase) SetBilling(b *BillingUseCase) { uc.billing = b }
+
+// OnEntitlementsChange — هنگام تغییر دسترسی ماژول/زیرمجموعه (سراسری: nil، یک شرکت: شناسه‌اش) فراخوانده می‌شود
+// تا کش دسترسی‌های اعمال‌شده در Backend فوراً تازه شود.
+func (uc *CatalogUseCase) OnEntitlementsChange(fn func(tenantID *uuid.UUID)) { uc.onChange = fn }
+
+func (uc *CatalogUseCase) changed(tenantID *uuid.UUID) {
+	if uc.onChange != nil {
+		uc.onChange(tenantID)
+	}
+}

@@ -9,7 +9,7 @@ import (
 
 func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
-		r.Use(authMW, tenantMW)
+		r.Use(authMW, tenantMW, middleware.RequireModule("MOADIAN"), middleware.RequireFeature("tax.seasonal_report"))
 
 		// گزارش فصلی (ماده ۱۶۹)
 		r.With(middleware.RequirePermission("moadian:submit:read")).Get("/moadian/seasonal-report", h.SeasonalReport)

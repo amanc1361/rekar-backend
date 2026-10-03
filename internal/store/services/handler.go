@@ -21,6 +21,8 @@ func NewHandler(m *Manager) *Handler { return &Handler{m: m} }
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant)
+		// دسترسی شرکت (پنل مدیریت): ماژول فروشگاه و زیرمجموعه‌ی sal.services
+		r.Use(middleware.RequireModule("SAL"), middleware.RequireFeature("sal.services"))
 		r.With(middleware.RequirePermission("store:service:read")).Get("/store/services", h.list)
 		r.With(middleware.RequirePermission("store:service:read")).Get("/store/services/units", h.units)
 		r.With(middleware.RequirePermission("store:service:create")).Get("/store/services/next-code", h.nextCode)

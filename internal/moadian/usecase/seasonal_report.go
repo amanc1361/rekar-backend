@@ -93,6 +93,21 @@ func shamsiQuarterBounds(year, quarter int) (time.Time, time.Time, error) {
 }
 
 // Generate — گزارش فصلی را برای سال و فصل شمسی مشخص تولید می‌کند.
+// GenerateRange — گزارش بازه‌ی دلخواه [from، to] (هر دو روز شامل)
+func (uc *SeasonalReportUseCase) GenerateRange(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (*SeasonalReport, error) {
+	end := to.AddDate(0, 0, 1) // کوئری مرز بالا را شامل نمی‌کند
+	sales, salesTot, err := uc.aggregate(ctx, tenantID, from, end, "sales")
+	if err != nil {
+		return nil, err
+	}
+	purch, purchTot, err := uc.aggregate(ctx, tenantID, from, end, "purchases")
+	if err != nil {
+		return nil, err
+	}
+	return &SeasonalReport{TenantID: tenantID, FromDate: from.Format("2006-01-02"), ToDate: to.Format("2006-01-02"),
+		Sales: sales, Purchases: purch, SalesTotal: salesTot, PurchTotal: purchTot}, nil
+}
+
 func (uc *SeasonalReportUseCase) Generate(
 	ctx context.Context, tenantID uuid.UUID, year, quarter int,
 ) (*SeasonalReport, error) {

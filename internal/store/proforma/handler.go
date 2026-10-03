@@ -26,6 +26,8 @@ func NewHandler(m *Manager, files storage.Storage) *Handler { return &Handler{m:
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant)
+		// دسترسی شرکت (پنل مدیریت): ماژول فروشگاه و زیرمجموعه‌ی sal.invoices
+		r.Use(middleware.RequireModule("SAL"), middleware.RequireFeature("sal.invoices"))
 		read, create := middleware.RequirePermission("store:proforma:read"), middleware.RequirePermission("store:proforma:create")
 		update, del := middleware.RequirePermission("store:proforma:update"), middleware.RequirePermission("store:proforma:delete")
 		const b = "/store/proforma-invoices"

@@ -23,21 +23,22 @@ func NewHandler(q *Queue, s *Settings) *Handler { return &Handler{q: q, s: s} }
 
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth, tenant)
+		r.Use(auth, tenant, middleware.RequireModule("MOADIAN"))
+		queue, config := middleware.RequireFeature("tax.moadian"), middleware.RequireFeature("tax.settings")
 		read, send := middleware.RequirePermission("moadian:submit:read"), middleware.RequirePermission("moadian:submit:create")
 		cfgRead, cfgWrite := middleware.RequirePermission("moadian:config:read"), middleware.RequirePermission("moadian:config:update")
 		const b = "/tax/moadian"
-		r.With(read).Get(b+"/submissions", h.list)
-		r.With(read).Get(b+"/submissions/{id}", h.get)
-		r.With(send).Post(b+"/submissions/send", h.send)
-		r.With(read).Post(b+"/submissions/inquire", h.inquire)
-		r.With(read).Get(b+"/item-codes", h.itemCodes)
-		r.With(cfgWrite).Put(b+"/item-codes", h.setItemCode)
-		r.With(read).Get(b+"/unit-codes", h.unitCodes)
-		r.With(cfgWrite).Put(b+"/unit-codes", h.setUnitCode)
-		r.With(cfgRead).Get(b+"/settings", h.getSettings)
-		r.With(cfgWrite).Put(b+"/settings", h.saveSettings)
-		r.With(cfgRead).Post(b+"/settings/test", h.test)
+		r.With(read, queue).Get(b+"/submissions", h.list)
+		r.With(read, queue).Get(b+"/submissions/{id}", h.get)
+		r.With(send, queue).Post(b+"/submissions/send", h.send)
+		r.With(read, queue).Post(b+"/submissions/inquire", h.inquire)
+		r.With(read, queue).Get(b+"/item-codes", h.itemCodes)
+		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
+		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
+		r.With(cfgWrite, queue).Put(b+"/unit-codes", h.setUnitCode)
+		r.With(cfgRead, config).Get(b+"/settings", h.getSettings)
+		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
+		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
 }
 
