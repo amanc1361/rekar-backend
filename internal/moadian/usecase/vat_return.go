@@ -55,6 +55,16 @@ type VATReturn struct {
 }
 
 // Generate — اظهارنامه‌ی ارزش افزوده‌ی فصل مشخص را تولید می‌کند.
+// GenerateRange — اظهارنامه‌ی بازه‌ی دلخواه [from، to] (هر دو روز شامل)
+func (uc *VATReturnUseCase) GenerateRange(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (*VATReturn, error) {
+	r, err := uc.compute(ctx, tenantID, from, to.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, err
+	}
+	r.FromDate, r.ToDate = from.Format("2006-01-02"), to.Format("2006-01-02")
+	return r, nil
+}
+
 func (uc *VATReturnUseCase) Generate(
 	ctx context.Context, tenantID uuid.UUID, year, quarter int,
 ) (*VATReturn, error) {
@@ -62,7 +72,16 @@ func (uc *VATReturnUseCase) Generate(
 	if err != nil {
 		return nil, err
 	}
+	r, err := uc.compute(ctx, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	r.Year, r.Quarter = year, quarter
+	return r, nil
+}
 
+// compute — اظهارنامه‌ی بازه‌ی [from، to)
+func (uc *VATReturnUseCase) compute(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (*VATReturn, error) {
 	sales, err := uc.sideTotals(ctx, tenantID, from, to, "sales")
 	if err != nil {
 		return nil, err
@@ -75,8 +94,6 @@ func (uc *VATReturnUseCase) Generate(
 	payable := sales.VATAmount.Sub(purch.VATAmount)
 	return &VATReturn{
 		TenantID:  tenantID,
-		Year:      year,
-		Quarter:   quarter,
 		FromDate:  from.Format("2006-01-02"),
 		ToDate:    to.Format("2006-01-02"),
 		Sales:     sales,
