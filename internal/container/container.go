@@ -591,6 +591,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.ServiceHandler = storeservices.NewHandler(storeservices.NewManager(db))
 	c.GeoHandler = geo.NewHandler(db)
 	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
+	// خزانه: عملیات چک، انتقال وجه داخلی و یادآوری سررسید (از همین زیرساخت پیام‌رسانی)
+	c.TreasuryV2Handler.SetOperations(treasury.NewChequeOps(db, c.PostingEngine), treasury.NewTransfers(db, c.PostingEngine), treasury.NewReminders(db, messagingService))
 	c.MessagingHandler = messaging.NewHandler(messagingService)
 	// Store → Accounting (قرارداد فقط‌خواندنی گردش تفصیلی) و ارسال با provider شرکت
 	c.PartyActivityNotifier = partynotify.New(db, detailactivity.NewReader(db), messagingService)

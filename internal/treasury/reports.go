@@ -513,6 +513,10 @@ func tabularDef(name string, today time.Time) *tabular {
 		return dueChequesDef(today)
 	case "cheques-status":
 		return chequeStatusDef(today)
+	case "transfers":
+		return transfersDef()
+	case "cheques-bounced":
+		return bouncedChequesDef()
 	}
 	return nil
 }
@@ -703,4 +707,66 @@ func normNum(s string) string {
 		return s
 	}
 	return d.String()
+}
+
+func transfersDef() *tabular {
+	kind := func(alias string) string {
+		return "CASE " + alias + ".kind WHEN 'bank' THEN 'حساب بانکی' WHEN 'cash' THEN 'صندوق' ELSE 'تنخواه' END"
+	}
+	return &tabular{
+		Title: "صورت انتقال وجه داخلی",
+		From: `treasury_transfers t JOIN cash_accounts s ON s.id = t.source_account_id JOIN cash_accounts d ON d.id = t.dest_account_id
+			LEFT JOIN users u ON u.id = t.created_by`,
+		Base: "t.tenant_id = $1",
+		Spec: listquery.Spec{Columns: map[string]listquery.Column{
+			"transfer_date": {SQL: "t.transfer_date", Kind: listquery.Date}, "transfer_number": {SQL: "t.transfer_number", Kind: listquery.Number},
+			"source_kind": {SQL: "s.kind", Kind: listquery.Enum}, "dest_kind": {SQL: "d.kind", Kind: listquery.Enum},
+			"amount": {SQL: "t.amount", Kind: listquery.Number}, "reference": {SQL: "t.reference", Kind: listquery.Text},
+			"user_name": {SQL: "u.full_name", Kind: listquery.Text}, "status": {SQL: "t.status", Kind: listquery.Enum}},
+			DefaultSort: "transfer_date", TieBreaker: "t.id"},
+		Cols: []rcol{
+			{"transfer_date", "تاریخ", "t.transfer_date", tDate}, {"transfer_number", "شماره انتقال", "t.transfer_number", tInt},
+			{"source_kind", "نوع حساب مبدأ", kind("s"), tText}, {"source_title", "حساب مبدأ", "s.title", tText},
+			{"dest_kind", "نوع حساب مقصد", kind("d"), tText}, {"dest_title", "حساب مقصد", "d.title", tText},
+			{"amount", "مبلغ", "t.amount", tNum}, {"fee", "کارمزد", "t.fee", tNum}, {"reference", "شماره پیگیری", "t.reference", tText},
+			{"description", "توضیحات", "t.description", tText}, {"user_name", "کاربر ثبت‌کننده", "u.full_name", tText},
+			{"status", "وضعیت", "t.status", tStatus}, {"id", "", "t.id", tID}},
+		Totals: []rtotal{{Key: "amount", SQL: "SUM(t.amount) FILTER (WHERE t.status = 'posted')"}, {Key: "fee", SQL: "SUM(t.fee) FILTER (WHERE t.status = 'posted')"}},
+		Extra: func(v url.Values, add func(string, any)) error {
+			for key, col := range map[string]string{"source_account_id": "t.source_account_id", "dest_account_id": "t.dest_account_id"} {
+				id, err := uuidParam(v, key)
+				if err != nil {
+					return err
+				}
+				if id != nil {
+					add(col+" = ?", *id)
+				}
+			}
+			return nil
+		},
+	}
+}
+
+// bouncedChequesDef — چک‌هایی که برگشت خورده‌اند (آخرین برگشتِ برگشت‌نخورده از تاریخچه)، دریافتی و صادره
+func bouncedChequesDef() *tabular {
+	return &tabular{
+		Title: "گزارش چک‌های برگشتی",
+		From: chequeJoins + ` JOIN LATERAL (SELECT e.event_date, e.reason, e.description FROM treasury_cheque_events e
+			WHERE e.cheque_id = c.id AND e.to_status = 'bounced'
+			  AND NOT EXISTS (SELECT 1 FROM treasury_cheque_events r WHERE r.cheque_id = c.id AND r.event = 'reverted' AND r.from_status = 'bounced' AND r.created_at > e.created_at)
+			ORDER BY e.created_at DESC LIMIT 1) b ON TRUE`,
+		Base: "c.tenant_id = $1",
+		Spec: listquery.Spec{Columns: map[string]listquery.Column{
+			"bounce_date": {SQL: "b.event_date", Kind: listquery.Date}, "direction": {SQL: "c.direction", Kind: listquery.Enum},
+			"party_name": {SQL: "p.name", Kind: listquery.Text}, "bank_name": {SQL: "COALESCE(c.bank_name, a.bank_name)", Kind: listquery.Text},
+			"amount": {SQL: "c.amount", Kind: listquery.Number}, "due_date": {SQL: "c.due_date", Kind: listquery.Date}},
+			DefaultSort: "bounce_date", TieBreaker: "c.id"},
+		Cols: []rcol{
+			{"direction", "نوع چک", "c.direction", tText}, {"cheque_number", "شماره", "c.cheque_number", tText}, {"party_name", "طرف حساب", "p.name", tText},
+			{"bank_name", "بانک", "COALESCE(c.bank_name, a.bank_name)", tText}, {"amount", "مبلغ", "c.amount", tNum}, {"due_date", "سررسید", "c.due_date", tDate},
+			{"bounce_date", "تاریخ برگشت", "b.event_date", tDate}, {"reason", "علت برگشت", "b.reason", tText}, {"status", "وضعیت فعلی", "c.status", tStatus},
+			{"description", "توضیحات", "COALESCE(b.description, c.description)", tText}, {"id", "", "c.id", tID}, {"party_id", "", "c.party_id", tID}},
+		Totals: []rtotal{{Key: "amount", SQL: "SUM(c.amount)"}},
+		Extra:  partyExtra(directionExtra),
+	}
 }

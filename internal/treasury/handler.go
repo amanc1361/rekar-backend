@@ -19,6 +19,14 @@ type Handler struct {
 	v   *Vouchers
 	chq *Cheques
 	rep *Reports
+	ops *ChequeOps
+	trf *Transfers
+	rem *Reminders
+}
+
+// SetOperations — عملیات چک، انتقال وجه داخلی و یادآوری (پیام‌رسانی پس از ساخت سرویس پیام)
+func (h *Handler) SetOperations(ops *ChequeOps, trf *Transfers, rem *Reminders) {
+	h.ops, h.trf, h.rem = ops, trf, rem
 }
 
 func NewHandler(db *pgxpool.Pool, acc *Accounts, v *Vouchers, rep *Reports) *Handler {
@@ -48,6 +56,14 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}", h.listCheques)
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}/{id}", h.getCheque)
 		h.registerReports(r)
+		operate := middleware.RequirePermission("treasury:cheque:operate")
+		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/{op:deposit|collect|bounce|clear}", h.chequeOp)
+		r.With(operate).Post("/treasury/cheques/{direction:received|issued}/{id}/revert", h.chequeRevert)
+		r.With(middleware.RequirePermission("treasury:message:send")).Post("/treasury/cheques/received/reminders", h.reminders)
+		r.With(read).Get("/treasury/internal-transfers", h.listTransfers)
+		r.With(read).Get("/treasury/internal-transfers/{id}", h.getTransfer)
+		r.With(middleware.RequirePermission("treasury:transfer:create")).Post("/treasury/internal-transfers", h.createTransfer)
+		r.With(middleware.RequirePermission("treasury:voucher:cancel")).Post("/treasury/internal-transfers/{id}/cancel", h.cancelTransfer)
 	})
 }
 
@@ -262,4 +278,130 @@ func (h *Handler) getCheque(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, c)
+}
+
+func (h *Handler) chequeOp(w http.ResponseWriter, r *http.Request) {
+	tn, user := ids(r)
+	id, err := pathID(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var in OpInput
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	c, err := h.ops.Operate(r.Context(), tn, user, chi.URLParam(r, "direction"), id, chi.URLParam(r, "op"), &in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, c)
+}
+
+func (h *Handler) chequeRevert(w http.ResponseWriter, r *http.Request) {
+	tn, user := ids(r)
+	id, err := pathID(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	c, err := h.ops.Revert(r.Context(), tn, user, chi.URLParam(r, "direction"), id, in.Reason)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, c)
+}
+
+func (h *Handler) reminders(w http.ResponseWriter, r *http.Request) {
+	tn, user := ids(r)
+	var in struct {
+		ChequeIDs []uuid.UUID `json:"cheque_ids"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	res, err := h.rem.SendDue(r.Context(), tn, user, in.ChequeIDs)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, res)
+}
+
+func (h *Handler) listTransfers(w http.ResponseWriter, r *http.Request) {
+	tn, _ := ids(r)
+	q, err := listquery.Parse(r.URL.Query(), TransferListSpec)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	list, total, err := h.trf.List(r.Context(), tn, q, r.URL.Query().Get("q"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OKWithMeta(w, list, &response.Meta{Page: q.Page, PerPage: q.PageSize, Total: total, TotalPages: q.TotalPages(total)})
+}
+
+func (h *Handler) getTransfer(w http.ResponseWriter, r *http.Request) {
+	tn, _ := ids(r)
+	id, err := pathID(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	t, err := h.trf.Get(r.Context(), tn, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, t)
+}
+
+func (h *Handler) createTransfer(w http.ResponseWriter, r *http.Request) {
+	tn, user := ids(r)
+	var in TransferInput
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	t, err := h.trf.Create(r.Context(), tn, user, &in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.Created(w, t)
+}
+
+func (h *Handler) cancelTransfer(w http.ResponseWriter, r *http.Request) {
+	tn, user := ids(r)
+	id, err := pathID(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	t, err := h.trf.Cancel(r.Context(), tn, user, id, in.Reason)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, t)
 }

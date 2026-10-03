@@ -88,6 +88,7 @@ func lockCheque(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) (*cheque
 
 // event — یک رویداد تاریخچه‌ی چک
 type event struct {
+	ID                  uuid.UUID // اختیاری: شناسه‌ی از پیش ساخته (مدرک مبدأ سند عملیات چک)
 	Cheque              uuid.UUID
 	Event, From, To     string
 	Date                time.Time
@@ -98,10 +99,13 @@ type event struct {
 }
 
 func logEvent(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, e *event) error {
-	_, err := tx.Exec(ctx, `INSERT INTO treasury_cheque_events (tenant_id, cheque_id, event, event_date, from_status, to_status, party_id, cash_account_id,
+	if e.ID == uuid.Nil {
+		e.ID = uuid.New()
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO treasury_cheque_events (id, tenant_id, cheque_id, event, event_date, from_status, to_status, party_id, cash_account_id,
 	       treasury_voucher_id, journal_voucher_id, reason, description, user_id)
-	       VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13)`,
-		tenantID, e.Cheque, e.Event, e.Date, e.From, e.To, e.Party, e.Account, e.Voucher, e.Journal, e.Reason, e.Description, e.User)
+	       VALUES ($14, $1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13)`,
+		tenantID, e.Cheque, e.Event, e.Date, e.From, e.To, e.Party, e.Account, e.Voucher, e.Journal, e.Reason, e.Description, e.User, e.ID)
 	return err
 }
 
