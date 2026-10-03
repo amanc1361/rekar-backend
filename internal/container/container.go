@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
+	storeproforma "github.com/saas-accounting/backend/internal/store/proforma"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
 	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	storesale "github.com/saas-accounting/backend/internal/store/sale"
@@ -207,6 +208,7 @@ type Container struct {
 	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
 	PurchaseReturnHandler  *storereturns.Handler  // برگشت از خرید
 	SaleReturnHandler      *storereturns.Handler  // برگشت از فروش
+	ProformaHandler        *storeproforma.Handler // پیش‌فاکتور (بدون هیچ اثر)
 	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
 	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
@@ -553,6 +555,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
 	c.PurchaseInvoiceHandler = storepurchase.NewHandler(
 		storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db)), fileStorage)
+	// پیش‌فاکتور: فقط خواندن مانده از Accounting برای نمایش؛ هیچ اثر حسابداری/انباری/مالیاتی
+	c.ProformaHandler = storeproforma.NewHandler(storeproforma.NewManager(db, detailactivity.NewReader(db)), fileStorage)
 	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی
 	c.PurchaseReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Purchase, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)
 	c.SaleReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Sale, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)

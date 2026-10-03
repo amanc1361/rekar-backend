@@ -34,6 +34,8 @@ type Invoice struct {
 	VATEnabled           bool                 `json:"vat_enabled"`
 	SendToTaxpayerSystem bool                 `json:"send_to_taxpayer_system"`
 	TaxStatus            string               `json:"tax_status"` // وضعیت در صف سامانه‌ی مالیاتی (خالی = ندارد)
+	SourceProformaID     *uuid.UUID           `json:"source_proforma_id"`
+	SourceProformaNumber *int64               `json:"source_proforma_number"`
 	Description          string               `json:"description"`
 	GrossTotal           decimal.Decimal      `json:"gross_total"`
 	LineDiscountTotal    decimal.Decimal      `json:"line_discount_total"`
@@ -56,16 +58,19 @@ type Invoice struct {
 
 const headCols = `i.id, i.fiscal_year_id, i.invoice_number, i.invoice_date, i.party_id, p.code, p.name, i.settlement_type, i.default_warehouse_id,
 	i.vat_enabled, i.send_to_taxpayer_system, COALESCE(ts.status, ''), COALESCE(i.description, ''), i.gross_total, i.line_discount_total, i.lines_net_total,
-	i.additions_total, i.deductions_total, i.vat_total, i.final_amount, i.cost_total, i.line_count, COALESCE(i.attachment_name, ''), COALESCE(i.attachment_size, 0), i.created_at`
+	i.additions_total, i.deductions_total, i.vat_total, i.final_amount, i.cost_total, i.line_count, COALESCE(i.attachment_name, ''), COALESCE(i.attachment_size, 0), i.created_at,
+	i.source_proforma_id, pf.invoice_number`
 
 const headFrom = ` FROM sale_invoices i JOIN parties p ON p.id = i.party_id
-	LEFT JOIN tax_submissions ts ON ts.tenant_id = i.tenant_id AND ts.source_type = 'SALE_INVOICE' AND ts.source_id = i.id`
+	LEFT JOIN tax_submissions ts ON ts.tenant_id = i.tenant_id AND ts.source_type = 'SALE_INVOICE' AND ts.source_id = i.id
+	LEFT JOIN proforma_invoices pf ON pf.id = i.source_proforma_id`
 
 func scanHead(row pgx.Row) (*Invoice, error) {
 	v := &Invoice{}
 	err := row.Scan(&v.ID, &v.FiscalYearID, &v.InvoiceNumber, &v.InvoiceDate, &v.PartyID, &v.PartyCode, &v.PartyName, &v.SettlementType, &v.DefaultWarehouseID,
 		&v.VATEnabled, &v.SendToTaxpayerSystem, &v.TaxStatus, &v.Description, &v.GrossTotal, &v.LineDiscountTotal, &v.LinesNetTotal,
-		&v.AdditionsTotal, &v.DeductionsTotal, &v.VATTotal, &v.FinalAmount, &v.CostTotal, &v.LineCount, &v.AttachmentName, &v.AttachmentSize, &v.CreatedAt)
+		&v.AdditionsTotal, &v.DeductionsTotal, &v.VATTotal, &v.FinalAmount, &v.CostTotal, &v.LineCount, &v.AttachmentName, &v.AttachmentSize, &v.CreatedAt,
+		&v.SourceProformaID, &v.SourceProformaNumber)
 	return v, err
 }
 

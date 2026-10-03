@@ -179,6 +179,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	if in.SourceProformaID != nil && !middleware.Allowed(r.Context(), "store:proforma:convert") {
+		response.Error(w, apperror.New("PERMISSION_DENIED", "شما اجازه‌ی تبدیل پیش‌فاکتور به فاکتور فروش را ندارید", 403))
+		return
+	}
 	v, err := h.m.Create(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), in)
 	if err != nil {
 		response.Error(w, err)

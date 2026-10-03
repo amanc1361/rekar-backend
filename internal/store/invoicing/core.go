@@ -112,21 +112,23 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 	if len(in.Lines) == 0 {
 		return nil, RuleErr("PURCHASE_LINES_REQUIRED", "فاکتور دست‌کم یک ردیف لازم دارد")
 	}
-	// دوره مالی فعال: باز و شامل تاریخ فاکتور
-	var start, end time.Time
-	var status string
-	err = tx.QueryRow(ctx, `SELECT start_date, end_date, status FROM fiscal_years WHERE id = $1 AND tenant_id = $2`, in.FiscalYearID, tenantID).Scan(&start, &end, &status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if status != "open" {
-		return nil, RuleErr("FISCAL_YEAR_CLOSED", "دوره مالی فعال بسته است")
-	}
-	if r.Date.Before(start) || r.Date.After(end) {
-		return nil, RuleErr("DATE_OUTSIDE_FISCAL_YEAR", "تاریخ فاکتور در محدوده‌ی دوره مالی فعال نیست")
+	// دوره مالی فعال: باز و شامل تاریخ فاکتور (سند بی‌اثر مالی مثل پیش‌فاکتور: FiscalYearID خالی ← بدون این قاعده)
+	if in.FiscalYearID != uuid.Nil {
+		var start, end time.Time
+		var status string
+		err = tx.QueryRow(ctx, `SELECT start_date, end_date, status FROM fiscal_years WHERE id = $1 AND tenant_id = $2`, in.FiscalYearID, tenantID).Scan(&start, &end, &status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if status != "open" {
+			return nil, RuleErr("FISCAL_YEAR_CLOSED", "دوره مالی فعال بسته است")
+		}
+		if r.Date.Before(start) || r.Date.After(end) {
+			return nil, RuleErr("DATE_OUTSIDE_FISCAL_YEAR", "تاریخ فاکتور در محدوده‌ی دوره مالی فعال نیست")
+		}
 	}
 	// طرف حساب: همین شرکت و فعال؛ همه‌ی انواع مجاز
 	var active bool

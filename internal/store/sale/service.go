@@ -74,6 +74,9 @@ func wrap(err error) error {
 		return ae
 	}
 	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "sale_invoices_source_proforma_unique" {
+		return apperror.New("SALE_PROFORMA_ALREADY_CONVERTED", "این پیش‌فاکتور قبلاً به فاکتور فروش تبدیل شده است", 409)
+	}
 	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "sale_invoices_number_unique" {
 		return apperror.New("SALE_NUMBER_CONFLICT", "شماره‌ی فاکتور هم‌زمان گرفته شد؛ دوباره ذخیره کنید", 409)
 	}
@@ -81,17 +84,19 @@ func wrap(err error) error {
 }
 
 type Input struct {
-	ClientRequestID      *uuid.UUID              `json:"client_request_id"`
-	FiscalYearID         uuid.UUID               `json:"fiscal_year_id"`
-	InvoiceDate          string                  `json:"invoice_date"`
-	PartyID              uuid.UUID               `json:"party_id"`
-	SettlementType       invoicing.Settlement    `json:"settlement_type"`
-	DefaultWarehouseID   *uuid.UUID              `json:"default_warehouse_id"` // فقط پیش‌فرض ردیف‌های تازه
-	VATEnabled           bool                    `json:"vat_enabled"`
-	SendToTaxpayerSystem bool                    `json:"send_to_taxpayer_system"` // ورود به صف، نه ارسال فوری
-	Description          string                  `json:"description"`
-	Lines                []invoicing.LineInput   `json:"lines"`
-	Charges              []invoicing.ChargeInput `json:"charges"`
+	ClientRequestID      *uuid.UUID           `json:"client_request_id"`
+	FiscalYearID         uuid.UUID            `json:"fiscal_year_id"`
+	InvoiceDate          string               `json:"invoice_date"`
+	PartyID              uuid.UUID            `json:"party_id"`
+	SettlementType       invoicing.Settlement `json:"settlement_type"`
+	DefaultWarehouseID   *uuid.UUID           `json:"default_warehouse_id"` // فقط پیش‌فرض ردیف‌های تازه
+	VATEnabled           bool                 `json:"vat_enabled"`
+	SendToTaxpayerSystem bool                 `json:"send_to_taxpayer_system"` // ورود به صف، نه ارسال فوری
+	// SourceProformaID — تبدیل از پیش‌فاکتور (فقط هنگام ثبت؛ یکتا: هر پیش‌فاکتور حداکثر یک فاکتور فروش)
+	SourceProformaID *uuid.UUID              `json:"source_proforma_id"`
+	Description      string                  `json:"description"`
+	Lines            []invoicing.LineInput   `json:"lines"`
+	Charges          []invoicing.ChargeInput `json:"charges"`
 }
 
 func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Input) (*invoicing.Resolved, error) {
@@ -103,6 +108,9 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		if !ok {
 			return nil, invoicing.RuleErr("SALE_DEFAULT_WAREHOUSE_INVALID", "انبار پیش‌فرض نامعتبر است")
 		}
+	}
+	if in.FiscalYearID == uuid.Nil {
+		return nil, invoicing.RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
 	}
 	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{FiscalYearID: in.FiscalYearID, InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
 		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
@@ -203,6 +211,15 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err != nil {
 			return err
 		}
+		if in.SourceProformaID != nil { // پیش‌فاکتور همین شرکت؛ تبدیل‌نشده بودن را قید یکتا تضمین می‌کند (حتی هم‌زمان)
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM proforma_invoices WHERE id = $1 AND tenant_id = $2)`, *in.SourceProformaID, tenantID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return invoicing.RuleErr("SALE_PROFORMA_INVALID", "پیش‌فاکتور مبدأ یافت نشد")
+			}
+		}
 		number, err := invoicing.NextNumber(ctx, tx, tenantID, "sale_invoices")
 		if err != nil {
 			return err
@@ -211,11 +228,11 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO sale_invoices (tenant_id, fiscal_year_id, invoice_number, invoice_date, party_id, settlement_type, default_warehouse_id, vat_enabled,
 			       send_to_taxpayer_system, description, gross_total, line_discount_total, lines_net_total, additions_total, deductions_total, vat_total,
-			       final_amount, line_count, client_request_id, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20) RETURNING id`,
+			       final_amount, line_count, client_request_id, created_by, updated_by, source_proforma_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21) RETURNING id`,
 			tenantID, in.FiscalYearID, number, r.Date, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
 			strings.TrimSpace(in.Description), t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines),
-			in.ClientRequestID, userID).Scan(&id); err != nil {
+			in.ClientRequestID, userID, in.SourceProformaID).Scan(&id); err != nil {
 			return err
 		}
 		if err := invoicing.InsertDetails(ctx, tx, "sale_invoice_lines", "sale_invoice_charges", id, r, in.Charges); err != nil {

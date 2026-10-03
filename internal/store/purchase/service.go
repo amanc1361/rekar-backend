@@ -126,6 +126,9 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if len([]rune(in.SupplierInvoiceNumber)) > 50 {
 		return nil, invoicing.RuleErr("PURCHASE_SUPPLIER_NO_TOO_LONG", "شماره‌ی فاکتور فروشنده حداکثر ۵۰ نویسه است")
 	}
+	if in.FiscalYearID == uuid.Nil {
+		return nil, invoicing.RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
+	}
 	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{FiscalYearID: in.FiscalYearID, InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
 		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
 	if err != nil {
