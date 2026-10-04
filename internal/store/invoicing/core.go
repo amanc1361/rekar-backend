@@ -57,6 +57,11 @@ type LineInput struct {
 	DiscountPercent decimal.Decimal `json:"discount_percent"`
 	DiscountAmount  decimal.Decimal `json:"discount_amount"`
 	Description     string          `json:"description"`
+	// سهم کارکن انجام‌دهنده‌ی خدمت — فقط ردیف خدمت فاکتور فروش (سایر اسناد نادیده می‌گیرند)
+	PerformedByPartyID   *uuid.UUID      `json:"performed_by_party_id,omitempty"`
+	EmployeeShareType    string          `json:"employee_share_type,omitempty"` // percentage | fixed_amount
+	EmployeeSharePercent decimal.Decimal `json:"employee_share_percent"`
+	EmployeeShareAmount  decimal.Decimal `json:"employee_share_amount"`
 }
 
 type ChargeInput struct {

@@ -31,6 +31,18 @@ type Line struct {
 	VATRate          decimal.Decimal `json:"vat_rate"`
 	VATAmount        decimal.Decimal `json:"vat_amount"`
 	Description      string          `json:"description"`
+	// EmployeeShare — فقط ردیف خدمت فاکتور فروش (کارکن انجام‌دهنده و سهم ثبت‌شده)
+	EmployeeShare *EmployeeShare `json:"employee_share,omitempty"`
+}
+
+// EmployeeShare — کارکن انجام‌دهنده‌ی خدمت و سهم Snapshot همان معامله
+type EmployeeShare struct {
+	PartyID   uuid.UUID        `json:"performed_by_party_id"`
+	PartyCode string           `json:"performed_by_code"`
+	PartyName string           `json:"performed_by_name"`
+	Type      string           `json:"employee_share_type"`
+	Percent   *decimal.Decimal `json:"employee_share_percent"`
+	Amount    decimal.Decimal  `json:"employee_share_amount"`
 }
 
 type Charge struct {

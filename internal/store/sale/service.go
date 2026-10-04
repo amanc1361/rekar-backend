@@ -238,6 +238,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err := invoicing.InsertDetails(ctx, tx, "sale_invoice_lines", "sale_invoice_charges", id, r, in.Charges); err != nil {
 			return err
 		}
+		if err := saveEmployeeShares(ctx, tx, tenantID, id, r); err != nil {
+			return err
+		}
 		if err := m.effects(ctx, tx, tenantID, userID, id, number, r, in.FiscalYearID, in); err != nil {
 			return err
 		}
@@ -310,6 +313,9 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			}
 		}
 		if err := invoicing.InsertDetails(ctx, tx, "sale_invoice_lines", "sale_invoice_charges", id, r, in.Charges); err != nil {
+			return err
+		}
+		if err := saveEmployeeShares(ctx, tx, tenantID, id, r); err != nil {
 			return err
 		}
 		return m.effects(ctx, tx, tenantID, userID, id, number, r, fy, in)
