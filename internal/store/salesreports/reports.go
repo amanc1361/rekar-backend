@@ -24,10 +24,13 @@ var (
 	cBaseUnit  = Col{Key: "base_unit", Header: "واحد", Kind: Text, NoFilter: true, NoSort: true}
 	cWarehouse = Col{Key: "warehouse_name", Header: "انبار", Kind: Text}
 	cQty       = Col{Key: "quantity", Header: "مقدار", Kind: Number}
-	cUnit      = Col{Key: "unit_name", Header: "واحد", Kind: Text, NoFilter: true, NoSort: true}
-	cFi        = Col{Key: "unit_price", Header: "فی", Kind: Number}
-	cDisc      = Col{Key: "discount_amount", Header: "تخفیف", Kind: Number, Total: true}
-	cNet       = Col{Key: "net_amount", Header: "مبلغ", Kind: Number, Total: true}
+	// ابعاد ردیف فروش با واحد سطحی (فقط نمایش؛ جمع و تجمیع بر اساس مقدار)
+	cLength = Col{Key: "length", Header: "طول", Kind: Number}
+	cWidth  = Col{Key: "width", Header: "عرض", Kind: Number}
+	cUnit   = Col{Key: "unit_name", Header: "واحد", Kind: Text, NoFilter: true, NoSort: true}
+	cFi     = Col{Key: "unit_price", Header: "فی", Kind: Number}
+	cDisc   = Col{Key: "discount_amount", Header: "تخفیف", Kind: Number, Total: true}
+	cNet    = Col{Key: "net_amount", Header: "مبلغ", Kind: Number, Total: true}
 )
 
 func num(key, header string, total bool) Col {
@@ -219,7 +222,7 @@ var Reports = []*Report{
 			num("net_sales", "فروش خالص", true)},
 		Filters: goodsFilters, DefaultSort: "net_sales", Desc: true},
 	{Key: "sold-products-detail", Title: "صورت کالاهای فروخته‌شده با جزئیات", Perm: PermSales, Group: "sales", Base: saleLinesWithReturns,
-		Cols: []Col{cDate, {Key: "invoice_number", Header: "شماره فاکتور", Kind: Number}, cParty, cProdCode, cProdName, cLabel, cWarehouse, cQty, cUnit, cFi,
+		Cols: []Col{cDate, {Key: "invoice_number", Header: "شماره فاکتور", Kind: Number}, cParty, cProdCode, cProdName, cLabel, cWarehouse, cLength, cWidth, cQty, cUnit, cFi,
 			cDisc, Col{Key: "net_amount", Header: "مبلغ خالص ردیف", Kind: Number, Total: true},
 			num("returned_qty", "مقدار برگشتی", false), num("returned_amount", "مبلغ برگشتی", true)},
 		Filters: goodsFilters, DefaultSort: "date", Desc: true},
@@ -229,7 +232,7 @@ var Reports = []*Report{
 		Filters: goodsFilters, DefaultSort: "net_amount", Desc: true},
 	{Key: "buyers-detail", Title: "صورت خریداران کالا با جزئیات", Perm: PermSales, Group: "sales", Base: saleLinesWithReturns,
 		Cols: []Col{Col{Key: "party_name", Header: "خریدار", Kind: Text}, cDate, {Key: "invoice_number", Header: "شماره فاکتور", Kind: Number},
-			cProdCode, cProdName, cLabel, cWarehouse, cQty, cUnit, cFi, cDisc, cNet},
+			cProdCode, cProdName, cLabel, cWarehouse, cLength, cWidth, cQty, cUnit, cFi, cDisc, cNet},
 		Filters: goodsFilters, DefaultSort: "party_name"},
 	{Key: "services-performed", Title: "صورت خدمات انجام‌شده", Perm: PermService, Group: "services", Base: servicesAgg,
 		Cols: []Col{{Key: "service_code", Header: "کد خدمت", Kind: Text}, {Key: "service_name", Header: "شرح خدمت", Kind: Text},

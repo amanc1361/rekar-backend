@@ -26,7 +26,8 @@ func saleGoods(withCost bool) string {
 		SELECT l.id AS line_id, i.id AS invoice_id, i.invoice_number, i.invoice_date AS date, i.party_id, p.code AS party_code, p.name AS party_name,
 		       p.party_type, l.variant_id, vc.code AS product_code, vc.name AS product_name, COALESCE(vc.label, '') AS variant_label,
 		       COALESCE(vc.base_unit, '') AS base_unit, vc.category_id, l.warehouse_id, COALESCE(w.name, '') AS warehouse_name,
-		       l.quantity, l.unit_name, l.unit_price, l.discount_amount, l.net_amount, l.quantity * COALESCE(pu.conversion_factor, 1) AS base_qty` + costCol + `
+		       l.quantity, l.unit_name, l.unit_price, l.discount_amount, l.net_amount, l.quantity * COALESCE(pu.conversion_factor, 1) AS base_qty,
+		       l.length, l.width` + costCol + `
 		  FROM (SELECT l.*, row_number() OVER (PARTITION BY l.invoice_id, l.warehouse_id ORDER BY l.line_no) AS wh_pos
 		          FROM sale_invoice_lines l JOIN sale_invoices i0 ON i0.id = l.invoice_id
 		         WHERE i0.tenant_id = $1 AND i0.invoice_date BETWEEN $2 AND $3 AND l.line_type = 'goods') l

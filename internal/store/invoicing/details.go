@@ -33,6 +33,10 @@ type Line struct {
 	Description      string          `json:"description"`
 	// EmployeeShare — فقط ردیف خدمت فاکتور فروش (کارکن انجام‌دهنده و سهم ثبت‌شده)
 	EmployeeShare *EmployeeShare `json:"employee_share,omitempty"`
+	// فقط فاکتور فروش: گروه واحد ردیف و ابعاد ردیف سطحی (مقدار = طول × عرض)
+	UnitGroup string           `json:"unit_group,omitempty"`
+	Length    *decimal.Decimal `json:"length,omitempty"`
+	Width     *decimal.Decimal `json:"width,omitempty"`
 }
 
 // EmployeeShare — کارکن انجام‌دهنده‌ی خدمت و سهم Snapshot همان معامله

@@ -88,6 +88,9 @@ func (m *Manager) Get(ctx context.Context, tenantID, id uuid.UUID) (*Invoice, er
 	if err := loadEmployeeShares(ctx, m.db, id, v.Lines); err != nil {
 		return nil, wrap(err)
 	}
+	if err := loadDimensions(ctx, m.db, id, v.Lines); err != nil {
+		return nil, wrap(err)
+	}
 	if v.Issues, err = invoicing.LoadStockDocs(ctx, m.db, "sale_invoice_issues", true, id); err != nil {
 		return nil, wrap(err)
 	}

@@ -112,6 +112,10 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if in.FiscalYearID == uuid.Nil {
 		return nil, invoicing.RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
 	}
+	// واحد سطحی: مقدار در سرور از طول × عرض (پیش از محاسبه‌ی جمع‌ها و سند انبار)
+	if err := applySurface(ctx, tx, tenantID, in.Lines); err != nil {
+		return nil, err
+	}
 	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{FiscalYearID: in.FiscalYearID, InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
 		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
 	if err != nil {
@@ -241,6 +245,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err := saveEmployeeShares(ctx, tx, tenantID, id, r); err != nil {
 			return err
 		}
+		if err := saveDimensions(ctx, tx, id, r); err != nil {
+			return err
+		}
 		if err := m.effects(ctx, tx, tenantID, userID, id, number, r, in.FiscalYearID, in); err != nil {
 			return err
 		}
@@ -316,6 +323,9 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			return err
 		}
 		if err := saveEmployeeShares(ctx, tx, tenantID, id, r); err != nil {
+			return err
+		}
+		if err := saveDimensions(ctx, tx, id, r); err != nil {
 			return err
 		}
 		return m.effects(ctx, tx, tenantID, userID, id, number, r, fy, in)

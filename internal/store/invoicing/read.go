@@ -65,6 +65,7 @@ type GoodsUnit struct {
 	ID     uuid.UUID       `json:"id"`
 	Name   string          `json:"name"`
 	Factor decimal.Decimal `json:"factor"`
+	Group  string          `json:"group"` // گروه واحد (area = سطحی؛ ورود ابعاد در فاکتور فروش)
 }
 
 // PriceRule — قیمت پیش‌فرض ردیف (عبارت SQL روی c.variant_id و $1 = شرکت)
@@ -83,7 +84,7 @@ const (
 )
 
 const goodsCols = `c.variant_id, c.code, c.display_name, c.tracking_type::text, c.base_unit_id,
-	(SELECT json_agg(json_build_object('id', u.id, 'name', u.name, 'factor', pu.conversion_factor) ORDER BY pu.is_base DESC, pu.conversion_factor)
+	(SELECT json_agg(json_build_object('id', u.id, 'name', u.name, 'factor', pu.conversion_factor, 'group', u.unit_group) ORDER BY pu.is_base DESC, pu.conversion_factor)
 	   FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = c.product_id AND pu.is_active),
 	COALESCE((SELECT tp.rate FROM products p JOIN tax_profiles tp ON tp.id = p.tax_profile_id AND tp.is_active WHERE p.id = c.product_id),
 	         (SELECT rate FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1), 0)`
