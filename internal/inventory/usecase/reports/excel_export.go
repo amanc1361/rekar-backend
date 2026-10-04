@@ -173,62 +173,6 @@ func ExportLowStock(rows []*domain.StockBalanceRow, warehouseName string, hideMo
 	return buildReport(t, hideMoney)
 }
 
-// ExportValuation — ارزش ریالی موجودی به تفکیک کالا و انبار
-func ExportValuation(rows []*domain.StockBalanceRow, asOfLabel string, hideMoney bool) (*bytes.Buffer, error) {
-	sub := []string{}
-	if asOfLabel != "" {
-		sub = append(sub, "تاریخ: "+asOfLabel)
-	}
-	t := xlsxreport.Table{
-		SheetName: "ارزش موجودی",
-		Title:     "ارزش ریالی موجودی انبار",
-		Subtitle:  sub,
-		Columns: []xlsxreport.Column{
-			{Header: "کد کالا", Kind: xlsxreport.KindCenter},
-			{Header: "نام کالا", Kind: xlsxreport.KindText, Width: 30},
-			{Header: "انبار", Kind: xlsxreport.KindText},
-			{Header: "واحد", Kind: xlsxreport.KindCenter, Width: 10},
-			{Header: "موجودی", Kind: xlsxreport.KindQty},
-			{Header: "بهای میانگین", Kind: xlsxreport.KindMoney},
-			{Header: "ارزش کل", Kind: xlsxreport.KindMoney},
-		},
-	}
-	totalValue := decimal.Zero
-	for _, r := range rows {
-		t.Rows = append(t.Rows, []any{
-			r.ProductCode, r.ProductName, r.WarehouseName, r.BaseUnit,
-			r.Quantity, r.AvgCost, r.TotalValue,
-		})
-		totalValue = totalValue.Add(r.TotalValue)
-	}
-	t.Totals = []any{"جمع کل", "", "", "", nil, nil, totalValue}
-	return buildReport(t, hideMoney)
-}
-
-// ExportValuationSummary — خلاصه‌ی ارزش موجودی به تفکیک انبار
-func ExportValuationSummary(rows []*InventoryValuationRow, hideMoney bool) (*bytes.Buffer, error) {
-	t := xlsxreport.Table{
-		SheetName: "خلاصه ارزش",
-		Title:     "خلاصه ارزش موجودی به تفکیک انبار",
-		Columns: []xlsxreport.Column{
-			{Header: "انبار", Kind: xlsxreport.KindText, Width: 28},
-			{Header: "تعداد اقلام", Kind: xlsxreport.KindNumber},
-			{Header: "جمع مقدار", Kind: xlsxreport.KindQty},
-			{Header: "ارزش کل", Kind: xlsxreport.KindMoney},
-		},
-	}
-	totalCount := 0
-	totalQty, totalValue := decimal.Zero, decimal.Zero
-	for _, r := range rows {
-		t.Rows = append(t.Rows, []any{r.WarehouseName, r.ItemCount, r.TotalQuantity, r.TotalValue})
-		totalCount += r.ItemCount
-		totalQty = totalQty.Add(r.TotalQuantity)
-		totalValue = totalValue.Add(r.TotalValue)
-	}
-	t.Totals = []any{"جمع کل", totalCount, totalQty, totalValue}
-	return buildReport(t, hideMoney)
-}
-
 // ExportGoodsMovement — گردش کالا در یک بازه
 func ExportGoodsMovement(rows []*domain.GoodsMovementRow, periodLabel, warehouseName string, hideMoney bool) (*bytes.Buffer, error) {
 	sub := []string{}

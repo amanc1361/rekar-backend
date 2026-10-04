@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"context"
+	"github.com/saas-accounting/backend/internal/inventory/costreport"
 	"net/url"
 	"os"
 	"strings"
@@ -262,27 +263,23 @@ func TestInventoryRevision(t *testing.T) {
 	if ids, _ := catRepo.IDsInCategoryTree(ctx, tn, catEmpty); len(ids) != 0 {
 		t.Error("دسته‌ی خالی نباید کالایی برگرداند")
 	}
-	from := d(2)
-	groups, err := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{ProductIDs: []uuid.UUID{p1ID}, WarehouseIDs: []uuid.UUID{w1.ID}, From: &from})
-	if err != nil || len(groups) != 1 {
-		t.Fatalf("کارت حسابداری: %v %d", err, len(groups))
+	// کارت و کاردکس حسابداری (هسته‌ی مشترک گزارش‌های حسابداری انبار، میانگین موزون) — همان ارقام گزارش پیشین
+	core := costreport.New(db)
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	var krows []*costreport.KardexRow
+	if _, _, err := core.Kardex(ctx, tn, costreport.WeightedAverage, &costreport.Filter{From: d(2), To: end, VariantID: &v1, WarehouseIDs: []uuid.UUID{w1.ID}},
+		func(r *costreport.KardexRow) error { krows = append(krows, r); return nil }); err != nil || len(krows) != 2 {
+		t.Fatalf("کاردکس حسابداری: %v %d", err, len(krows))
 	}
-	g := groups[0]
-	last := g.Lines[len(g.Lines)-1]
-	if !g.Summary.OpeningQty.Equal(decimal.NewFromInt(20)) || !g.Summary.OpeningValue.Equal(decimal.NewFromInt(20000)) ||
-		len(g.Lines) != 2 || !last.OutValue.Equal(decimal.NewFromInt(36400)) ||
-		!last.BalanceQty.Equal(decimal.NewFromInt(12)) || !last.BalanceValue.Equal(decimal.NewFromInt(15600)) {
-		t.Errorf("کاردکس ریالی: اول دوره ۲۰/۲۰۰۰۰، خروج ۳۶۴۰۰، مانده ۱۲/۱۵۶۰۰ انتظار می‌رفت: %+v %+v", g.Summary, last)
+	cards, _, _ := core.StockCard(ctx, tn, costreport.WeightedAverage, &costreport.Filter{From: d(2), To: end, VariantID: &v1, WarehouseIDs: []uuid.UUID{w1.ID}})
+	last := krows[1]
+	if len(cards) != 1 || !cards[0].OpeningQty.Equal(decimal.NewFromInt(20)) || !cards[0].OpeningAmount.Equal(decimal.NewFromInt(20000)) ||
+		!last.OutAmount.Equal(decimal.NewFromInt(36400)) || !last.BalanceQty.Equal(decimal.NewFromInt(12)) || !last.BalanceAmount.Equal(decimal.NewFromInt(15600)) {
+		t.Errorf("کاردکس ریالی: اول دوره ۲۰/۲۰۰۰۰، خروج ۳۶۴۰۰، مانده ۱۲/۱۵۶۰۰ انتظار می‌رفت: %+v %+v", cards, last)
 	}
-	multi, _ := repUC.AccountingKardex(ctx, tn, domain.GoodsMovementFilter{WarehouseIDs: []uuid.UUID{w1.ID, w2.ID}})
-	var cheese *reports.AccountingKardexGroup
-	for _, g := range multi {
-		if strings.HasPrefix(g.Summary.ProductCode, "100") {
-			cheese = g
-		}
-	}
-	if cheese == nil || !cheese.Summary.ClosingQty.Equal(decimal.NewFromInt(17)) {
-		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", cheese)
+	multi, _, _ := core.StockCard(ctx, tn, costreport.WeightedAverage, &costreport.Filter{From: d(1), To: end, VariantID: &v1, WarehouseIDs: []uuid.UUID{w1.ID, w2.ID}})
+	if len(multi) != 1 || !multi[0].EndingQty.Equal(decimal.NewFromInt(17)) {
+		t.Errorf("چند انبار: مانده‌ی پنیر ۱۲ + ۵ = ۱۷ انتظار می‌رفت: %+v", multi)
 	}
 
 	// ── حذف کامل سال مالی با همه‌ی داده‌هایش ──

@@ -92,53 +92,6 @@ func (uc *UseCase) LowStock(ctx context.Context, tenantID uuid.UUID) ([]*domain.
 	return uc.stock.LowStockProducts(ctx, tenantID)
 }
 
-// InventoryValuationRow — ارزش موجودی per warehouse
-type InventoryValuationRow struct {
-	WarehouseID   uuid.UUID
-	WarehouseName string
-	ItemCount     int             // تعداد ردیف‌های موجودی
-	TotalQuantity decimal.Decimal // مجموع تعداد (تنها برای information)
-	TotalValue    decimal.Decimal // ارزش کل به ریال
-}
-
-// Valuation — ارزش موجودی به تفکیک انبار
-func (uc *UseCase) Valuation(ctx context.Context, tenantID uuid.UUID) ([]*InventoryValuationRow, error) {
-	all, err := uc.stock.ListAll(ctx, tenantID, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	type aggr struct {
-		name  string
-		count int
-		qty   decimal.Decimal
-		value decimal.Decimal
-	}
-	m := map[uuid.UUID]*aggr{}
-	for _, row := range all {
-		a, ok := m[row.WarehouseID]
-		if !ok {
-			a = &aggr{name: row.WarehouseName}
-			m[row.WarehouseID] = a
-		}
-		a.count++
-		a.qty = a.qty.Add(row.Quantity)
-		a.value = a.value.Add(row.TotalValue)
-	}
-
-	result := make([]*InventoryValuationRow, 0, len(m))
-	for whID, a := range m {
-		result = append(result, &InventoryValuationRow{
-			WarehouseID:   whID,
-			WarehouseName: a.name,
-			ItemCount:     a.count,
-			TotalQuantity: a.qty,
-			TotalValue:    a.value,
-		})
-	}
-	return result, nil
-}
-
 // KardexOpening — مانده‌ی مقدار و ارزش درست قبل از شروع بازه.
 // کاردکس بدون این از صفر شروع می‌شود که از نظر حسابداری اشتباه است.
 func (uc *UseCase) KardexOpening(
@@ -156,66 +109,7 @@ func (uc *UseCase) KardexOpening(
 
 // ── کارت حسابداری موجودی کالا ────────────────────────────────────
 
-// AccountingKardexLine — یک حرکت با مانده‌ی جاری مقدار و ریال
-type AccountingKardexLine struct {
-	Date         time.Time
-	MovementType string
-	DocumentID   uuid.UUID
-	WarehouseID  uuid.UUID
-	InQty        decimal.Decimal
-	OutQty       decimal.Decimal
-	UnitCost     decimal.Decimal
-	InValue      decimal.Decimal
-	OutValue     decimal.Decimal
-	BalanceQty   decimal.Decimal
-	BalanceValue decimal.Decimal
-}
-
-// AccountingKardexGroup — کاردکس ریالی یک کالا در بازه
-type AccountingKardexGroup struct {
-	Summary *domain.GoodsMovementRow // اول دوره، ورود، خروج، پایان
-	Lines   []*AccountingKardexLine
-}
-
 // maxKardexMovements — سقف حرکات کارت حسابداری در یک درخواست
 const maxKardexMovements = 20000
 
 var inMovementTypes = map[string]bool{"in": true, "opening": true, "transfer_in": true, "adjustment_in": true}
-
-// AccountingKardex — کاردکس ریالی چند کالا: مانده‌ی اول دوره، هر حرکت با
-// بها، و مانده‌ی جاری. ارزش همان بهای ثبت‌شده روی هر حرکت است (میانگین
-// موزون متحرک در زمان حرکت).
-func (uc *UseCase) AccountingKardex(ctx context.Context, tenantID uuid.UUID, filter domain.GoodsMovementFilter) ([]*AccountingKardexGroup, error) {
-	summary, err := uc.movements.GoodsMovementReport(ctx, tenantID, filter)
-	if err != nil {
-		return nil, err
-	}
-	moves, err := uc.movements.KardexMulti(ctx, tenantID, filter.ProductIDs, filter.WarehouseIDs, filter.From, filter.To, maxKardexMovements)
-	if err != nil {
-		return nil, err
-	}
-	byProduct := map[uuid.UUID][]*domain.StockMovement{}
-	for _, m := range moves {
-		byProduct[m.VariantID] = append(byProduct[m.VariantID], m)
-	}
-	out := make([]*AccountingKardexGroup, 0, len(summary))
-	for _, s := range summary {
-		g := &AccountingKardexGroup{Summary: s, Lines: []*AccountingKardexLine{}}
-		qty, val := s.OpeningQty, s.OpeningValue
-		for _, m := range byProduct[s.VariantID] {
-			l := &AccountingKardexLine{Date: m.MovementDate, MovementType: string(m.MovementType), DocumentID: m.TransactionID,
-				WarehouseID: m.WarehouseID, UnitCost: m.UnitCost}
-			if inMovementTypes[string(m.MovementType)] {
-				l.InQty, l.InValue = m.Quantity, m.TotalCost
-				qty, val = qty.Add(m.Quantity), val.Add(m.TotalCost)
-			} else {
-				l.OutQty, l.OutValue = m.Quantity.Neg(), m.TotalCost
-				qty, val = qty.Add(m.Quantity), val.Sub(m.TotalCost)
-			}
-			l.BalanceQty, l.BalanceValue = qty, val
-			g.Lines = append(g.Lines, l)
-		}
-		out = append(out, g)
-	}
-	return out, nil
-}

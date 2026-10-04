@@ -25,8 +25,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// کاربر بدون مجوز حسابداری ارزش ریالی کالا را در گزارش‌های انبار نمی‌بیند:
-// نه در پاسخ API، نه در خروجی اکسل. مالک و حسابدار می‌بینند.
+// گزارش‌های عمومی انبار برای همه‌ی کاربران فقط مقداری‌اند (حتی مالک، حسابدار و دارنده‌ی مجوز گزارش‌های حسابداری انبار):
+// فیلد مبلغی اصلاً در پاسخ API و خروجی اکسل نیست، نه فقط پنهان در UI. فی و مبلغ فقط در «گزارش‌های حسابداری انبار».
 func TestMoneyVisibility(t *testing.T) {
 	dsn := os.Getenv("REKAR_TEST_DB")
 	if dsn == "" {
@@ -59,9 +59,10 @@ func TestMoneyVisibility(t *testing.T) {
 	router.Get("/low-stock", h.LowStock)
 
 	users := map[string]context.Context{
-		"مالک":     contextkey.WithIsOwner(context.Background(), true),
-		"حسابدار":  contextkey.WithPermissions(context.Background(), []string{"inv:report:read", "acc:report:read"}),
-		"انباردار": contextkey.WithPermissions(context.Background(), []string{"inv:report:read", "inv:stock:read"}),
+		"مالک":          contextkey.WithIsOwner(context.Background(), true),
+		"حسابدار":       contextkey.WithPermissions(context.Background(), []string{"inv:report:read", "acc:report:read"}),
+		"انباردار":      contextkey.WithPermissions(context.Background(), []string{"inv:report:read", "inv:stock:read"}),
+		"حسابدار انبار": contextkey.WithPermissions(context.Background(), []string{"inv:report:read", "inv:stock:read", "inv:accounting_report:read", "acc:report:read"}),
 	}
 	get := func(uctx context.Context, path string) []byte {
 		req := httptest.NewRequest("GET", path, nil)
@@ -90,9 +91,9 @@ func TestMoneyVisibility(t *testing.T) {
 		}
 		return sb.String()
 	}
-	moneyJSON := []string{`"avg_cost"`, `"total_value"`, `"unit_cost"`, `"total_cost"`, `"balance_after_value"`, `"opening_value"`, `"in_value"`, `"closing_value"`}
+	moneyJSON := []string{`"weighted_average_cost"`, `"fifo_value"`, `"inventory_value"`, `"amount"`, `"avg_cost"`, `"total_value"`, `"unit_cost"`, `"total_cost"`, `"balance_after_value"`, `"opening_value"`, `"in_value"`, `"closing_value"`}
 	for name, uctx := range users {
-		seeMoney := name != "انباردار"
+		seeMoney := false // هیچ کاربری
 		for _, path := range []string{"/stock", "/kardex/" + vid.String() + "?from_date=2026-01-01", "/goods-movement?from_date=2026-01-01", "/low-stock"} {
 			body := string(get(uctx, path))
 			found := false

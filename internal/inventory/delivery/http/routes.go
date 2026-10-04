@@ -89,8 +89,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/low-stock", h.LowStock)
 		r.With(middleware.RequirePermission("inv:report:read")).Get("/inventory/reports/reorder-suggestions", h.ReorderSuggestions)
 		// ارزش‌گذاری و کارت حسابداری: علاوه بر گزارش انبار، مجوز حسابداری لازم است
-		r.With(middleware.RequirePermission("inv:report:read"), middleware.RequirePermission("acc:report:read")).Get("/inventory/reports/valuation", h.Valuation)
-		r.With(middleware.RequirePermission("inv:report:read"), middleware.RequirePermission("acc:report:read")).Get("/inventory/reports/accounting-kardex", h.AccountingKardex)
 
 		// Settings
 		r.With(middleware.RequirePermission("inv:settings:read")).Get("/inventory/settings", h.GetSettings)

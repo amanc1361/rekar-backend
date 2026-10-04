@@ -82,6 +82,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.ProformaHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.StoreReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.PartyReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.InvCostReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.TreasuryV2Handler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.TaxMoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.GeoHandler.RegisterRoutes(r, c.AuthMW)

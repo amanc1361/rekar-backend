@@ -34,7 +34,7 @@ func (h *Handler) ListStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]*dto.StockBalanceResponse, 0, len(rows))
-	hide := hideMoney(r)
+	hide := true
 	for _, row := range rows {
 		x := dto.ToStockBalanceResponse(row)
 		if hide {
@@ -148,7 +148,7 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		in := invreports.KardexExcelInput{
-			HideMoney:     hideMoney(r),
+			HideMoney:     true,
 			WarehouseName: r.URL.Query().Get("warehouse_name"),
 			PeriodLabel:   r.URL.Query().Get("period_label"),
 			OpeningQty:    openQty,
@@ -173,7 +173,7 @@ func (h *Handler) Kardex(w http.ResponseWriter, r *http.Request) {
 
 	// خروجی JSON — همراه مانده‌ی ابتدای دوره تا نمایش و چاپ هم مثل Excel درست باشد
 	lines := make([]*dto.StockMovementResponse, 0, len(moves))
-	hide := hideMoney(r)
+	hide := true
 	for _, m := range moves {
 		x := dto.ToStockMovementResponse(m)
 		if hide {
@@ -214,7 +214,7 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Query().Get("format") == "xlsx" {
 		buf, xerr := invreports.ExportGoodsMovement(rows,
-			r.URL.Query().Get("period_label"), r.URL.Query().Get("warehouse_name"), hideMoney(r))
+			r.URL.Query().Get("period_label"), r.URL.Query().Get("warehouse_name"), true)
 		if xerr != nil {
 			response.Error(w, apperror.ErrInternal.Wrap(xerr))
 			return
@@ -238,7 +238,7 @@ func (h *Handler) GoodsMovement(w http.ResponseWriter, r *http.Request) {
 		ClosingValue string `json:"closing_value,omitempty"`
 	}
 	out := make([]rowResp, 0, len(rows))
-	hide := hideMoney(r) // پیش از حلقه: متغیر حلقه نامش r است
+	hide := true // پیش از حلقه: متغیر حلقه نامش r است
 	for _, r := range rows {
 		out = append(out, rowResp{
 			VariantID:    r.VariantID.String(),
@@ -272,7 +272,7 @@ func (h *Handler) LowStock(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Get("format") == "xlsx" {
-		buf, xerr := invreports.ExportLowStock(rows, r.URL.Query().Get("warehouse_name"), hideMoney(r))
+		buf, xerr := invreports.ExportLowStock(rows, r.URL.Query().Get("warehouse_name"), true)
 		if xerr != nil {
 			response.Error(w, apperror.ErrInternal.Wrap(xerr))
 			return
@@ -281,52 +281,13 @@ func (h *Handler) LowStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]*dto.StockBalanceResponse, 0, len(rows))
-	hide := hideMoney(r)
+	hide := true
 	for _, row := range rows {
 		x := dto.ToStockBalanceResponse(row)
 		if hide {
 			x.HideMoney()
 		}
 		out = append(out, x)
-	}
-	response.OK(w, out)
-}
-
-// GET /inventory/reports/valuation
-func (h *Handler) Valuation(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	rows, err := h.reports.Valuation(r.Context(), tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-
-	if r.URL.Query().Get("format") == "xlsx" {
-		buf, xerr := invreports.ExportValuationSummary(rows, false)
-		if xerr != nil {
-			response.Error(w, apperror.ErrInternal.Wrap(xerr))
-			return
-		}
-		xlsxreport.WriteHTTP(w, "valuation.xlsx", buf)
-		return
-	}
-
-	type item struct {
-		WarehouseID   string `json:"warehouse_id"`
-		WarehouseName string `json:"warehouse_name"`
-		ItemCount     int    `json:"item_count"`
-		TotalQuantity string `json:"total_quantity"`
-		TotalValue    string `json:"total_value"`
-	}
-	out := make([]item, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, item{
-			WarehouseID:   r.WarehouseID.String(),
-			WarehouseName: r.WarehouseName,
-			ItemCount:     r.ItemCount,
-			TotalQuantity: r.TotalQuantity.String(),
-			TotalValue:    r.TotalValue.String(),
-		})
 	}
 	response.OK(w, out)
 }
@@ -355,7 +316,7 @@ func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Query().Get("format") == "xlsx" {
-		buf, xerr := invreports.ExportReorderSuggestions(rows, f.LookbackDays, f.CoverageDays, hideMoney(r))
+		buf, xerr := invreports.ExportReorderSuggestions(rows, f.LookbackDays, f.CoverageDays, true)
 		if xerr != nil {
 			response.Error(w, apperror.ErrInternal.Wrap(xerr))
 			return
@@ -381,7 +342,7 @@ func (h *Handler) ReorderSuggestions(w http.ResponseWriter, r *http.Request) {
 		Urgency         string  `json:"urgency"`
 	}
 	out := make([]item, 0, len(rows))
-	hide := hideMoney(r)
+	hide := true
 	for _, x := range rows {
 		var sid *string
 		if x.SupplierID != nil {
@@ -485,69 +446,8 @@ func (h *Handler) movementFilter(r *http.Request) (f invdomain.GoodsMovementFilt
 	return f, false, nil
 }
 
-// AccountingKardex GET /inventory/reports/accounting-kardex — کارت حسابداری
-// موجودی کالا: کاردکس ریالی کالاها با مانده‌ی اول دوره و مانده‌ی جاری.
-// فقط با مجوز حسابداری (در مسیر).
-func (h *Handler) AccountingKardex(w http.ResponseWriter, r *http.Request) {
-	filter, empty, err := h.movementFilter(r)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	type lineResp struct {
-		Date         string `json:"date"`
-		MovementType string `json:"movement_type"`
-		DocumentID   string `json:"document_id"`
-		WarehouseID  string `json:"warehouse_id"`
-		InQty        string `json:"in_qty"`
-		OutQty       string `json:"out_qty"`
-		UnitCost     string `json:"unit_cost"`
-		InValue      string `json:"in_value"`
-		OutValue     string `json:"out_value"`
-		BalanceQty   string `json:"balance_qty"`
-		BalanceValue string `json:"balance_value"`
-	}
-	type groupResp struct {
-		VariantID    string     `json:"variant_id"`
-		ProductCode  string     `json:"product_code"`
-		ProductName  string     `json:"product_name"`
-		BaseUnit     string     `json:"base_unit"`
-		OpeningQty   string     `json:"opening_qty"`
-		OpeningValue string     `json:"opening_value"`
-		InQty        string     `json:"in_qty"`
-		InValue      string     `json:"in_value"`
-		OutQty       string     `json:"out_qty"`
-		OutValue     string     `json:"out_value"`
-		ClosingQty   string     `json:"closing_qty"`
-		ClosingValue string     `json:"closing_value"`
-		Lines        []lineResp `json:"lines"`
-	}
-	out := []groupResp{}
-	if !empty {
-		groups, err := h.reports.AccountingKardex(r.Context(), contextkey.TenantID(r.Context()), filter)
-		if err != nil {
-			response.Error(w, err)
-			return
-		}
-		for _, g := range groups {
-			s := g.Summary
-			gr := groupResp{VariantID: s.VariantID.String(), ProductCode: s.ProductCode, ProductName: s.ProductName, BaseUnit: s.BaseUnit,
-				OpeningQty: s.OpeningQty.String(), OpeningValue: s.OpeningValue.String(), InQty: s.InQty.String(), InValue: s.InValue.String(),
-				OutQty: s.OutQty.String(), OutValue: s.OutValue.String(), ClosingQty: s.ClosingQty.String(), ClosingValue: s.ClosingValue.String(),
-				Lines: make([]lineResp, 0, len(g.Lines))}
-			for _, l := range g.Lines {
-				gr.Lines = append(gr.Lines, lineResp{l.Date.Format("2006-01-02"), l.MovementType, l.DocumentID.String(), l.WarehouseID.String(),
-					l.InQty.String(), l.OutQty.String(), l.UnitCost.String(), l.InValue.String(), l.OutValue.String(),
-					l.BalanceQty.String(), l.BalanceValue.String()})
-			}
-			out = append(out, gr)
-		}
-	}
-	response.OK(w, out)
-}
-
-// hideMoney — کاربر بدون مجوز حسابداری ارزش ریالی کالا را در گزارش‌های انبار
-// نمی‌بیند؛ نه در صفحه، نه در پاسخ API، نه در خروجی اکسل.
+// hideMoney — گزارش‌های عمومی انبار همیشه فقط مقداری‌اند (برای همه‌ی کاربران)؛ فی، مبلغ و ارزش موجودی فقط در
+// «گزارش‌های حسابداری انبار» با مجوز inv:accounting_report:read. این تابع فقط برای نمایش بهای اسناد انبار (رسید/حواله) است.
 func hideMoney(r *http.Request) bool {
 	return !middleware.Allowed(r.Context(), "acc:report:read") // مالک هم شامل است
 }
