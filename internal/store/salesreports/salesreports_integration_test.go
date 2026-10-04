@@ -284,7 +284,7 @@ func TestServiceReports(t *testing.T) {
 	eq(t, "تعداد خدمات", emp[0]["times"], "3")
 	eq(t, "مبلغ خالص", emp[0]["net_amount"], "1800000")
 	eq(t, "جمع سهم", emp[0]["share_amount"], "400000") // ۲۰۰٬۰۰۰ + ۵۰٬۰۰۰ + ۱۵۰٬۰۰۰
-	s := e.run("services").Rows[0]
+	s := e.run("services-performed").Rows[0]
 	eq(t, "دفعات ارائه", s["times"], "3")
 	eq(t, "جمع سهم خدمت", s["share_amount"], "400000")
 	rec := e.run("service-recipients", "service_id", e.svc.String()).Rows

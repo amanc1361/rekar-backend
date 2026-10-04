@@ -231,7 +231,7 @@ var Reports = []*Report{
 		Cols: []Col{Col{Key: "party_name", Header: "خریدار", Kind: Text}, cDate, {Key: "invoice_number", Header: "شماره فاکتور", Kind: Number},
 			cProdCode, cProdName, cLabel, cWarehouse, cQty, cUnit, cFi, cDisc, cNet},
 		Filters: goodsFilters, DefaultSort: "party_name"},
-	{Key: "services", Title: "صورت خدمات انجام‌شده", Perm: PermService, Group: "services", Base: servicesAgg,
+	{Key: "services-performed", Title: "صورت خدمات انجام‌شده", Perm: PermService, Group: "services", Base: servicesAgg,
 		Cols: []Col{{Key: "service_code", Header: "کد خدمت", Kind: Text}, {Key: "service_name", Header: "شرح خدمت", Kind: Text},
 			num("times", "تعداد دفعات ارائه", true), num("quantity", "مجموع تعداد", true), num("gross_amount", "مبلغ ناخالص", true),
 			num("discount_amount", "تخفیف", true), num("net_amount", "مبلغ خالص خدمات", true), num("share_amount", "جمع سهم کارکن", true)},
