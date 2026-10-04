@@ -21,22 +21,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant, middleware.RequireModule("SAL"))
 		r.With(middleware.RequireFeature("sal.dashboard")).Get("/store/dashboard", h.dashboard)
-		r.With(middleware.RequireFeature("sal.reports")).Get("/store/reports/{report}", h.report)
 	})
-}
-
-func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
-	k := Kind(r.URL.Query().Get("kind"))
-	if p, ok := perm[k]; ok && !middleware.Allowed(r.Context(), p) {
-		response.Error(w, apperror.New("PERMISSION_DENIED", "دسترسی به این گزارش ندارید", 403))
-		return
-	}
-	rows, err := h.s.Report(r.Context(), contextkey.TenantID(r.Context()), k, chi.URLParam(r, "report"), r.URL.Query().Get("from"), r.URL.Query().Get("to"))
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, rows)
 }
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
