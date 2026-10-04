@@ -11,7 +11,7 @@ import (
 
 // SearchHit — یک نتیجه‌ی جستجو از هر نوع موجودیت
 type SearchHit struct {
-	Type     string `json:"type"`     // customer | supplier | product | sales_invoice | purchase_invoice | journal | treasury_tx | cheque | account
+	Type     string `json:"type"`     // customer | supplier | product | sales_invoice | purchase_invoice | journal | cheque_received | cheque_issued | account
 	ID       string `json:"id"`       // شناسه (برای ساخت لینک)
 	Title    string `json:"title"`    // عنوان اصلی (نام/شماره)
 	Subtitle string `json:"subtitle"` // توضیح فرعی (کد/مبلغ/وضعیت)
@@ -113,24 +113,17 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			 WHERE tenant_id=$1 AND (document_number::text ILIKE $2 OR description ILIKE $2)
 			 ORDER BY document_number DESC LIMIT $3`, tenantID, like)
 	})
-	// تراکنش‌های خزانه
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "treasury_tx",
-			`SELECT id, 'تراکنش #'||transaction_number,
-			        COALESCE(description,'') || ' — ' || COALESCE(amount::text,'0')
-			 FROM treasury_transactions
-			 WHERE tenant_id=$1 AND (transaction_number::text ILIKE $2 OR description ILIKE $2)
-			 ORDER BY transaction_number DESC LIMIT $3`, tenantID, like)
-	})
-	// چک‌ها
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "cheque",
-			`SELECT id, 'چک '||COALESCE(cheque_number,''),
-			        COALESCE(description,'') || ' — ' || COALESCE(amount::text,'0')
-			 FROM cheques
-			 WHERE tenant_id=$1 AND (cheque_number ILIKE $2 OR description ILIKE $2)
-			 ORDER BY created_at DESC LIMIT $3`, tenantID, like)
-	})
+	// چک‌ها (خزانه‌داری): نوع cheque_received / cheque_issued برای مسیر صفحه‌ی چک
+	for _, dir := range []string{"received", "issued"} {
+		d := dir
+		run(func() []SearchHit {
+			return r.queryHits(ctx, "cheque_"+d,
+				`SELECT c.id, 'چک '||c.cheque_number, p.name || ' — ' || c.amount::text
+				 FROM treasury_cheques c JOIN parties p ON p.id = c.party_id
+				 WHERE c.tenant_id=$1 AND c.direction = '`+d+`' AND (c.cheque_number ILIKE $2 OR c.sayad_id ILIKE $2 OR c.drawer_name ILIKE $2)
+				 ORDER BY c.due_date DESC LIMIT $3`, tenantID, like)
+		})
+	}
 
 	wg.Wait()
 	return all, nil

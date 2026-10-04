@@ -271,9 +271,7 @@ func tenantTables() []string {
 		// treasury
 		"cash_boxes",
 		"bank_accounts",
-		"cheques",
 		"treasury_transactions",
-		"bank_statements",
 		// moadian
 		"moadian_submissions",
 		// tenant settings (آخر تا FK مشکل نشه در restore)

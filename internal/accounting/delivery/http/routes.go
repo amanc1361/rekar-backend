@@ -169,42 +169,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:budget:manage")).Delete("/accounting/budgets/{id}", h.DeleteBudget)
 		r.With(middleware.RequirePermission("acc:budget:variance")).Get("/accounting/reports/variance", h.VarianceReport)
 
-		// ── Bank Accounts ─────────────────────────────────────────
-
-		// ── Bank Statements ───────────────────────────────────────
-
-		// ── Bank Transactions ─────────────────────────────────────
-
-		// ── Matches ───────────────────────────────────────────────
-
-		// ── Ledger lookup (unmatched) ─────────────────────────────
-
-		// ── Reconciliation ────────────────────────────────────────
-
 		// ── Dashboard ─────────────────────────────────────────────
 		// همه permissions حسابداری (هر کسی که حداقل journal:read دارد می‌تواند ببیند)
 		r.With(middleware.RequirePermission("acc:journal:read")).Get("/accounting/dashboard", h.GetDashboard)
 
-		// ── Cheques (Phase 4.6: moved to /treasury/cheques) ──────
-		// نسخه قدیمی در treasury/cheques حذف شد و نسخه کامل با Endorse/Stats/Calendar/Settings اینجا mount می‌شود.
-		// مسیر URL از /accounting/cheques به /treasury/cheques تغییر کرد تا با فلسفه domain (چک = ابزار خزانه‌داری) همخوان باشد.
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques", h.ListCheques)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/stats", h.GetChequeStats)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/calendar", h.GetChequeCalendar)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/settings", h.GetChequeSettings)
-		r.With(middleware.RequirePermission("treasury:cheque:manage")).Put("/treasury/cheques/settings", h.UpdateChequeSettings)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/{id}", h.GetCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:read")).Get("/treasury/cheques/{id}/events", h.ListChequeEvents)
-		r.With(middleware.RequirePermission("treasury:cheque:manage")).Post("/treasury/cheques", h.CreateCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:manage")).Put("/treasury/cheques/{id}", h.UpdateCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:delete")).Delete("/treasury/cheques/{id}", h.DeleteCheque)
-
 		// Operations
-		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/deposit", h.DepositCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/clear", h.ClearCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/bounce", h.BounceCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/endorse", h.EndorseCheque)
-		r.With(middleware.RequirePermission("treasury:cheque:operate")).Post("/treasury/cheques/{id}/cancel", h.CancelCheque)
 	})
 }
 

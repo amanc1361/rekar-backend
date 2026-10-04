@@ -29,13 +29,6 @@ type BankAccountRepository interface {
 	UnsetDefault(ctx context.Context, tenantID uuid.UUID) error
 }
 
-type ChequeBookRepository interface {
-	Create(ctx context.Context, in *CreateChequeBookInput) (*ChequeBook, error)
-	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*ChequeBook, error)
-	ListByBank(ctx context.Context, tenantID, bankID uuid.UUID) ([]*ChequeBook, error)
-	Delete(ctx context.Context, id, tenantID uuid.UUID) error
-}
-
 type TreasuryTransactionRepository interface {
 	Create(ctx context.Context, tx *TreasuryTransaction) error
 	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*TreasuryTransaction, error)
@@ -64,25 +57,6 @@ type MethodBreakdownPoint struct {
 	Method TreasuryMethod  `json:"method"`
 	Amount decimal.Decimal `json:"amount"`
 	Count  int             `json:"count"`
-}
-
-type InternalTransferRepository interface {
-	Create(ctx context.Context, t *InternalTransfer) error
-	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*InternalTransfer, error)
-	List(ctx context.Context, f *ListTransfersFilter) ([]*InternalTransfer, int64, error)
-	NextNumber(ctx context.Context, tenantID, fyID uuid.UUID) (int, error)
-	MarkVoided(ctx context.Context, id uuid.UUID, by uuid.UUID, reason string) error
-	SetTransactionIDs(ctx context.Context, id, outTxID, inTxID uuid.UUID) error
-	SetJournalEntry(ctx context.Context, id, journalID uuid.UUID) error
-}
-
-type BankStatementRepository interface {
-	Create(ctx context.Context, s *BankStatement) error
-	GetByID(ctx context.Context, id, tenantID uuid.UUID) (*BankStatement, error)
-	List(ctx context.Context, tenantID, bankID uuid.UUID) ([]*BankStatement, error)
-	Delete(ctx context.Context, id, tenantID uuid.UUID) error
-	MatchLine(ctx context.Context, lineID, txID uuid.UUID) error
-	UnmatchLine(ctx context.Context, lineID uuid.UUID) error
 }
 
 type TreasurySettingsRepository interface {

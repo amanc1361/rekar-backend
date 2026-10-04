@@ -94,7 +94,6 @@ import (
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	accountingcoa "github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
-	accountingcheque "github.com/saas-accounting/backend/internal/accounting/usecase/cheque"
 	accountingclosing "github.com/saas-accounting/backend/internal/accounting/usecase/closing"
 	accountingcostcenter "github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
 	accountingcurrency "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
@@ -360,9 +359,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	costCenterRepo := accountingrepo.NewCostCenterRepo(db, tafsiliRepo)
 	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
 	budgetRepo := accountingrepo.NewBudgetRepo(db)
-	bankRepo := accountingrepo.NewBankRepo(db)
 	dashboardRepo := accountingrepo.NewDashboardRepo(db)
-	chequeRepo := accountingrepo.NewChequeRepo(db)
 	journalRepo := accountingrepo.NewJournalRepo(db)
 	fiscalYearAccRepo := accountingrepo.NewFiscalYearRepo(db)
 	auditRepo := accountingrepo.NewAuditLogRepo(db)
@@ -482,9 +479,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingbudget.NewCRUDUseCase(budgetRepo, accountRepo, fiscalYearAccRepo),
 		// Dashboard
 		accountingdashboard.NewSnapshotUseCase(dashboardRepo, fiscalYearAccRepo),
-		// Cheque
-		accountingcheque.NewCRUDUseCase(chequeRepo, bankRepo, accountRepo, fiscalYearAccRepo,
-			journalCreateDraft, journalPromoteTemp, journalPostFinal),
 		// Bulk promote (تبدیل گروهی وضعیت اسناد)
 		journalBulkPromote,
 	)
@@ -711,10 +705,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Treasury ─────────────────────────────────────────────────
 	treasCashBoxRepo := treasuryrepo.NewCashBoxRepo(db)
 	treasBankRepo := treasuryrepo.NewBankAccountRepo(db)
-	treasChequeBookRepo := treasuryrepo.NewChequeBookRepo(db)
 	treasTxRepo := treasuryrepo.NewTreasuryTxRepo(db)
-	treasTransferRepo := treasuryrepo.NewInternalTransferRepo(db)
-	treasStmtRepo := treasuryrepo.NewBankStatementRepo(db)
 	treasSettingsRepo := treasuryrepo.NewTreasurySettingsRepo(db)
 
 	// ── راه‌اندازی خودکار مستأجر (onboarding) ──
@@ -732,18 +723,9 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	treasCashBoxUC := treasuryuc.NewCashBoxUseCase(treasCashBoxRepo)
 	treasBankUC := treasuryuc.NewBankAccountUseCase(treasBankRepo)
-	treasChequeBookUC := treasuryuc.NewChequeBookUseCase(treasChequeBookRepo)
 	treasTxUC := treasuryuc.NewTransactionUseCase(treasTxRepo, treasPosting)
-	treasTransferUC := treasuryuc.NewTransferUseCase(treasTransferRepo, treasTxRepo, treasPosting)
-	treasStmtUC := treasuryuc.NewStatementUseCase(treasStmtRepo, treasTxRepo)
-	treasSettingsUC := treasuryuc.NewSettingsUseCase(treasSettingsRepo)
-	treasDashboardUC := treasuryuc.NewDashboardUseCase(treasTxRepo, treasCashBoxRepo, treasBankRepo)
 
-	c.TreasuryHandler = treasurydelivery.NewHandler(
-		treasCashBoxUC, treasBankUC, treasChequeBookUC,
-		treasTxUC, treasTransferUC, treasStmtUC, treasSettingsUC,
-		treasDashboardUC,
-	)
+	c.TreasuryHandler = treasurydelivery.NewHandler(treasCashBoxUC, treasBankUC)
 
 	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────
 	moadianSeasonalUC := moadianuc.NewSeasonalReportUseCase(db)
@@ -1009,7 +991,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo,
 		journalCreateDraft, journalPromoteTemp, journalPostFinal)
 	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo,
-		bankRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal)
+		posrepo.NewBankLookup(db), journalCreateDraft, journalPromoteTemp, journalPostFinal)
 	c.POSHandler = poshttp.NewHandler(posRepository, posDeviceUC, posTxUC, posSettleUC)
 
 	// ── Storefront / POS Terminal (Phase 5) ────────────────────────

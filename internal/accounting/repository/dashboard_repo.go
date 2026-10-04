@@ -202,10 +202,10 @@ func (r *dashboardRepo) GetKPIs(
 		tenantID, fiscalYearID,
 	).Scan(&k.OpenEntriesCount)
 
-	// 9) تراکنش‌های بانک بدون تطبیق
+	// 9) تراکنش‌های بانک بدون تطبیق — ردیف‌های صورتحساب تطبیق‌نشده/پیشنهادی در تطبیق‌های باز خزانه
 	_ = r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM bank_transactions
-		 WHERE tenant_id=$1 AND match_status IN ('unmatched', 'partial')`,
+		`SELECT COUNT(*) FROM treasury_statement_lines l JOIN treasury_reconciliations r ON r.id = l.reconciliation_id
+		 WHERE l.tenant_id=$1 AND r.status = 'open' AND l.status IN ('unmatched', 'suggested')`,
 		tenantID,
 	).Scan(&k.UnreconciledTxCount)
 

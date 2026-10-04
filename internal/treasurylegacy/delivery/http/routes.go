@@ -10,11 +10,8 @@ import (
 func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(authMW, tenantMW)
-		// دسترسی ماژولی: بدون اشتراک، هیچ endpointی پاسخ نمی‌دهد
+		// خزانه‌ی قدیمی فقط برای صندوق فروشگاهی (POS) تا بازطراحی آن: تعریف صندوق و حساب بانکی صندوق فروشگاهی
 		r.Use(middleware.RequireModule("SAL"))
-
-		// ── Dashboard ───────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/dashboard", h.Dashboard)
 
 		// ── Cash Boxes ──────────────────────────────────────
 		r.With(middleware.RequirePermission("treasury:cash_box:read")).Get("/treasury/cash-boxes", h.ListCashBoxes)
@@ -30,36 +27,5 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("treasury:bank:update")).Put("/treasury/banks/{id}", h.UpdateBank)
 		r.With(middleware.RequirePermission("treasury:bank:delete")).Delete("/treasury/banks/{id}", h.DeleteBank)
 
-		// ── Cheque Books ────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:bank:read")).Get("/treasury/cheque-books", h.ListChequeBooks)
-		r.With(middleware.RequirePermission("treasury:bank:update")).Post("/treasury/cheque-books", h.CreateChequeBook)
-		r.With(middleware.RequirePermission("treasury:bank:update")).Delete("/treasury/cheque-books/{id}", h.DeleteChequeBook)
-
-		// ── Transactions ────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:transaction:read")).Get("/treasury/transactions", h.ListTransactions)
-		r.With(middleware.RequirePermission("treasury:transaction:read")).Get("/treasury/transactions/{id}", h.GetTransaction)
-		r.With(middleware.RequirePermission("treasury:transaction:create")).Post("/treasury/transactions", h.CreateTransaction)
-		r.With(middleware.RequirePermission("treasury:transaction:void")).Post("/treasury/transactions/{id}/void", h.VoidTransaction)
-		r.With(middleware.RequirePermission("treasury:reconcile:match")).Post("/treasury/transactions/{id}/reconcile", h.ReconcileTransaction)
-		r.With(middleware.RequirePermission("treasury:reconcile:match")).Post("/treasury/transactions/{id}/unreconcile", h.UnreconcileTransaction)
-
-		// ── Transfers ───────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:transfer:read")).Get("/treasury/transfers", h.ListTransfers)
-		r.With(middleware.RequirePermission("treasury:transfer:read")).Get("/treasury/transfers/{id}", h.GetTransfer)
-		r.With(middleware.RequirePermission("treasury:transfer:create")).Post("/treasury/transfers", h.CreateTransfer)
-		r.With(middleware.RequirePermission("treasury:transfer:void")).Post("/treasury/transfers/{id}/void", h.VoidTransfer)
-
-		// ── Bank Statements ─────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:reconcile:read")).Get("/treasury/statements", h.ListStatements)
-		r.With(middleware.RequirePermission("treasury:reconcile:read")).Get("/treasury/statements/{id}", h.GetStatement)
-		r.With(middleware.RequirePermission("treasury:reconcile:create")).Post("/treasury/statements", h.CreateStatement)
-		r.With(middleware.RequirePermission("treasury:reconcile:create")).Delete("/treasury/statements/{id}", h.DeleteStatement)
-		r.With(middleware.RequirePermission("treasury:reconcile:match")).Post("/treasury/statements/{id}/suggest-matches", h.SuggestStatementMatches)
-		r.With(middleware.RequirePermission("treasury:reconcile:match")).Post("/treasury/statement-lines/{lineId}/match", h.MatchStatementLine)
-		r.With(middleware.RequirePermission("treasury:reconcile:match")).Post("/treasury/statement-lines/{lineId}/unmatch", h.UnmatchStatementLine)
-
-		// ── Settings ────────────────────────────────────────
-		r.With(middleware.RequirePermission("treasury:settings:read")).Get("/treasury/settings", h.GetSettings)
-		r.With(middleware.RequirePermission("treasury:settings:update")).Put("/treasury/settings", h.UpdateSettings)
 	})
 }

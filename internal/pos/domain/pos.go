@@ -325,3 +325,15 @@ type Repository interface {
 	// Validation helpers
 	BankTransactionAvailable(ctx context.Context, tenantID, bankTxID uuid.UUID) (bool, error)
 }
+
+// BankAccountRef — حساب بانکی تسویه (سیستم قدیمی POS: جدول bank_accounts)
+type BankAccountRef struct {
+	BankName        string
+	LedgerAccountID uuid.UUID
+}
+
+// BankTxRef — تراکنش بانکی پیوندشده به تسویه (جدول bank_transactions)
+type BankTxRef struct {
+	BankAccountID uuid.UUID
+	CreditAmount  decimal.Decimal
+}

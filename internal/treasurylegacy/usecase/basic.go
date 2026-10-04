@@ -109,47 +109,4 @@ func (uc *BankAccountUseCase) GetBalance(ctx context.Context, id, tenantID uuid.
 
 // ── Settings Use Case ─────────────────────────────────────────
 
-type SettingsUseCase struct {
-	repo domain.TreasurySettingsRepository
-}
-
-func NewSettingsUseCase(r domain.TreasurySettingsRepository) *SettingsUseCase {
-	return &SettingsUseCase{repo: r}
-}
-
-func (uc *SettingsUseCase) Get(ctx context.Context, tenantID uuid.UUID) (*domain.TreasurySettings, error) {
-	return uc.repo.Get(ctx, tenantID)
-}
-
-func (uc *SettingsUseCase) Update(ctx context.Context, s *domain.TreasurySettings) error {
-	return uc.repo.Upsert(ctx, s)
-}
-
 // ── Cheque Book Use Case ─────────────────────────────────────
-
-type ChequeBookUseCase struct {
-	repo domain.ChequeBookRepository
-}
-
-func NewChequeBookUseCase(r domain.ChequeBookRepository) *ChequeBookUseCase {
-	return &ChequeBookUseCase{repo: r}
-}
-
-func (uc *ChequeBookUseCase) Create(ctx context.Context, in *domain.CreateChequeBookInput) (*domain.ChequeBook, error) {
-	if in.StartNumber >= in.EndNumber {
-		return nil, apperror.New("INVALID_RANGE", "شماره ابتدا باید کمتر از شماره انتها باشد", 400)
-	}
-	return uc.repo.Create(ctx, in)
-}
-
-func (uc *ChequeBookUseCase) Get(ctx context.Context, id, tenantID uuid.UUID) (*domain.ChequeBook, error) {
-	return uc.repo.GetByID(ctx, id, tenantID)
-}
-
-func (uc *ChequeBookUseCase) ListByBank(ctx context.Context, tenantID, bankID uuid.UUID) ([]*domain.ChequeBook, error) {
-	return uc.repo.ListByBank(ctx, tenantID, bankID)
-}
-
-func (uc *ChequeBookUseCase) Delete(ctx context.Context, id, tenantID uuid.UUID) error {
-	return uc.repo.Delete(ctx, id, tenantID)
-}

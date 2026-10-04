@@ -11,7 +11,6 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/cheque"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/closing"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
 	currencyusecase "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
@@ -95,8 +94,6 @@ type Handler struct {
 	// Banking
 	// Dashboard
 	dashboardSnapshot *dashboard.SnapshotUseCase
-	// Cheque
-	chequeCRUD *cheque.CRUDUseCase
 
 	// ── حفظ‌شده از مخزن ──
 	floatingSubLedger *reports.FloatingSubLedgerUseCase
@@ -157,7 +154,6 @@ func NewHandler(
 	currencyCRUD *currencyusecase.CRUDUseCase,
 	budgetCRUD *budget.CRUDUseCase,
 	dashboardSnapshot *dashboard.SnapshotUseCase,
-	chequeCRUD *cheque.CRUDUseCase,
 	bulkPromote *journal.BulkPromoteUseCase,
 ) *Handler {
 	return &Handler{
@@ -185,7 +181,6 @@ func NewHandler(
 		currencyCRUD:      currencyCRUD,
 		budgetCRUD:        budgetCRUD,
 		dashboardSnapshot: dashboardSnapshot,
-		chequeCRUD:        chequeCRUD,
 	}
 }
 

@@ -77,10 +77,12 @@ var domainTables = map[string][]purgeTable{
 		{"bills_of_materials", false}, {"manufacturing_settings", false},
 	},
 	"treasury": {
-		{"bank_match_links", false}, {"bank_reconciliations", false},
-		{"bank_statements", false}, {"check_events", false}, {"checks", false},
-		{"cheques", false}, {"cheque_books", false}, {"bank_transactions", false},
-		{"internal_transfers", true}, {"treasury_transactions", true},
+		// خزانه‌داری (ترتیب FK): تطبیق ← قبض و چک ← انتقال ← حساب نقدی (پیش از تفصیلی‌ها در حسابداری)
+		{"treasury_reconciliation_events", false}, {"treasury_statement_lines", false}, {"treasury_reconciliations", false},
+		{"treasury_cheque_events", false}, {"treasury_voucher_lines", false}, {"treasury_cheques", false},
+		{"treasury_vouchers", false}, {"treasury_transfers", false}, {"cash_accounts", false},
+		// صندوق فروشگاهی (POS، سیستم قدیمی تا بازطراحی)
+		{"bank_transactions", false}, {"treasury_transactions", true},
 		{"payment_transactions", false}, {"payment_gateways", false},
 		{"bank_accounts", false}, {"cash_boxes", false}, {"treasury_settings", false},
 	},

@@ -20,10 +20,16 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// BankLookup — حساب و تراکنش بانکی تسویه (تعریف در مصرف‌کننده؛ پیاده‌سازی در مخزن POS)
+type BankLookup interface {
+	GetBankAccount(ctx context.Context, tenantID, id uuid.UUID) (*domain.BankAccountRef, error)
+	GetBankTransaction(ctx context.Context, tenantID, id uuid.UUID) (*domain.BankTxRef, error)
+}
+
 type UseCase struct {
 	repo        domain.Repository
 	fiscalYears accdomain.FiscalYearRepository
-	bankRepo    accdomain.BankRepository
+	bankRepo    BankLookup
 	createDraft *journal.CreateDraftUseCase
 	promoteTemp *journal.PromoteToTempUseCase
 	postFinal   *journal.PostFinalUseCase
@@ -32,7 +38,7 @@ type UseCase struct {
 func New(
 	repo domain.Repository,
 	fiscalYears accdomain.FiscalYearRepository,
-	bankRepo accdomain.BankRepository,
+	bankRepo BankLookup,
 	createDraft *journal.CreateDraftUseCase,
 	promoteTemp *journal.PromoteToTempUseCase,
 	postFinal *journal.PostFinalUseCase,
@@ -79,14 +85,14 @@ func (uc *UseCase) Create(
 	}
 
 	// چک bank account
-	bankAcc, err := uc.bankRepo.GetAccount(ctx, in.TenantID, in.BankAccountID)
+	bankAcc, err := uc.bankRepo.GetBankAccount(ctx, in.TenantID, in.BankAccountID)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// چک bank_transaction در صورت ارائه
 	if in.BankTransactionID != nil {
-		bankTx, err := uc.bankRepo.GetTransaction(ctx, in.TenantID, *in.BankTransactionID)
+		bankTx, err := uc.bankRepo.GetBankTransaction(ctx, in.TenantID, *in.BankTransactionID)
 		if err != nil {
 			return nil, nil, err
 		}
