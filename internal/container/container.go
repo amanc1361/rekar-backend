@@ -22,6 +22,7 @@ import (
 	storereports "github.com/saas-accounting/backend/internal/store/reports"
 	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	storesale "github.com/saas-accounting/backend/internal/store/sale"
+	storesales "github.com/saas-accounting/backend/internal/store/salesreports"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
@@ -209,6 +210,7 @@ type Container struct {
 	StoreReportsHandler    *storereports.Handler  // پیشخوان و گزارش‌های فروشگاه
 	PartyReportsHandler    *partyreports.Handler  // گزارش‌های طرف حساب (مالی از دفتر، تحلیل مشتری از فروش)
 	InvCostReportsHandler  *costreport.Handler    // گزارش‌های حسابداری انبار (میانگین موزون و FIFO)
+	SalesReportsHandler    *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
 	TreasuryV2Handler      *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
 	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
@@ -557,6 +559,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		treasury.NewVouchers(db, c.PostingEngine),
 		treasury.NewReports(db, detailactivity.NewReader(db)))
 	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))
+	c.SalesReportsHandler = storesales.NewHandler(storesales.NewEngine(db))
 	c.InvCostReportsHandler = costreport.NewHandler(costreport.New(db))
 	c.PartyReportsHandler = partyreports.NewHandler(partyreports.New(db, detailactivity.NewReader(db)))
 	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
