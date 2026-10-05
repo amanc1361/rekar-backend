@@ -151,11 +151,6 @@ import (
 	ticketrepo "github.com/saas-accounting/backend/internal/ticketing/repository"
 	ticketuc "github.com/saas-accounting/backend/internal/ticketing/usecase"
 
-	treasurydelivery "github.com/saas-accounting/backend/internal/treasurylegacy/delivery/http"
-	treasuryposting "github.com/saas-accounting/backend/internal/treasurylegacy/posting"
-	treasuryrepo "github.com/saas-accounting/backend/internal/treasurylegacy/repository"
-	treasuryuc "github.com/saas-accounting/backend/internal/treasurylegacy/usecase"
-
 	accountingtemplates "github.com/saas-accounting/backend/internal/accounting/usecase/templates"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
@@ -217,7 +212,6 @@ type Container struct {
 	ImportHandler          *imports.Handler       // ورود از اکسل (حسابداری و انبار)
 	SearchHandler          *searchpkg.Handler
 	SalesHandler           *saleshttp.Handler
-	TreasuryHandler        *treasurydelivery.Handler
 	SubscriptionHandler    *subdelivery.Handler
 	BackupHandler          *backupdelivery.Handler
 	PlatformAdminHandler   *platformadminhttp.Handler
@@ -705,30 +699,13 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	_ = invdomain.InvDocReceipt // keep import used
 
-	// ── Treasury ─────────────────────────────────────────────────
-	treasCashBoxRepo := treasuryrepo.NewCashBoxRepo(db)
-	treasBankRepo := treasuryrepo.NewBankAccountRepo(db)
-	treasTxRepo := treasuryrepo.NewTreasuryTxRepo(db)
-	treasSettingsRepo := treasuryrepo.NewTreasurySettingsRepo(db)
-
 	// ── راه‌اندازی خودکار مستأجر (onboarding) ──
 	// همه‌ی repoهای لازم تا اینجا تعریف شده‌اند؛ با setter به TenantHandler تزریق می‌شود.
 	onboardingUC := onboarding.NewUseCase(
 		tenantRepo, accountRepo, seedDefaultUC, warehouseRepo,
-		salesSettingsRepo, invSettingsRepo, treasSettingsRepo,
+		salesSettingsRepo, invSettingsRepo,
 	)
 	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
-
-	treasPosting := treasuryposting.NewEngine(
-		treasSettingsRepo, treasCashBoxRepo, treasBankRepo, accountRepo,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-	)
-
-	treasCashBoxUC := treasuryuc.NewCashBoxUseCase(treasCashBoxRepo)
-	treasBankUC := treasuryuc.NewBankAccountUseCase(treasBankRepo)
-	treasTxUC := treasuryuc.NewTransactionUseCase(treasTxRepo, treasPosting)
-
-	c.TreasuryHandler = treasurydelivery.NewHandler(treasCashBoxUC, treasBankUC)
 
 	// ── سامانه مالیاتی ──────────────────────────────────────────
 	// سامانه مالیاتی: اتصال مستقیم طبق دستورالعمل RC_TICS.IS_V01؛ آدرس از پیکربندی سرور (نه ورودی کاربر)؛
@@ -1029,12 +1006,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		storefrontSessionRepo,
 	)
 
-	// اتصال خزانه: واریز پرداخت‌های POS به صندوق/بانک + تسویه مطالبات
-	checkoutUC.SetTreasuryIntegration(
-		&storefrontTreasuryAdapter{txUC: treasTxUC, db: db},
-		&storefrontRegisterTreasuryAdapter{db: db},
-		&storefrontReceivableAdapter{settings: salesSettingsRepo, db: db},
-	)
 	// resolver کاربر معتبر برای created_by اسناد (journal به users ارجاع FK دارد)
 	checkoutUC.SetUserResolver(&storefrontUserResolverAdapter{db: db})
 
@@ -1063,12 +1034,6 @@ func Build(cfg *config.Config) (*Container, error) {
 		&storefrontWarehouseAdapter{settings: salesSettingsRepo},
 		&storefrontOwnerAdapter{repo: tenantRepo},
 	)
-	// تسویه‌ی پرداخت سفارش آنلاین به خزانه (online→بانک، COD→صندوق)
-	onlineInvoicer.SetSettlement(&storefrontOrderSettlementAdapter{
-		treasury: &storefrontTreasuryAdapter{txUC: treasTxUC, db: db},
-		settings: salesSettingsRepo,
-		db:       db,
-	})
 
 	c.OnlineHandler = storefronthttp.NewOnlineHandler(
 		storefrontSettingsRepo, publicProductRepo, customerOrderRepo, createOrderUC,

@@ -268,10 +268,6 @@ func tenantTables() []string {
 		"sales_document_lines",
 		"sales_payments",
 		"suppliers",
-		// treasury
-		"cash_boxes",
-		"bank_accounts",
-		"treasury_transactions",
 		// moadian
 		"moadian_submissions",
 		// tenant settings (آخر تا FK مشکل نشه در restore)

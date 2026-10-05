@@ -81,10 +81,9 @@ var domainTables = map[string][]purgeTable{
 		{"treasury_reconciliation_events", false}, {"treasury_statement_lines", false}, {"treasury_reconciliations", false},
 		{"treasury_cheque_events", false}, {"treasury_voucher_lines", false}, {"treasury_cheques", false},
 		{"treasury_vouchers", false}, {"treasury_transfers", false}, {"cash_accounts", false},
-		// صندوق فروشگاهی (POS، سیستم قدیمی تا بازطراحی)
-		{"bank_transactions", false}, {"treasury_transactions", true},
+		// بایگانی ماژول حذف‌شده‌ی «صندوق و بانک» (migration 149) و درگاه‌های پرداخت
+		{"legacy_treasury_transactions_archive", true}, {"legacy_bank_transactions_archive", false}, {"legacy_treasury_account_map", false},
 		{"payment_transactions", false}, {"payment_gateways", false},
-		{"bank_accounts", false}, {"cash_boxes", false}, {"treasury_settings", false},
 	},
 	"payroll": {
 		{"pay_slips", false}, {"pay_loans", false}, {"pay_periods", true},

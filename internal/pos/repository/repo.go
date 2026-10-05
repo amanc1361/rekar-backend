@@ -61,7 +61,7 @@ func (r *repo) CreateDevice(
 		)
 		SELECT `+deviceCols+`
 		FROM ins d
-		LEFT JOIN bank_accounts ba ON ba.id = d.bank_account_id
+		LEFT JOIN cash_accounts ba ON ba.id = d.bank_account_id
 		LEFT JOIN ledger_accounts la ON la.id = d.receivable_account_id
 		LEFT JOIN floating_subs fs ON fs.id = d.floating_sub_id`,
 		in.TenantID, in.Name, in.TerminalID, in.MerchantID, in.BankName,
@@ -84,7 +84,7 @@ func (r *repo) GetDevice(
 	row := r.db.QueryRow(ctx,
 		`SELECT `+deviceCols+`
 		 FROM pos_devices d
-		 LEFT JOIN bank_accounts ba ON ba.id = d.bank_account_id
+		 LEFT JOIN cash_accounts ba ON ba.id = d.bank_account_id
 		 LEFT JOIN ledger_accounts la ON la.id = d.receivable_account_id
 		 LEFT JOIN floating_subs fs ON fs.id = d.floating_sub_id
 		 WHERE d.id=$1 AND d.tenant_id=$2`,
@@ -149,7 +149,7 @@ func (r *repo) ListDevices(
 ) ([]*domain.Device, error) {
 	q := `SELECT ` + deviceCols + `
 		FROM pos_devices d
-		LEFT JOIN bank_accounts ba ON ba.id = d.bank_account_id
+		LEFT JOIN cash_accounts ba ON ba.id = d.bank_account_id
 		LEFT JOIN ledger_accounts la ON la.id = d.receivable_account_id
 		LEFT JOIN floating_subs fs ON fs.id = d.floating_sub_id
 		WHERE d.tenant_id = $1`
@@ -679,7 +679,7 @@ func (r *repo) GetSettlement(
 		`SELECT `+settlementCols+`
 		 FROM pos_settlements s
 		 LEFT JOIN pos_devices d ON d.id = s.device_id
-		 LEFT JOIN bank_accounts ba ON ba.id = s.bank_account_id
+		 LEFT JOIN cash_accounts ba ON ba.id = s.bank_account_id
 		 LEFT JOIN journal_entries je ON je.id = s.journal_entry_id
 		 WHERE s.id=$1 AND s.tenant_id=$2`,
 		id, tenantID)
@@ -765,7 +765,7 @@ func (r *repo) ListSettlements(
 	q := `SELECT ` + settlementCols + `
 		FROM pos_settlements s
 		LEFT JOIN pos_devices d ON d.id = s.device_id
-		LEFT JOIN bank_accounts ba ON ba.id = s.bank_account_id
+		LEFT JOIN cash_accounts ba ON ba.id = s.bank_account_id
 		LEFT JOIN journal_entries je ON je.id = s.journal_entry_id
 		WHERE ` + whereClause + `
 		ORDER BY s.settlement_date DESC, s.created_at DESC

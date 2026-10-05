@@ -95,9 +95,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Sales
 		c.SalesHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
-		// Treasury
-		c.TreasuryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-
 		// Manufacturing
 		c.ManufacturingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 

@@ -232,9 +232,6 @@ func restoreOrder() []string {
 		"sales_document_lines",
 		"sales_payments",
 		"suppliers",
-		"cash_boxes",
-		"bank_accounts",
-		"treasury_transactions",
 		"moadian_submissions",
 		"tenant_settings",
 	}

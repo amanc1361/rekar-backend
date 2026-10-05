@@ -22,7 +22,6 @@ import (
 	salesdomain "github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
-	treasdomain "github.com/saas-accounting/backend/internal/treasurylegacy/domain"
 )
 
 // ChartSeeder — seed کدینگ استاندارد (SeedDefaultUseCase حسابداری)
@@ -37,7 +36,6 @@ type UseCase struct {
 	warehouses invdomain.WarehouseRepository
 	salesSet   salesdomain.SettingsRepository
 	invSet     invdomain.SettingsRepository
-	treasSet   treasdomain.TreasurySettingsRepository
 }
 
 func NewUseCase(
@@ -47,11 +45,10 @@ func NewUseCase(
 	warehouses invdomain.WarehouseRepository,
 	salesSet salesdomain.SettingsRepository,
 	invSet invdomain.SettingsRepository,
-	treasSet treasdomain.TreasurySettingsRepository,
 ) *UseCase {
 	return &UseCase{
 		tenants: tenants, accounts: accounts, seeder: seeder, warehouses: warehouses,
-		salesSet: salesSet, invSet: invSet, treasSet: treasSet,
+		salesSet: salesSet, invSet: invSet,
 	}
 }
 
@@ -238,21 +235,6 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	fill(&invIn.DefaultInventoryGainAccountID, codeOtherIncome)
 	fill(&invIn.DefaultInventoryLossAccountID, codeInventoryLoss)
 	if _, err := uc.invSet.Upsert(ctx, in.TenantID, invIn); err != nil {
-		return nil, err
-	}
-
-	// خزانه
-	ts, err := uc.treasSet.Get(ctx, in.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	if ts == nil {
-		ts = &treasdomain.TreasurySettings{TenantID: in.TenantID}
-	}
-	fill(&ts.DefaultChequeReceivableAccountID, codeChequeReceivable)
-	fill(&ts.DefaultChequePayableAccountID, codeChequePayable)
-	fill(&ts.DefaultBankFeeAccountID, codeBankFee)
-	if err := uc.treasSet.Upsert(ctx, ts); err != nil {
 		return nil, err
 	}
 
