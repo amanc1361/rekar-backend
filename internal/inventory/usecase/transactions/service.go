@@ -536,6 +536,12 @@ func (s *Service) reviseTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 // RemoveInTx — حذف کامل سند قطعیِ ساخته‌شده توسط ماژول مبدأ (مثلاً حذف فاکتور خرید)،
 // در تراکنش فراخوان: اثر موجودی با همان برگشتِ گذرای ثبت مجدد برداشته و سند حذف می‌شود؛
 // اگر کالای این رسید مصرف شده باشد (موجودی منفی شود) رد می‌شود.
+// CancelSourceInTx — ابطال سند انبارِ یک مدرک مبدأ (مثل تولید) توسط خود ماژول مبدأ، در تراکنش فراخوان؛
+// اثر موجودی و سند حسابداری سند انبار برمی‌گردد. کاربر از صفحه‌ی انبار چنین سندی را باطل نمی‌کند (guardForeignSource).
+func (s *Service) CancelSourceInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, reason string) error {
+	return wrap(s.cancelTx(ctx, tx, tenantID, userID, id, reason, cancelOpts{}))
+}
+
 func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, allowNegative bool) error {
 	st, _, _, err := lockHeader(ctx, tx, tenantID, id)
 	if err != nil {
@@ -572,6 +578,9 @@ func guardForeignSource(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) 
 	}
 	if module != nil && *module == "STORE" {
 		return apperror.New("SOURCE_OWNED", "این رسید از فاکتور خرید ساخته شده؛ از همان فاکتور ویرایش یا حذف کنید", 409)
+	}
+	if module != nil && *module == "MFG" {
+		return apperror.New("SOURCE_OWNED", "این سند انبار از تولید ساخته شده؛ ابطال آن فقط از همان حواله، برگشت یا رسید تولید ممکن است", 409)
 	}
 	return nil
 }

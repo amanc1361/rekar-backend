@@ -103,7 +103,7 @@ func (r *MaterialIssueRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 	m := &domain.MaterialIssue{}
 	err := r.db.QueryRow(ctx, `
 		SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
-		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id,
+		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
 		       COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
 		       o.order_no, COALESCE(w.name,'')
 		FROM material_issues m
@@ -112,7 +112,7 @@ func (r *MaterialIssueRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 		WHERE m.tenant_id = $1 AND m.id = $2`, tenantID, id,
 	).Scan(
 		&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
-		&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID,
+		&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
 		&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 		&m.OrderNo, &m.WarehouseName,
 	)
@@ -153,7 +153,7 @@ func (r *MaterialIssueRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.MaterialIssue, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
-		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id,
+		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
 		       COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
 		       o.order_no, COALESCE(w.name,'')
 		FROM material_issues m
@@ -170,7 +170,7 @@ func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID u
 		m := &domain.MaterialIssue{}
 		if err := rows.Scan(
 			&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
-			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID,
+			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
 			&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 			&m.OrderNo, &m.WarehouseName,
 		); err != nil {
@@ -264,7 +264,7 @@ func (r *ProductionReceiptRepo) GetByID(ctx context.Context, tenantID, id uuid.U
 	err := r.db.QueryRow(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, COALESCE(r.notes,''), r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
@@ -275,7 +275,7 @@ func (r *ProductionReceiptRepo) GetByID(ctx context.Context, tenantID, id uuid.U
 	).Scan(
 		&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 		&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-		&rec.Status, &rec.JournalEntryID, &rec.Notes, &rec.PostedAt,
+		&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
 		&rec.CreatedAt, &rec.UpdatedAt,
 		&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 	)
@@ -292,7 +292,7 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 	rows, err := r.db.Query(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, COALESCE(r.notes,''), r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
@@ -311,7 +311,7 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.Notes, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {
@@ -370,7 +370,7 @@ func (r *MaterialIssueRepo) List(ctx context.Context, tenantID uuid.UUID, filter
 	args = append(args, per, (page-1)*per)
 
 	q := `SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
-	             m.warehouse_id, m.status, m.total_cost, m.journal_entry_id,
+	             m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
 	             COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
 	             o.order_no, COALESCE(w.name,'')
 	      FROM material_issues m
@@ -390,7 +390,7 @@ func (r *MaterialIssueRepo) List(ctx context.Context, tenantID uuid.UUID, filter
 		m := &domain.MaterialIssue{}
 		if err := rows.Scan(
 			&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
-			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID,
+			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
 			&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 			&m.OrderNo, &m.WarehouseName,
 		); err != nil {
@@ -439,7 +439,7 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 
 	q := `SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 	             r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-	             r.status, r.journal_entry_id, COALESCE(r.notes,''), r.posted_at,
+	             r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
 	             r.created_at, r.updated_at,
 	             o.order_no, COALESCE(w.name,''), p.code, p.name
 	      FROM production_receipts r
@@ -461,7 +461,7 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.Notes, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {

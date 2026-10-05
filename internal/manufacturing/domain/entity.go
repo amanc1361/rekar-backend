@@ -249,10 +249,14 @@ type MaterialIssue struct {
 	Status            MaterialIssueStatus
 	TotalCost         decimal.Decimal
 	JournalEntryID    *uuid.UUID
-	Notes             string
-	PostedAt          *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// IsLegacy — ثبت‌شده پیش از قواعد مالکیت بها (بهای دستی، بدون سند انبار)
+	IsLegacy bool
+	// InventoryTransactionID — سند انبار متناظر (بهای واقعی را Inventory تعیین کرده)
+	InventoryTransactionID *uuid.UUID
+	Notes                  string
+	PostedAt               *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 
 	// برای نمایش
 	OrderNo       string
@@ -301,10 +305,14 @@ type ProductionReceipt struct {
 	TotalCost         decimal.Decimal
 	Status            ProductionReceiptStatus
 	JournalEntryID    *uuid.UUID
-	Notes             string
-	PostedAt          *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// IsLegacy — ثبت‌شده پیش از قواعد مالکیت بها (بهای دستی، بدون سند انبار)
+	IsLegacy bool
+	// InventoryTransactionID — سند انبار متناظر (بهای واقعی را Inventory تعیین کرده)
+	InventoryTransactionID *uuid.UUID
+	Notes                  string
+	PostedAt               *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 
 	// برای نمایش
 	OrderNo       string

@@ -137,7 +137,6 @@ import (
 	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
-	mfgposting "github.com/saas-accounting/backend/internal/manufacturing/usecase/posting"
 	payhttp "github.com/saas-accounting/backend/internal/payroll/delivery/http"
 	payrepo "github.com/saas-accounting/backend/internal/payroll/repository"
 	payuc "github.com/saas-accounting/backend/internal/payroll/usecase"
@@ -868,17 +867,18 @@ func Build(cfg *config.Config) (*Container, error) {
 		newMTOAdapter(mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
 	)
 
-	// موتور حسابداری برای manufacturing
-	mfgFYFinder := mfgposting.NewFYFinder(fiscalYearAccRepo)
-	mfgPostingEngine := mfgposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal, mfgFYFinder)
 
+	// مالکیت بها: حواله/برگشت/رسید از مسیر Inventory (بهای واقعی؛ اثر مالی با قالب‌های Inventory) و
+	// جذب دستمزد/سربار و ضایعات با موتور مرکزی (قالب «بهای تبدیل تولید»؛ بدون کد حساب در کد)
+	mfgCostFlow := mfguc.NewCostFlow(db, invTransactions, c.PostingEngine)
 	mfgIssueUC := mfguc.NewMaterialIssueUseCase(mfgIssueRepo, mfgOrderRepo, mfgBOMRepo).
-		WithPosting(mfgPostingEngine)
+		WithCostFlow(mfgCostFlow)
 	mfgCostRepo := mfgrepo.NewProductionCostRepo(db)
 	mfgSettingsRepo := mfgrepo.NewManufacturingSettingsRepo(db)
 	mfgReceiptUC := mfguc.NewProductionReceiptUseCase(mfgReceiptRepo, mfgOrderRepo, mfgIssueRepo).
-		WithPosting(mfgPostingEngine).
-		WithCosts(mfgCostRepo)
+		WithCosts(mfgCostRepo).
+		WithCostFlow(mfgCostFlow)
+	mfgOrderUC.WithCostFlow(mfgCostFlow)
 	mfgCostingUC := mfguc.NewCostingUseCase(mfgCostRepo, mfgSettingsRepo, mfgOrderRepo, mfgIssueRepo)
 
 	mfgReportsRepo := mfgrepo.NewReportsRepo(db)
@@ -886,6 +886,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	c.ManufacturingHandler = mfghttp.NewHandler(mfgBOMUC, mfgOrderUC, mfgIssueUC, mfgReceiptUC, mfgReportsUC)
 	c.ManufacturingHandler.SetCostingUseCase(mfgCostingUC)
+	c.ManufacturingHandler.SetCostFlow(mfgCostFlow)
 	c.ManufacturingHandler.SetExplodeUseCase(mfguc.NewExplodeUseCase(mfgBOMRepo))
 	c.ManufacturingHandler.SetVarianceUseCase(mfguc.NewVarianceUseCase(mfgOrderRepo, mfgBOMRepo, mfgIssueRepo, mfgCostRepo))
 	// تحلیل کفایت مواد: explode + موجودی انبار

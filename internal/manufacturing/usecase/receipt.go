@@ -13,6 +13,7 @@ import (
 )
 
 type ProductionReceiptUseCase struct {
+	flow     *CostFlow
 	receipts domain.ProductionReceiptRepository
 	orders   domain.ProductionOrderRepository
 	issues   domain.MaterialIssueRepository
@@ -41,6 +42,12 @@ func NewProductionReceiptUseCase(
 }
 
 // WithCosts — تزریق خواننده‌ی هزینه‌های سربار/دستمزد
+// WithCostFlow — مالکیت بها: تخصیص در Production، ثبت رسید در Inventory، جذب دستمزد/سربار و ضایعات با موتور مرکزی
+func (uc *ProductionReceiptUseCase) WithCostFlow(f *CostFlow) *ProductionReceiptUseCase {
+	uc.flow = f
+	return uc
+}
+
 func (uc *ProductionReceiptUseCase) WithCosts(costs ProductionCostReader) *ProductionReceiptUseCase {
 	uc.costs = costs
 	return uc
@@ -211,6 +218,9 @@ func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID u
 	if rec.Status != domain.ReceiptStatusDraft {
 		return apperror.New("INVALID_STATE", "فقط رسیدهای پیش‌نویس قابل ثبت قطعی‌اند", 400)
 	}
+	if uc.flow != nil {
+		return uc.flow.PostReceipt(ctx, tenantID, userID, id)
+	}
 
 	// صدور سند حسابداری (اگر engine ست شده باشد)
 	var journalEntryID *uuid.UUID
@@ -299,13 +309,19 @@ func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID u
 	return nil
 }
 
-func (uc *ProductionReceiptUseCase) Cancel(ctx context.Context, tenantID, id uuid.UUID) error {
+func (uc *ProductionReceiptUseCase) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID) error {
 	rec, err := uc.receipts.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
 	if rec.Status == domain.ReceiptStatusCancelled {
 		return nil
+	}
+	if uc.flow != nil && rec.Status == domain.ReceiptStatusPosted {
+		if rec.IsLegacy {
+			return apperror.New("LEGACY_DOCUMENT", "این رسید پیش از قواعد جدید بهای تمام‌شده ثبت شده (بدون سند انبار)؛ ابطال آن از این مسیر ممکن نیست", 400)
+		}
+		return uc.flow.CancelReceipt(ctx, tenantID, userID, id)
 	}
 	return uc.receipts.UpdateStatus(ctx, tenantID, id, domain.ReceiptStatusCancelled, nil)
 }

@@ -67,7 +67,7 @@ func (h *Handler) AddProductionCost(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.JSON(w, http.StatusCreated, costToResponse(c))
+	response.Created(w, costToResponse(c))
 }
 
 func (h *Handler) ListProductionCosts(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func (h *Handler) ListProductionCosts(w http.ResponseWriter, r *http.Request) {
 	for _, c := range list {
 		out = append(out, costToResponse(c))
 	}
-	response.JSON(w, http.StatusOK, out)
+	response.OK(w, out)
 }
 
 func (h *Handler) DeleteProductionCost(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func (h *Handler) DeleteProductionCost(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.JSON(w, http.StatusOK, map[string]any{"success": true})
+	response.OK(w, map[string]any{"success": true})
 }
 
 func (h *Handler) ApplyDefaultRates(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +140,7 @@ func (h *Handler) ApplyDefaultRates(w http.ResponseWriter, r *http.Request) {
 	for _, c := range added {
 		out = append(out, costToResponse(c))
 	}
-	response.JSON(w, http.StatusOK, out)
+	response.OK(w, out)
 }
 
 func costToResponse(c *domain.ProductionOrderCost) map[string]any {
@@ -175,7 +175,7 @@ func (h *Handler) GetManufacturingSettings(w http.ResponseWriter, r *http.Reques
 		response.Error(w, err)
 		return
 	}
-	response.JSON(w, http.StatusOK, settingsToResponse(s))
+	response.OK(w, settingsToResponse(s))
 }
 
 type updateSettingsReq struct {
@@ -222,7 +222,7 @@ func (h *Handler) UpdateManufacturingSettings(w http.ResponseWriter, r *http.Req
 		response.Error(w, err)
 		return
 	}
-	response.JSON(w, http.StatusOK, settingsToResponse(s))
+	response.OK(w, settingsToResponse(s))
 }
 
 func settingsToResponse(s *domain.ManufacturingSettings) map[string]any {

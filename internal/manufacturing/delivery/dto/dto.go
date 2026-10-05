@@ -252,20 +252,22 @@ type IssueItemResponse struct {
 }
 
 type IssueResponse struct {
-	ID                string              `json:"id"`
-	ProductionOrderID string              `json:"production_order_id"`
-	OrderNo           string              `json:"order_no"`
-	IssueNo           string              `json:"issue_no"`
-	IssueDate         string              `json:"issue_date"`
-	WarehouseID       *string             `json:"warehouse_id"`
-	WarehouseName     string              `json:"warehouse_name"`
-	Status            string              `json:"status"`
-	TotalCost         decimal.Decimal     `json:"total_cost"`
-	JournalEntryID    *string             `json:"journal_entry_id"`
-	Notes             string              `json:"notes"`
-	PostedAt          *string             `json:"posted_at"`
-	CreatedAt         string              `json:"created_at"`
-	Items             []IssueItemResponse `json:"items"`
+	ID                     string              `json:"id"`
+	ProductionOrderID      string              `json:"production_order_id"`
+	OrderNo                string              `json:"order_no"`
+	IssueNo                string              `json:"issue_no"`
+	IssueDate              string              `json:"issue_date"`
+	WarehouseID            *string             `json:"warehouse_id"`
+	WarehouseName          string              `json:"warehouse_name"`
+	Status                 string              `json:"status"`
+	TotalCost              decimal.Decimal     `json:"total_cost"`
+	JournalEntryID         *string             `json:"journal_entry_id"`
+	IsLegacy               bool                `json:"is_legacy"`
+	InventoryTransactionID *string             `json:"inventory_transaction_id"`
+	Notes                  string              `json:"notes"`
+	PostedAt               *string             `json:"posted_at"`
+	CreatedAt              string              `json:"created_at"`
+	Items                  []IssueItemResponse `json:"items"`
 }
 
 func timePtrISO(t *time.Time) *string {
@@ -293,20 +295,22 @@ func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
 		})
 	}
 	return IssueResponse{
-		ID:                m.ID.String(),
-		ProductionOrderID: m.ProductionOrderID.String(),
-		OrderNo:           m.OrderNo,
-		IssueNo:           m.IssueNo,
-		IssueDate:         m.IssueDate.Format("2006-01-02"),
-		WarehouseID:       uuidPtrStr(m.WarehouseID),
-		WarehouseName:     m.WarehouseName,
-		Status:            string(m.Status),
-		TotalCost:         m.TotalCost,
-		JournalEntryID:    uuidPtrStr(m.JournalEntryID),
-		Notes:             m.Notes,
-		PostedAt:          timePtrISO(m.PostedAt),
-		CreatedAt:         m.CreatedAt.Format(time.RFC3339),
-		Items:             items,
+		ID:                     m.ID.String(),
+		ProductionOrderID:      m.ProductionOrderID.String(),
+		OrderNo:                m.OrderNo,
+		IssueNo:                m.IssueNo,
+		IssueDate:              m.IssueDate.Format("2006-01-02"),
+		WarehouseID:            uuidPtrStr(m.WarehouseID),
+		WarehouseName:          m.WarehouseName,
+		Status:                 string(m.Status),
+		TotalCost:              m.TotalCost,
+		JournalEntryID:         uuidPtrStr(m.JournalEntryID),
+		IsLegacy:               m.IsLegacy,
+		InventoryTransactionID: uuidPtrStr(m.InventoryTransactionID),
+		Notes:                  m.Notes,
+		PostedAt:               timePtrISO(m.PostedAt),
+		CreatedAt:              m.CreatedAt.Format(time.RFC3339),
+		Items:                  items,
 	}
 }
 
@@ -323,45 +327,49 @@ type CreateReceiptRequest struct {
 }
 
 type ReceiptResponse struct {
-	ID                string          `json:"id"`
-	ProductionOrderID string          `json:"production_order_id"`
-	OrderNo           string          `json:"order_no"`
-	ProductCode       string          `json:"product_code"`
-	ProductName       string          `json:"product_name"`
-	ReceiptNo         string          `json:"receipt_no"`
-	ReceiptDate       string          `json:"receipt_date"`
-	WarehouseID       *string         `json:"warehouse_id"`
-	WarehouseName     string          `json:"warehouse_name"`
-	Quantity          decimal.Decimal `json:"quantity"`
-	WastedQuantity    decimal.Decimal `json:"wasted_quantity"`
-	UnitCost          decimal.Decimal `json:"unit_cost"`
-	TotalCost         decimal.Decimal `json:"total_cost"`
-	Status            string          `json:"status"`
-	JournalEntryID    *string         `json:"journal_entry_id"`
-	Notes             string          `json:"notes"`
-	PostedAt          *string         `json:"posted_at"`
-	CreatedAt         string          `json:"created_at"`
+	ID                     string          `json:"id"`
+	ProductionOrderID      string          `json:"production_order_id"`
+	OrderNo                string          `json:"order_no"`
+	ProductCode            string          `json:"product_code"`
+	ProductName            string          `json:"product_name"`
+	ReceiptNo              string          `json:"receipt_no"`
+	ReceiptDate            string          `json:"receipt_date"`
+	WarehouseID            *string         `json:"warehouse_id"`
+	WarehouseName          string          `json:"warehouse_name"`
+	Quantity               decimal.Decimal `json:"quantity"`
+	WastedQuantity         decimal.Decimal `json:"wasted_quantity"`
+	UnitCost               decimal.Decimal `json:"unit_cost"`
+	TotalCost              decimal.Decimal `json:"total_cost"`
+	Status                 string          `json:"status"`
+	JournalEntryID         *string         `json:"journal_entry_id"`
+	IsLegacy               bool            `json:"is_legacy"`
+	InventoryTransactionID *string         `json:"inventory_transaction_id"`
+	Notes                  string          `json:"notes"`
+	PostedAt               *string         `json:"posted_at"`
+	CreatedAt              string          `json:"created_at"`
 }
 
 func ToReceiptResponse(r *domain.ProductionReceipt) ReceiptResponse {
 	return ReceiptResponse{
-		ID:                r.ID.String(),
-		ProductionOrderID: r.ProductionOrderID.String(),
-		OrderNo:           r.OrderNo,
-		ProductCode:       r.ProductCode,
-		ProductName:       r.ProductName,
-		ReceiptNo:         r.ReceiptNo,
-		ReceiptDate:       r.ReceiptDate.Format("2006-01-02"),
-		WarehouseID:       uuidPtrStr(r.WarehouseID),
-		WarehouseName:     r.WarehouseName,
-		Quantity:          r.Quantity,
-		WastedQuantity:    r.WastedQuantity,
-		UnitCost:          r.UnitCost,
-		TotalCost:         r.TotalCost,
-		Status:            string(r.Status),
-		JournalEntryID:    uuidPtrStr(r.JournalEntryID),
-		Notes:             r.Notes,
-		PostedAt:          timePtrISO(r.PostedAt),
-		CreatedAt:         r.CreatedAt.Format(time.RFC3339),
+		ID:                     r.ID.String(),
+		ProductionOrderID:      r.ProductionOrderID.String(),
+		OrderNo:                r.OrderNo,
+		ProductCode:            r.ProductCode,
+		ProductName:            r.ProductName,
+		ReceiptNo:              r.ReceiptNo,
+		ReceiptDate:            r.ReceiptDate.Format("2006-01-02"),
+		WarehouseID:            uuidPtrStr(r.WarehouseID),
+		WarehouseName:          r.WarehouseName,
+		Quantity:               r.Quantity,
+		WastedQuantity:         r.WastedQuantity,
+		UnitCost:               r.UnitCost,
+		TotalCost:              r.TotalCost,
+		Status:                 string(r.Status),
+		JournalEntryID:         uuidPtrStr(r.JournalEntryID),
+		IsLegacy:               r.IsLegacy,
+		InventoryTransactionID: uuidPtrStr(r.InventoryTransactionID),
+		Notes:                  r.Notes,
+		PostedAt:               timePtrISO(r.PostedAt),
+		CreatedAt:              r.CreatedAt.Format(time.RFC3339),
 	}
 }

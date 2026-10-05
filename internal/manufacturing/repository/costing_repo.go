@@ -59,11 +59,16 @@ func (r *ProductionCostRepo) ListByOrder(ctx context.Context, tenantID, orderID 
 }
 
 func (r *ProductionCostRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	ct, err := r.db.Exec(ctx, `DELETE FROM production_order_costs WHERE tenant_id=$1 AND id=$2`, tenantID, id)
+	// ردیفی که به کالای در جریان ساخت جذب شده (سند حسابداری دارد) حذف نمی‌شود: تولید و حسابداری باید هم‌خوان بمانند
+	ct, err := r.db.Exec(ctx, `DELETE FROM production_order_costs WHERE tenant_id=$1 AND id=$2 AND absorbed_at IS NULL`, tenantID, id)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if ct.RowsAffected() == 0 {
+		var absorbed bool
+		if r.db.QueryRow(ctx, `SELECT absorbed_at IS NOT NULL FROM production_order_costs WHERE tenant_id=$1 AND id=$2`, tenantID, id).Scan(&absorbed) == nil && absorbed {
+			return apperror.New("COST_ABSORBED", "این هزینه با ثبت رسید محصول به کالای در جریان ساخت جذب و سند حسابداری آن صادر شده؛ حذف آن ممکن نیست", 400)
+		}
 		return apperror.New("COST_NOT_FOUND", "ردیف هزینه یافت نشد", 404)
 	}
 	return nil

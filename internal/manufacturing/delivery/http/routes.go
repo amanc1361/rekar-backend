@@ -51,6 +51,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("prd:receipt:post")).Post("/manufacturing/receipts/{id}/post", h.PostReceipt)
 		r.With(middleware.RequirePermission("prd:receipt:post")).Post("/manufacturing/receipts/{id}/cancel", h.CancelReceipt)
 		r.With(middleware.RequirePermission("prd:receipt:create")).Delete("/manufacturing/receipts/{id}", h.DeleteReceipt)
+		h.registerCostFlowRoutes(r)
 
 		// Reports
 		r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/reports/production-cost", h.ReportProductionCost)

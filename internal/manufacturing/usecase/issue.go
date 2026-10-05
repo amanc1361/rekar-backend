@@ -13,6 +13,7 @@ import (
 )
 
 type MaterialIssueUseCase struct {
+	flow    *CostFlow // مالکیت بها (Inventory/موتور مرکزی)؛ اگر ست باشد مسیر قطعی همین است
 	issues  domain.MaterialIssueRepository
 	orders  domain.ProductionOrderRepository
 	boms    domain.BOMRepository
@@ -33,6 +34,12 @@ func NewMaterialIssueUseCase(
 }
 
 // WithPosting — ست کردن موتور حسابداری (optional)
+// WithCostFlow — مالکیت بها: ثبت/ابطال حواله از مسیر Inventory (بهای واقعی) و موتور مرکزی
+func (uc *MaterialIssueUseCase) WithCostFlow(f *CostFlow) *MaterialIssueUseCase {
+	uc.flow = f
+	return uc
+}
+
 func (uc *MaterialIssueUseCase) WithPosting(engine IssuePostingEngine) *MaterialIssueUseCase {
 	uc.posting = engine
 	return uc
@@ -93,7 +100,10 @@ func (uc *MaterialIssueUseCase) Create(ctx context.Context, tenantID uuid.UUID, 
 		if it.Quantity.IsZero() || it.Quantity.IsNegative() {
 			return nil, apperror.New("INVALID_QTY", "مقدار باید بزرگ‌تر از صفر باشد", 400)
 		}
-		if it.UnitCost.IsNegative() {
+		// بهای مواد فقط از Inventory (هنگام ثبت قطعی)؛ بهای ورودی کاربر پذیرفته نمی‌شود
+		if uc.flow != nil {
+			it.UnitCost = decimal.Zero
+		} else if it.UnitCost.IsNegative() {
 			return nil, apperror.New("INVALID_COST", "بهای واحد نمی‌تواند منفی باشد", 400)
 		}
 		lineTotal := it.Quantity.Mul(it.UnitCost)
@@ -159,6 +169,9 @@ func (uc *MaterialIssueUseCase) Post(ctx context.Context, tenantID, userID uuid.
 	if m.Status != domain.IssueStatusDraft {
 		return apperror.New("INVALID_STATE", "فقط حواله‌های پیش‌نویس قابل ثبت قطعی‌اند", 400)
 	}
+	if uc.flow != nil {
+		return uc.flow.PostIssue(ctx, tenantID, userID, id)
+	}
 
 	// به‌روزرسانی پیشرفت سفارش: اگر draft است، to in_progress
 	order, err := uc.orders.GetByID(ctx, tenantID, m.ProductionOrderID)
@@ -182,13 +195,19 @@ func (uc *MaterialIssueUseCase) Post(ctx context.Context, tenantID, userID uuid.
 	return uc.issues.UpdateStatus(ctx, tenantID, id, domain.IssueStatusPosted, journalEntryID)
 }
 
-func (uc *MaterialIssueUseCase) Cancel(ctx context.Context, tenantID, id uuid.UUID) error {
+func (uc *MaterialIssueUseCase) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID) error {
 	m, err := uc.issues.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
 	if m.Status == domain.IssueStatusCancelled {
 		return nil
+	}
+	if uc.flow != nil && m.Status == domain.IssueStatusPosted {
+		if m.IsLegacy {
+			return apperror.New("LEGACY_DOCUMENT", "این حواله پیش از قواعد جدید بهای تمام‌شده ثبت شده (بدون سند انبار)؛ ابطال آن از این مسیر ممکن نیست", 400)
+		}
+		return uc.flow.CancelIssue(ctx, tenantID, userID, id)
 	}
 	return uc.issues.UpdateStatus(ctx, tenantID, id, domain.IssueStatusCancelled, nil)
 }

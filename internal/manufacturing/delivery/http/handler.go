@@ -29,6 +29,7 @@ type Handler struct {
 	explode      *usecase.ExplodeUseCase      // اختیاری — BOM چندسطحی
 	variance     *usecase.VarianceUseCase     // اختیاری — تحلیل انحراف
 	availability *usecase.AvailabilityUseCase // اختیاری — تحلیل کفایت مواد
+	flow         *usecase.CostFlow            // اختیاری — برگشت مواد و ردیابی بها
 }
 
 func NewHandler(
@@ -572,7 +573,7 @@ func (h *Handler) CancelIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := h.issue.Cancel(r.Context(), tenantID, id); err != nil {
+	if err := h.issue.Cancel(r.Context(), tenantID, contextkey.UserID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -707,7 +708,7 @@ func (h *Handler) CancelReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := h.receipt.Cancel(r.Context(), tenantID, id); err != nil {
+	if err := h.receipt.Cancel(r.Context(), tenantID, contextkey.UserID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}
