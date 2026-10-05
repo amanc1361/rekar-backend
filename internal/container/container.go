@@ -25,6 +25,7 @@ import (
 	storesales "github.com/saas-accounting/backend/internal/store/salesreports"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
+	taxbooks "github.com/saas-accounting/backend/internal/taxsystem/books"
 	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
 	taxofficial "github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 	"github.com/saas-accounting/backend/internal/treasury"
@@ -119,9 +120,6 @@ import (
 	salessettings "github.com/saas-accounting/backend/internal/sales/usecase/settings"
 	salesstatements "github.com/saas-accounting/backend/internal/sales/usecase/statements"
 
-	moadiandelivery "github.com/saas-accounting/backend/internal/moadian/delivery/http"
-	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
-
 	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
 	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
 	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
@@ -212,6 +210,7 @@ type Container struct {
 	SalesReportsHandler    *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
 	TreasuryV2Handler      *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
 	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
+	TaxBooksHandler        *taxbooks.Handler      // سامانه مالیاتی ← گزارش دفاتر تجاری
 	GeoHandler             *geo.Handler           // کشور/استان/شهر
 	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
 	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
@@ -219,7 +218,6 @@ type Container struct {
 	SearchHandler          *searchpkg.Handler
 	SalesHandler           *saleshttp.Handler
 	TreasuryHandler        *treasurydelivery.Handler
-	MoadianHandler         *moadiandelivery.Handler
 	SubscriptionHandler    *subdelivery.Handler
 	BackupHandler          *backupdelivery.Handler
 	PlatformAdminHandler   *platformadminhttp.Handler
@@ -732,10 +730,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	c.TreasuryHandler = treasurydelivery.NewHandler(treasCashBoxUC, treasBankUC)
 
-	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────
-	moadianSeasonalUC := moadianuc.NewSeasonalReportUseCase(db)
-	moadianVATUC := moadianuc.NewVATReturnUseCase(db)
-	c.MoadianHandler = moadiandelivery.NewHandler(moadianSeasonalUC, moadianVATUC)
+	// ── سامانه مالیاتی ──────────────────────────────────────────
 	// سامانه مالیاتی: اتصال مستقیم طبق دستورالعمل RC_TICS.IS_V01؛ آدرس از پیکربندی سرور (نه ورودی کاربر)؛
 	// شماره‌ی منحصربه‌فرد مالیاتی تا دریافت سند قالب رسمی آن خطای صریح می‌دهد
 	moadianBase := os.Getenv("MOADIAN_BASE_URL")
@@ -745,6 +740,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.PendingTaxID{})
 	taxSettings := taxmoadian.NewSettings(db, taxGateway)
 	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
+	c.TaxBooksHandler = taxbooks.NewHandler(taxbooks.NewService(db)) // گزارش دفاتر تجاری (قالب اداره‌ی مالیات)
 
 	// ── Subscription (پلن، اشتراک، خرید) ─────────────────
 	subPlanRepo := subrepo.NewPlanRepo(db)
@@ -866,7 +862,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	salesDocsUseCase.SetMTOIntegration(
 		newMTOAdapter(mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
 	)
-
 
 	// مالکیت بها: حواله/برگشت/رسید از مسیر Inventory (بهای واقعی؛ اثر مالی با قالب‌های Inventory) و
 	// جذب دستمزد/سربار و ضایعات با موتور مرکزی (قالب «بهای تبدیل تولید»؛ بدون کد حساب در کد)

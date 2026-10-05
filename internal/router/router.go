@@ -86,6 +86,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.SalesReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.TreasuryV2Handler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.TaxMoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.TaxBooksHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.GeoHandler.RegisterRoutes(r, c.AuthMW)
 		c.MessagingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.ImportHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
@@ -96,9 +97,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Treasury
 		c.TreasuryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-
-		// Moadian
-		c.MoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Manufacturing
 		c.ManufacturingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
