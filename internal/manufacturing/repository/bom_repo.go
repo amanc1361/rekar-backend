@@ -34,6 +34,27 @@ func scanBOM(row pgx.Row) (*domain.BillOfMaterials, error) {
 	return b, nil
 }
 
+// requireProducts — محصول و همه‌ی مواد اولیه باید کالای همین شرکت باشند (نه شناسه‌ی گونه یا شناسه‌ی نامعتبر)؛
+// بدون این بررسی فرمول با شناسه‌ی نامعتبر درج می‌شد و چون خواندنش به products وصل است «یافت نشد» می‌داد.
+func requireProducts(ctx context.Context, tx pgx.Tx, b *domain.BillOfMaterials, items []*domain.BOMItem) error {
+	seen := map[uuid.UUID]bool{b.ProductID: true}
+	ids := []uuid.UUID{b.ProductID}
+	for _, it := range items {
+		if !seen[it.ComponentProductID] {
+			seen[it.ComponentProductID] = true
+			ids = append(ids, it.ComponentProductID)
+		}
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM products WHERE tenant_id = $1 AND id = ANY($2)`, b.TenantID, ids).Scan(&n); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if n != len(ids) {
+		return apperror.New("INVALID_PRODUCT", "محصول یا یکی از مواد اولیه در فهرست کالاها یافت نشد", 400)
+	}
+	return nil
+}
+
 func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items []*domain.BOMItem) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -41,6 +62,9 @@ func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items [
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := requireProducts(ctx, tx, b, items); err != nil {
+		return err
+	}
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
 	}
@@ -86,6 +110,9 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := requireProducts(ctx, tx, b, items); err != nil {
+		return err
+	}
 	ct, err := tx.Exec(ctx, `
 		UPDATE bills_of_materials SET
 			name = $3, description = NULLIF($4,''), version = $5,
