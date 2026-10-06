@@ -168,6 +168,14 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	}
 	// در حالت absorb: کل allocatedTotal روی محصول سالم می‌نشیند (healthyCost = allocatedTotal)
 
+	// مالکیت بها: برآورد پیش‌نویس با همان قاعده‌ی ثبت قطعی (مواد خالص پس از برگشت، تخصیص از باقی‌مانده)
+	if uc.flow != nil {
+		h, wst, err := uc.flow.EstimateReceipt(ctx, tenantID, order.ID, in.Quantity, in.WastedQuantity)
+		if err != nil {
+			return nil, err
+		}
+		healthyCost, wastedCost = h, wst
+	}
 	unitCost := decimal.Zero
 	if in.Quantity.IsPositive() {
 		unitCost = healthyCost.Div(in.Quantity).Round(4)

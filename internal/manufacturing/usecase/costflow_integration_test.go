@@ -333,3 +333,26 @@ func TestCreateIgnoresUserCost(t *testing.T) {
 	e.must(err)
 	eq(t, "مبلغ پیش‌نویس (بدون فی کاربر)", m.TotalCost, "0")
 }
+
+// برآورد پیش‌نویس رسید = بهای ثبت قطعی (پس از برگشت مواد؛ همان قاعده‌ی تخصیص)
+func TestReceiptEstimateMatchesPosting(t *testing.T) {
+	e := setup(t)
+	e.stockIn(e.rawV, "10", "150", 1)
+	o := e.order("2", "absorb")
+	_, item := e.issue(o, "4", 5) // ۶۰۰
+	rid, err := e.flow.CreateReturn(e.ctx, e.tn, usecase.CreateReturnInput{ProductionOrderID: o, ReturnDate: date(6), WarehouseID: e.wRaw,
+		Items: []usecase.ReturnItemInput{{IssueItemID: item, Quantity: dec("1")}}})
+	e.must(err)
+	e.must(e.flow.PostReturn(e.ctx, e.tn, e.user, rid)) // مواد خالص ۴۵۰
+	e.cost(o, "labor", "50")
+	est, _, err := e.flow.EstimateReceipt(e.ctx, e.tn, o, dec("1"), dec("0")) // نیمی از برنامه: (۴۵۰ + ۵۰) ÷ ۲ = ۲۵۰
+	e.must(err)
+	eq(t, "برآورد رسید اول", est, "250")
+	r1 := e.receipt(o, "1", "0", 7)
+	var posted decimal.Decimal
+	e.must(e.db.QueryRow(e.ctx, `SELECT total_cost FROM production_receipts WHERE id = $1`, r1).Scan(&posted))
+	eq(t, "ثبت قطعی رسید اول = برآورد", posted, "250")
+	est, _, err = e.flow.EstimateReceipt(e.ctx, e.tn, o, dec("1"), dec("0")) // رسید پایانی: کل باقی‌مانده
+	e.must(err)
+	eq(t, "برآورد رسید پایانی", est, "250")
+}

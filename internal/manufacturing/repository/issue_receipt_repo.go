@@ -123,29 +123,8 @@ func (r *MaterialIssueRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 
-	rows, err := r.db.Query(ctx, `
-		SELECT mi.id, mi.tenant_id, mi.issue_id, mi.product_id, mi.quantity, mi.unit,
-		       mi.unit_cost, mi.total_cost, mi.sort_order, COALESCE(mi.notes,''), mi.created_at,
-		       p.code, p.name
-		FROM material_issue_items mi
-		JOIN products p ON p.id = mi.product_id
-		WHERE mi.issue_id = $1
-		ORDER BY mi.sort_order, mi.created_at`, id)
-	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	defer rows.Close()
-	m.Items = make([]*domain.MaterialIssueItem, 0)
-	for rows.Next() {
-		it := &domain.MaterialIssueItem{}
-		if err := rows.Scan(
-			&it.ID, &it.TenantID, &it.IssueID, &it.ProductID, &it.Quantity, &it.Unit,
-			&it.UnitCost, &it.TotalCost, &it.SortOrder, &it.Notes, &it.CreatedAt,
-			&it.ProductCode, &it.ProductName,
-		); err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		m.Items = append(m.Items, it)
+	if m.Items, err = r.items(ctx, id); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -177,6 +156,11 @@ func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID u
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, m)
+	}
+	for _, m := range out {
+		if m.Items, err = r.items(ctx, m.ID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -470,4 +454,33 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 		out = append(out, rec)
 	}
 	return out, total, nil
+}
+
+// items — ردیف‌های یک حواله (برای جزئیات و برای فهرست حواله‌های یک سفارش)
+func (r *MaterialIssueRepo) items(ctx context.Context, issueID uuid.UUID) ([]*domain.MaterialIssueItem, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT mi.id, mi.tenant_id, mi.issue_id, mi.product_id, mi.quantity, mi.unit,
+		       mi.unit_cost, mi.total_cost, mi.sort_order, COALESCE(mi.notes,''), mi.created_at,
+		       p.code, p.name
+		FROM material_issue_items mi
+		JOIN products p ON p.id = mi.product_id
+		WHERE mi.issue_id = $1
+		ORDER BY mi.sort_order, mi.created_at`, issueID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := make([]*domain.MaterialIssueItem, 0)
+	for rows.Next() {
+		it := &domain.MaterialIssueItem{}
+		if err := rows.Scan(
+			&it.ID, &it.TenantID, &it.IssueID, &it.ProductID, &it.Quantity, &it.Unit,
+			&it.UnitCost, &it.TotalCost, &it.SortOrder, &it.Notes, &it.CreatedAt,
+			&it.ProductCode, &it.ProductName,
+		); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }

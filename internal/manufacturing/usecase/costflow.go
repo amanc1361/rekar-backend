@@ -540,6 +540,50 @@ func refreshOrderCost(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error {
 	return err
 }
 
+// EstimateReceipt — برآورد بهای یک رسید پیش‌نویس با همان قاعده‌ی ثبت قطعی (بدون نوشتن): بهای کل دستور تا اکنون
+// (مواد خالص حواله−برگشت + دستمزد + سربار) منهای سهم رسیدهای قبلی، به نسبت واحدهای باقی‌مانده؛ سهم ضایعات در روش جدا.
+func (f *CostFlow) EstimateReceipt(ctx context.Context, tenantID, orderID uuid.UUID, qty, wasted decimal.Decimal) (healthy, waste decimal.Decimal, err error) {
+	tx, err := f.db.Begin(ctx)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var planned decimal.Decimal
+	var scrap string
+	if err = tx.QueryRow(ctx, `SELECT planned_quantity, scrap_method FROM production_orders WHERE tenant_id = $1 AND id = $2`, tenantID, orderID).
+		Scan(&planned, &scrap); err != nil {
+		return
+	}
+	c, err := loadOrderCost(ctx, tx, orderID)
+	if err != nil {
+		return
+	}
+	units := qty.Add(wasted)
+	if !units.IsPositive() {
+		return
+	}
+	alloc, _ := allocate(c, planned, units)
+	if scrap == "separate" && wasted.IsPositive() {
+		waste = alloc.Mul(wasted).Div(units).Round(2)
+	}
+	return alloc.Sub(waste), waste, nil
+}
+
+// allocate — سهم این رسید از بهای باقی‌مانده‌ی دستور؛ رسیدی که تولید برنامه‌ریزی‌شده را کامل کند همه‌ی باقی‌مانده را می‌برد
+func allocate(c orderCost, planned, units decimal.Decimal) (alloc, remaining decimal.Decimal) {
+	remaining = c.Total().Sub(c.Allocated)
+	done := c.Received.Add(c.Wasted)
+	base := planned
+	if done.Add(units).GreaterThan(base) {
+		base = done.Add(units)
+	}
+	alloc = remaining
+	if left := base.Sub(done); left.GreaterThan(units) {
+		alloc = remaining.Mul(units).Div(left).Round(2)
+	}
+	return alloc, remaining
+}
+
 // PostReceipt — ثبت قطعی رسید محصول:
 //  1. جذب دستمزد/سربارِ جذب‌نشده‌ی دستور به کالای در جریان ساخت (قالب «بهای تبدیل تولید»)
 //  2. تخصیص: (بهای کل تا اکنون − تخصیص‌یافته به رسیدهای قبلی) × واحدهای این رسید ÷ واحدهای باقی‌مانده؛
@@ -605,16 +649,7 @@ func (f *CostFlow) PostReceipt(ctx context.Context, tenantID, userID, receiptID 
 		if err != nil {
 			return err
 		}
-		remaining := c.Total().Sub(c.Allocated)
-		doneUnits := c.Received.Add(c.Wasted)
-		base := o.Planned
-		if doneUnits.Add(units).GreaterThan(base) {
-			base = doneUnits.Add(units)
-		}
-		alloc := remaining
-		if left := base.Sub(doneUnits); left.GreaterThan(units) { // تولید هنوز کامل نمی‌شود: سهم نسبی
-			alloc = remaining.Mul(units).Div(left).Round(2)
-		}
+		alloc, _ := allocate(c, o.Planned, units)
 		if alloc.IsNegative() {
 			return bad("NEGATIVE_COST", "بهای باقی‌مانده‌ی دستور منفی است (برگشت مواد بیش از مصرف ثبت‌شده)؛ اسناد دستور را بررسی کنید")
 		}

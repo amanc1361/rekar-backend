@@ -575,6 +575,12 @@ func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
 // SetDeleteTenant — تزریق حذف شرکت
 func (h *Handler) SetDeleteTenant(uc *usecase.DeleteTenantUseCase) { h.deleteTenant = uc }
 
+// SetCreateMember — ساخت مستقیم کاربر با رمز عبور توسط مالک (بدون آن POST /members ۵۰۱ می‌دهد)
+func (h *Handler) SetCreateMember(uc *usecase.CreateMemberUseCase) { h.createMember = uc }
+
+// SetMemberRepo — برای گزارش ظرفیت کاربران (GET /members/seats)
+func (h *Handler) SetMemberRepo(r domain.MemberRepository) { h.memberRepo = r }
+
 // DeleteTenant DELETE /api/v1/tenants/{tenantID} — حذف کامل، فقط مالک.
 // بدنه: {"confirm_name": "<نام دقیق شرکت>"}
 func (h *Handler) DeleteTenant(w http.ResponseWriter, r *http.Request) {

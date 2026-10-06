@@ -28,13 +28,14 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 			r.Put("/{roleID}/permissions", h.AssignPermissions)
 		})
 
-		r.Route("/tenants/{tenantID}/members/{memberID}", func(r chi.Router) {
-			r.Get("/roles", h.GetMemberRoles)
-			r.Put("/roles", h.AssignRolesToMember)
-			r.Get("/permissions", h.GetMemberPermissions)
-			r.Put("/permissions", h.SetMemberPermissions)
-			r.Get("/effective-permissions", h.GetMemberEffectivePermissions)
-		})
+		// مسیرهای کامل (نه زیرروتر روی …/members/{memberID}): زیرروتر همه‌ی …/members/<هرچیز> را می‌گرفت و
+		// مسیرهای ماژول شرکت (members/invite، members/seats، حذف عضو) ۴۰۴ می‌شدند.
+		const member = "/tenants/{tenantID}/members/{memberID}"
+		r.Get(member+"/roles", h.GetMemberRoles)
+		r.Put(member+"/roles", h.AssignRolesToMember)
+		r.Get(member+"/permissions", h.GetMemberPermissions)
+		r.Put(member+"/permissions", h.SetMemberPermissions)
+		r.Get(member+"/effective-permissions", h.GetMemberEffectivePermissions)
 
 		// Tenant-level
 		r.Get("/tenants/{tenantID}/permission-matrix", h.GetPermissionMatrix)

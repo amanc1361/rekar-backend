@@ -412,6 +412,9 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	deleteTenantUC := tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo)
 	c.TenantHandler.SetDeleteTenant(deleteTenantUC)
+	// ساخت مستقیم کاربر توسط مالک و ظرفیت کاربران (پیش‌تر وصل نشده بودند: ۵۰۱ / ظرفیت بی‌مخزن)
+	c.TenantHandler.SetCreateMember(tenantusecase.NewCreateMemberUseCase(memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer))
+	c.TenantHandler.SetMemberRepo(memberRepo)
 
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),
