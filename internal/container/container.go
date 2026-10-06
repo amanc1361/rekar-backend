@@ -775,17 +775,18 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// خرید ماژولی: همان موتور قیمت پنل ادمین، تا قیمت مشتری و قیمت
 	// پشتیبان یکی باشد.
+	billingUC := platformadminuc.NewBillingUseCase(paCatalogRepo) // مشترک: خرید، کاتالوگ، اعطای مدیر
 	subPayUC.SetModulePurchase(subuc.NewModulePurchaseUseCase(
-		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
+		billingUC, subPayRepo))
 	c.SubscriptionHandler.SetModulePurchase(subuc.NewModulePurchaseUseCase(
-		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
-	c.SubscriptionHandler.SetModuleCatalog(platformadminuc.NewBillingUseCase(paCatalogRepo))
+		billingUC, subPayRepo))
+	c.SubscriptionHandler.SetModuleCatalog(billingUC)
 	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
-	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
+	paCatalogUC.SetBilling(billingUC) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 	// مدیریت کاربران و شرکت‌ها برای بازاریابی، حذف، و منبع پیامک (زیر احراز هویت ادمین)
 	c.PlatformAdminHandler.AddProtectedRoutes(admincrm.NewHandler(admincrm.NewService(db, deleteTenantUC)).Register)
@@ -801,7 +802,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// انواع عملیات انبار و نگاشت حسابداری (کنار قالب‌های سند)
 	c.PlatformAdminHandler.AddProtectedRoutes(inventoryhttp.NewTypesAdminHandler(invTransactions).RegisterPlatformRoutes)
 	c.AccountingHandler.AddRoutes(postingHandler.RegisterTenantRoutes)
-	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
+	c.PlatformAdminHandler.SetBilling(billingUC) // قیمت‌گذاری ماژولی
 	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 
 	// تزریق provider محاسبه‌ی entitlements به subscription handler (برای endpoint فرانت‌اند)
@@ -898,7 +899,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	faReportsRepo := fareports.New(db)
 	faReportsUC := fareports.NewUseCase(faReportsRepo)
 	c.FixedAssetsHandler = fahttp.NewHandler(faCategoryUC, faAssetUC, faDepPeriodUC, faDisposalUC, faMaintenanceUC, faReportsUC)
-	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
+	subActive := newActiveModuleChecker(paCatalogRepo)
+	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 
 	// ── Middleware ────────────────────────────────────────────────
 	c.AuthMW = middleware.NewAuth(jwtSvc, func(token string) bool {
@@ -906,7 +908,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	})
 	// دسترسی‌های مؤثر (پنل مدیریت ← منو و API): کش ۳۰ ثانیه‌ای، پاک‌سازی فوری روی هر تغییر پنل
 	entCache := entitlement.NewCache(30*time.Second, paCatalogUC.EffectiveModules)
-	paCatalogUC.OnEntitlementsChange(entCache.Invalidate)
+	paCatalogUC.OnEntitlementsChange(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) })
+	billingUC.OnGrant(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) }) // خرید فوراً اعمال شود
 	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo, ent: entCache})
 	c.VerifiedMW = middleware.RequireVerified(&verifiedChecker{users: userRepo})
 

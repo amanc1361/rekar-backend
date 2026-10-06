@@ -20,7 +20,13 @@ type BillingRepo interface {
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
 }
 
-type BillingUseCase struct{ repo BillingRepo }
+type BillingUseCase struct {
+	repo    BillingRepo
+	onGrant func(tenantID *uuid.UUID) // پس از فعال‌سازی ماژول (خرید/اعطا): پاک‌کردن کش دسترسی و دروازه‌ی اشتراک
+}
+
+// OnGrant — اعلان فعال‌سازی ماژول برای پاک‌کردن کش‌ها (تا خرید فوراً برای همه‌ی اعضا اعمال شود)
+func (uc *BillingUseCase) OnGrant(fn func(tenantID *uuid.UUID)) { uc.onGrant = fn }
 
 func NewBillingUseCase(r BillingRepo) *BillingUseCase { return &BillingUseCase{repo: r} }
 
@@ -100,6 +106,9 @@ func (uc *BillingUseCase) GrantFromQuote(
 	}
 	if err := uc.repo.GrantModules(ctx, tenantID, codes, q.PeriodCode, q.Months, q.Total); err != nil {
 		return nil, err
+	}
+	if uc.onGrant != nil {
+		uc.onGrant(&tenantID)
 	}
 	return q, nil
 }

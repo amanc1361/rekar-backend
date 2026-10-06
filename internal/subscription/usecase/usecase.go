@@ -67,14 +67,12 @@ func (uc *SubscriptionUseCase) GetByTenant(ctx context.Context, tenantID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	// اگر trial گذشته و هنوز status='trial' است، خودکار به 'expired' تبدیل کن
+	// وضعیت نمایشی ردیف پلنی قدیمی (فقط در حافظه؛ ذخیره نمی‌شود — دسترسی از مدل ماژولی است)
 	now := time.Now()
 	if s.Status == domain.StatusTrial && s.TrialEndsAt.Before(now) {
 		s.Status = domain.StatusExpired
-		_ = uc.repo.Update(ctx, s)
 	} else if s.Status == domain.StatusActive && s.CurrentPeriodEnd != nil && s.CurrentPeriodEnd.Before(now) {
 		s.Status = domain.StatusExpired
-		_ = uc.repo.Update(ctx, s)
 	}
 	return s, nil
 }

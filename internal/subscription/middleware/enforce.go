@@ -1,51 +1,49 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
-	"github.com/saas-accounting/backend/internal/subscription/usecase"
 )
 
-// EnforceSubscription — اگر اشتراک tenant فعال نباشه، فقط API های اشتراک قابل دسترسی هستن
-func EnforceSubscription(subUC *usecase.SubscriptionUseCase) func(http.Handler) http.Handler {
+// ActiveChecker — آیا شرکت دست‌کم یک ماژول فعال و منقضی‌نشده (آزمایشی یا خریداری‌شده) دارد
+type ActiveChecker interface {
+	HasActiveModule(ctx context.Context, tenantID uuid.UUID) (bool, error)
+}
+
+// EnforceSubscription — اشتراک مال شرکت است: تا دست‌کم یک ماژول آن فعال است، همه‌ی اعضا کار می‌کنند؛ وقتی همه‌ی
+// ماژول‌ها تمام شده‌اند، فقط مسیرهای اشتراک (خرید/تمدید) باز است. وضعیت از مدل ماژولی (tenant_subscriptions)
+// خوانده می‌شود، نه ردیف اشتراک پلنی قدیمی که خرید ماژول هرگز به‌روزش نمی‌کرد.
+// اگر بررسی خطا داد، درخواست رد نمی‌شود (خطای گذرای دیتابیس نباید همه‌ی شرکت‌ها را ببندد).
+func EnforceSubscription(checker ActiveChecker) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			path := r.URL.Path
-
-			// allowlist — مسیرهایی که همیشه قابل دسترسی هستند
-			if isAllowlistedPath(path) {
+			if isAllowlistedPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
-
 			tenantID := contextkey.TenantID(r.Context())
 			if tenantID == uuid.Nil {
 				next.ServeHTTP(w, r)
 				return
 			}
-
-			sub, err := subUC.GetByTenant(r.Context(), tenantID)
-			if err != nil {
+			active, err := checker.HasActiveModule(r.Context(), tenantID)
+			if err != nil || active {
 				next.ServeHTTP(w, r)
 				return
 			}
-
-			if !sub.IsActive() {
-				response.JSON(w, http.StatusPaymentRequired, map[string]any{
-					"error": map[string]any{
-						"code":    "SUBSCRIPTION_REQUIRED",
-						"message": "اشتراک شما منقضی شده است. لطفاً برای ادامه کار، اشتراک جدید خریداری کنید.",
-						"status":  string(sub.Status),
-					},
-				})
-				return
+			msg := "اشتراک شرکت به پایان رسیده است. برای تمدید با مالک یا مدیر شرکت تماس بگیرید."
+			if contextkey.IsOwner(r.Context()) || contextkey.HasPermission(r.Context(), "subscription:buy") {
+				msg = "اشتراک شرکت به پایان رسیده است. برای ادامه، از بخش «اشتراک» طرح را تمدید کنید."
 			}
-
-			next.ServeHTTP(w, r)
+			response.JSON(w, http.StatusPaymentRequired, map[string]any{
+				"success": false,
+				"error":   map[string]any{"code": "SUBSCRIPTION_REQUIRED", "message": msg},
+			})
 		})
 	}
 }
