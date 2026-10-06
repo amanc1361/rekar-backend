@@ -1,6 +1,8 @@
 package dto
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,8 +55,8 @@ type CreateOrderRequest struct {
 	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
 	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
 	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
-	PlannedStartDate       *time.Time      `json:"planned_start_date"`
-	PlannedEndDate         *time.Time      `json:"planned_end_date"`
+	PlannedStartDate       *Date           `json:"planned_start_date"`
+	PlannedEndDate         *Date           `json:"planned_end_date"`
 	FiscalYearID           *uuid.UUID      `json:"fiscal_year_id"`
 	CostAllocMethod        string          `json:"cost_alloc_method"`
 	ScrapMethod            string          `json:"scrap_method"`
@@ -65,8 +67,8 @@ type UpdateOrderRequest struct {
 	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
 	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
 	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
-	PlannedStartDate       *time.Time      `json:"planned_start_date"`
-	PlannedEndDate         *time.Time      `json:"planned_end_date"`
+	PlannedStartDate       *Date           `json:"planned_start_date"`
+	PlannedEndDate         *Date           `json:"planned_end_date"`
 	CostAllocMethod        string          `json:"cost_alloc_method"`
 	ScrapMethod            string          `json:"scrap_method"`
 	Notes                  string          `json:"notes"`
@@ -372,4 +374,31 @@ func ToReceiptResponse(r *domain.ProductionReceipt) ReceiptResponse {
 		PostedAt:               timePtrISO(r.PostedAt),
 		CreatedAt:              r.CreatedAt.Format(time.RFC3339),
 	}
+}
+
+// Date — تاریخ ورودی: «2026-10-06» (فرم‌ها) یا تاریخ‌وساعت کامل RFC3339؛ رشته‌ی خالی یا null = نامشخص
+type Date struct{ time.Time }
+
+func (d *Date) UnmarshalJSON(b []byte) error {
+	v := strings.Trim(string(b), `"`)
+	if v == "" || v == "null" {
+		d.Time = time.Time{}
+		return nil
+	}
+	for _, layout := range []string{"2006-01-02", time.RFC3339, "2006-01-02T15:04:05"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			d.Time = t
+			return nil
+		}
+	}
+	return fmt.Errorf("تاریخ نامعتبر: %s", v)
+}
+
+// Ptr — برای لایه‌ی usecase (تاریخ نامشخص = nil)
+func (d *Date) Ptr() *time.Time {
+	if d == nil || d.Time.IsZero() {
+		return nil
+	}
+	t := d.Time
+	return &t
 }

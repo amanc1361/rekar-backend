@@ -48,9 +48,4 @@ type CatalogRepository interface {
 	// ماژول‌های پلن مؤثر یک شرکت (از روی اشتراک فعال)
 	TenantPlanModules(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 	TenantPlanFeatures(ctx context.Context, tenantID uuid.UUID) ([]string, error)
-
-	// ── حفظ‌شده از مخزن ──
-	// قیمت‌گذاری ماژول و زیرماژول (مدل سپیدار)
-	SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error
-	SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error
 }

@@ -74,8 +74,7 @@ func ResolveDependencies(selected []string, catalog []*ModulePrice) (resolved []
 
 // BuildQuote — محاسبه‌ی نهایی قیمت سبد.
 //
-// دوره‌ای: قیمت ماهانه × ضریب دوره (ضریب کمتر از تعداد ماه = تخفیف).
-// دائمی: قیمت یک‌باره + پشتیبانی سالانه‌ی اختیاری.
+// هر خط: قیمت ماهانه × ضریب دوره (ضریب کمتر از تعداد ماه = تخفیف پیش‌پرداخت) × (۱ − تخفیف ماژول٪).
 func BuildQuote(req QuoteRequest, catalog []*ModulePrice, period *BillingPeriod) Quote {
 	resolved, autoAdded := ResolveDependencies(req.ModuleCodes, catalog)
 	byCode := make(map[string]*ModulePrice, len(catalog))
@@ -83,54 +82,36 @@ func BuildQuote(req QuoteRequest, catalog []*ModulePrice, period *BillingPeriod)
 		byCode[m.ModuleCode] = m
 	}
 
-	q := Quote{Lifetime: req.Lifetime}
+	q := Quote{}
+	factor := decimal.NewFromInt(1)
 	if period != nil {
 		q.PeriodCode = period.Code
 		q.PeriodName = period.Name
 		q.Months = period.Months
 		q.DiscountPercent = period.DiscountPercent()
+		factor = period.PriceFactor
 	}
-
+	hundred := decimal.NewFromInt(100)
 	for _, code := range resolved {
 		m := byCode[code]
 		if m == nil || !m.IsPurchasable {
 			continue
 		}
 		line := QuoteLine{
-			ModuleCode: m.ModuleCode,
-			ModuleName: m.ModuleName,
-			IsCore:     m.IsCore,
-			AutoAdded:  autoAdded[m.ModuleCode],
+			ModuleCode: m.ModuleCode, ModuleName: m.ModuleName, IsCore: m.IsCore, AutoAdded: autoAdded[m.ModuleCode],
+			UnitPrice: m.MonthlyPrice, ModuleDiscount: m.DiscountPercent,
 		}
-
-		if req.Lifetime {
-			if m.LifetimePrice == nil {
-				// این ماژول دائمی فروخته نمی‌شود — از سبد دائمی کنار می‌رود
-				continue
-			}
-			line.UnitPrice = *m.LifetimePrice
-			line.LineTotal = *m.LifetimePrice
-			if req.WithSupport && m.AnnualSupportFee != nil {
-				line.SupportFee = *m.AnnualSupportFee
-			}
-		} else {
-			factor := decimal.NewFromInt(1)
-			if period != nil {
-				factor = period.PriceFactor
-			}
-			line.UnitPrice = m.MonthlyPrice
-			line.LineTotal = m.MonthlyPrice.Mul(factor).Round(0)
+		total := m.MonthlyPrice.Mul(factor)
+		if m.DiscountPercent.IsPositive() {
+			total = total.Mul(hundred.Sub(m.DiscountPercent)).Div(hundred)
 		}
-
+		line.LineTotal = total.Round(0)
 		q.Lines = append(q.Lines, line)
 		q.Subtotal = q.Subtotal.Add(line.LineTotal)
-		q.SupportTotal = q.SupportTotal.Add(line.SupportFee)
 	}
-
-	q.Total = q.Subtotal.Add(q.SupportTotal)
-
+	q.Total = q.Subtotal
 	// معادل ماهانه — برای مقایسه‌ی دوره‌ها در UI («ماهی X تومان»)
-	if !req.Lifetime && q.Months > 0 {
+	if q.Months > 0 {
 		q.MonthlyEquivalent = q.Subtotal.Div(decimal.NewFromInt(int64(q.Months))).Round(0)
 	}
 	return q

@@ -39,8 +39,6 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// قیمت‌گذاری ماژولی
 		r.Get("/platform-admin/billing/catalog", h.BillingCatalog)
 		r.Get("/platform-admin/billing/stats", h.ModuleStats)
-		r.Get("/platform-admin/billing/unpaid-renewals", h.UnpaidRenewals)
-		r.Post("/platform-admin/billing/unpaid-renewals/{id}/paid", h.MarkRenewalPaid)
 		r.Post("/platform-admin/billing/quote", h.BillingQuote)
 		r.Put("/platform-admin/billing/modules/{code}", h.UpdateModulePrice)
 		r.Put("/platform-admin/billing/periods/{code}", h.UpdateBillingPeriod)
@@ -50,8 +48,6 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Put("/platform-admin/modules/{code}/active", h.SetModuleActive)
 		r.Put("/platform-admin/features/{id}/active", h.SetFeatureActive)
 		// قیمت‌گذاری (مدل سپیدار): قیمت پایه‌ی ماژول و قیمت افزودنیِ زیرماژول
-		r.Put("/platform-admin/modules/{code}/price", h.SetModulePrice)
-		r.Put("/platform-admin/features/{id}/price", h.SetFeaturePrice)
 		r.Get("/platform-admin/plans", h.ListPlans)
 		r.Get("/platform-admin/plans/{id}", h.GetPlan)
 		r.Post("/platform-admin/plans", h.CreatePlan)

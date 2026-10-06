@@ -101,8 +101,6 @@ type Module struct {
 	IsSellable  bool   `json:"is_sellable"` // فروختنی؛ غیرفروختنی = ماژول پایه‌ی رایگان (همیشه روشن مگر تنظیم دستی)
 
 	// ── حفظ‌شده از مخزن ──
-	PriceIRR        int64   `json:"price_irr"`        // قیمت پایهٔ ماژول (ریال)
-	DiscountPercent float64 `json:"discount_percent"` // درصد تخفیف
 }
 
 // ModuleFeature — زیرمجموعه‌ی یک ماژول (کاتالوگ سراسری)
@@ -116,8 +114,6 @@ type ModuleFeature struct {
 	IsActive    bool      `json:"is_active"`
 
 	// ── حفظ‌شده از مخزن ──
-	PriceIRR        int64   `json:"price_irr"`        // قیمت افزودنی زیرماژول (ریال)
-	DiscountPercent float64 `json:"discount_percent"` // درصد تخفیف
 }
 
 // TenantModuleOverride — بازنویسی نمایش یک ماژول/زیرمجموعه برای یک شرکت خاص

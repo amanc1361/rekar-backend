@@ -30,35 +30,26 @@ type BillingUC interface {
 // ── پاسخ‌ها ───────────────────────────────────────────────────────
 
 type moduleePriceResp struct {
-	Code             string   `json:"code"`
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	MonthlyPrice     string   `json:"monthly_price"`
-	LifetimePrice    *string  `json:"lifetime_price"`
-	AnnualSupportFee *string  `json:"annual_support_fee"`
-	IsCore           bool     `json:"is_core"`
-	IsPurchasable    bool     `json:"is_purchasable"`
-	Requires         []string `json:"requires"`
-	SortOrder        int      `json:"sort_order"`
+	Code            string   `json:"code"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	MonthlyPrice    string   `json:"monthly_price"`
+	DiscountPercent string   `json:"discount_percent"`
+	IsCore          bool     `json:"is_core"`
+	IsPurchasable   bool     `json:"is_purchasable"`
+	Requires        []string `json:"requires"`
+	SortOrder       int      `json:"sort_order"`
 }
 
 func toModulePriceResp(p *domain.ModulePrice) moduleePriceResp {
 	out := moduleePriceResp{
 		Code: p.ModuleCode, Name: p.ModuleName, Description: p.Description,
-		MonthlyPrice: p.MonthlyPrice.String(),
-		IsCore:       p.IsCore, IsPurchasable: p.IsPurchasable,
+		MonthlyPrice: p.MonthlyPrice.String(), DiscountPercent: p.DiscountPercent.String(),
+		IsCore: p.IsCore, IsPurchasable: p.IsPurchasable,
 		Requires: p.Requires, SortOrder: p.SortOrder,
 	}
 	if out.Requires == nil {
 		out.Requires = []string{}
-	}
-	if p.LifetimePrice != nil {
-		s := p.LifetimePrice.String()
-		out.LifetimePrice = &s
-	}
-	if p.AnnualSupportFee != nil {
-		s := p.AnnualSupportFee.String()
-		out.AnnualSupportFee = &s
 	}
 	return out
 }
@@ -73,20 +64,18 @@ type periodResp struct {
 
 type quoteResp struct {
 	Lines []struct {
-		ModuleCode string `json:"module_code"`
-		ModuleName string `json:"module_name"`
-		UnitPrice  string `json:"unit_price"`
-		LineTotal  string `json:"line_total"`
-		SupportFee string `json:"support_fee"`
-		IsCore     bool   `json:"is_core"`
-		AutoAdded  bool   `json:"auto_added"`
+		ModuleCode     string `json:"module_code"`
+		ModuleName     string `json:"module_name"`
+		UnitPrice      string `json:"unit_price"`
+		LineTotal      string `json:"line_total"`
+		ModuleDiscount string `json:"module_discount"`
+		IsCore         bool   `json:"is_core"`
+		AutoAdded      bool   `json:"auto_added"`
 	} `json:"lines"`
 	PeriodCode        string `json:"period_code"`
 	PeriodName        string `json:"period_name"`
 	Months            int    `json:"months"`
-	Lifetime          bool   `json:"lifetime"`
 	Subtotal          string `json:"subtotal"`
-	SupportTotal      string `json:"support_total"`
 	Total             string `json:"total"`
 	MonthlyEquivalent string `json:"monthly_equivalent"`
 	DiscountPercent   string `json:"discount_percent"`
@@ -95,24 +84,23 @@ type quoteResp struct {
 func toQuoteResp(q *domain.Quote) quoteResp {
 	out := quoteResp{
 		PeriodCode: q.PeriodCode, PeriodName: q.PeriodName, Months: q.Months,
-		Lifetime: q.Lifetime, Subtotal: q.Subtotal.String(),
-		SupportTotal: q.SupportTotal.String(), Total: q.Total.String(),
+		Subtotal: q.Subtotal.String(), Total: q.Total.String(),
 		MonthlyEquivalent: q.MonthlyEquivalent.String(),
 		DiscountPercent:   q.DiscountPercent.String(),
 	}
 	for _, l := range q.Lines {
 		out.Lines = append(out.Lines, struct {
-			ModuleCode string `json:"module_code"`
-			ModuleName string `json:"module_name"`
-			UnitPrice  string `json:"unit_price"`
-			LineTotal  string `json:"line_total"`
-			SupportFee string `json:"support_fee"`
-			IsCore     bool   `json:"is_core"`
-			AutoAdded  bool   `json:"auto_added"`
+			ModuleCode     string `json:"module_code"`
+			ModuleName     string `json:"module_name"`
+			UnitPrice      string `json:"unit_price"`
+			LineTotal      string `json:"line_total"`
+			ModuleDiscount string `json:"module_discount"`
+			IsCore         bool   `json:"is_core"`
+			AutoAdded      bool   `json:"auto_added"`
 		}{
 			ModuleCode: l.ModuleCode, ModuleName: l.ModuleName,
 			UnitPrice: l.UnitPrice.String(), LineTotal: l.LineTotal.String(),
-			SupportFee: l.SupportFee.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded,
+			ModuleDiscount: l.ModuleDiscount.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded,
 		})
 	}
 	return out
@@ -151,8 +139,6 @@ func (h *Handler) BillingCatalog(w http.ResponseWriter, r *http.Request) {
 type quoteReq struct {
 	ModuleCodes []string `json:"module_codes"`
 	PeriodCode  string   `json:"period_code"`
-	Lifetime    bool     `json:"lifetime"`
-	WithSupport bool     `json:"with_support"`
 }
 
 // BillingQuote — POST /platform-admin/billing/quote
@@ -170,7 +156,6 @@ func (h *Handler) BillingQuote(w http.ResponseWriter, r *http.Request) {
 	}
 	q, err := h.billing.Quote(r.Context(), domain.QuoteRequest{
 		ModuleCodes: req.ModuleCodes, PeriodCode: req.PeriodCode,
-		Lifetime: req.Lifetime, WithSupport: req.WithSupport,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -187,11 +172,10 @@ func (h *Handler) UpdateModulePrice(w http.ResponseWriter, r *http.Request) {
 	}
 	code := strings.ToUpper(strings.TrimSpace(chi.URLParam(r, "code")))
 	var req struct {
-		MonthlyPrice     string  `json:"monthly_price"`
-		LifetimePrice    *string `json:"lifetime_price"`
-		AnnualSupportFee *string `json:"annual_support_fee"`
-		IsCore           bool    `json:"is_core"`
-		IsPurchasable    bool    `json:"is_purchasable"`
+		MonthlyPrice    string `json:"monthly_price"`
+		DiscountPercent string `json:"discount_percent"`
+		IsCore          bool   `json:"is_core"`
+		IsPurchasable   bool   `json:"is_purchasable"`
 	}
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
@@ -201,15 +185,8 @@ func (h *Handler) UpdateModulePrice(w http.ResponseWriter, r *http.Request) {
 	if v, err := decimal.NewFromString(strings.TrimSpace(req.MonthlyPrice)); err == nil {
 		p.MonthlyPrice = v
 	}
-	if req.LifetimePrice != nil {
-		if v, err := decimal.NewFromString(strings.TrimSpace(*req.LifetimePrice)); err == nil {
-			p.LifetimePrice = &v
-		}
-	}
-	if req.AnnualSupportFee != nil {
-		if v, err := decimal.NewFromString(strings.TrimSpace(*req.AnnualSupportFee)); err == nil {
-			p.AnnualSupportFee = &v
-		}
+	if v, err := decimal.NewFromString(strings.TrimSpace(req.DiscountPercent)); err == nil {
+		p.DiscountPercent = v
 	}
 	if err := h.billing.UpdateModulePrice(r.Context(), p); err != nil {
 		response.Error(w, err)
@@ -270,7 +247,6 @@ func (h *Handler) GrantModules(w http.ResponseWriter, r *http.Request) {
 	}
 	q, err := h.billing.GrantFromQuote(r.Context(), tenantID, domain.QuoteRequest{
 		ModuleCodes: req.ModuleCodes, PeriodCode: req.PeriodCode,
-		Lifetime: req.Lifetime, WithSupport: req.WithSupport,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -296,72 +272,6 @@ func (h *Handler) RevokeModule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]any{"revoked": true})
-}
-
-// ── تمدیدهای وصول‌نشده ────────────────────────────────────────────
-
-// SetRenewal — تزریق (nil-safe)
-func (h *Handler) SetRenewal(r RenewalUC) { h.renewal = r }
-
-type RenewalUC interface {
-	ListUnpaid(ctx context.Context) ([]pauc.UnpaidRenewal, error)
-	MarkPaid(ctx context.Context, subscriptionID uuid.UUID) error
-	RunOnce(ctx context.Context) (int, int)
-}
-
-// UnpaidRenewals — GET /platform-admin/billing/unpaid-renewals
-func (h *Handler) UnpaidRenewals(w http.ResponseWriter, r *http.Request) {
-	if h.renewal == nil {
-		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
-		return
-	}
-	list, err := h.renewal.ListUnpaid(r.Context())
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	type item struct {
-		SubscriptionID string `json:"subscription_id"`
-		TenantID       string `json:"tenant_id"`
-		TenantName     string `json:"tenant_name"`
-		TenantPhone    string `json:"tenant_phone"`
-		ModuleCode     string `json:"module_code"`
-		ModuleName     string `json:"module_name"`
-		BillingType    string `json:"billing_type"`
-		ExpiresAt      string `json:"expires_at"`
-		Amount         string `json:"amount"`
-	}
-	out := make([]item, 0, len(list))
-	total := decimal.Zero
-	for _, u := range list {
-		out = append(out, item{
-			SubscriptionID: u.SubscriptionID.String(), TenantID: u.TenantID.String(),
-			TenantName: u.TenantName, TenantPhone: u.TenantPhone,
-			ModuleCode: u.ModuleCode, ModuleName: u.ModuleName,
-			BillingType: u.BillingType, ExpiresAt: u.ExpiresAt.Format("2006-01-02"),
-			Amount: u.Amount.String(),
-		})
-		total = total.Add(u.Amount)
-	}
-	response.OK(w, map[string]any{"items": out, "total": total.String(), "count": len(out)})
-}
-
-// MarkRenewalPaid — POST /platform-admin/billing/unpaid-renewals/{id}/paid
-func (h *Handler) MarkRenewalPaid(w http.ResponseWriter, r *http.Request) {
-	if h.renewal == nil {
-		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
-		return
-	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.ErrInvalidID)
-		return
-	}
-	if err := h.renewal.MarkPaid(r.Context(), id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"marked": true})
 }
 
 // ModuleStats — GET /platform-admin/billing/stats

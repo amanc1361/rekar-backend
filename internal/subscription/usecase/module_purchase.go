@@ -44,7 +44,6 @@ type ModulePaymentInput struct {
 	ModuleCodes  []string
 	BillingType  string
 	PeriodMonths int
-	WithSupport  bool
 	Gateway      string
 	InitiatedBy  uuid.UUID
 }
@@ -53,7 +52,6 @@ type ModuleCartData struct {
 	ModuleCodes  []string
 	BillingType  string
 	PeriodMonths int
-	WithSupport  bool
 	AmountIRR    int64
 	Status       string
 }
@@ -64,12 +62,9 @@ func NewModulePurchaseUseCase(b BillingProvider, p ModulePaymentRepo) *ModulePur
 
 // Quote — پیش‌نمایش قیمت سبد برای مشتری (بدون ساخت پرداخت)
 func (uc *ModulePurchaseUseCase) Quote(
-	ctx context.Context, codes []string, periodCode string, lifetime, withSupport bool,
+	ctx context.Context, codes []string, periodCode string,
 ) (*padomain.Quote, error) {
-	return uc.billing.Quote(ctx, padomain.QuoteRequest{
-		ModuleCodes: codes, PeriodCode: periodCode,
-		Lifetime: lifetime, WithSupport: withSupport,
-	})
+	return uc.billing.Quote(ctx, padomain.QuoteRequest{ModuleCodes: codes, PeriodCode: periodCode})
 }
 
 // InitiatePurchase — ساخت پرداخت و آماده‌سازی برای درگاه.
@@ -77,9 +72,9 @@ func (uc *ModulePurchaseUseCase) Quote(
 // نادیده گرفته می‌شود.
 func (uc *ModulePurchaseUseCase) InitiatePurchase(
 	ctx context.Context, tenantID, userID uuid.UUID,
-	codes []string, periodCode string, lifetime, withSupport bool, gateway string,
+	codes []string, periodCode string, gateway string,
 ) (paymentID uuid.UUID, amount int64, q *padomain.Quote, err error) {
-	q, err = uc.Quote(ctx, codes, periodCode, lifetime, withSupport)
+	q, err = uc.Quote(ctx, codes, periodCode)
 	if err != nil {
 		return uuid.Nil, 0, nil, err
 	}
@@ -98,12 +93,9 @@ func (uc *ModulePurchaseUseCase) InitiatePurchase(
 	amount = q.Total.IntPart()
 
 	billingType := q.PeriodCode
-	if lifetime {
-		billingType = "lifetime"
-	}
 	paymentID, err = uc.payments.CreateModulePayment(ctx, &ModulePaymentInput{
 		TenantID: tenantID, AmountIRR: amount, ModuleCodes: final,
-		BillingType: billingType, PeriodMonths: q.Months, WithSupport: withSupport,
+		BillingType: billingType, PeriodMonths: q.Months,
 		Gateway: gateway, InitiatedBy: userID,
 	})
 	if err != nil {
@@ -129,14 +121,7 @@ func (uc *ModulePurchaseUseCase) CompletePurchase(
 		return nil, apperror.New("NOT_MODULE_PURCHASE", "این پرداخت مربوط به خرید ماژول نیست", 400)
 	}
 
-	req := padomain.QuoteRequest{
-		ModuleCodes: cart.ModuleCodes,
-		Lifetime:    cart.BillingType == "lifetime",
-		WithSupport: cart.WithSupport,
-	}
-	if !req.Lifetime {
-		req.PeriodCode = cart.BillingType
-	}
+	req := padomain.QuoteRequest{ModuleCodes: cart.ModuleCodes, PeriodCode: cart.BillingType}
 	q, err := uc.billing.GrantFromQuote(ctx, tenantID, req)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -59,9 +60,11 @@ func (uc *AvailabilityUseCase) Check(
 	for _, req := range exploded.RawMaterials {
 		available := decimal.Zero
 		if uc.stock != nil {
-			if a, sErr := uc.stock.AvailableQty(ctx, tenantID, req.ProductID, warehouseID); sErr == nil {
-				available = a
+			a, sErr := uc.stock.AvailableQty(ctx, tenantID, req.ProductID, warehouseID)
+			if sErr != nil {
+				return nil, fmt.Errorf("خواندن موجودی انبار: %w", sErr)
 			}
+			available = a
 		}
 
 		shortage := decimal.Zero

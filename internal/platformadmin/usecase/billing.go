@@ -16,7 +16,7 @@ type BillingRepo interface {
 	UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error
 	ListBillingPeriods(ctx context.Context) ([]*domain.BillingPeriod, error)
 	UpsertBillingPeriod(ctx context.Context, p *domain.BillingPeriod) error
-	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, withSupport bool, pricePaid decimal.Decimal) error
+	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, pricePaid decimal.Decimal) error
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
 }
 
@@ -45,19 +45,17 @@ func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*
 		return nil, err
 	}
 	var period *domain.BillingPeriod
-	if !req.Lifetime {
-		if req.PeriodCode == "" {
-			req.PeriodCode = "monthly"
+	if req.PeriodCode == "" {
+		req.PeriodCode = "monthly"
+	}
+	for _, p := range periods {
+		if p.Code == req.PeriodCode {
+			period = p
+			break
 		}
-		for _, p := range periods {
-			if p.Code == req.PeriodCode {
-				period = p
-				break
-			}
-		}
-		if period == nil {
-			return nil, apperror.New("INVALID_PERIOD", "دوره‌ی صورتحساب نامعتبر است", 400)
-		}
+	}
+	if period == nil {
+		return nil, apperror.New("INVALID_PERIOD", "دوره‌ی صورتحساب نامعتبر است", 400)
 	}
 	q := domain.BuildQuote(req, mods, period)
 	return &q, nil
@@ -69,6 +67,9 @@ func (uc *BillingUseCase) UpdateModulePrice(ctx context.Context, p *domain.Modul
 	}
 	if p.MonthlyPrice.IsNegative() {
 		return apperror.New("INVALID_INPUT", "قیمت نمی‌تواند منفی باشد", 400)
+	}
+	if p.DiscountPercent.IsNegative() || p.DiscountPercent.GreaterThan(decimal.NewFromInt(100)) {
+		return apperror.New("INVALID_INPUT", "تخفیف باید بین ۰ تا ۱۰۰ درصد باشد", 400)
 	}
 	return uc.repo.UpdateModulePrice(ctx, p)
 }
@@ -97,11 +98,7 @@ func (uc *BillingUseCase) GrantFromQuote(
 	for _, l := range q.Lines {
 		codes = append(codes, l.ModuleCode)
 	}
-	billingType := q.PeriodCode
-	if req.Lifetime {
-		billingType = "lifetime"
-	}
-	if err := uc.repo.GrantModules(ctx, tenantID, codes, billingType, q.Months, req.WithSupport, q.Total); err != nil {
+	if err := uc.repo.GrantModules(ctx, tenantID, codes, q.PeriodCode, q.Months, q.Total); err != nil {
 		return nil, err
 	}
 	return q, nil

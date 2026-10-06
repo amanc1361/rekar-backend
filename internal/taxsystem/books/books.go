@@ -136,7 +136,8 @@ func (s *Service) Excel(ctx context.Context, tenantID uuid.UUID, f Filter) ([]by
 	defer x.Close()
 	for i, r := range rows {
 		cell, _ := excelize.CoordinatesToCellName(1, i+2)
-		if err := x.SetSheetRow(sheet, cell, &[]any{i + 1, jalali.Format(r.Date), code(r.KolCode), r.KolName, code(r.MoenCode), r.MoenName,
+		// ستون «ردیف» قالب اداره‌ی مالیات = شماره‌ی سند (نه شمارنده‌ی ردیف)
+		if err := x.SetSheetRow(sheet, cell, &[]any{r.DocumentNumber, jalali.Format(r.Date), code(r.KolCode), r.KolName, code(r.MoenCode), r.MoenName,
 			r.Description, rial(r.Debit), rial(r.Credit)}); err != nil {
 			return nil, 0, err
 		}

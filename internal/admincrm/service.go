@@ -47,7 +47,7 @@ type User struct {
 	MemberCount   int        `json:"member_companies"`
 	Companies     []string   `json:"companies"` // نام شرکت‌های تحت مالکیت (حداکثر ۳)
 	// اشتراک ماژولی شرکت‌های تحت مالکیت
-	SubStatus  string     `json:"subscription_status"` // none | trial | active | expired | lifetime
+	SubStatus  string     `json:"subscription_status"` // none | trial | active | expired
 	NextExpiry *time.Time `json:"next_expiry_at"`      // نخستین ماژولی که تمام می‌شود (برای تمدید)
 	EndsAt     *time.Time `json:"subscription_ends_at"`
 	DaysLeft   *int       `json:"days_left"` // تا پایان کل اشتراک
@@ -63,7 +63,6 @@ WITH owned AS (
 	SELECT tu.user_id AS uid, count(*) AS n FROM tenant_users tu WHERE tu.is_active GROUP BY tu.user_id
 ), subs AS (
 	SELECT t.owner_id AS uid,
-	       bool_or(ts.billing_type = 'lifetime' AND ts.cancelled_at IS NULL) AS lifetime,
 	       bool_or(NOT ts.is_trial AND ts.billing_type <> 'trial') AS paid,
 	       bool_or(ts.cancelled_at IS NULL AND (ts.expires_at IS NULL OR ts.expires_at > NOW())) AS live,
 	       bool_and(ts.is_trial OR ts.billing_type = 'trial' OR ts.cancelled_at IS NOT NULL OR ts.expires_at <= NOW()) AS trial_only,
@@ -74,7 +73,7 @@ WITH owned AS (
 ), x AS (
 	SELECT u.id, u.full_name, u.phone, COALESCE(u.email, '') AS email, u.is_active, u.is_verified, u.created_at, u.last_login_at,
 	       COALESCE(o.n, 0) AS owned, COALESCE(m.n, 0) AS member, COALESCE(o.names, '{}') AS names,
-	       CASE WHEN s.uid IS NULL THEN 'none' WHEN s.lifetime THEN 'lifetime' WHEN NOT s.live THEN 'expired'
+	       CASE WHEN s.uid IS NULL THEN 'none' WHEN NOT s.live THEN 'expired'
 	            WHEN s.trial_only THEN 'trial' ELSE 'active' END AS status,
 	       s.next_expiry, s.ends_at, COALESCE(s.paid, FALSE) AS paid
 	  FROM users u

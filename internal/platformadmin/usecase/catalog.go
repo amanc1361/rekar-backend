@@ -486,19 +486,11 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 				}
 				e := &PublicModulePrice{
 					Code: m.ModuleCode, Name: m.ModuleName, Description: m.Description,
-					MonthlyPrice: m.MonthlyPrice.String(), IsCore: m.IsCore,
+					MonthlyPrice: m.MonthlyPrice.String(), DiscountPercent: m.DiscountPercent.String(), IsCore: m.IsCore,
 					Requires: m.Requires,
 				}
 				if e.Requires == nil {
 					e.Requires = []string{}
-				}
-				if m.LifetimePrice != nil {
-					v := m.LifetimePrice.String()
-					e.LifetimePrice = &v
-				}
-				if m.AnnualSupportFee != nil {
-					v := m.AnnualSupportFee.String()
-					e.AnnualSupportFee = &v
 				}
 				pricing = append(pricing, e)
 			}
@@ -527,28 +519,6 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 	return &PublicCatalogResult{Modules: outModules, Plans: activePlans, Pricing: pricing, Periods: periods}, nil
 }
 
-// SetFeaturePrice — تعیین قیمت و تخفیف یک زیرماژول
-func (uc *CatalogUseCase) SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error {
-	if priceIRR < 0 {
-		return apperror.New("INVALID_PRICE", "قیمت نمی‌تواند منفی باشد", 400)
-	}
-	if discountPercent < 0 || discountPercent > 100 {
-		return apperror.New("INVALID_DISCOUNT", "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد", 400)
-	}
-	return uc.catalog.SetFeaturePrice(ctx, featureID, priceIRR, discountPercent)
-}
-
-// SetModulePrice — تعیین قیمت و تخفیف یک ماژول (مدل سپیدار)
-func (uc *CatalogUseCase) SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error {
-	if priceIRR < 0 {
-		return apperror.New("INVALID_PRICE", "قیمت نمی‌تواند منفی باشد", 400)
-	}
-	if discountPercent < 0 || discountPercent > 100 {
-		return apperror.New("INVALID_DISCOUNT", "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد", 400)
-	}
-	return uc.catalog.SetModulePrice(ctx, strings.TrimSpace(moduleCode), priceIRR, discountPercent)
-}
-
 // PublicCatalogResult — کاتالوگ عمومی: ماژول‌های قابل‌فروشِ فعال + پلن‌های فعال
 type PublicCatalogResult struct {
 	Modules []*PublicModule    `json:"modules"`
@@ -560,14 +530,13 @@ type PublicCatalogResult struct {
 }
 
 type PublicModulePrice struct {
-	Code             string   `json:"code"`
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	MonthlyPrice     string   `json:"monthly_price"`
-	LifetimePrice    *string  `json:"lifetime_price"`
-	AnnualSupportFee *string  `json:"annual_support_fee"`
-	IsCore           bool     `json:"is_core"`
-	Requires         []string `json:"requires"`
+	Code            string   `json:"code"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	MonthlyPrice    string   `json:"monthly_price"`
+	DiscountPercent string   `json:"discount_percent"`
+	IsCore          bool     `json:"is_core"`
+	Requires        []string `json:"requires"`
 }
 
 type PublicPeriod struct {

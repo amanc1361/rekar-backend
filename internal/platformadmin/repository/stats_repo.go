@@ -275,7 +275,6 @@ func (r *StatsRepo) ModuleStats(ctx context.Context) (*usecase.ModuleStatsData, 
 		FROM tenant_subscriptions ts
 		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
 		WHERE ts.is_active = TRUE AND ts.is_trial = FALSE
-		  AND ts.billing_type <> 'lifetime'
 		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`).Scan(&out.MRR)
 
 	// شرکت‌های فعال، تریال، و نزدیک انقضا

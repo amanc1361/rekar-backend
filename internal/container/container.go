@@ -12,7 +12,6 @@ import (
 	"github.com/saas-accounting/backend/internal/messaging"
 	"github.com/saas-accounting/backend/internal/onboarding"
 	"github.com/saas-accounting/backend/internal/platformadmin/entitlement"
-	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
@@ -29,7 +28,6 @@ import (
 	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
 	taxofficial "github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 	"github.com/saas-accounting/backend/internal/treasury"
-	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -224,7 +222,6 @@ type Container struct {
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
-	RenewalScheduler      *parenewal.RenewalScheduler
 
 	POSHandler *poshttp.Handler
 
@@ -780,20 +777,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.SubscriptionHandler.SetModulePurchase(subuc.NewModulePurchaseUseCase(
 		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
 	c.SubscriptionHandler.SetModuleCatalog(platformadminuc.NewBillingUseCase(paCatalogRepo))
-	c.SubscriptionHandler.SetStatusProvider(paCatalogRepo)
-	c.SubscriptionHandler.SetAutoRenewSetter(paCatalogRepo)
-	c.SubscriptionHandler.SetAutoRenewReader(paCatalogRepo)
-
-	// تمدید خودکار اشتراک‌های نزدیک انقضا (روزی یک بار)
-	c.RenewalScheduler = parenewal.New(
-		platformadminuc.NewRenewalUseCase(
-			paCatalogRepo,
-			platformadminuc.NewBillingUseCase(paCatalogRepo),
-			slog.Default(),
-		),
-		24*time.Hour,
-		slog.Default(),
-	)
+	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
@@ -813,8 +797,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.PlatformAdminHandler.AddProtectedRoutes(inventoryhttp.NewTypesAdminHandler(invTransactions).RegisterPlatformRoutes)
 	c.AccountingHandler.AddRoutes(postingHandler.RegisterTenantRoutes)
 	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
-	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
-		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
 	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 
 	// تزریق provider محاسبه‌ی entitlements به subscription handler (برای endpoint فرانت‌اند)
