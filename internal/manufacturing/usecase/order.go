@@ -65,6 +65,27 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 	if scrapMethod != domain.ScrapAbsorb && scrapMethod != domain.ScrapSeparate {
 		scrapMethod = domain.ScrapAbsorb
 	}
+	// انبار اجباری: اگر داده نشده (مثل تولید برای سفارش فروش)، انبار پیش‌فرض شرکت؛ حواله و رسید بدون انبار ثبت نمی‌شوند
+	if in.SourceWarehouseID == nil || in.DestinationWarehouseID == nil {
+		def, err := uc.orders.DefaultWarehouse(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if def == nil {
+			return nil, apperror.New("NO_WAREHOUSE", "انبار مبدأ مواد و انبار مقصد محصول را تعیین کنید (شرکت انبار فعالی ندارد)", 400)
+		}
+		if in.SourceWarehouseID == nil {
+			in.SourceWarehouseID = def
+		}
+		if in.DestinationWarehouseID == nil {
+			in.DestinationWarehouseID = def
+		}
+	}
+	if in.CostCenterID != nil {
+		if err := uc.orders.ValidateProductionCostCenter(ctx, tenantID, *in.CostCenterID); err != nil {
+			return nil, err
+		}
+	}
 
 	o := &domain.ProductionOrder{
 		TenantID:               tenantID,
@@ -75,6 +96,7 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 		PlannedQuantity:        in.PlannedQuantity,
 		SourceWarehouseID:      in.SourceWarehouseID,
 		DestinationWarehouseID: in.DestinationWarehouseID,
+		CostCenterID:           in.CostCenterID,
 		Status:                 domain.OrderStatusDraft,
 		PlannedStartDate:       in.PlannedStartDate,
 		PlannedEndDate:         in.PlannedEndDate,
@@ -107,6 +129,12 @@ func (uc *ProductionOrderUseCase) Update(ctx context.Context, tenantID, id uuid.
 	o.PlannedQuantity = in.PlannedQuantity
 	o.SourceWarehouseID = in.SourceWarehouseID
 	o.DestinationWarehouseID = in.DestinationWarehouseID
+	if in.CostCenterID != nil {
+		if err := uc.orders.ValidateProductionCostCenter(ctx, tenantID, *in.CostCenterID); err != nil {
+			return nil, err
+		}
+	}
+	o.CostCenterID = in.CostCenterID
 	o.PlannedStartDate = in.PlannedStartDate
 	o.PlannedEndDate = in.PlannedEndDate
 	o.Notes = in.Notes

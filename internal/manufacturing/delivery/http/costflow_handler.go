@@ -24,6 +24,8 @@ func (h *Handler) registerCostFlowRoutes(r chi.Router) {
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returns", h.ListReturns)
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returnable", h.Returnable)
 	r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{orderID}/cost-trace", h.CostTrace)
+	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/remaining-materials", h.RemainingMaterials)
+	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/orders/{orderID}/legacy-convert", h.ConvertLegacy)
 	r.With(middleware.RequirePermission("prd:issue:create")).Post("/manufacturing/returns", h.CreateReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/post", h.PostReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/cancel", h.CancelReturn)
@@ -173,4 +175,42 @@ func (h *Handler) DeleteReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]string{"status": "deleted"})
+}
+
+func (h *Handler) RemainingMaterials(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenantFromCtx(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	orderID, err := uuidParam(r, "orderID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.flow.Remaining(r.Context(), tenantID, orderID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) ConvertLegacy(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenantFromCtx(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	orderID, err := uuidParam(r, "orderID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.flow.ConvertLegacy(r.Context(), tenantID, contextkey.UserID(r.Context()), orderID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
 }

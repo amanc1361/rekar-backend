@@ -133,21 +133,33 @@ type MaterialConsumptionRow struct {
 }
 
 func (r *ReportsRepo) MaterialConsumption(ctx context.Context, tenantID uuid.UUID, from, to time.Time) ([]*MaterialConsumptionRow, error) {
+	// مصرف خالص = حواله‌ی ثبت‌شده منهای برگشت ثبت‌شده؛ مقدارها به واحد اصلی کالا (هر ردیف با ضریب واحد خودش)
 	rows, err := r.db.Query(ctx, `
+		WITH mv AS (
+			SELECT mi.product_id AS pid, mi.issue_id AS issue_id,
+			       mi.quantity * COALESCE(pu.conversion_factor, 1) AS qty, mi.total_cost AS cost
+			  FROM material_issue_items mi
+			  JOIN material_issues m ON m.id = mi.issue_id
+			  LEFT JOIN product_units pu ON pu.product_id = mi.product_id AND pu.unit_id = mi.unit_id
+			 WHERE m.tenant_id = $1 AND m.status = 'posted' AND m.issue_date BETWEEN $2 AND $3
+			UNION ALL
+			SELECT ii.product_id, NULL, -ri.quantity * COALESCE(pu.conversion_factor, 1), -ri.total_cost
+			  FROM material_return_items ri
+			  JOIN material_returns rt ON rt.id = ri.return_id
+			  JOIN material_issue_items ii ON ii.id = ri.issue_item_id
+			  LEFT JOIN product_units pu ON pu.product_id = ii.product_id AND pu.unit_id = ii.unit_id
+			 WHERE rt.tenant_id = $1 AND rt.status = 'posted' AND rt.return_date BETWEEN $2 AND $3)
 		SELECT
 			p.id::text, p.code, p.name,
-			COALESCE(SUM(mi.quantity), 0)::text          AS total_qty,
-			MAX(mi.unit)                                  AS unit,
-			COALESCE(SUM(mi.total_cost), 0)::text         AS total_cost,
-			COUNT(DISTINCT mi.issue_id)::int              AS issue_count
-		FROM material_issue_items mi
-		JOIN material_issues m ON m.id = mi.issue_id
-		JOIN products p ON p.id = mi.product_id
-		WHERE m.tenant_id = $1
-		  AND m.status = 'posted'
-		  AND m.issue_date BETWEEN $2 AND $3
+			COALESCE(SUM(mv.qty), 0)::text                 AS total_qty,
+			COALESCE(MAX(bu.name), '')                     AS unit,
+			COALESCE(SUM(mv.cost), 0)::text                AS total_cost,
+			COUNT(DISTINCT mv.issue_id)::int               AS issue_count
+		FROM mv
+		JOIN products p ON p.id = mv.pid
+		LEFT JOIN units bu ON bu.id = p.base_unit_id
 		GROUP BY p.id, p.code, p.name
-		ORDER BY SUM(mi.total_cost) DESC NULLS LAST`,
+		ORDER BY SUM(mv.cost) DESC NULLS LAST`,
 		tenantID, from, to)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)

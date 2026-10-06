@@ -49,6 +49,7 @@ type CreateIssueItemInput struct {
 	ProductID uuid.UUID
 	Quantity  decimal.Decimal
 	Unit      string
+	UnitID    *uuid.UUID
 	UnitCost  decimal.Decimal
 	SortOrder int
 	Notes     string
@@ -115,6 +116,7 @@ func (uc *MaterialIssueUseCase) Create(ctx context.Context, tenantID uuid.UUID, 
 			ProductID: it.ProductID,
 			Quantity:  it.Quantity,
 			Unit:      it.Unit,
+			UnitID:    it.UnitID,
 			UnitCost:  it.UnitCost,
 			TotalCost: lineTotal,
 			SortOrder: so,

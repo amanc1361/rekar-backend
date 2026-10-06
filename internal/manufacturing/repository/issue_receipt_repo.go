@@ -53,10 +53,10 @@ func (r *MaterialIssueRepo) Create(ctx context.Context, m *domain.MaterialIssue,
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO material_issue_items
-			(id, tenant_id, issue_id, product_id, quantity, unit, unit_cost, total_cost, sort_order, notes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,''))`,
+			(id, tenant_id, issue_id, product_id, quantity, unit, unit_cost, total_cost, sort_order, notes, unit_id)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $11), $6),$7,$8,$9,NULLIF($10,''),$11)`,
 			it.ID, m.TenantID, m.ID, it.ProductID, it.Quantity, it.Unit,
-			it.UnitCost, it.TotalCost, it.SortOrder, it.Notes,
+			it.UnitCost, it.TotalCost, it.SortOrder, it.Notes, it.UnitID,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)

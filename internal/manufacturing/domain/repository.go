@@ -19,6 +19,10 @@ type BOMRepository interface {
 
 type ProductionOrderRepository interface {
 	Create(ctx context.Context, o *ProductionOrder) error
+	// DefaultWarehouse — انبار پیش‌فرض شرکت (برای سفارشی که انبار نگرفته؛ مثل تولید برای سفارش فروش)
+	DefaultWarehouse(ctx context.Context, tenantID uuid.UUID) (*uuid.UUID, error)
+	// ValidateProductionCostCenter — مرکز هزینه باید تولیدیِ فعال همین شرکت و دارای تفصیلی باشد
+	ValidateProductionCostCenter(ctx context.Context, tenantID, id uuid.UUID) error
 	Update(ctx context.Context, o *ProductionOrder) error
 	UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status ProductionOrderStatus) error
 	UpdateProgress(ctx context.Context, tenantID, id uuid.UUID, producedQty, wastedQty, totalCost, unitCost string) error

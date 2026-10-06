@@ -38,10 +38,14 @@ type BOMItem struct {
 	ComponentProductID uuid.UUID
 	Quantity           decimal.Decimal
 	Unit               string
-	WastagePercent     decimal.Decimal
-	SortOrder          int
-	Notes              string
-	CreatedAt          time.Time
+	// UnitID — واحد کالا از واحدهای تعریف‌شده‌ی خود کالا (خالی = واحد اصلی)؛ Factor = ضریب تبدیل به واحد اصلی
+	UnitID         *uuid.UUID
+	Factor         decimal.Decimal
+	BaseUnit       string
+	WastagePercent decimal.Decimal
+	SortOrder      int
+	Notes          string
+	CreatedAt      time.Time
 
 	// برای نمایش
 	ComponentCode string
@@ -72,7 +76,7 @@ type FlatRequirement struct {
 	ProductCode   string          `json:"product_code"`
 	ProductName   string          `json:"product_name"`
 	ProductType   string          `json:"product_type"`
-	TotalQuantity decimal.Decimal `json:"total_quantity"` // مجموع موردنیاز در کل درخت
+	TotalQuantity decimal.Decimal `json:"total_quantity"` // مجموع موردنیاز در کل درخت — به واحد اصلی کالا (هم‌سنج با موجودی انبار)
 	Unit          string          `json:"unit"`
 }
 
@@ -205,6 +209,7 @@ type ProductionOrder struct {
 	WastedQuantity         decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID
 	Status                 ProductionOrderStatus
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
@@ -271,6 +276,7 @@ type MaterialIssueItem struct {
 	ProductID uuid.UUID
 	Quantity  decimal.Decimal
 	Unit      string
+	UnitID    *uuid.UUID // واحد کالا (خالی = واحد اصلی)؛ انبار به واحد اصلی تبدیل می‌کند
 	UnitCost  decimal.Decimal
 	TotalCost decimal.Decimal
 	SortOrder int
@@ -341,6 +347,7 @@ type CreateBOMItemInput struct {
 	ComponentProductID uuid.UUID
 	Quantity           decimal.Decimal
 	Unit               string
+	UnitID             *uuid.UUID
 	WastagePercent     decimal.Decimal
 	SortOrder          int
 	Notes              string
@@ -365,6 +372,7 @@ type CreateProductionOrderInput struct {
 	PlannedQuantity        decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID // مرکز هزینه‌ی تولیدی (تفصیلی جذب دستمزد/سربار)
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
 	FiscalYearID           *uuid.UUID
@@ -379,6 +387,7 @@ type UpdateProductionOrderInput struct {
 	PlannedQuantity        decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
 	CostAllocMethod        CostAllocMethod

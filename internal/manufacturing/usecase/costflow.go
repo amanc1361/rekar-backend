@@ -972,3 +972,225 @@ func (f *CostFlow) Trace(ctx context.Context, tenantID, orderID uuid.UUID) (*Cos
 	}
 	return t, rows.Err()
 }
+
+// ── باقی‌مانده‌ی نیاز مواد (پرکردن فرم حواله) ────────────────────────────────
+
+type RemainingMaterial struct {
+	ProductID   uuid.UUID       `json:"product_id"`
+	ProductCode string          `json:"product_code"`
+	ProductName string          `json:"product_name"`
+	UnitID      *uuid.UUID      `json:"unit_id"`
+	Unit        string          `json:"unit"`
+	Required    decimal.Decimal `json:"required"`  // نیاز فرمول × مقدار سفارش (با ضایعات)، به واحد فرمول
+	Issued      decimal.Decimal `json:"issued"`    // حواله‌شده (پیش‌نویس و ثبت‌شده، بی‌ابطال) منهای برگشتی، به واحد فرمول
+	Remaining   decimal.Decimal `json:"remaining"` // باقی‌مانده (کمینه صفر)
+}
+
+// Remaining — نیاز فرمول برای مقدار برنامه‌ریزی‌شده منهای حواله‌شده به‌علاوه‌ی برگشتی؛ مقایسه به واحد اصلی کالا
+func (f *CostFlow) Remaining(ctx context.Context, tenantID, orderID uuid.UUID) ([]RemainingMaterial, error) {
+	rows, err := f.db.Query(ctx, `
+	  WITH o AS (
+	    SELECT po.id, po.planned_quantity, b.id AS bom_id, GREATEST(b.output_quantity, 0.0001) AS out_qty
+	      FROM production_orders po JOIN bills_of_materials b ON b.id = po.bom_id
+	     WHERE po.tenant_id = $1 AND po.id = $2),
+	  req AS (
+	    SELECT bi.component_product_id AS pid, bi.unit_id, COALESCE(u.name, NULLIF(bi.unit, ''), bu.name, '') AS unit,
+	           COALESCE(pu.conversion_factor, 1) AS factor,
+	           SUM(bi.quantity * o.planned_quantity / o.out_qty * (1 + bi.wastage_percent / 100)) AS qty
+	      FROM o JOIN bom_items bi ON bi.bom_id = o.bom_id
+	      JOIN products p ON p.id = bi.component_product_id
+	      LEFT JOIN units u ON u.id = bi.unit_id LEFT JOIN units bu ON bu.id = p.base_unit_id
+	      LEFT JOIN product_units pu ON pu.product_id = bi.component_product_id AND pu.unit_id = bi.unit_id
+	     GROUP BY 1, 2, 3, 4),
+	  issued AS (
+	    SELECT ii.product_id AS pid, SUM(ii.quantity * COALESCE(pu.conversion_factor, 1)) AS base
+	      FROM material_issue_items ii JOIN material_issues m ON m.id = ii.issue_id
+	      LEFT JOIN product_units pu ON pu.product_id = ii.product_id AND pu.unit_id = ii.unit_id
+	     WHERE m.production_order_id = $2 AND m.status <> 'cancelled' GROUP BY 1),
+	  returned AS (
+	    SELECT ii.product_id AS pid, SUM(ri.quantity * COALESCE(pu.conversion_factor, 1)) AS base
+	      FROM material_return_items ri JOIN material_returns r ON r.id = ri.return_id
+	      JOIN material_issue_items ii ON ii.id = ri.issue_item_id
+	      LEFT JOIN product_units pu ON pu.product_id = ii.product_id AND pu.unit_id = ii.unit_id
+	     WHERE r.production_order_id = $2 AND r.status <> 'cancelled' GROUP BY 1)
+	  SELECT req.pid, p.code, p.name, req.unit_id, req.unit, ROUND(req.qty, 4),
+	         ROUND((COALESCE(issued.base, 0) - COALESCE(returned.base, 0)) / req.factor, 4)
+	    FROM req JOIN products p ON p.id = req.pid
+	    LEFT JOIN issued ON issued.pid = req.pid LEFT JOIN returned ON returned.pid = req.pid
+	   ORDER BY p.code`, tenantID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RemainingMaterial{}
+	for rows.Next() {
+		var m RemainingMaterial
+		if err := rows.Scan(&m.ProductID, &m.ProductCode, &m.ProductName, &m.UnitID, &m.Unit, &m.Required, &m.Issued); err != nil {
+			return nil, err
+		}
+		m.Remaining = m.Required.Sub(m.Issued)
+		if m.Remaining.IsNegative() {
+			m.Remaining = decimal.Zero
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ── تبدیل اسناد «قدیمی» (پیش از قواعد مالکیت بها) به اسناد انبار ──────────────
+
+type LegacyConvertResult struct {
+	Issues   int      `json:"issues"`
+	Receipts int      `json:"receipts"`
+	Skipped  []string `json:"skipped"` // اسناد دارای سند حسابداری پیشین (تبدیل = ثبت تکراری)
+}
+
+// ConvertLegacy — برای حواله/رسیدهای ثبت‌شده‌ی «قدیمی» این دستور که سند حسابداری ندارند، سند انبار با همان تاریخ
+// ساخته می‌شود تا موجودی انبار با تولید هم‌خوان شود: حواله با بهای انبار، رسید با همان بهای ثبت‌شده‌اش.
+// سندی که سند حسابداری پیشین دارد تبدیل نمی‌شود (ثبت دوباره‌ی اثر مالی) و در Skipped گزارش می‌شود.
+func (f *CostFlow) ConvertLegacy(ctx context.Context, tenantID, userID, orderID uuid.UUID) (*LegacyConvertResult, error) {
+	res := &LegacyConvertResult{Skipped: []string{}}
+	err := f.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, tenantID, orderID)
+		if err != nil {
+			return err
+		}
+		type doc struct {
+			ID        uuid.UUID
+			No        string
+			Date      time.Time
+			Warehouse *uuid.UUID
+			Journal   *uuid.UUID
+		}
+		load := func(q string) ([]doc, error) {
+			rows, err := tx.Query(ctx, q, orderID)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var out []doc
+			for rows.Next() {
+				var d doc
+				if err := rows.Scan(&d.ID, &d.No, &d.Date, &d.Warehouse, &d.Journal); err != nil {
+					return nil, err
+				}
+				out = append(out, d)
+			}
+			return out, rows.Err()
+		}
+		issues, err := load(`SELECT id, issue_no, issue_date, warehouse_id, journal_entry_id FROM material_issues
+		                      WHERE production_order_id = $1 AND status = 'posted' AND is_legacy AND inventory_transaction_id IS NULL ORDER BY issue_date, created_at`)
+		if err != nil {
+			return err
+		}
+		outType, err := f.inv.TypeID(ctx, typeIssueToProd)
+		if err != nil {
+			return err
+		}
+		for _, d := range issues {
+			if d.Journal != nil {
+				res.Skipped = append(res.Skipped, "حواله "+d.No)
+				continue
+			}
+			wh, err := warehouse(d.Warehouse, o.SourceWarehouse, "مبدأ مواد")
+			if err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT i.id, COALESCE(i.variant_id, (SELECT v.id FROM product_variants v WHERE v.product_id = i.product_id ORDER BY v.is_default DESC, v.created_at LIMIT 1)),
+			                                   i.unit_id, i.quantity FROM material_issue_items i WHERE i.issue_id = $1 ORDER BY i.sort_order, i.created_at`, d.ID)
+			if err != nil {
+				return err
+			}
+			type it struct {
+				ID      uuid.UUID
+				Variant *uuid.UUID
+				Unit    *uuid.UUID
+				Qty     decimal.Decimal
+			}
+			var items []it
+			for rows.Next() {
+				var x it
+				if err := rows.Scan(&x.ID, &x.Variant, &x.Unit, &x.Qty); err != nil {
+					rows.Close()
+					return err
+				}
+				items = append(items, x)
+			}
+			rows.Close()
+			in := &invdomain.SaveTransactionInput{TypeID: outType, WarehouseID: wh, DocumentDate: d.Date, FiscalYearID: o.fy(),
+				Description: fmt.Sprintf("حواله‌ی مواد %s — دستور تولید %s (اثر انباری سند پیشین)", d.No, o.OrderNo)}
+			for _, x := range items {
+				if x.Variant == nil {
+					return bad("NO_VARIANT", "کالای یکی از ردیف‌های حواله "+d.No+" گونه‌ی انبارپذیر ندارد")
+				}
+				in.Lines = append(in.Lines, invdomain.TransactionLineInput{VariantID: *x.Variant, UnitID: x.Unit, Quantity: x.Qty})
+			}
+			invID, r, err := f.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: d.ID, DocumentNumber: d.No}, false)
+			if err != nil {
+				return err
+			}
+			lines, err := inventoryLines(ctx, tx, invID)
+			if err != nil {
+				return err
+			}
+			for i, x := range items {
+				if _, err := tx.Exec(ctx, `UPDATE material_issue_items SET variant_id = $2, unit_cost = $3, total_cost = $4, inventory_line_id = $5 WHERE id = $1`,
+					x.ID, *x.Variant, lines[i].UnitCost, lines[i].Total, lines[i].ID); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE material_issues SET is_legacy = FALSE, total_cost = $2, inventory_transaction_id = $3, warehouse_id = $4, updated_at = now() WHERE id = $1`,
+				d.ID, r.TotalCost, invID, wh); err != nil {
+				return err
+			}
+			res.Issues++
+		}
+		receipts, err := load(`SELECT id, receipt_no, receipt_date, warehouse_id, journal_entry_id FROM production_receipts
+		                        WHERE production_order_id = $1 AND status = 'posted' AND is_legacy AND inventory_transaction_id IS NULL ORDER BY receipt_date, created_at`)
+		if err != nil {
+			return err
+		}
+		inType, err := f.inv.TypeID(ctx, typeProduction)
+		if err != nil {
+			return err
+		}
+		for _, d := range receipts {
+			if d.Journal != nil {
+				res.Skipped = append(res.Skipped, "رسید "+d.No)
+				continue
+			}
+			wh, err := warehouse(d.Warehouse, o.DestWarehouse, "مقصد محصول")
+			if err != nil {
+				return err
+			}
+			var qty, total decimal.Decimal
+			if err := tx.QueryRow(ctx, `SELECT quantity, total_cost FROM production_receipts WHERE id = $1`, d.ID).Scan(&qty, &total); err != nil {
+				return err
+			}
+			if !qty.IsPositive() {
+				continue
+			}
+			variant, err := defaultVariant(ctx, tx, o.ProductID)
+			if err != nil {
+				return err
+			}
+			in := &invdomain.SaveTransactionInput{TypeID: inType, WarehouseID: wh, DocumentDate: d.Date, FiscalYearID: o.fy(),
+				Description: fmt.Sprintf("رسید محصول %s — دستور تولید %s (اثر انباری سند پیشین)", d.No, o.OrderNo),
+				Lines:       []invdomain.TransactionLineInput{{VariantID: variant, Quantity: qty, UnitCost: total.Div(qty)}}}
+			invID, _, err := f.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: d.ID, DocumentNumber: d.No}, false)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE production_receipts SET is_legacy = FALSE, inventory_transaction_id = $2, warehouse_id = $3, updated_at = now() WHERE id = $1`,
+				d.ID, invID, wh); err != nil {
+				return err
+			}
+			res.Receipts++
+		}
+		return refreshOrderCost(ctx, tx, o.ID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}

@@ -16,7 +16,8 @@ import (
 type BOMItemRequest struct {
 	ComponentProductID uuid.UUID       `json:"component_product_id" validate:"required"`
 	Quantity           decimal.Decimal `json:"quantity"             validate:"required"`
-	Unit               string          `json:"unit"                 validate:"required,max=20"`
+	Unit               string          `json:"unit"                 validate:"max=20"`
+	UnitID             *uuid.UUID      `json:"unit_id"`
 	WastagePercent     decimal.Decimal `json:"wastage_percent"`
 	SortOrder          int             `json:"sort_order"`
 	Notes              string          `json:"notes"`
@@ -55,6 +56,7 @@ type CreateOrderRequest struct {
 	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
 	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
 	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
+	CostCenterID           *uuid.UUID      `json:"cost_center_id"`
 	PlannedStartDate       *Date           `json:"planned_start_date"`
 	PlannedEndDate         *Date           `json:"planned_end_date"`
 	FiscalYearID           *uuid.UUID      `json:"fiscal_year_id"`
@@ -67,6 +69,7 @@ type UpdateOrderRequest struct {
 	PlannedQuantity        decimal.Decimal `json:"planned_quantity"  validate:"required"`
 	SourceWarehouseID      *uuid.UUID      `json:"source_warehouse_id"`
 	DestinationWarehouseID *uuid.UUID      `json:"destination_warehouse_id"`
+	CostCenterID           *uuid.UUID      `json:"cost_center_id"`
 	PlannedStartDate       *Date           `json:"planned_start_date"`
 	PlannedEndDate         *Date           `json:"planned_end_date"`
 	CostAllocMethod        string          `json:"cost_alloc_method"`
@@ -83,6 +86,9 @@ type BOMItemResponse struct {
 	ComponentName      string          `json:"component_name"`
 	Quantity           decimal.Decimal `json:"quantity"`
 	Unit               string          `json:"unit"`
+	UnitID             *string         `json:"unit_id"`
+	Factor             decimal.Decimal `json:"factor"`
+	BaseUnit           string          `json:"base_unit"`
 	WastagePercent     decimal.Decimal `json:"wastage_percent"`
 	SortOrder          int             `json:"sort_order"`
 	Notes              string          `json:"notes"`
@@ -116,6 +122,9 @@ func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 			ComponentName:      it.ComponentName,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
+			UnitID:             uuidPtrStr(it.UnitID),
+			Factor:             it.Factor,
+			BaseUnit:           it.BaseUnit,
 			WastagePercent:     it.WastagePercent,
 			SortOrder:          it.SortOrder,
 			Notes:              it.Notes,
@@ -153,6 +162,7 @@ type OrderResponse struct {
 	WastedQuantity         decimal.Decimal `json:"wasted_quantity"`
 	SourceWarehouseID      *string         `json:"source_warehouse_id"`
 	DestinationWarehouseID *string         `json:"destination_warehouse_id"`
+	CostCenterID           *string         `json:"cost_center_id"`
 	SourceWarehouseName    string          `json:"source_warehouse_name"`
 	DestWarehouseName      string          `json:"dest_warehouse_name"`
 	Status                 string          `json:"status"`
@@ -201,6 +211,7 @@ func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
 		WastedQuantity:         o.WastedQuantity,
 		SourceWarehouseID:      uuidPtrStr(o.SourceWarehouseID),
 		DestinationWarehouseID: uuidPtrStr(o.DestinationWarehouseID),
+		CostCenterID:           uuidPtrStr(o.CostCenterID),
 		SourceWarehouseName:    o.SourceWarehouseName,
 		DestWarehouseName:      o.DestWarehouseName,
 		Status:                 string(o.Status),
@@ -225,7 +236,8 @@ func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
 type IssueItemRequest struct {
 	ProductID uuid.UUID       `json:"product_id" validate:"required"`
 	Quantity  decimal.Decimal `json:"quantity"   validate:"required"`
-	Unit      string          `json:"unit"       validate:"required,max=20"`
+	Unit      string          `json:"unit"       validate:"max=20"`
+	UnitID    *uuid.UUID      `json:"unit_id"`
 	UnitCost  decimal.Decimal `json:"unit_cost"`
 	SortOrder int             `json:"sort_order"`
 	Notes     string          `json:"notes"`

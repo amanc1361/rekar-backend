@@ -52,6 +52,19 @@ func requireProducts(ctx context.Context, tx pgx.Tx, b *domain.BillOfMaterials, 
 	if n != len(ids) {
 		return apperror.New("INVALID_PRODUCT", "محصول یا یکی از مواد اولیه در فهرست کالاها یافت نشد", 400)
 	}
+	for _, it := range items {
+		if it.UnitID == nil {
+			continue
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM product_units WHERE product_id = $1 AND unit_id = $2 AND is_active)
+		                              OR EXISTS (SELECT 1 FROM products WHERE id = $1 AND base_unit_id = $2)`, it.ComponentProductID, *it.UnitID).Scan(&ok); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if !ok {
+			return apperror.New("INVALID_UNIT", "واحد یکی از مواد اولیه از واحدهای تعریف‌شده‌ی آن کالا نیست", 400)
+		}
+	}
 	return nil
 }
 
@@ -90,10 +103,10 @@ func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items [
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bom_items
-			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10)`,
 			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
-			it.WastagePercent, it.SortOrder, it.Notes,
+			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -142,10 +155,10 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bom_items
-			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10)`,
 			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
-			it.WastagePercent, it.SortOrder, it.Notes,
+			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -194,11 +207,15 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 
 	// خواندن اقلام
 	rows, err := r.db.Query(ctx, `
-		SELECT bi.id, bi.tenant_id, bi.bom_id, bi.component_product_id, bi.quantity, bi.unit,
+		SELECT bi.id, bi.tenant_id, bi.bom_id, bi.component_product_id, bi.quantity,
+		       COALESCE(u.name, NULLIF(bi.unit, ''), bu.name, ''), bi.unit_id, COALESCE(pu.conversion_factor, 1), COALESCE(bu.name, bi.unit, ''),
 		       bi.wastage_percent, bi.sort_order, COALESCE(bi.notes,''), bi.created_at,
 		       p.code, p.name, p.product_type
 		FROM bom_items bi
 		JOIN products p ON p.id = bi.component_product_id
+		LEFT JOIN units u ON u.id = bi.unit_id
+		LEFT JOIN units bu ON bu.id = p.base_unit_id
+		LEFT JOIN product_units pu ON pu.product_id = bi.component_product_id AND pu.unit_id = bi.unit_id
 		WHERE bi.bom_id = $1
 		ORDER BY bi.sort_order, bi.created_at`, id)
 	if err != nil {
@@ -209,7 +226,7 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 	for rows.Next() {
 		it := &domain.BOMItem{}
 		if err := rows.Scan(
-			&it.ID, &it.TenantID, &it.BOMID, &it.ComponentProductID, &it.Quantity, &it.Unit,
+			&it.ID, &it.TenantID, &it.BOMID, &it.ComponentProductID, &it.Quantity, &it.Unit, &it.UnitID, &it.Factor, &it.BaseUnit,
 			&it.WastagePercent, &it.SortOrder, &it.Notes, &it.CreatedAt,
 			&it.ComponentCode, &it.ComponentName, &it.ComponentType,
 		); err != nil {
