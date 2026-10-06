@@ -53,3 +53,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("admin:zarinpal:config")).Put("/admin/zarinpal", h.SaveZarinpalConfig)
 	})
 }
+
+// RegisterPlatformRoutes — تنظیم درگاه زرین‌پال از پنل مدیریت پلتفرم (پشت محافظ مدیر پلتفرم؛ AddProtectedRoutes)
+func (h *Handler) RegisterPlatformRoutes(r chi.Router) {
+	r.Get("/platform-admin/zarinpal", h.GetZarinpalConfig)
+	r.Put("/platform-admin/zarinpal", h.SaveZarinpalConfig)
+}

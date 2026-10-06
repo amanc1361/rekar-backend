@@ -6,6 +6,7 @@ import (
 	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -323,6 +324,11 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 	var req dto.SaveZarinpalConfigRequest
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
+		return
+	}
+	req.MerchantID = strings.TrimSpace(req.MerchantID)
+	if req.MerchantID != "" && len(req.MerchantID) != 36 {
+		response.Error(w, apperror.New("INVALID_MERCHANT", "شناسه‌ی پذیرنده‌ی زرین‌پال ۳۶ نویسه است (مثل xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)", 400))
 		return
 	}
 	c := &domain.ZarinpalConfig{

@@ -789,6 +789,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
 	// مدیریت کاربران و شرکت‌ها برای بازاریابی، حذف، و منبع پیامک (زیر احراز هویت ادمین)
 	c.PlatformAdminHandler.AddProtectedRoutes(admincrm.NewHandler(admincrm.NewService(db, deleteTenantUC)).Register)
+	// درگاه پرداخت خرید اشتراک (زرین‌پال): تنظیم از پنل مدیریت پلتفرم، پشت محافظ ورود مدیر
+	c.PlatformAdminHandler.AddProtectedRoutes(c.SubscriptionHandler.RegisterPlatformRoutes)
 
 	postingHandler := accountinghttp.NewPostingHandler(
 		posting.NewAdmin(postingRepo, c.PostingEngine),
