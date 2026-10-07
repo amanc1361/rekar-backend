@@ -43,6 +43,12 @@ func (g *GrantGuard) CheckTarget(ctx context.Context, tenantID, targetMemberID u
 
 // CheckCodes — مجوزهای اعطایی زیرمجموعه‌ی مجوزهای مؤثر اعطاکننده
 func (g *GrantGuard) CheckCodes(ctx context.Context, codes []string) error {
+	// مجوزهای پنل مدیریت پلتفرم در هیچ شرکتی اعطاشدنی نیستند (حتی توسط مالک)
+	for _, c := range codes {
+		if strings.HasPrefix(c, "admin:") {
+			return apperror.New("PLATFORM_PERMISSION", "مجوزهای پنل مدیریت پلتفرم در شرکت قابل اعطا نیستند", 403)
+		}
+	}
 	if contextkey.IsOwner(ctx) || len(codes) == 0 {
 		return nil
 	}

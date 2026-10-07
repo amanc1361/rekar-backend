@@ -27,6 +27,12 @@ type MemberRepository interface {
 	GetMember(ctx context.Context, tenantID, userID uuid.UUID) (*TenantMember, error)
 	ListMembers(ctx context.Context, tenantID uuid.UUID, page, perPage int) ([]*TenantMemberWithUser, int64, error)
 	RemoveMember(ctx context.Context, tenantID, memberID uuid.UUID) error
+	// MemberActivity — نخستین جدولی که عضو در آن رکورد ثبت کرده (خالی = بی‌فعالیت)
+	MemberActivity(ctx context.Context, tenantID, memberID uuid.UUID) (string, error)
+	// DeleteMember — حذف واقعی عضویت (فقط عضو بی‌فعالیت؛ مالک هرگز)
+	DeleteMember(ctx context.Context, tenantID, memberID uuid.UUID) error
+	// SetMemberActive — فعال/غیرفعال کردن عضو (مالک هرگز)
+	SetMemberActive(ctx context.Context, tenantID, memberID uuid.UUID, active bool) error
 	LoadContextData(ctx context.Context, tenantID, userID uuid.UUID) (*TenantContextData, error)
 
 	// ── حفظ‌شده از مخزن ──

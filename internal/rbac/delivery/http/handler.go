@@ -262,9 +262,13 @@ func (h *Handler) ListPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res := make([]*dto.PermissionResponse, len(list))
-	for i, p := range list {
-		res[i] = dto.ToPermissionResponse(p)
+	// مجوزهای پنل مدیریت پلتفرم (ADMIN) به شرکت‌ها نشان داده نمی‌شوند
+	res := make([]*dto.PermissionResponse, 0, len(list))
+	for _, p := range list {
+		if p.ModuleCode == "ADMIN" {
+			continue
+		}
+		res = append(res, dto.ToPermissionResponse(p))
 	}
 	response.OK(w, res)
 }

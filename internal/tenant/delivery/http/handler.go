@@ -636,3 +636,29 @@ func (h *Handler) DeleteTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, map[string]bool{"deleted": true})
 }
+
+// SetMemberStatus PUT /tenants/{tenantID}/members/{memberID}/status — {"active": bool}
+func (h *Handler) SetMemberStatus(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	memberID, err := uuidParam(r, "memberID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if err := decode(r, &body); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.removeMember.SetActive(r.Context(), tenantID, contextkey.UserID(r.Context()), memberID, body.Active); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}

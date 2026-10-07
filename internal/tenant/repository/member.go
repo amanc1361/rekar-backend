@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/tenant/domain"
@@ -188,6 +190,106 @@ func (r *postgresMemberRepo) RemoveMember(ctx context.Context, tenantID, memberI
 		return apperror.ErrInternal.Wrap(fmt.Errorf("remove member: %w", err))
 	}
 	if result.RowsAffected() == 0 {
+		return apperror.ErrNotFound
+	}
+	return nil
+}
+
+// activityColumns — جدول‌های دارای tenant_id و ستون ثبت‌کننده (uuid)؛ یک‌بار از ساختار پایگاه داده خوانده می‌شود تا
+// جدول‌های آینده هم خودکار پوشش داده شوند
+var (
+	activityOnce sync.Once
+	activityCols [][2]string
+	activityErr  error
+)
+
+func (r *postgresMemberRepo) loadActivityColumns(ctx context.Context) ([][2]string, error) {
+	activityOnce.Do(func() {
+		rows, err := r.db.Query(ctx, `
+			SELECT c.table_name, c.column_name FROM information_schema.columns c
+			 WHERE c.table_schema = 'public' AND c.data_type = 'uuid'
+			   AND c.column_name IN ('created_by', 'updated_by', 'posted_by', 'approved_by', 'voided_by', 'finalized_by', 'confirmed_by',
+			                         'uploaded_by', 'deleted_by', 'cashier_id', 'actor_id', 'closed_by')
+			   AND EXISTS (SELECT 1 FROM information_schema.columns t WHERE t.table_schema = 'public' AND t.table_name = c.table_name AND t.column_name = 'tenant_id')
+			   AND EXISTS (SELECT 1 FROM information_schema.tables x WHERE x.table_schema = 'public' AND x.table_name = c.table_name AND x.table_type = 'BASE TABLE')
+			 ORDER BY c.table_name, c.column_name`)
+		if err != nil {
+			activityErr = err
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var t, c string
+			if err := rows.Scan(&t, &c); err != nil {
+				activityErr = err
+				return
+			}
+			activityCols = append(activityCols, [2]string{t, c})
+		}
+		activityErr = rows.Err()
+	})
+	return activityCols, activityErr
+}
+
+func (r *postgresMemberRepo) MemberActivity(ctx context.Context, tenantID, memberID uuid.UUID) (string, error) {
+	var userID uuid.UUID
+	if err := r.db.QueryRow(ctx, `SELECT user_id FROM tenant_users WHERE id = $1 AND tenant_id = $2`, memberID, tenantID).Scan(&userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", apperror.ErrNotFound
+		}
+		return "", apperror.ErrInternal.Wrap(err)
+	}
+	cols, err := r.loadActivityColumns(ctx)
+	if err != nil {
+		return "", apperror.ErrInternal.Wrap(fmt.Errorf("activity columns: %w", err))
+	}
+	for _, tc := range cols {
+		var found bool
+		q := fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE tenant_id = $1 AND %s = $2)`, pgx.Identifier{tc[0]}.Sanitize(), pgx.Identifier{tc[1]}.Sanitize())
+		if err := r.db.QueryRow(ctx, q, tenantID, userID).Scan(&found); err != nil {
+			return "", apperror.ErrInternal.Wrap(fmt.Errorf("activity %s.%s: %w", tc[0], tc[1], err))
+		}
+		if found {
+			return tc[0], nil
+		}
+	}
+	return "", nil
+}
+
+func (r *postgresMemberRepo) DeleteMember(ctx context.Context, tenantID, memberID uuid.UUID) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for _, q := range []string{
+		`DELETE FROM user_roles WHERE tenant_user_id = $1`,
+		`DELETE FROM user_permissions WHERE tenant_user_id = $1`,
+	} {
+		if _, err := tx.Exec(ctx, q, memberID); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM tenant_users WHERE id = $1 AND tenant_id = $2 AND is_owner = false`, memberID, tenantID)
+	if err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23503" {
+			return apperror.New("MEMBER_HAS_ACTIVITY", "این عضو در شرکت سابقه دارد و حذف‌شدنی نیست؛ می‌توانید غیرفعالش کنید", 409)
+		}
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperror.ErrNotFound
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *postgresMemberRepo) SetMemberActive(ctx context.Context, tenantID, memberID uuid.UUID, active bool) error {
+	tag, err := r.db.Exec(ctx, `UPDATE tenant_users SET is_active = $3 WHERE id = $1 AND tenant_id = $2 AND is_owner = false`, memberID, tenantID, active)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if tag.RowsAffected() == 0 {
 		return apperror.ErrNotFound
 	}
 	return nil
