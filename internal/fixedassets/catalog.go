@@ -352,3 +352,71 @@ func uniqueErr(err error, msg string) error {
 	}
 	return apperror.ErrInternal.Wrap(err)
 }
+
+// ── انتخاب تفصیلی (فروشنده/خریدار/شریک، مرکز هزینه) — جست‌وجو با کد یا نام؛ فقط نوع‌های مجاز و فعال همین شرکت ──
+
+type DetailOption struct {
+	ID     uuid.UUID `json:"id"`
+	Code   string    `json:"code"`
+	Name   string    `json:"name"`
+	TypeID int16     `json:"type_id"`
+}
+
+func (s *Service) SearchDetails(ctx context.Context, tenantID uuid.UUID, kind, q string, limit int) ([]*DetailOption, error) {
+	types := personDetailTypes
+	if kind == "cost_center" {
+		types = costCenterDetailTypes
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	q = strings.TrimSpace(q)
+	rows, err := s.db.Query(ctx, `SELECT id, code, name, type_id FROM tafsili_accounts
+	       WHERE tenant_id = $1 AND is_active AND type_id = ANY($2) AND ($3 = '' OR code LIKE $3 || '%' OR name ILIKE '%' || $3 || '%')
+	       ORDER BY (code = $3) DESC, name LIMIT $4`, tenantID, types, q, limit)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*DetailOption{}
+	for rows.Next() {
+		d := &DetailOption{}
+		if err := rows.Scan(&d.ID, &d.Code, &d.Name, &d.TypeID); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// defaultCategories — گروه‌های متداول (عمر مفید رایج؛ همه پس از ساخت قابل تغییرند)
+var defaultCategories = []CategoryInput{
+	{Code: "LAND", Name: "زمین", DefaultUsefulLifeMonths: 1, DefaultMethod: MethodNone},
+	{Code: "BLDG", Name: "ساختمان", DefaultUsefulLifeMonths: 300, DefaultMethod: MethodStraightLine},
+	{Code: "MACH", Name: "ماشین‌آلات", DefaultUsefulLifeMonths: 120, DefaultMethod: MethodStraightLine},
+	{Code: "EQUIP", Name: "تأسیسات و تجهیزات", DefaultUsefulLifeMonths: 120, DefaultMethod: MethodStraightLine},
+	{Code: "VEH", Name: "وسایل نقلیه", DefaultUsefulLifeMonths: 72, DefaultMethod: MethodStraightLine},
+	{Code: "FURN", Name: "اثاثیه و منصوبات", DefaultUsefulLifeMonths: 120, DefaultMethod: MethodStraightLine},
+	{Code: "OFFICE", Name: "تجهیزات اداری", DefaultUsefulLifeMonths: 60, DefaultMethod: MethodStraightLine},
+	{Code: "IT", Name: "تجهیزات رایانه‌ای", DefaultUsefulLifeMonths: 36, DefaultMethod: MethodStraightLine},
+	{Code: "TOOLS", Name: "ابزارآلات", DefaultUsefulLifeMonths: 48, DefaultMethod: MethodStraightLine},
+}
+
+// SeedDefaultCategories — گروه‌های متداولِ نبوده (با کد) ساخته می‌شوند؛ هر یک با تفصیلی خودش
+func (s *Service) SeedDefaultCategories(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	n := 0
+	for _, c := range defaultCategories {
+		var exists bool
+		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fa_categories WHERE tenant_id = $1 AND code = $2)`, tenantID, c.Code).Scan(&exists); err != nil {
+			return n, apperror.ErrInternal.Wrap(err)
+		}
+		if exists {
+			continue
+		}
+		if _, err := s.CreateCategory(ctx, tenantID, c); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}

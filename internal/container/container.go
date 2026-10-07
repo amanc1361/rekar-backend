@@ -883,6 +883,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// ── Fixed Assets — فقط وابسته به حسابداری (تفصیلی موجودیت‌ها + موتور مرکزی ثبت) ──
 	c.FixedAssetsHandler = fixedassets.NewHandler(fixedassets.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
+	c.FixedAssetsHandler.SetStorage(fileStorage) // پیوست‌ها: زیرساخت ذخیره‌سازی مشترک
 	subActive := newActiveModuleChecker(paCatalogRepo)
 	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 

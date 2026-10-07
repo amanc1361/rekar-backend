@@ -335,6 +335,8 @@ CREATE TABLE IF NOT EXISTS fa_depreciation_lines (
     is_active             BOOLEAN NOT NULL DEFAULT TRUE -- false = اجرای ابطال‌شده
 );
 -- جلوگیری از استهلاک دوباره: یک ردیف فعال برای هر دارایی و پایان دوره
+-- آخرین روز مستهلک‌شده‌ی پیش از این ردیف (برای ابطال اجرا)
+ALTER TABLE fa_depreciation_lines ADD COLUMN IF NOT EXISTS prev_depreciated_through DATE;
 CREATE UNIQUE INDEX IF NOT EXISTS fa_depreciation_lines_once ON fa_depreciation_lines (asset_id, period_to) WHERE is_active;
 CREATE INDEX IF NOT EXISTS fa_depreciation_lines_run_idx ON fa_depreciation_lines (run_id);
 
