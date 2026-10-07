@@ -7,6 +7,7 @@ package contract
 
 import (
 	"context"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,4 +80,14 @@ type Registry interface {
 	Withdraw(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, t SourceType, sourceID uuid.UUID) error
 	// Locked — صورتحساب به سامانه‌ی رسمی رفته (یا در حال رفتن) است؛ ویرایش/حذف عادی مدرک ممنوع
 	Locked(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, t SourceType, sourceID uuid.UUID) (bool, error)
+}
+
+// ModuleEnabled — ماژول «سامانه مالیاتی» برای شرکتِ این درخواست فعال است؟ فهرست ماژول‌ها در درخواست‌های HTTP همیشه بار
+// می‌شود؛ در فراخوانی‌های داخلی (بدون فهرست) فعال فرض می‌شود. ماژول‌های دیگر (فروشگاه) فقط با این، در صف ثبت می‌کنند.
+func ModuleEnabled(ctx context.Context) bool {
+	mods := contextkey.ActiveModules(ctx)
+	if mods == nil {
+		return true
+	}
+	return contextkey.HasModule(ctx, "MOADIAN")
 }

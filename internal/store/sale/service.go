@@ -154,7 +154,8 @@ func (m *Manager) effects(ctx context.Context, tx pgx.Tx, tenantID, userID, id u
 	if _, err := tx.Exec(ctx, `UPDATE sale_invoices SET voucher_id = $2, cost_total = $3 WHERE id = $1`, id, res.VoucherID, cost); err != nil {
 		return err
 	}
-	if !in.SendToTaxpayerSystem {
+	// بدون ماژول «سامانه مالیاتی» صورتحساب وارد صف نمی‌شود (فروش بی‌خطا ثبت می‌شود)
+	if !in.SendToTaxpayerSystem || !contract.ModuleEnabled(ctx) {
 		return m.tax.Withdraw(ctx, tx, tenantID, contract.SourceSaleInvoice, id)
 	}
 	c, err := m.candidate(ctx, tx, tenantID, id, number, r, in)

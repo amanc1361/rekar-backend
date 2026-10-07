@@ -83,7 +83,8 @@ func (m *Manager) effects(ctx context.Context, tx pgx.Tx, tenantID, userID, rid 
 	if m.kind != Sale {
 		return nil
 	}
-	if !in.SendToTaxpayerSystem {
+	// بدون ماژول «سامانه مالیاتی» صورتحساب وارد صف نمی‌شود (فروش بی‌خطا ثبت می‌شود)
+	if !in.SendToTaxpayerSystem || !contract.ModuleEnabled(ctx) {
 		return m.tax.Withdraw(ctx, tx, tenantID, contract.SourceSaleReturn, rid)
 	}
 	c, err := m.candidate(ctx, tx, tenantID, rid, number, res)
