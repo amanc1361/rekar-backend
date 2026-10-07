@@ -24,10 +24,23 @@ INSERT INTO coa_default_moen_tafsili_types (moen_code, type_id)
 SELECT x.code, 61 FROM (VALUES ('20101'), ('20102'), ('20103'), ('20104'), ('50303')) AS x(code)
 WHERE NOT EXISTS (SELECT 1 FROM coa_default_moen_tafsili_types t WHERE t.moen_code = x.code AND t.type_id = 61);
 
+-- تفصیلی پیش‌فرض «دارایی‌های ثابت — عمومی» (نوع ۶۱) برای هر شرکت، مستقل از خرید ماژول دارایی ثابت: سندهای غیرِ این ماژول
+-- که به این معین‌ها ثبت می‌کنند (مثل «تحویل اموال» انبار) با آن ثبت می‌شوند، چون معینِ دارای نوع تفصیلی، تفصیلی اجباری دارد.
+INSERT INTO coa_default_tafsilis (type_id, moen_code, code, name)
+SELECT 61, NULL, '6100001', 'دارایی های ثابت - عمومی'
+WHERE NOT EXISTS (SELECT 1 FROM coa_default_tafsilis WHERE type_id = 61 AND code = '6100001');
+
 -- همه‌ی شرکت‌های موجود: معین‌ها و نگاشت نوع تفصیلیِ کم را هم‌گام کن (تابع غیرتکراری کدینگ)
 SELECT seed_default_chart_of_accounts(id) FROM tenants;
 
 -- ── ۲) موتور مرکزی ثبت ───────────────────────────────────────────────────
+-- «تحویل اموال» انبار (دارایی در جریان تکمیل) با تفصیلی پیش‌فرض عمومی؛ رفتار انبار بدون تغییر و بی‌نیاز به این ماژول
+UPDATE posting_template_lines l SET detail_source = 'fixed',
+       default_tafsili_id = (SELECT t.id FROM coa_default_tafsilis t WHERE t.type_id = 61 AND t.code = '6100001')
+  FROM posting_document_types d
+ WHERE d.id = l.document_type_id AND d.code NOT LIKE 'FA\_%' AND l.detail_source = 'none'
+   AND l.default_moen_code IN ('20101', '20102', '20103', '20104', '50303');
+
 INSERT INTO posting_document_groups (code, title, sort_order)
 SELECT 'FIXED_ASSETS', 'دارایی ثابت', COALESCE(MAX(sort_order), 0) + 1 FROM posting_document_groups
 ON CONFLICT (code) DO NOTHING;
