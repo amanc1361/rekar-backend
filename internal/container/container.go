@@ -6,6 +6,7 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
 	"github.com/saas-accounting/backend/internal/admincrm"
+	"github.com/saas-accounting/backend/internal/fixedassets"
 	"github.com/saas-accounting/backend/internal/imports"
 	"github.com/saas-accounting/backend/internal/inventory/costreport"
 	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
@@ -125,11 +126,6 @@ import (
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
-	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
-	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
-	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
-	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
-	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
 	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
@@ -215,7 +211,7 @@ type Container struct {
 	PlatformAdminHandler   *platformadminhttp.Handler
 	ManufacturingHandler   *mfghttp.Handler
 	PayrollHandler         *payhttp.Handler
-	FixedAssetsHandler     *fahttp.Handler
+	FixedAssetsHandler     *fixedassets.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -885,24 +881,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	payReportsUC := payreports.NewUseCase(payReportsRepo)
 	c.PayrollHandler = payhttp.NewHandler(payDeptUC, payPositionUC, payEmployeeUC, payContractUC, paySettingsUC, payCalculatorUC, payPeriodUC, paySlipUC, payLoanUC, payReportsUC)
 
-	// ── Fixed Assets ─────────────────────────────────────────────
-	faCategoryRepo := farepo.NewCategoryRepo(db)
-	faAssetRepo := farepo.NewAssetRepo(db)
-	faDepPeriodRepo := farepo.NewDepPeriodRepo(db)
-	faDepLineRepo := farepo.NewDepLineRepo(db)
-	faDisposalRepo := farepo.NewDisposalRepo(db)
-	faMaintenanceRepo := farepo.NewMaintenanceRepo(db)
-	faCategoryUC := fauc.NewCategoryUseCase(faCategoryRepo)
-	faAssetUC := fauc.NewAssetUseCase(faAssetRepo, faCategoryRepo)
-	// FA PostingEngine — reuse fyFinder pattern
-	faFYFinder := faposting.NewFYFinder(fiscalYearAccRepo)
-	faPostingEngine := faposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPostFinal, journalReverseEntry, faFYFinder)
-	faDepPeriodUC := fauc.NewDepPeriodUseCase(faDepPeriodRepo, faDepLineRepo, faAssetRepo, faPostingEngine)
-	faDisposalUC := fauc.NewDisposalUseCase(faDisposalRepo, faAssetRepo, faPostingEngine)
-	faMaintenanceUC := fauc.NewMaintenanceUseCase(faMaintenanceRepo, faAssetRepo, faPostingEngine)
-	faReportsRepo := fareports.New(db)
-	faReportsUC := fareports.NewUseCase(faReportsRepo)
-	c.FixedAssetsHandler = fahttp.NewHandler(faCategoryUC, faAssetUC, faDepPeriodUC, faDisposalUC, faMaintenanceUC, faReportsUC)
+	// ── Fixed Assets — فقط وابسته به حسابداری (تفصیلی موجودیت‌ها + موتور مرکزی ثبت) ──
+	c.FixedAssetsHandler = fixedassets.NewHandler(fixedassets.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
 	subActive := newActiveModuleChecker(paCatalogRepo)
 	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 

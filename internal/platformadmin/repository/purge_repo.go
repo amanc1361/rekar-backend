@@ -91,9 +91,10 @@ var domainTables = map[string][]purgeTable{
 		{"pay_positions", false}, {"pay_departments", false}, {"pay_settings", false},
 	},
 	"fixed_assets": {
-		{"fa_depreciation_lines", false}, {"fa_disposals", false},
-		{"fa_maintenance", false}, {"fa_depreciation_periods", true},
-		{"fa_assets", false}, {"fa_categories", false},
+		{"fa_attachments", false}, {"fa_physical_counts", false}, // ردیف‌های شمارش با حذف شمارش (cascade)
+		{"fa_transfers", false}, {"fa_depreciation_lines", false}, {"fa_depreciation_runs", true},
+		{"fa_asset_events", false}, {"fa_assets", false}, {"fa_custodians", false}, {"fa_locations", false},
+		{"fa_categories", false},
 	},
 	"accounting": {
 		{"recurring_entries", false}, {"entry_templates", false},
