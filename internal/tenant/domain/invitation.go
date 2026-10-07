@@ -30,6 +30,8 @@ type TenantInvitation struct {
 	AcceptedByUserID *uuid.UUID
 	RevokedAt        *time.Time
 	CreatedAt        time.Time
+	// RoleIDs — نقش‌های کاربر پس از پذیرش دعوت (انتخاب اجباری هنگام دعوت)
+	RoleIDs []uuid.UUID
 }
 
 // IsValid آیا دعوت‌نامه قابل پذیرش است
@@ -54,6 +56,7 @@ type CreateInvitationInput struct {
 	Channel   InvitationChannel
 	Token     string
 	ExpiresAt time.Time
+	RoleIDs   []uuid.UUID
 }
 
 // InvitationRepository

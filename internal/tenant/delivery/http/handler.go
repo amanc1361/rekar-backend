@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"github.com/saas-accounting/backend/internal/onboarding"
@@ -40,6 +41,7 @@ type Handler struct {
 
 	// ── حفظ‌شده از مخزن ──
 	createMember *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+	roleGuard    RoleGuard
 
 	// ── حفظ‌شده از مخزن ──
 	memberRepo domain.MemberRepository // برای گزارش سقف کاربران (seats)
@@ -275,11 +277,16 @@ func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 		channel = "" // smart-invite خودش حدس می‌زند
 	}
 
+	if err := h.checkRoles(r.Context(), tenantID, req.RoleIDs); err != nil {
+		response.Error(w, err)
+		return
+	}
 	result, err := h.smartInvite.Execute(r.Context(), tenantID, inviterID,
 		usecase.SmartInviteInput{
 			Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
 			Email:    strings.TrimSpace(req.Email),
 			FullName: strings.TrimSpace(req.FullName),
+			RoleIDs:  req.RoleIDs,
 			Channel:  channel,
 		})
 	if err != nil {
@@ -537,10 +544,15 @@ func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.checkRoles(r.Context(), tenantID, req.RoleIDs); err != nil {
+		response.Error(w, err)
+		return
+	}
 	member, err := h.createMember.Execute(r.Context(), tenantID, ownerID, usecase.CreateMemberInput{
 		Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
 		Email:    strings.TrimSpace(req.Email),
 		FullName: strings.TrimSpace(req.FullName),
+		RoleIDs:  req.RoleIDs,
 		Password: req.Password,
 	})
 	if err != nil {
@@ -574,6 +586,24 @@ func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
 
 // SetDeleteTenant — تزریق حذف شرکت
 func (h *Handler) SetDeleteTenant(uc *usecase.DeleteTenantUseCase) { h.deleteTenant = uc }
+
+// RoleGuard — اعتبار نقش‌های انتخابی هنگام ساخت/دعوت کاربر و ضد افزایش دسترسی (rbac.GrantGuard)
+type RoleGuard interface {
+	CheckRoles(ctx context.Context, tenantID uuid.UUID, roleIDs []uuid.UUID) error
+}
+
+// SetRoleGuard — نگهبان نقش‌ها برای ساخت/دعوت کاربر
+func (h *Handler) SetRoleGuard(g RoleGuard) { h.roleGuard = g }
+
+func (h *Handler) checkRoles(ctx context.Context, tenantID uuid.UUID, roleIDs []uuid.UUID) error {
+	if len(roleIDs) == 0 {
+		return apperror.New("ROLE_REQUIRED", "نقش کاربر را انتخاب کنید", 400)
+	}
+	if h.roleGuard == nil {
+		return nil
+	}
+	return h.roleGuard.CheckRoles(ctx, tenantID, roleIDs)
+}
 
 // SetCreateMember — ساخت مستقیم کاربر با رمز عبور توسط مالک (بدون آن POST /members ۵۰۱ می‌دهد)
 func (h *Handler) SetCreateMember(uc *usecase.CreateMemberUseCase) { h.createMember = uc }

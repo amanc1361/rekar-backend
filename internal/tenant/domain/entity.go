@@ -162,6 +162,8 @@ type RoleInitializer interface {
 	InitForTenant(ctx context.Context, tenantID, ownerMemberID uuid.UUID) error
 	// AssignDefaultRole نقش پایه را به عضو جدید اختصاص می‌دهد
 	AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error
+	// AssignRoles نقش‌های انتخاب‌شده هنگام ساخت/دعوت کاربر (به‌جای نقش پیش‌فرض)
+	AssignRoles(ctx context.Context, tenantID, memberID uuid.UUID, roleIDs []uuid.UUID) error
 }
 
 // AccountingInitializer واسط راه‌اندازی داده‌های حسابداری پیش‌فرض

@@ -392,6 +392,11 @@ func (a *RoleInitializerAdapter) InitForTenant(ctx context.Context, tenantID, ow
 	return a.memberRoles.AssignSystemRoleByName(ctx, ownerMemberID, "owner")
 }
 
+// AssignRoles نقش‌های انتخاب‌شده هنگام ساخت/دعوت کاربر
+func (a *RoleInitializerAdapter) AssignRoles(ctx context.Context, tenantID, memberID uuid.UUID, roleIDs []uuid.UUID) error {
+	return a.memberRoles.AssignRolesToMember(ctx, memberID, roleIDs)
+}
+
 // AssignDefaultRole نقش "member" را به عضو جدید اختصاص می‌دهد
 func (a *RoleInitializerAdapter) AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error {
 	return a.memberRoles.AssignSystemRoleByName(ctx, memberID, "member")

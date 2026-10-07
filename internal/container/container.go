@@ -312,6 +312,9 @@ func Build(cfg *config.Config) (*Container, error) {
 		rbacusecase.NewGetPermissionMatrix(memberPermRepo),
 		memberRoleRepo, // بررسی تعلق عضو به شرکت (scope guard)
 	)
+	// ضد افزایش دسترسی: هیچ‌کس به خودش/مالک نقش نمی‌دهد و فراتر از مجوزهای خودش اعطا نمی‌کند
+	grantGuard := rbacusecase.NewGrantGuard(db)
+	c.RBACHandler.SetGrantGuard(grantGuard)
 
 	// ── Tenant repos (handler ساخته می‌شود بعد از accounting init) ──
 	tenantRepo := tenantrepo.NewTenantRepo(db)
@@ -415,6 +418,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ساخت مستقیم کاربر توسط مالک و ظرفیت کاربران (پیش‌تر وصل نشده بودند: ۵۰۱ / ظرفیت بی‌مخزن)
 	c.TenantHandler.SetCreateMember(tenantusecase.NewCreateMemberUseCase(memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer))
 	c.TenantHandler.SetMemberRepo(memberRepo)
+	c.TenantHandler.SetRoleGuard(grantGuard) // نقش اجباری و ضد افزایش دسترسی در ساخت/دعوت کاربر
 
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),

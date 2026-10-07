@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/google/uuid"
+
 type CreateTenantRequest struct {
 	Name             string `json:"name"               validate:"required,min=2,max=200"`
 	LegalName        string `json:"legal_name"         validate:"omitempty,max=200"`
@@ -44,6 +46,8 @@ type InviteUserRequest struct {
 	// Channel روش ارسال دعوت‌نامه — برای کاربر جدید: 'sms' یا 'email'
 	// اگر خالی باشد، خودکار حدس زده می‌شود (sms اگر phone موجود، email اگر email موجود)
 	Channel string `json:"channel,omitempty" validate:"omitempty,oneof=sms email"`
+	// RoleIDs — نقش(های) کاربر؛ اجباری
+	RoleIDs []uuid.UUID `json:"role_ids" validate:"required,min=1"`
 }
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
@@ -54,4 +58,6 @@ type CreateMemberRequest struct {
 	Email    string `json:"email,omitempty"     validate:"omitempty,email"`
 	FullName string `json:"full_name"           validate:"required,max=150"`
 	Password string `json:"password"            validate:"required,min=8,max=128"`
+	// RoleIDs — نقش(های) کاربر؛ اجباری
+	RoleIDs []uuid.UUID `json:"role_ids" validate:"required,min=1"`
 }

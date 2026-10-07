@@ -29,7 +29,11 @@ type Handler struct {
 	getEffectivePerms *usecase.GetEffectivePermissionsUseCase
 	getPermMatrix     *usecase.GetPermissionMatrixUseCase
 	memberScope       rbacdomain.MemberRoleRepository // برای بررسی تعلق عضو به شرکت
+	guard             *usecase.GrantGuard             // ضد افزایش دسترسی
 }
+
+// SetGrantGuard — قواعد ضد افزایش دسترسی (خود، مالک، فراتر از مجوزهای خود)
+func (h *Handler) SetGrantGuard(g *usecase.GrantGuard) { h.guard = g }
 
 func NewHandler(
 	listRoles *usecase.ListRolesUseCase,
@@ -160,6 +164,12 @@ func (h *Handler) AssignPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.guard != nil {
+		if err := h.guard.CheckCodes(r.Context(), req.PermissionCodes); err != nil {
+			response.Error(w, err)
+			return
+		}
+	}
 	if err := h.assignPerms.Execute(r.Context(), tenantID, roleID, usecase.AssignPermissionsInput{
 		PermissionCodes: req.PermissionCodes,
 	}); err != nil {
@@ -191,6 +201,17 @@ func (h *Handler) AssignRolesToMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.guard != nil {
+		tenantID := contextkey.TenantID(r.Context())
+		if err := h.guard.CheckTarget(r.Context(), tenantID, memberID); err != nil {
+			response.Error(w, err)
+			return
+		}
+		if err := h.guard.CheckRoles(r.Context(), tenantID, req.RoleIDs); err != nil {
+			response.Error(w, err)
+			return
+		}
+	}
 	if err := h.assignRoles.Execute(r.Context(), memberID, usecase.AssignRolesInput{
 		RoleIDs: req.RoleIDs,
 	}); err != nil {
@@ -349,6 +370,16 @@ func (h *Handler) SetMemberPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.guard != nil {
+		if err := h.guard.CheckTarget(r.Context(), contextkey.TenantID(r.Context()), memberID); err != nil {
+			response.Error(w, err)
+			return
+		}
+		if err := h.guard.CheckCodes(r.Context(), req.Grants); err != nil {
+			response.Error(w, err)
+			return
+		}
+	}
 	if err := h.setMemberPerms.Execute(r.Context(), &usecase.SetMemberPermissionsInput{
 		TenantMemberID: memberID,
 		Grants:         req.Grants,

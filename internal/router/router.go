@@ -41,7 +41,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Tenant — auth required, VerifiedMW برای ساخت
 		r.Group(func(r chi.Router) {
 			r.Use(c.AuthMW)
-			c.TenantHandler.RegisterRoutes(r, c.VerifiedMW)
+			c.TenantHandler.RegisterRoutes(r, c.VerifiedMW, c.TenantMW)
 		})
 
 		// Subscription — قبل از همه (تا حتی expired هم بتونه به این endpoint ها برسه)

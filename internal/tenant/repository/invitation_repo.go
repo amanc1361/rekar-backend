@@ -25,7 +25,7 @@ const invitationColumns = `
 	id, tenant_id, invited_by,
 	COALESCE(phone, ''), COALESCE(email, ''), COALESCE(full_name, ''),
 	channel, token, expires_at,
-	accepted_at, accepted_by_user_id, revoked_at, created_at`
+	accepted_at, accepted_by_user_id, revoked_at, created_at, role_ids`
 
 func scanInvitation(row pgx.Row) (*domain.TenantInvitation, error) {
 	inv := &domain.TenantInvitation{}
@@ -34,7 +34,7 @@ func scanInvitation(row pgx.Row) (*domain.TenantInvitation, error) {
 		&inv.ID, &inv.TenantID, &inv.InvitedBy,
 		&inv.Phone, &inv.Email, &inv.FullName,
 		&channel, &inv.Token, &inv.ExpiresAt,
-		&inv.AcceptedAt, &inv.AcceptedByUserID, &inv.RevokedAt, &inv.CreatedAt,
+		&inv.AcceptedAt, &inv.AcceptedByUserID, &inv.RevokedAt, &inv.CreatedAt, &inv.RoleIDs,
 	)
 	if err != nil {
 		return nil, err
@@ -48,14 +48,14 @@ func (r *postgresInvitationRepo) Create(
 ) (*domain.TenantInvitation, error) {
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO tenant_invitations
-			(tenant_id, invited_by, phone, email, full_name, channel, token, expires_at)
+			(tenant_id, invited_by, phone, email, full_name, channel, token, expires_at, role_ids)
 		VALUES
-			($1, $2, NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), $6, $7, $8)
+			($1, $2, NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), $6, $7, $8, COALESCE($9::uuid[], '{}'))
 		RETURNING `+invitationColumns,
 		in.TenantID, in.InvitedBy,
 		strings.TrimSpace(in.Phone), strings.TrimSpace(strings.ToLower(in.Email)),
 		strings.TrimSpace(in.FullName),
-		string(in.Channel), in.Token, in.ExpiresAt,
+		string(in.Channel), in.Token, in.ExpiresAt, in.RoleIDs,
 	)
 	inv, err := scanInvitation(row)
 	if err != nil {

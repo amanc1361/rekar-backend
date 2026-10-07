@@ -29,12 +29,14 @@ type Invitation struct {
 	ExpiresAt  time.Time
 	AcceptedAt *time.Time
 	RevokedAt  *time.Time
+	RoleIDs    []uuid.UUID // نقش‌های انتخاب‌شده هنگام دعوت
 }
 
 // TenantAdder واسط: عضو کردن user جدید به tenant
 type TenantAdder interface {
 	AddMember(ctx context.Context, tenantID, userID uuid.UUID) (memberID uuid.UUID, err error)
 	AssignDefaultRole(ctx context.Context, tenantID, memberID uuid.UUID) error
+	AssignRoles(ctx context.Context, tenantID, memberID uuid.UUID, roleIDs []uuid.UUID) error
 }
 
 // AcceptInvitationInput
@@ -156,7 +158,14 @@ func (uc *AcceptInvitationUseCase) Execute(
 	if err != nil {
 		return nil, err
 	}
-	_ = uc.tenants.AssignDefaultRole(ctx, inv.TenantID, memberID)
+	// نقش‌های انتخاب‌شده در دعوت (دعوت‌های پیشین بی‌نقش: نقش پیش‌فرض)
+	if len(inv.RoleIDs) > 0 {
+		if err := uc.tenants.AssignRoles(ctx, inv.TenantID, memberID, inv.RoleIDs); err != nil {
+			return nil, err
+		}
+	} else {
+		_ = uc.tenants.AssignDefaultRole(ctx, inv.TenantID, memberID)
+	}
 
 	// ۵) علامت‌گذاری invitation به‌عنوان پذیرفته‌شده
 	if err := uc.invitations.MarkAccepted(ctx, inv.ID, user.ID); err != nil {

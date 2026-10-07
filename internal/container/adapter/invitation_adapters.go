@@ -106,6 +106,7 @@ func (a *InvitationStoreAdapter) GetByToken(
 		ExpiresAt:  inv.ExpiresAt,
 		AcceptedAt: inv.AcceptedAt,
 		RevokedAt:  inv.RevokedAt,
+		RoleIDs:    inv.RoleIDs,
 	}, nil
 }
 
@@ -155,4 +156,9 @@ func (a *TenantAdderAdapter) SeatUsage(
 	ctx context.Context, tenantID uuid.UUID,
 ) (int, int, error) {
 	return a.members.SeatUsage(ctx, tenantID)
+}
+
+// AssignRoles — نقش‌های انتخاب‌شده در دعوت‌نامه پس از پذیرش
+func (a *TenantAdderAdapter) AssignRoles(ctx context.Context, tenantID, memberID uuid.UUID, roleIDs []uuid.UUID) error {
+	return a.roles.AssignRoles(ctx, tenantID, memberID, roleIDs)
 }

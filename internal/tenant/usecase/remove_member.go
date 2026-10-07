@@ -27,14 +27,12 @@ func (uc *RemoveMemberUseCase) Execute(ctx context.Context, tenantID, callerID, 
 	if caller == nil || !caller.IsActive {
 		return apperror.ErrNotTenantMember
 	}
-	if !caller.IsOwner {
-		return apperror.ErrNotTenantOwner
-	}
 
 	// نمی‌توان خودت را حذف کنی
 	if memberID == caller.ID {
 		return apperror.New("CANNOT_REMOVE_SELF", "شما نمی‌توانید خودتان را از فروشگاه حذف کنید", 400)
 	}
 
+	// مالک شرکت حذف‌شدنی نیست (پرس‌وجوی حذف is_owner را کنار می‌گذارد)؛ مسیر با tenant:member:remove محافظت می‌شود
 	return uc.members.RemoveMember(ctx, tenantID, memberID)
 }
