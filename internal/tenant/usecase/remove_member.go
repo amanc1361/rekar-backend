@@ -9,7 +9,8 @@ import (
 )
 
 type RemoveMemberUseCase struct {
-	members domain.MemberRepository
+	offboarders offboarders
+	members     domain.MemberRepository
 }
 
 func NewRemoveMemberUseCase(members domain.MemberRepository) *RemoveMemberUseCase {
@@ -54,7 +55,24 @@ func (uc *RemoveMemberUseCase) Execute(ctx context.Context, tenantID, callerID, 
 		}
 		return apperror.New("MEMBER_HAS_ACTIVITY", "این عضو در شرکت سابقه دارد ("+what+") و حذف‌شدنی نیست؛ برای قطع دسترسی، غیرفعالش کنید", 409)
 	}
+	if err := uc.offboard(ctx, tenantID, memberID); err != nil {
+		return err
+	}
 	return uc.members.DeleteMember(ctx, tenantID, memberID)
+}
+
+// SetOffboarders — قلاب‌های واگذاری کار ماژول‌ها (تیکت، صندوق فروشگاهی…)
+func (uc *RemoveMemberUseCase) SetOffboarders(o ...Offboarder) { uc.offboarders = o }
+
+func (uc *RemoveMemberUseCase) offboard(ctx context.Context, tenantID, memberID uuid.UUID) error {
+	if len(uc.offboarders) == 0 {
+		return nil
+	}
+	userID, err := uc.members.MemberUserID(ctx, tenantID, memberID)
+	if err != nil {
+		return err
+	}
+	return uc.offboarders.run(ctx, tenantID, userID)
 }
 
 // SetActive — غیرفعال‌سازی (قطع دسترسی، حفظ تاریخچه) یا فعال‌سازی دوباره (با بررسی ظرفیت کاربر)
@@ -69,6 +87,11 @@ func (uc *RemoveMemberUseCase) SetActive(ctx context.Context, tenantID, callerID
 		}
 		if limit > 0 && used >= limit {
 			return apperror.New("SEAT_LIMIT", "ظرفیت کاربران شرکت پر است", 409)
+		}
+	}
+	if !active {
+		if err := uc.offboard(ctx, tenantID, memberID); err != nil {
+			return err
 		}
 	}
 	return uc.members.SetMemberActive(ctx, tenantID, memberID, active)

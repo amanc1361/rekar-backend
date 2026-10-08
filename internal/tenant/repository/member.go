@@ -295,6 +295,18 @@ func (r *postgresMemberRepo) SetMemberActive(ctx context.Context, tenantID, memb
 	return nil
 }
 
+func (r *postgresMemberRepo) MemberUserID(ctx context.Context, tenantID, memberID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.db.QueryRow(ctx, `SELECT user_id FROM tenant_users WHERE id = $1 AND tenant_id = $2`, memberID, tenantID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, apperror.ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, apperror.ErrInternal.Wrap(err)
+	}
+	return id, nil
+}
+
 // نقش‌های سیستمی مالک و مدیر (شناسه‌های ثابت)
 var (
 	ownerRoleID = uuid.MustParse("00000000-0000-0000-0000-000000000001")

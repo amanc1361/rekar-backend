@@ -17,8 +17,9 @@ type MembershipNotifier interface {
 }
 
 type MembershipUseCase struct {
-	members  domain.MemberRepository
-	notifier MembershipNotifier
+	members     domain.MemberRepository
+	notifier    MembershipNotifier
+	offboarders offboarders
 }
 
 func NewMembershipUseCase(members domain.MemberRepository) *MembershipUseCase {
@@ -26,6 +27,9 @@ func NewMembershipUseCase(members domain.MemberRepository) *MembershipUseCase {
 }
 
 func (uc *MembershipUseCase) SetNotifier(n MembershipNotifier) { uc.notifier = n }
+
+// SetOffboarders — همان قلاب‌های واگذاری کار در خروج داوطلبانه
+func (uc *MembershipUseCase) SetOffboarders(o ...Offboarder) { uc.offboarders = o }
 
 // Leave — عضو خودش از شرکت خارج می‌شود (بدون تأیید مدیر): دارای سابقه ← غیرفعال (تاریخچه حفظ)، بی‌سابقه ← حذف.
 // مالک خارج نمی‌شود مگر نخست مالکیت را منتقل کند. مالک شرکت اعلان می‌گیرد.
@@ -46,6 +50,9 @@ func (uc *MembershipUseCase) Leave(ctx context.Context, tenantID, userID uuid.UU
 	}
 	// نام و مالک پیش از حذف عضویت خوانده می‌شوند (پس از حذف دیگر در فهرست اعضا نیست)
 	leaverName, ownerUser := uc.ownerAndName(ctx, tenantID, userID)
+	if err := uc.offboarders.run(ctx, tenantID, userID); err != nil {
+		return err
+	}
 	if table == "" {
 		err = uc.members.DeleteMember(ctx, tenantID, me.ID)
 	} else {

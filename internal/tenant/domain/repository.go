@@ -33,6 +33,8 @@ type MemberRepository interface {
 	DeleteMember(ctx context.Context, tenantID, memberID uuid.UUID) error
 	// SetMemberActive — فعال/غیرفعال کردن عضو (مالک هرگز)
 	SetMemberActive(ctx context.Context, tenantID, memberID uuid.UUID, active bool) error
+	// MemberUserID — شناسه‌ی کاربرِ یک عضویت در همین شرکت
+	MemberUserID(ctx context.Context, tenantID, memberID uuid.UUID) (uuid.UUID, error)
 	// TransferOwnership — انتقال مالکیت در یک تراکنش (مالک قبلی ← نقش مدیر)
 	TransferOwnership(ctx context.Context, tenantID, fromMemberID, toMemberID uuid.UUID) error
 	LoadContextData(ctx context.Context, tenantID, userID uuid.UUID) (*TenantContextData, error)

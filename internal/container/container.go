@@ -387,6 +387,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		inviteSender, tenantInfo, frontendURL,
 	)
 
+	removeMemberUC := tenantusecase.NewRemoveMemberUseCase(memberRepo)
 	c.TenantHandler = tenanthttp.NewHandler(
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
 		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
@@ -399,7 +400,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
 		smartInviteUC,
 		tenantusecase.NewListMembersUseCase(memberRepo),
-		tenantusecase.NewRemoveMemberUseCase(memberRepo),
+		removeMemberUC,
 		invitationRepo,
 	)
 	deleteTenantUC := tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo)
@@ -929,6 +930,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	membershipUC := tenantusecase.NewMembershipUseCase(memberRepo)
 	membershipUC.SetNotifier(&membershipNotifier{crud: notifCRUD})
 	c.TenantHandler.SetMembership(membershipUC)
+	// واگذاری کار عضوِ خارج‌شونده: تیکت‌های باز به صف دپارتمان، غیرفعال‌سازی صندوقدار پیوندخورده
+	offboarders := []tenantusecase.Offboarder{ticketOffboarder{db: db}, cashierOffboarder{db: db}}
+	removeMemberUC.SetOffboarders(offboarders...)
+	membershipUC.SetOffboarders(offboarders...)
 	ticketSettingsUC := ticketuc.NewSettingsUseCase(ticketDeptRepo, ticketCatRepo, ticketSLARepo)
 
 	c.TicketingHandler = tickethttp.NewHandler(ticketUC, ticketSettingsUC)
