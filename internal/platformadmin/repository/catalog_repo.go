@@ -171,8 +171,9 @@ func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID)
 	err := r.db.QueryRow(ctx, `
 		SELECT COALESCE(ARRAY(
 			SELECT module_code FROM tenant_subscriptions
-			WHERE tenant_id=$1 AND is_active=true
-			  AND (expires_at IS NULL OR expires_at > NOW())
+				 WHERE tenant_id=$1 AND is_active=true
+				   AND (expires_at IS NULL OR expires_at > NOW())
+				   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری حساب نمی‌شود
 		), '{}')`, tenantID).Scan(&raw)
 	if err != nil {
 		// بدون اشتراک با پلن → خالی (نه خطا)
@@ -354,7 +355,8 @@ func (r *CatalogRepo) TenantSubscriptionStatus(
 		FROM tenant_subscriptions ts
 		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
 		WHERE ts.tenant_id = $1
-		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`, tenantID,
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+		  AND ts.module_code IN (SELECT code FROM modules WHERE is_active)`, tenantID,
 	).Scan(&activeCount, &nearestExpiry, &isTrial)
 	if err != nil {
 		return 0, nil, false, apperror.ErrInternal.Wrap(err)
@@ -377,6 +379,7 @@ func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([
 		SELECT module_code, MAX(expires_at), bool_or(is_trial)
 		  FROM tenant_subscriptions
 		 WHERE tenant_id = $1 AND is_active = TRUE AND cancelled_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+		   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری نمایش داده نمی‌شود
 		 GROUP BY module_code ORDER BY module_code`, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)

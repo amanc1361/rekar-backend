@@ -43,9 +43,8 @@ var domainOrder = []string{
 // جدول‌های فرزند بدون tenant_id (سطرها، آیتم‌ها) عمداً اینجا نیستند: با CASCADE پاک می‌شوند.
 var domainTables = map[string][]purgeTable{
 	"pos": {
-		{"pos_settlements", true}, {"pos_transactions", true},
 		{"pos_payments", false}, {"pos_sales", false}, {"pos_sessions", false},
-		{"pos_cashiers", false}, {"pos_registers", false}, {"pos_devices", false},
+		{"pos_cashiers", false}, {"pos_registers", false},
 	},
 	"sales": {
 		{"store_credit_movements", false}, {"store_credits", false},

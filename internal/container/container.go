@@ -56,11 +56,6 @@ import (
 	notifscheduler "github.com/saas-accounting/backend/internal/notification/scheduler"
 	notifcrud "github.com/saas-accounting/backend/internal/notification/usecase/crud"
 	notifengine "github.com/saas-accounting/backend/internal/notification/usecase/engine"
-	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
-	posrepo "github.com/saas-accounting/backend/internal/pos/repository"
-	posdevice "github.com/saas-accounting/backend/internal/pos/usecase/device"
-	possettlement "github.com/saas-accounting/backend/internal/pos/usecase/settlement"
-	postransaction "github.com/saas-accounting/backend/internal/pos/usecase/transaction"
 	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
 	pricingrepo "github.com/saas-accounting/backend/internal/pricing/repository"
 	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
@@ -218,8 +213,6 @@ type Container struct {
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
-
-	POSHandler *poshttp.Handler
 
 	PricingHandler *pricinghttp.Handler
 	AgentsHandler  *agentshttp.Handler
@@ -938,15 +931,6 @@ func Build(cfg *config.Config) (*Container, error) {
 	if fileStorage != nil {
 		c.TicketingHandler.SetStorage(fileStorage)
 	}
-
-	// ── POS System ─────────────────────────────────────────────────
-	posRepository := posrepo.New(db)
-	posDeviceUC := posdevice.New(posRepository, dimTypeRepo, floatingSubRepo)
-	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal)
-	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo,
-		posrepo.NewBankLookup(db), journalCreateDraft, journalPromoteTemp, journalPostFinal)
-	c.POSHandler = poshttp.NewHandler(posRepository, posDeviceUC, posTxUC, posSettleUC)
 
 	// ── Storefront / POS Terminal (Phase 5) ────────────────────────
 	cashierRepo := storefrontrepo.NewCashierRepo(db)

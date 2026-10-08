@@ -14,7 +14,6 @@ import (
 	agentshttp "github.com/saas-accounting/backend/internal/agents/delivery/http"
 	"github.com/saas-accounting/backend/internal/container"
 	notifhttp "github.com/saas-accounting/backend/internal/notification/delivery/http"
-	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
 	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	visitorauthhttp "github.com/saas-accounting/backend/internal/visitor_auth/delivery/http"
@@ -114,7 +113,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			r.Use(c.AuthMW)
 			r.Use(enforcedTenantMW)
 			notifhttp.RegisterRoutes(r, c.NotificationHandler)
-			poshttp.RegisterRoutes(r, c.POSHandler)
 			pricinghttp.RegisterRoutes(r, c.PricingHandler)
 			agentshttp.RegisterRoutes(r, c.AgentsHandler)
 			// Phase 4: مدیریت credentials visitor توسط مالک (auth کاربر اصلی)
