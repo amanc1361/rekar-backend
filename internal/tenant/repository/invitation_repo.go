@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -223,4 +224,19 @@ func (r *postgresInvitationRepo) Revoke(
 			"دعوت‌نامه فعالی یافت نشد", 404)
 	}
 	return nil
+}
+
+func (r *postgresInvitationRepo) Renew(ctx context.Context, id, tenantID uuid.UUID, token string, expiresAt time.Time) (*domain.TenantInvitation, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE tenant_invitations SET token = $3, expires_at = $4
+		 WHERE id = $1 AND tenant_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+		RETURNING `+invitationColumns, id, tenantID, token, expiresAt)
+	inv, err := scanInvitation(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("INVITATION_NOT_FOUND", "دعوت‌نامه‌ی قابل ارسال دوباره یافت نشد (پذیرفته یا لغو شده است)", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return inv, nil
 }

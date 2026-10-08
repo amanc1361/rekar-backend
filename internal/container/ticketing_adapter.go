@@ -39,3 +39,18 @@ func (n *ticketNotifier) NotifyUser(ctx context.Context, tenantID, userID uuid.U
 	})
 	return err
 }
+
+// membershipNotifier — اعلان «خروج عضو از شرکت» برای مالک (ماژول شرکت به اعلان‌ها وابسته نمی‌شود)
+type membershipNotifier struct{ crud *notifcrud.UseCase }
+
+func (n *membershipNotifier) NotifyUser(ctx context.Context, tenantID, userID uuid.UUID, title, message, actionURL string) error {
+	if n.crud == nil {
+		return nil
+	}
+	uid := userID
+	_, err := n.crud.CreateUserNotification(ctx, &notifdomain.CreateNotificationInput{
+		TenantID: tenantID, UserID: &uid, Category: notifdomain.CategorySystem, Type: "member_left", Severity: notifdomain.SeverityInfo,
+		Title: title, Message: message, ActionURL: actionURL, ActionLabel: "مشاهده اعضا", Source: "tenant",
+	})
+	return err
+}

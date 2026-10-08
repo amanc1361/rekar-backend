@@ -252,6 +252,22 @@ func (uc *SmartInviteUseCase) sendInvitation(
 	}
 }
 
+// Resend — دعوت پذیرفته‌نشده (حتی منقضی‌شده) با توکن و مهلت ۷ روزه‌ی تازه دوباره ارسال می‌شود؛ پیوند قبلی باطل می‌شود
+func (uc *SmartInviteUseCase) Resend(ctx context.Context, tenantID, inviterID, invitationID uuid.UUID) (*domain.TenantInvitation, error) {
+	token, err := generateToken(48)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	inv, err := uc.invitations.Renew(ctx, invitationID, tenantID, token, time.Now().Add(InvitationExpiry))
+	if err != nil {
+		return nil, err
+	}
+	if uc.sender != nil {
+		go uc.sendInvitation(context.Background(), tenantID, inviterID, inv)
+	}
+	return inv, nil
+}
+
 // ── helpers ──────────────────────────────────────────────────────────
 
 func generateToken(byteLen int) (string, error) {

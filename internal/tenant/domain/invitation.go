@@ -70,6 +70,8 @@ type InvitationRepository interface {
 	List(ctx context.Context, tenantID uuid.UUID, includeAccepted bool) ([]*TenantInvitation, error)
 	// MarkAccepted دعوت‌نامه را به‌عنوان پذیرفته‌شده علامت می‌زند
 	MarkAccepted(ctx context.Context, id, userID uuid.UUID) error
+	// Renew — توکن و مهلت تازه برای دعوت پذیرفته‌نشده و لغونشده (حتی منقضی‌شده)
+	Renew(ctx context.Context, id, tenantID uuid.UUID, token string, expiresAt time.Time) (*TenantInvitation, error)
 	// Revoke حذف نرم (cancel توسط مدیر)
 	Revoke(ctx context.Context, id, tenantID uuid.UUID) error
 }

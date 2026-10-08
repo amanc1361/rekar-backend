@@ -925,6 +925,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	ticketUC.SetAttachments(ticketAttRepo)
 	ticketUC.SetNotifier(newTicketNotifier(notifCRUD))
+	// خروج از شرکت و انتقال مالکیت (اعلان خروج برای مالک)
+	membershipUC := tenantusecase.NewMembershipUseCase(memberRepo)
+	membershipUC.SetNotifier(&membershipNotifier{crud: notifCRUD})
+	c.TenantHandler.SetMembership(membershipUC)
 	ticketSettingsUC := ticketuc.NewSettingsUseCase(ticketDeptRepo, ticketCatRepo, ticketSLARepo)
 
 	c.TicketingHandler = tickethttp.NewHandler(ticketUC, ticketSettingsUC)

@@ -34,6 +34,7 @@ type Handler struct {
 	closeFiscalYear  *usecase.CloseFiscalYearUseCase
 	inviteUser       *usecase.InviteUserUseCase  // legacy: فقط برای کاربر موجود
 	smartInvite      *usecase.SmartInviteUseCase // جدید: کاربر موجود یا جدید
+	membership       *usecase.MembershipUseCase  // خروج از شرکت و انتقال مالکیت
 	listMembers      *usecase.ListMembersUseCase
 	removeMember     *usecase.RemoveMemberUseCase
 	onboarding       *onboarding.UseCase // تزریق با SetOnboardingUseCase
@@ -662,3 +663,64 @@ func (h *Handler) SetMemberStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	response.NoContent(w)
 }
+
+// ResendInvitation POST /tenants/{tenantID}/invitations/{invitationID}/resend — توکن و مهلت ۷ روزه‌ی تازه و ارسال دوباره
+func (h *Handler) ResendInvitation(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	invID, err := uuidParam(r, "invitationID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if h.smartInvite == nil {
+		response.Error(w, errNotConfigured)
+		return
+	}
+	if _, err := h.smartInvite.Resend(r.Context(), tenantID, contextkey.UserID(r.Context()), invID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// LeaveTenant POST /tenants/{tenantID}/leave — خروج عضو از شرکت (بدون نیاز به مجوز؛ مالک نمی‌تواند)
+func (h *Handler) LeaveTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.membership.Leave(r.Context(), tenantID, contextkey.UserID(r.Context())); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// TransferOwnership POST /tenants/{tenantID}/transfer-ownership — {"member_id": "..."}؛ فقط مالک
+func (h *Handler) TransferOwnership(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		MemberID uuid.UUID `json:"member_id"`
+	}
+	if err := decode(r, &body); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.membership.TransferOwnership(r.Context(), tenantID, contextkey.UserID(r.Context()), body.MemberID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// SetMembership — تزریق usecase خروج/انتقال مالکیت
+func (h *Handler) SetMembership(uc *usecase.MembershipUseCase) { h.membership = uc }

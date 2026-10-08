@@ -295,6 +295,54 @@ func (r *postgresMemberRepo) SetMemberActive(ctx context.Context, tenantID, memb
 	return nil
 }
 
+// نقش‌های سیستمی مالک و مدیر (شناسه‌های ثابت)
+var (
+	ownerRoleID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	adminRoleID = uuid.MustParse("00000000-0000-0000-0000-000000000002")
+)
+
+func (r *postgresMemberRepo) TransferOwnership(ctx context.Context, tenantID, fromMemberID, toMemberID uuid.UUID) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var toUser uuid.UUID
+	var active, owner bool
+	err = tx.QueryRow(ctx, `SELECT user_id, is_active, is_owner FROM tenant_users WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, toMemberID, tenantID).Scan(&toUser, &active, &owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.New("MEMBER_NOT_FOUND", "عضو مقصد یافت نشد", 404)
+	}
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if !active {
+		return apperror.New("MEMBER_INACTIVE", "مالکیت فقط به عضو فعال منتقل می‌شود", 409)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tenant_users SET is_owner = FALSE WHERE id = $1 AND tenant_id = $2 AND is_owner`, fromMemberID, tenantID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperror.New("OWNER_ONLY", "فقط مالک شرکت می‌تواند مالکیت را منتقل کند", 403)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE tenant_users SET is_owner = TRUE WHERE id = $1`, []any{toMemberID}},
+		{`UPDATE tenants SET owner_id = $2 WHERE id = $1`, []any{tenantID, toUser}},
+		{`DELETE FROM user_roles WHERE tenant_user_id = $1 AND role_id = $2`, []any{fromMemberID, ownerRoleID}},
+		{`INSERT INTO user_roles (tenant_user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, []any{fromMemberID, adminRoleID}},
+		{`INSERT INTO user_roles (tenant_user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, []any{toMemberID, ownerRoleID}},
+	} {
+		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
 // SeatUsage — تعداد کاربران فعال شرکت و سقف مجاز از روی اشتراک فعال.
