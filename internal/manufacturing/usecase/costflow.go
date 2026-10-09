@@ -111,7 +111,7 @@ func lockOrder(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID) (*or
 
 func (o *orderHead) requireOpen() error {
 	if o.CostStatus == "final" || o.Status == "completed" || o.Status == "cancelled" {
-		return bad("ORDER_COST_FINAL", "بهای این دستور تولید نهایی شده (یا دستور بسته است) و سند تازه یا ابطال بر آن ممکن نیست")
+		return bad("ORDER_COST_FINAL", "بهای این دستور تولید نهایی شده (یا دستور بسته است) و سند جدید یا ابطال بر آن ممکن نیست")
 	}
 	return nil
 }

@@ -291,10 +291,10 @@ func (s *Service) ImportAccounts(ctx context.Context, tenantID uuid.UUID, rows [
 			continue
 		}
 		if it.name == "" {
-			errs.Add(it.row, "name", "عنوان سرفصل تازه الزامی است")
+			errs.Add(it.row, "name", "عنوان سرفصل جدید الزامی است")
 		}
 		if len(it.code) == 3 && it.atr == nil {
-			errs.Add(it.row, "nature", "ماهیت کل تازه را مشخص کنید (بدهکار، بستانکار یا بدون ماهیت)")
+			errs.Add(it.row, "nature", "ماهیت کل جدید را مشخص کنید (بدهکار، بستانکار یا بدون ماهیت)")
 		}
 		if len(it.code) == 5 && it.atr != nil {
 			errs.Add(it.row, "nature", "معین ماهیت ندارد؛ ماهیت در سطح کل است")

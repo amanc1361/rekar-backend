@@ -222,7 +222,7 @@ func (h *Handler) cashTurnover(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	h.sendTurnover(w, r, t, "گردش "+t.Subject["kind_label"]+" «"+t.Subject["title"]+"»", "دریافت", "پرداخت")
+	h.sendTurnover(w, r, t, "گردش "+t.Subject["kind_label"]+" «"+t.Subject["title"]+"»", "دریافت", "پرداخت", false)
 }
 
 func (h *Handler) partyTurnover(w http.ResponseWriter, r *http.Request) {
@@ -245,11 +245,12 @@ func (h *Handler) partyTurnover(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	h.sendTurnover(w, r, t, "گزارش گردش حساب شخص — "+t.Subject["code"]+" "+t.Subject["name"]+" ("+t.Subject["party_type_label"]+")", "بدهکار", "بستانکار")
+	h.sendTurnover(w, r, t, "گزارش گردش حساب شخص — "+t.Subject["code"]+" "+t.Subject["name"]+" ("+t.Subject["party_type_label"]+")", "بدهکار", "بستانکار", true)
 }
 
 // sendTurnover — JSON (با نوع عملیات هر ردیف) یا Excel با مانده‌ی اول/پایان دوره
-func (h *Handler) sendTurnover(w http.ResponseWriter, r *http.Request, t *TurnoverReport, title, debitH, creditH string) {
+// party: گزارش گردش حساب شخص — بدون ستون‌های «شماره مرجع» و «حساب»
+func (h *Handler) sendTurnover(w http.ResponseWriter, r *http.Request, t *TurnoverReport, title, debitH, creditH string, party bool) {
 	type row struct {
 		detailactivity.TurnoverRow
 		Operation string `json:"operation"`
@@ -274,22 +275,35 @@ func (h *Handler) sendTurnover(w http.ResponseWriter, r *http.Request, t *Turnov
 		return
 	}
 	tn, _ := ids(r)
+	cols := []xlsxexport.Column{{Header: "تاریخ", Kind: xlsxexport.Date}, {Header: "شماره سند"}, {Header: "نوع عملیات"}}
+	if !party {
+		cols = append(cols, xlsxexport.Column{Header: "شماره مرجع"}, xlsxexport.Column{Header: "حساب"})
+	}
+	cols = append(cols, xlsxexport.Column{Header: "شرح", Width: 40}, xlsxexport.Column{Header: debitH, Kind: xlsxexport.Number},
+		xlsxexport.Column{Header: creditH, Kind: xlsxexport.Number}, xlsxexport.Column{Header: "مانده", Kind: xlsxexport.Number})
+	totals := []any{"جمع / مانده‌ی پایان دوره (" + nature(t.Closing) + ")", nil, nil}
+	if !party {
+		totals = append(totals, nil, nil)
+	}
+	totals = append(totals, nil, t.TotalDebit, t.TotalCredit, t.Closing)
 	sendXLSX(w, "turnover", &xlsxexport.Report{
 		Company: h.company(r.Context(), tn), Title: title,
-		Lines: []string{"بازه: " + jalali.Format(t.From) + " تا " + jalali.Format(t.To), "مانده‌ی اول دوره: " + t.Opening.StringFixed(0) + " (" + nature(t.Opening) + ")"},
-		Columns: []xlsxexport.Column{{Header: "تاریخ", Kind: xlsxexport.Date}, {Header: "شماره سند"}, {Header: "نوع عملیات"}, {Header: "شماره مرجع"},
-			{Header: "حساب"}, {Header: "شرح", Width: 40}, {Header: debitH, Kind: xlsxexport.Number}, {Header: creditH, Kind: xlsxexport.Number},
-			{Header: "مانده", Kind: xlsxexport.Number}},
+		Lines:   []string{"بازه: " + jalali.Format(t.From) + " تا " + jalali.Format(t.To), "مانده‌ی اول دوره: " + t.Opening.StringFixed(0) + " (" + nature(t.Opening) + ")"},
+		Columns: cols,
 		Rows: func(emit func([]any) error) error {
 			for i := range t.Rows {
 				x := &t.Rows[i]
-				if err := emit([]any{x.EntryDate, itoa(x.DocumentNumber), OperationLabel(x), x.Reference, x.AccountCode + " " + x.AccountName,
-					x.Description, x.Debit, x.Credit, x.Balance}); err != nil {
+				row := []any{x.EntryDate, itoa(x.DocumentNumber), OperationLabel(x)}
+				if !party {
+					row = append(row, x.Reference, x.AccountCode+" "+x.AccountName)
+				}
+				row = append(row, x.Description, x.Debit, x.Credit, x.Balance)
+				if err := emit(row); err != nil {
 					return err
 				}
 			}
 			return nil
 		},
-		Totals: []any{"جمع / مانده‌ی پایان دوره (" + nature(t.Closing) + ")", nil, nil, nil, nil, nil, t.TotalDebit, t.TotalCredit, t.Closing},
+		Totals: totals,
 	})
 }

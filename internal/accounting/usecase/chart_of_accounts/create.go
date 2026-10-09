@@ -46,7 +46,7 @@ func (uc *CreateUseCase) Execute(
 		return nil, apperror.New("INVALID_INPUT", "شرح سرفصل الزامی است", 400)
 	}
 	if in.ParentID == nil {
-		return nil, apperror.New("GROUPS_FIXED", "گروه‌های حساب ثابت‌اند؛ سرفصل تازه را زیر یک گروه یا کل تعریف کنید", 400)
+		return nil, apperror.New("GROUPS_FIXED", "گروه‌های حساب ثابت‌اند؛ سرفصل جدید را زیر یک گروه یا کل تعریف کنید", 400)
 	}
 	parent, err := uc.accounts.GetByID(ctx, in.TenantID, *in.ParentID)
 	if err != nil {

@@ -313,7 +313,7 @@ func (r *accountRepo) NextChildCode(
 	ctx context.Context, tenantID uuid.UUID, parentID *uuid.UUID,
 ) (string, error) {
 	if parentID == nil {
-		return "", apperror.New("GROUPS_FIXED", "گروه‌های حساب ثابت‌اند و گروه تازه تعریف نمی‌شود", 400)
+		return "", apperror.New("GROUPS_FIXED", "گروه‌های حساب ثابت‌اند و گروه جدید تعریف نمی‌شود", 400)
 	}
 	var parentCode string
 	var parentLevel int
