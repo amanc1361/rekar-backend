@@ -674,11 +674,20 @@ func (s *Service) SearchItems(ctx context.Context, tenantID, registerID uuid.UUI
 	return invoicing.SearchGoods(ctx, s.db, tenantID, strings.TrimSpace(q), limit, invoicing.PriceList(reg.PriceListID), &wh)
 }
 
-func (s *Service) FindBarcode(ctx context.Context, tenantID, registerID uuid.UUID, code string) (*invoicing.GoodsItem, error) {
+func (s *Service) FindBarcode(ctx context.Context, tenantID, registerID uuid.UUID, code string) (*ScanResult, error) {
 	reg, err := s.register(ctx, tenantID, registerID)
 	if err != nil {
 		return nil, err
 	}
+	code = strings.TrimSpace(code)
+	// بارکد ترازو (اگر برای شرکت فعال است و قالب می‌خواند)، وگرنه بارکد/کد معمولی
+	if r, err := s.scaleLookup(ctx, tenantID, reg, code); err != nil || r != nil {
+		return r, err
+	}
 	wh := reg.WarehouseID
-	return invoicing.FindByBarcode(ctx, s.db, tenantID, strings.TrimSpace(code), invoicing.PriceList(reg.PriceListID), &wh)
+	item, err := invoicing.FindByBarcode(ctx, s.db, tenantID, code, invoicing.PriceList(reg.PriceListID), &wh)
+	if err != nil || item == nil {
+		return nil, err
+	}
+	return &ScanResult{Item: item}, nil
 }

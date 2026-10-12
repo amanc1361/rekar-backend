@@ -50,6 +50,7 @@ var domainTables = map[string][]purgeTable{
 		{"print_templates", false},
 		{"document_custom_values", false}, {"custom_field_defs", false},
 		{"document_shares", false},
+		{"pos_scale_settings", false},
 		{"register_holds", false}, {"register_sales", false}, {"register_shifts", false}, {"cash_registers", false},
 		{"store_credit_movements", false}, {"store_credits", false},
 		{"coupon_usages", false}, {"sales_document_agents", false},
