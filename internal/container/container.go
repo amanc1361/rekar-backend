@@ -6,6 +6,7 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
 	"github.com/saas-accounting/backend/internal/admincrm"
+	"github.com/saas-accounting/backend/internal/customfields"
 	"github.com/saas-accounting/backend/internal/fixedassets"
 	"github.com/saas-accounting/backend/internal/imports"
 	"github.com/saas-accounting/backend/internal/inventory/costreport"
@@ -209,6 +210,7 @@ type Container struct {
 	PayrollHandler         *payhttp.Handler
 	FixedAssetsHandler     *fixedassets.Handler
 	PrintTemplateHandler   *printtemplate.Handler
+	CustomFieldsHandler    *customfields.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -882,6 +884,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.FixedAssetsHandler.SetStorage(fileStorage) // پیوست‌ها: زیرساخت ذخیره‌سازی مشترک
 	// قالب‌های چاپ شخصی‌سازی‌شده (قالب‌ساز بلوکی)
 	c.PrintTemplateHandler = printtemplate.NewHandler(printtemplate.NewService(db))
+	// فیلدهای اختصاصی اسناد فروشگاه (مثل شماره بارنامه)
+	c.CustomFieldsHandler = customfields.NewHandler(customfields.NewService(db))
 	subActive := newActiveModuleChecker(paCatalogRepo)
 	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 
