@@ -927,7 +927,8 @@ func Build(cfg *config.Config) (*Container, error) {
 		return v.ID, nil
 	})
 	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
-	c.ShopHandler = shop.NewHandler(shop.NewService(db))
+	shopSvc := shop.NewService(db)
+	c.ShopHandler = shop.NewHandler(shopSvc)
 	c.ShopHandler.SetFulfillment(saleMgr,
 		func(ctx context.Context, t, u uuid.UUID, in shop.ReceiptInput) (uuid.UUID, error) {
 			req, acc := in.ClientRequestID, in.AccountID
@@ -1077,14 +1078,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	defaultCallback := os.Getenv("REKAR_PAYMENT_CALLBACK_URL")
 	frontendBaseURL := os.Getenv("REKAR_SHOP_BASE_URL")
+	// درگاه پرداخت ← سفارش‌های فروشگاه جدید (پرداخت موفق = فاکتور فروش + قبض بانکی)
 	paymentSvc := paymentuc.NewPaymentService(
-		gatewayRepo, txRepo, customerOrderRepo, providers, defaultCallback,
+		gatewayRepo, txRepo, shopPayments{svc: shopSvc}, providers, defaultCallback,
 	)
-	// تزریق invoicer به PaymentService — بعد از پرداخت موفق، اتومات
-	// فاکتور رسمی فروش ساخته می‌شود.
-	paymentSvc.SetInvoiceHook(onlineInvoicer)
 	c.PaymentHandler = paymenthttp.NewPaymentHandler(
-		paymentSvc, gatewayRepo, storefrontSettingsRepo, frontendBaseURL,
+		paymentSvc, gatewayRepo, shopSvc, frontendBaseURL,
 	)
 
 	return c, nil

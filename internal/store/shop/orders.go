@@ -470,6 +470,11 @@ func (s *Service) SetStatus(ctx context.Context, tenantID, userID, orderID uuid.
 	if !ok {
 		return nil, rule("ORDER_TRANSITION", "این تغییر وضعیت برای سفارش در این مرحله مجاز نیست")
 	}
+	if to != "cancelled" {
+		if err := s.completeOnline(ctx, tenantID, userID, o); err != nil {
+			return nil, err
+		}
+	}
 	switch to {
 	case "shipped":
 		if err := s.ensureInvoice(ctx, tenantID, userID, o, invoicing.SettleCredit); err != nil {
@@ -525,4 +530,28 @@ func (s *Service) Orders(ctx context.Context, tenantID uuid.UUID, status string,
 // Order — جزئیات سفارش برای پنل
 func (s *Service) Order(ctx context.Context, tenantID, id uuid.UUID) (*Order, error) {
 	return s.order(ctx, tenantID, id)
+}
+
+// TenantBySubdomain — شرکت فروشگاه فعال از زیردامنه (درگاه پرداخت)
+func (s *Service) TenantBySubdomain(ctx context.Context, subdomain string) (uuid.UUID, error) {
+	id, _, err := s.shopTenant(ctx, subdomain)
+	return id, err
+}
+
+// completeOnline — سفارش آنلاین پرداخت‌شده: فاکتور (نقدی) و قبض بانکی اگر هنوز ساخته نشده (مثلاً شکست هنگام پرداخت)
+func (s *Service) completeOnline(ctx context.Context, tenantID, userID uuid.UUID, o *Order) error {
+	if o.PaymentMethod != "online" || o.PaidAt == nil || (o.InvoiceID != nil && o.ReceiptID != nil) {
+		return nil
+	}
+	st, err := s.Settings(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if err := s.ensureInvoice(ctx, tenantID, userID, o, invoicing.SettleCash); err != nil {
+		return err
+	}
+	if st.BankAccountID == nil {
+		return rule("SHOP_BANK_ACCOUNT", "حساب بانکی دریافت پرداخت آنلاین تعریف نشده است")
+	}
+	return s.ensureReceipt(ctx, tenantID, userID, o, *st.BankAccountID, "")
 }

@@ -15,54 +15,59 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"github.com/shopspring/decimal"
 	"log"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/payment/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
-	storefront "github.com/saas-accounting/backend/internal/storefront/domain"
 )
 
 // ════════════════════════════════════════════════════════════════════
 // PaymentService
 // ════════════════════════════════════════════════════════════════════
 
-// InvoiceHook — interface اختیاری برای ساخت خودکار فاکتور پس از پرداخت موفق.
-// اگر nil باشد، فقط customer_orders.status='paid' می‌شود (بدون ساخت فاکتور).
-type InvoiceHook interface {
-	EnsureInvoice(ctx context.Context, tenantID, orderID uuid.UUID) (uuid.UUID, error)
+// PayableOrder — اطلاعات سفارش برای پرداخت (فروشگاه آنلاین)
+type PayableOrder struct {
+	ID      uuid.UUID
+	Number  string
+	Amount  decimal.Decimal
+	Mobile  string
+	Email   string
+	Payable bool // در انتظار پرداخت و در مهلت
+	Paid    bool // قبلاً پرداخت شده
+	Status  string
+}
+
+// OrderSource — سفارش‌های فروشگاه آنلاین: اطلاعات پرداخت و ثبت پرداخت موفق (که فاکتور و قبض را هم می‌سازد)
+type OrderSource interface {
+	PayableOrder(ctx context.Context, tenantID, orderID uuid.UUID) (*PayableOrder, error)
+	MarkPaid(ctx context.Context, tenantID, orderID uuid.UUID, reference string) error
 }
 
 type PaymentService struct {
 	gatewayRepo     domain.GatewayRepository
 	txRepo          domain.TransactionRepository
-	orderRepo       storefront.CustomerOrderRepository
+	orders          OrderSource
 	providers       map[string]domain.Provider
 	defaultCallback string // base URL برای ساخت callback اگر در gateway تنظیم نشده
-	invoiceHook     InvoiceHook
 }
 
 func NewPaymentService(
 	gatewayRepo domain.GatewayRepository,
 	txRepo domain.TransactionRepository,
-	orderRepo storefront.CustomerOrderRepository,
+	orders OrderSource,
 	providers map[string]domain.Provider,
 	defaultCallback string,
 ) *PaymentService {
 	return &PaymentService{
 		gatewayRepo:     gatewayRepo,
 		txRepo:          txRepo,
-		orderRepo:       orderRepo,
+		orders:          orders,
 		providers:       providers,
 		defaultCallback: defaultCallback,
 	}
-}
-
-// SetInvoiceHook — تزریق سرویس ساخت خودکار فاکتور.
-// در container پس از ساخت Invoicer صدا زده می‌شود.
-func (s *PaymentService) SetInvoiceHook(h InvoiceHook) {
-	s.invoiceHook = h
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -87,23 +92,20 @@ func (s *PaymentService) InitiatePayment(
 	ctx context.Context, in *InitiateInput,
 ) (*InitiateOutput, error) {
 	// ─── ۱. سفارش را پیدا کن ───────────────────────────────────
-	order, err := s.orderRepo.GetByID(ctx, in.TenantID, in.OrderID)
+	order, err := s.orders.PayableOrder(ctx, in.TenantID, in.OrderID)
 	if err != nil {
 		return nil, err
 	}
 
 	// ─── ۲. validate وضعیت سفارش ────────────────────────────────
-	if order.Status != storefront.OrderPendingPayment {
-		// اگر قبلاً paid شده، خطای واضح بده
-		if order.Status == storefront.OrderPaid {
-			return nil, apperror.New("ORDER_ALREADY_PAID",
-				"این سفارش قبلاً پرداخت شده است", 400)
+	if !order.Payable {
+		if order.Paid {
+			return nil, apperror.New("ORDER_ALREADY_PAID", "این سفارش قبلاً پرداخت شده است", 400)
 		}
-		return nil, apperror.New("ORDER_NOT_PAYABLE",
-			fmt.Sprintf("سفارش در وضعیت '%s' است و قابل پرداخت نیست", order.Status), 400)
+		return nil, apperror.New("ORDER_NOT_PAYABLE", "این سفارش قابل پرداخت نیست (لغو شده یا مهلت پرداخت آن گذشته است)", 400)
 	}
 
-	if !order.TotalAmount.IsPositive() {
+	if !order.Amount.IsPositive() {
 		return nil, apperror.New("INVALID_AMOUNT",
 			"مبلغ سفارش نامعتبر است", 400)
 	}
@@ -146,7 +148,7 @@ func (s *PaymentService) InitiatePayment(
 		Provider:     gw.Provider,
 		GatewayID:    &gw.ID,
 		Status:       domain.PaymentInitiated,
-		Amount:       order.TotalAmount,
+		Amount:       order.Amount,
 		CurrencyCode: "IRR",
 		CallbackURL:  callbackURL,
 		ClientIP:     in.ClientIP,
@@ -158,12 +160,12 @@ func (s *PaymentService) InitiatePayment(
 
 	// ─── ۶. gateway.Initiate صدا بزن ─────────────────────────────
 	result, err := provider.Initiate(ctx, gw, &domain.InitiateInput{
-		Amount:      order.TotalAmount,
+		Amount:      order.Amount,
 		CallbackURL: callbackURL,
-		Description: fmt.Sprintf("سفارش %s", order.OrderNumber),
-		Mobile:      order.CustomerPhone,
-		Email:       order.CustomerEmail,
-		OrderID:     order.OrderNumber,
+		Description: fmt.Sprintf("سفارش %s", order.Number),
+		Mobile:      order.Mobile,
+		Email:       order.Email,
+		OrderID:     order.Number,
 	})
 	if err != nil {
 		// در صورت خطای gateway، transaction را به status=failed تغییر بده
@@ -236,7 +238,7 @@ func (s *PaymentService) VerifyPayment(
 	// ─── ۲. Idempotency: اگر transaction قبلاً final شده ───────────
 	// (مثلاً کاربر callback را refresh کرده) همان نتیجه را برگردان
 	if tx.Status.IsFinal() {
-		order, _ := s.orderRepo.GetByID(ctx, in.TenantID, tx.OrderID)
+		order, _ := s.orders.PayableOrder(ctx, in.TenantID, tx.OrderID)
 		out := &VerifyOutput{
 			Success:       tx.Status == domain.PaymentSucceeded,
 			OrderID:       tx.OrderID,
@@ -246,7 +248,7 @@ func (s *PaymentService) VerifyPayment(
 			FailureReason: tx.FailureReason,
 		}
 		if order != nil {
-			out.OrderNumber = order.OrderNumber
+			out.OrderNumber = order.Number
 		}
 		return out, nil
 	}
@@ -299,39 +301,15 @@ func (s *PaymentService) VerifyPayment(
 
 	// ─── ۶. اگر success، order را به paid تغییر بده ─────────────
 	if result.Success {
-		if err := s.orderRepo.UpdateStatus(
-			ctx, in.TenantID, tx.OrderID, storefront.OrderPaid, "",
-		); err != nil {
-			// اینجا transaction succeeded ولی order update failed — خیلی نادر
-			// لاگ می‌کنیم ولی برای کاربر خطا برنمی‌گردانیم (پولش پرداخت شده)
-			// در production این case نیاز به alert دارد
-			return &VerifyOutput{
-				Success:       true,
-				OrderID:       tx.OrderID,
-				TransactionID: tx.ID,
-				RefID:         result.RefID,
-				FailureCode:   "ORDER_UPDATE_FAILED",
-				FailureReason: "پرداخت موفق بود ولی به‌روزرسانی سفارش با خطا مواجه شد — لطفاً با پشتیبانی تماس بگیرید",
-			}, nil
-		}
-
-		// ─── ۶.۱. ساخت اتومات فاکتور رسمی فروش ────────────────
-		// این مرحله inventory را کاهش می‌دهد و سند حسابداری ثبت می‌کند.
-		// اگر hook تزریق نشده باشد، skip می‌شود.
-		// اگر فاکتور با شکست مواجه شود، پرداخت succeeded می‌ماند (پولش پرداخت
-		// شده). admin می‌تواند از پنل دستی فاکتور بسازد. failure را در
-		// transaction.failure_reason ثبت می‌کنیم (informational فقط).
-		if s.invoiceHook != nil {
-			if _, ihErr := s.invoiceHook.EnsureInvoice(ctx, in.TenantID, tx.OrderID); ihErr != nil {
-				// لاگ غیرمسدودکننده — پرداخت موفق ولی auto-invoice ناموفق.
-				// admin می‌تواند با تغییر status سفارش، دوباره trigger کند.
-				log.Printf("[payment] auto-invoice failed for order %s: %v", tx.OrderID, ihErr)
-			}
+		// ثبت پرداخت سفارش (فاکتور فروش + قبض دریافت). شکست ساخت سند پرداخت را باطل نمی‌کند (پول گرفته شده):
+		// سفارش «پرداخت‌شده» می‌ماند و از پنل با رفتن به مرحله‌ی بعد تکمیل می‌شود.
+		if err := s.orders.MarkPaid(ctx, in.TenantID, tx.OrderID, result.RefID); err != nil {
+			log.Printf("[payment] mark paid / invoice failed for order %s: %v", tx.OrderID, err)
 		}
 	}
 
 	// ─── ۷. order_number برای redirect URL ───────────────────────
-	order, _ := s.orderRepo.GetByID(ctx, in.TenantID, tx.OrderID)
+	order, _ := s.orders.PayableOrder(ctx, in.TenantID, tx.OrderID)
 	out := &VerifyOutput{
 		Success:       result.Success,
 		OrderID:       tx.OrderID,
@@ -341,7 +319,7 @@ func (s *PaymentService) VerifyPayment(
 		FailureReason: result.FailureReason,
 	}
 	if order != nil {
-		out.OrderNumber = order.OrderNumber
+		out.OrderNumber = order.Number
 	}
 	return out, nil
 }

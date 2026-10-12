@@ -27,6 +27,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders", h.orders)
 		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders/{id}", h.orderDetail)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/status", h.setStatus)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/mark-paid", h.markPaid)
 	})
 	r.Route("/public/shop/{subdomain}", func(r chi.Router) {
 		r.Get("/", h.info)
@@ -150,4 +151,19 @@ func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
 // SetFulfillment — اتصال فاکتور، قبض و طرف حساب (container)
 func (h *Handler) SetFulfillment(sales SaleCreator, receipt ReceiptFunc, party PartyFunc) {
 	h.svc.SetFulfillment(sales, receipt, party)
+}
+
+// markPaid — ثبت دستی پرداخت سفارش آنلاین (مثلاً کارت‌به‌کارت تأییدشده) با شماره‌ی پیگیری: فاکتور + قبض بانکی
+func (h *Handler) markPaid(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		Reference string `json:"reference"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	out, err := h.svc.MarkPaid(r.Context(), contextkey.TenantID(r.Context()), id, in.Reference)
+	reply(w, out, err)
 }
