@@ -928,6 +928,29 @@ func Build(cfg *config.Config) (*Container, error) {
 	})
 	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
 	c.ShopHandler = shop.NewHandler(shop.NewService(db))
+	c.ShopHandler.SetFulfillment(saleMgr,
+		func(ctx context.Context, t, u uuid.UUID, in shop.ReceiptInput) (uuid.UUID, error) {
+			req, acc := in.ClientRequestID, in.AccountID
+			m := treasury.MTransfer
+			if in.Method == "cash" {
+				m = treasury.MCash
+			}
+			v, err := treasuryVouchers.Create(ctx, t, u, treasury.Receipt, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID,
+				Description: in.Description, Lines: []treasury.LineInput{{Method: m, CashAccountID: &acc, Amount: in.Amount, Reference: in.Reference}}})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return v.ID, nil
+		},
+		func(ctx context.Context, t uuid.UUID, name, mobile string) (uuid.UUID, error) {
+			var owner uuid.UUID
+			_ = db.QueryRow(ctx, `SELECT user_id FROM tenant_users WHERE tenant_id = $1 AND is_owner LIMIT 1`, t).Scan(&owner)
+			p, err := partySvc.Create(ctx, t, owner, &party.Input{Name: name, Mobile: mobile, Type: party.TypeBuyerSeller, LegalKind: party.LegalIndividual})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return p.ID, nil
+		})
 	customFieldsSvc := customfields.NewService(db)
 	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
 	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)

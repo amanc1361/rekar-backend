@@ -17,6 +17,10 @@ import (
 
 type Service struct {
 	db *pgxpool.Pool
+	// انجام سفارش (orders.go): فاکتور فروش، قبض دریافت، طرف حساب
+	sales   SaleCreator
+	receipt ReceiptFunc
+	party   PartyFunc
 }
 
 func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
@@ -121,7 +125,8 @@ func (s *Service) shopTenant(ctx context.Context, subdomain string) (uuid.UUID, 
 // availableSQL — موجودی قابل فروش یک گونه = موجودی انبار فروشگاه − رزرو سفارش‌های باز فاکتورنشده ($w = انبار)
 const availableSQL = `GREATEST(COALESCE((SELECT SUM(si.quantity) FROM stock_items si WHERE si.variant_id = v.id AND si.warehouse_id = %s), 0)
 	- COALESCE((SELECT SUM(ol.quantity) FROM shop_order_lines ol JOIN shop_orders o ON o.id = ol.order_id
-	     WHERE ol.variant_id = v.id AND o.invoice_id IS NULL AND o.status IN ('pending_payment', 'paid', 'processing')), 0), 0)`
+	     WHERE ol.variant_id = v.id AND o.invoice_id IS NULL AND o.status IN ('pending_payment', 'paid', 'processing')
+	       AND (o.status <> 'pending_payment' OR o.expires_at IS NULL OR o.expires_at > NOW())), 0), 0)`
 
 // priceSQL — قیمت گونه در فهرست قیمت فروشگاه (یا پیش‌فرض) در واحد اصلی ($pl = فهرست قیمت یا NULL)
 const priceSQL = `(SELECT vp.price FROM product_variant_prices vp JOIN price_lists pl ON pl.id = vp.price_list_id AND pl.is_active

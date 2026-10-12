@@ -24,11 +24,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.Use(auth, tenant, middleware.RequireModule("SHOP"))
 		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/settings", h.settings)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/settings", h.saveSettings)
+		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders", h.orders)
+		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders/{id}", h.orderDetail)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/status", h.setStatus)
 	})
 	r.Route("/public/shop/{subdomain}", func(r chi.Router) {
 		r.Get("/", h.info)
 		r.Get("/products", h.catalog)
 		r.Get("/products/{id}", h.product)
+		r.Post("/orders", h.placeOrder)
+		r.Get("/orders/{number}", h.track)
 	})
 }
 
@@ -86,4 +91,63 @@ func reply(w http.ResponseWriter, v any, err error) {
 		return
 	}
 	response.OK(w, v)
+}
+
+func (h *Handler) placeOrder(w http.ResponseWriter, r *http.Request) {
+	var in OrderInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	out, err := h.svc.PlaceOrder(r.Context(), chi.URLParam(r, "subdomain"), in)
+	reply(w, out, err)
+}
+
+// track — ?mobile=
+func (h *Handler) track(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.ParseInt(chi.URLParam(r, "number"), 10, 64)
+	if err != nil {
+		response.Error(w, apperror.New("NOT_FOUND", "سفارش یافت نشد", 404))
+		return
+	}
+	out, err := h.svc.Track(r.Context(), chi.URLParam(r, "subdomain"), n, r.URL.Query().Get("mobile"))
+	reply(w, out, err)
+}
+
+func (h *Handler) orders(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := h.svc.Orders(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("status"), limit)
+	reply(w, out, err)
+}
+
+func (h *Handler) orderDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	out, err := h.svc.Order(r.Context(), contextkey.TenantID(r.Context()), id)
+	reply(w, out, err)
+}
+
+func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	out, err := h.svc.SetStatus(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in.Status)
+	reply(w, out, err)
+}
+
+// SetFulfillment — اتصال فاکتور، قبض و طرف حساب (container)
+func (h *Handler) SetFulfillment(sales SaleCreator, receipt ReceiptFunc, party PartyFunc) {
+	h.svc.SetFulfillment(sales, receipt, party)
 }
