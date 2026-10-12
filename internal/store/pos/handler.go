@@ -39,6 +39,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(sell).Get("/pos/registers/{id}/barcode", h.barcode)
 		r.With(sell).Get("/pos/returnable", h.returnable)
 		r.With(sell).Get("/pos/scale-settings", h.scale)
+		r.With(middleware.RequirePermission("store:pos:report")).Get("/pos/reports/sales", h.salesReport)
 		r.With(manage).Put("/pos/scale-settings", h.saveScale)
 		r.With(sell).Post("/pos/returns", h.posReturn)
 		r.With(sell).Get("/pos/registers/{id}/holds", h.holds)
@@ -358,6 +359,27 @@ func (h *Handler) saveScale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.SaveScale(r.Context(), t, in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+// salesReport — ?from=YYYY-MM-DD&to=YYYY-MM-DD&register_id=
+func (h *Handler) salesReport(w http.ResponseWriter, r *http.Request) {
+	t, _ := ids(r)
+	q := r.URL.Query()
+	var reg *uuid.UUID
+	if v := q.Get("register_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			response.Error(w, apperror.ErrInvalidID)
+			return
+		}
+		reg = &id
+	}
+	out, err := h.svc.SalesReport(r.Context(), t, q.Get("from"), q.Get("to"), reg)
 	if err != nil {
 		response.Error(w, err)
 		return
