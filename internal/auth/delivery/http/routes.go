@@ -1,7 +1,9 @@
 package http
 
 import (
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -18,7 +20,7 @@ func (h *Handler) RegisterPublicRoutes(r chi.Router) {
 	r.Post("/auth/resend-otp", h.ResendOTP)
 
 	// Login
-	r.Post("/auth/login", h.Login)
+	r.With(middleware.RateLimit("auth-login", 10, time.Minute)).Post("/auth/login", h.Login) // جلوگیری از حدس رمز
 	r.Post("/auth/refresh", h.Refresh)
 
 	// Password reset flow

@@ -927,6 +927,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
 	shopSvc := shop.NewService(db)
 	c.ShopHandler = shop.NewHandler(shopSvc)
+	c.ShopHandler.SetOTPSender(smsSender) // کد تأیید موبایل برای سفارش پرداخت در محل
 	c.ShopHandler.SetFulfillment(saleMgr,
 		func(ctx context.Context, t, u uuid.UUID, in shop.ReceiptInput) (uuid.UUID, error) {
 			req, acc := in.ClientRequestID, in.AccountID

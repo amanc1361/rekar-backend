@@ -21,6 +21,7 @@ type Service struct {
 	sales   SaleCreator
 	receipt ReceiptFunc
 	party   PartyFunc
+	otp     OTPSender // کد تأیید موبایل برای پرداخت در محل (otp.go)
 }
 
 func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }

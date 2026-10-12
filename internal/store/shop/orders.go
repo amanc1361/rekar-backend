@@ -77,6 +77,7 @@ type OrderInput struct {
 	Note             string           `json:"note"`
 	ShippingMethodID *uuid.UUID       `json:"shipping_method_id"`
 	PaymentMethod    string           `json:"payment_method"` // online | cod
+	OTPCode          string           `json:"otp_code"`       // کد تأیید پیامکی (الزامی برای پرداخت در محل)
 	Lines            []OrderLineInput `json:"lines"`
 }
 
@@ -199,6 +200,15 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 	// ثبت‌های یک شرکت پشت سر هم (رزرو موجودی و شماره‌ی سفارش بدون رقابت)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('shop-order:' || $1::text))`, tenantID); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	// سقف سفارش باز هر موبایل؛ پرداخت در محل فقط با کد تأیید پیامکی موبایل
+	if err := s.checkOpenOrders(ctx, tx, tenantID, in.Mobile); err != nil {
+		return nil, err
+	}
+	if in.PaymentMethod == "cod" {
+		if err := s.consumeOTP(ctx, tx, tenantID, in.Mobile, in.OTPCode); err != nil {
+			return nil, err
+		}
 	}
 	avail := strings.ReplaceAll(availableSQL, "%s", "$3")
 	price := strings.ReplaceAll(priceSQL, "%s", "$4")

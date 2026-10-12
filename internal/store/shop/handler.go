@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -32,13 +33,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/products/{id}", h.saveListing)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/products/bulk", h.bulkList)
 	})
+	// مسیرهای عمومی با محدودیت تعداد درخواست هر IP (جلوگیری از سفارش جعلی، حدس شماره‌ی سفارش و بار بیش از حد)
+	browse := middleware.RateLimit("shop-browse", 300, time.Minute)
 	r.Route("/public/shop/{subdomain}", func(r chi.Router) {
-		r.Get("/", h.info)
-		r.Get("/products", h.catalog)
-		r.Get("/products/{id}", h.product)
-		r.Post("/orders", h.placeOrder)
-		r.Get("/shipping-methods", h.shipping)
-		r.Get("/orders/{number}", h.track)
+		r.With(browse).Get("/", h.info)
+		r.With(browse).Get("/products", h.catalog)
+		r.With(browse).Get("/products/{id}", h.product)
+		r.With(browse).Get("/shipping-methods", h.shipping)
+		r.With(middleware.RateLimit("shop-otp", 3, 10*time.Minute)).Post("/otp", h.requestOTP)
+		r.With(middleware.RateLimit("shop-order", 5, 10*time.Minute)).Post("/orders", h.placeOrder)
+		r.With(middleware.RateLimit("shop-track", 30, 10*time.Minute)).Get("/orders/{number}", h.track)
 	})
 }
 
@@ -219,3 +223,19 @@ func (h *Handler) bulkList(w http.ResponseWriter, r *http.Request) {
 	n, err := h.svc.BulkList(r.Context(), contextkey.TenantID(r.Context()), in.ProductIDs, in.IsListed)
 	reply(w, map[string]int{"updated": n}, err)
 }
+
+// requestOTP — ارسال کد تأیید به موبایل (برای سفارش پرداخت در محل)
+func (h *Handler) requestOTP(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mobile string `json:"mobile"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	ttl, err := h.svc.RequestOTP(r.Context(), chi.URLParam(r, "subdomain"), in.Mobile)
+	reply(w, map[string]any{"sent": err == nil, "expires_in": ttl}, err)
+}
+
+// SetOTPSender — ارسال پیامک کد تأیید (container)
+func (h *Handler) SetOTPSender(o OTPSender) { h.svc.SetOTPSender(o) }
