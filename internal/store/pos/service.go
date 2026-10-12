@@ -77,6 +77,7 @@ type Register struct {
 	VATEnabled    bool       `json:"vat_enabled"`
 	SendToTax     bool       `json:"send_to_tax"`
 	ReceiptPaper  string     `json:"receipt_paper"`
+	PriceListID   *uuid.UUID `json:"price_list_id"` // خالی = فهرست قیمت پیش‌فرض
 	IsActive      bool       `json:"is_active"`
 	// شیفت باز (اگر هست)
 	OpenShift *Shift `json:"open_shift"`
@@ -91,14 +92,15 @@ type RegisterInput struct {
 	VATEnabled    bool       `json:"vat_enabled"`
 	SendToTax     bool       `json:"send_to_tax"`
 	ReceiptPaper  string     `json:"receipt_paper"`
+	PriceListID   *uuid.UUID `json:"price_list_id"`
 	IsActive      *bool      `json:"is_active"`
 }
 
-const regCols = `id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, is_active`
+const regCols = `id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, price_list_id, is_active`
 
 func scanReg(row pgx.Row) (*Register, error) {
 	r := &Register{}
-	return r, row.Scan(&r.ID, &r.Name, &r.WarehouseID, &r.CashAccountID, &r.CardAccountID, &r.WalkInPartyID, &r.VATEnabled, &r.SendToTax, &r.ReceiptPaper, &r.IsActive)
+	return r, row.Scan(&r.ID, &r.Name, &r.WarehouseID, &r.CashAccountID, &r.CardAccountID, &r.WalkInPartyID, &r.VATEnabled, &r.SendToTax, &r.ReceiptPaper, &r.PriceListID, &r.IsActive)
 }
 
 func (s *Service) Registers(ctx context.Context, tenantID uuid.UUID) ([]*Register, error) {
@@ -174,19 +176,24 @@ func (s *Service) SaveRegister(ctx context.Context, tenantID, userID uuid.UUID, 
 			in.WalkInPartyID = &pid
 		}
 	}
+	if in.PriceListID != nil {
+		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM price_lists WHERE id = $1 AND tenant_id = $2 AND is_active)`, *in.PriceListID, tenantID).Scan(&ok); err != nil || !ok {
+			return nil, rule("REGISTER_PRICE_LIST", "فهرست قیمت صندوق نامعتبر است")
+		}
+	}
 	active := in.IsActive == nil || *in.IsActive
 	var rid uuid.UUID
 	var err error
 	if id == nil {
-		err = s.db.QueryRow(ctx, `INSERT INTO cash_registers (tenant_id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, is_active)
-		      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-			tenantID, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active).Scan(&rid)
+		err = s.db.QueryRow(ctx, `INSERT INTO cash_registers (tenant_id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, is_active, price_list_id)
+		      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+			tenantID, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID).Scan(&rid)
 	} else {
 		rid = *id
 		var tag interface{ RowsAffected() int64 }
 		tag, err = s.db.Exec(ctx, `UPDATE cash_registers SET name = $3, warehouse_id = $4, cash_account_id = $5, card_account_id = $6, walk_in_party_id = $7,
-		      vat_enabled = $8, send_to_tax = $9, receipt_paper = $10, is_active = $11 WHERE tenant_id = $1 AND id = $2`,
-			tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active)
+		      vat_enabled = $8, send_to_tax = $9, receipt_paper = $10, is_active = $11, price_list_id = $12 WHERE tenant_id = $1 AND id = $2`,
+			tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID)
 		if err == nil && tag.RowsAffected() == 0 {
 			return nil, apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
 		}
@@ -642,4 +649,66 @@ func (s *Service) DeleteHold(ctx context.Context, tenantID, id uuid.UUID) error 
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
+}
+
+// ── جست‌وجوی کالای صندوق ─────────────────────────────────────────────
+
+// Item — کالای قابل فروش صندوق (گونه‌ی کالا)
+type Item struct {
+	VariantID   uuid.UUID       `json:"variant_id"`
+	ProductCode string          `json:"product_code"`
+	Name        string          `json:"name"`
+	SKU         string          `json:"sku"`
+	UnitID      *uuid.UUID      `json:"unit_id"`
+	UnitName    string          `json:"unit_name"`
+	Price       decimal.Decimal `json:"price"`
+	HasPrice    bool            `json:"has_price"`
+	Stock       decimal.Decimal `json:"stock"`
+	Barcode     string          `json:"barcode"`
+}
+
+// SearchItems — بارکد دقیق (اول) یا نام/کد/SKU؛ قیمت از فهرست قیمت صندوق (خالی = پیش‌فرض شرکت)، موجودی انبار صندوق
+func (s *Service) SearchItems(ctx context.Context, tenantID, registerID uuid.UUID, q string, limit int) ([]*Item, error) {
+	reg, err := s.register(ctx, tenantID, registerID)
+	if err != nil {
+		return nil, err
+	}
+	q = strings.TrimSpace(q)
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	rows, err := s.db.Query(ctx, `
+	  WITH pl AS (SELECT COALESCE($3::uuid, (SELECT id FROM price_lists WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1)) AS id)
+	  SELECT v.id, p.code, p.name, COALESCE(v.sku, ''), p.base_unit_id, COALESCE(u.name, ''), pr.price,
+	         COALESCE((SELECT SUM(si.quantity) FROM stock_items si WHERE si.variant_id = v.id AND si.warehouse_id = $2), 0),
+	         COALESCE((SELECT b.barcode FROM product_barcodes b WHERE b.variant_id = v.id AND b.is_active ORDER BY b.is_primary DESC LIMIT 1), '')
+	    FROM product_variants v
+	    JOIN products p ON p.id = v.product_id
+	    LEFT JOIN units u ON u.id = p.base_unit_id
+	    LEFT JOIN LATERAL (SELECT vp.price FROM product_variant_prices vp, pl
+	        WHERE vp.variant_id = v.id AND vp.price_list_id = pl.id AND vp.is_active
+	          AND (vp.start_date IS NULL OR vp.start_date <= CURRENT_DATE) AND (vp.end_date IS NULL OR vp.end_date >= CURRENT_DATE)
+	        ORDER BY vp.product_unit_id NULLS FIRST, vp.start_date DESC NULLS LAST LIMIT 1) pr ON TRUE
+	   WHERE v.tenant_id = $1 AND v.is_active AND p.is_active
+	     AND ($4 = '' OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = v.id AND b.is_active AND b.barcode = $4)
+	          OR p.name ILIKE '%' || $4 || '%' OR p.code ILIKE $4 || '%' OR v.sku ILIKE $4 || '%')
+	   ORDER BY (EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = v.id AND b.barcode = $4)) DESC, p.name, v.sort_order
+	   LIMIT $5`, tenantID, reg.WarehouseID, reg.PriceListID, q, limit)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*Item{}
+	for rows.Next() {
+		it := &Item{}
+		var price *decimal.Decimal
+		if err := rows.Scan(&it.VariantID, &it.ProductCode, &it.Name, &it.SKU, &it.UnitID, &it.UnitName, &price, &it.Stock, &it.Barcode); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if price != nil {
+			it.Price, it.HasPrice = *price, true
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }

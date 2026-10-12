@@ -35,6 +35,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(sell).Post("/pos/shifts/{id}/close", h.closeShift)
 		r.With(sell).Post("/pos/checkout", h.checkout)
 		r.With(sell).Post("/pos/quote", h.quote)
+		r.With(sell).Get("/pos/registers/{id}/items", h.items)
 		r.With(sell).Get("/pos/registers/{id}/holds", h.holds)
 		r.With(sell).Post("/pos/registers/{id}/holds", h.saveHold)
 		r.With(sell).Delete("/pos/holds/{id}", h.deleteHold)
@@ -260,6 +261,23 @@ func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.Quote(r.Context(), tn, in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+// items — جست‌وجوی کالای صندوق: ?q=بارکد|نام|کد&limit=
+func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
+	t, _ := ids(r)
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := h.svc.SearchItems(r.Context(), t, id, r.URL.Query().Get("q"), limit)
 	if err != nil {
 		response.Error(w, err)
 		return
