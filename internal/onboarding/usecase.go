@@ -212,28 +212,11 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	invIn := &invdomain.UpdateInventorySettingsInput{AutoPostJournal: true}
+	// حساب‌های انبار را قالب‌های موتور ثبت تعیین می‌کنند (migration 109)؛ اینجا فقط ردیف تنظیمات انبار
+	invIn := &invdomain.UpdateInventorySettingsInput{}
 	if is != nil {
-		invIn.DefaultInventoryAccountID = is.DefaultInventoryAccountID
-		invIn.DefaultCOGSAccountID = is.DefaultCOGSAccountID
-		invIn.DefaultRevenueAccountID = is.DefaultRevenueAccountID
-		invIn.DefaultPurchasePayableAccountID = is.DefaultPurchasePayableAccountID
-		invIn.DefaultSalesReceivableAccountID = is.DefaultSalesReceivableAccountID
-		invIn.DefaultCashAccountID = is.DefaultCashAccountID
-		invIn.DefaultInventoryGainAccountID = is.DefaultInventoryGainAccountID
-		invIn.DefaultInventoryLossAccountID = is.DefaultInventoryLossAccountID
-		invIn.AutoPostJournal = is.AutoPostJournal
-		invIn.RequireCounterparty = is.RequireCounterparty
 		invIn.AllowNegativeStock = is.AllowNegativeStock
 	}
-	fill(&invIn.DefaultInventoryAccountID, codeInventory)
-	fill(&invIn.DefaultCOGSAccountID, codeCOGS)
-	fill(&invIn.DefaultRevenueAccountID, revenueCode)
-	fill(&invIn.DefaultPurchasePayableAccountID, codePayable)
-	fill(&invIn.DefaultSalesReceivableAccountID, codeReceivable)
-	fill(&invIn.DefaultCashAccountID, codeCash)
-	fill(&invIn.DefaultInventoryGainAccountID, codeOtherIncome)
-	fill(&invIn.DefaultInventoryLossAccountID, codeInventoryLoss)
 	if _, err := uc.invSet.Upsert(ctx, in.TenantID, invIn); err != nil {
 		return nil, err
 	}

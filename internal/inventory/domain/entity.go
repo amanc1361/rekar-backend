@@ -227,42 +227,14 @@ type CreateWarehouseInput struct {
 // InventorySettings — حساب‌های پیش‌فرض حسابداری مرتبط با ماژول انبار
 type InventorySettings struct {
 	TenantID uuid.UUID
-
-	// Default ledger accounts (fallback if product has no specific account)
-	DefaultInventoryAccountID *uuid.UUID
-	DefaultCOGSAccountID      *uuid.UUID
-	DefaultRevenueAccountID   *uuid.UUID
-
-	// Counterparty defaults
-	DefaultPurchasePayableAccountID *uuid.UUID
-	DefaultSalesReceivableAccountID *uuid.UUID
-	DefaultCashAccountID            *uuid.UUID
-
-	// Adjustment accounts
-	DefaultInventoryGainAccountID *uuid.UUID
-	DefaultInventoryLossAccountID *uuid.UUID
-
-	// Behavior
-	AutoPostJournal     bool
-	RequireCounterparty bool
-	AllowNegativeStock  bool // اگر true، خروج بیش از موجودی مجاز است (موجودی منفی)
-
-	UpdatedAt time.Time
+	// حساب‌ها را قالب‌های موتور ثبت تعیین می‌کنند (migration 109)، نه تنظیمات انبار
+	AllowNegativeStock bool // اگر true، خروج بیش از موجودی مجاز است (موجودی منفی)
+	UpdatedAt          time.Time
 }
 
 // UpdateInventorySettingsInput
 type UpdateInventorySettingsInput struct {
-	DefaultInventoryAccountID       *uuid.UUID
-	DefaultCOGSAccountID            *uuid.UUID
-	DefaultRevenueAccountID         *uuid.UUID
-	DefaultPurchasePayableAccountID *uuid.UUID
-	DefaultSalesReceivableAccountID *uuid.UUID
-	DefaultCashAccountID            *uuid.UUID
-	DefaultInventoryGainAccountID   *uuid.UUID
-	DefaultInventoryLossAccountID   *uuid.UUID
-	AutoPostJournal                 bool
-	RequireCounterparty             bool
-	AllowNegativeStock              bool
+	AllowNegativeStock bool
 }
 
 // String — implements Stringer for InvDocType

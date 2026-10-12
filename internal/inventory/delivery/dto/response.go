@@ -4,6 +4,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/shopspring/decimal"
+	"time"
 )
 
 // ── Category ────────────────────────────────────────────────────
@@ -121,19 +122,9 @@ func ToStockMovementResponse(m *domain.StockMovement) *StockMovementResponse {
 // ── Settings ────────────────────────────────────────────────────
 
 type SettingsResponse struct {
-	TenantID                        string  `json:"tenant_id"`
-	DefaultInventoryAccountID       *string `json:"default_inventory_account_id"`
-	DefaultCOGSAccountID            *string `json:"default_cogs_account_id"`
-	DefaultRevenueAccountID         *string `json:"default_revenue_account_id"`
-	DefaultPurchasePayableAccountID *string `json:"default_purchase_payable_account_id"`
-	DefaultSalesReceivableAccountID *string `json:"default_sales_receivable_account_id"`
-	DefaultCashAccountID            *string `json:"default_cash_account_id"`
-	DefaultInventoryGainAccountID   *string `json:"default_inventory_gain_account_id"`
-	DefaultInventoryLossAccountID   *string `json:"default_inventory_loss_account_id"`
-	AutoPostJournal                 bool    `json:"auto_post_journal"`
-	RequireCounterparty             bool    `json:"require_counterparty"`
-	AllowNegativeStock              bool    `json:"allow_negative_stock"`
-	UpdatedAt                       string  `json:"updated_at"`
+	TenantID           string    `json:"tenant_id"`
+	AllowNegativeStock bool      `json:"allow_negative_stock"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func uuidToStr(u *uuid.UUID) *string {
@@ -145,21 +136,7 @@ func uuidToStr(u *uuid.UUID) *string {
 }
 
 func ToSettingsResponse(s *domain.InventorySettings) *SettingsResponse {
-	return &SettingsResponse{
-		TenantID:                        s.TenantID.String(),
-		DefaultInventoryAccountID:       uuidToStr(s.DefaultInventoryAccountID),
-		DefaultCOGSAccountID:            uuidToStr(s.DefaultCOGSAccountID),
-		DefaultRevenueAccountID:         uuidToStr(s.DefaultRevenueAccountID),
-		DefaultPurchasePayableAccountID: uuidToStr(s.DefaultPurchasePayableAccountID),
-		DefaultSalesReceivableAccountID: uuidToStr(s.DefaultSalesReceivableAccountID),
-		DefaultCashAccountID:            uuidToStr(s.DefaultCashAccountID),
-		DefaultInventoryGainAccountID:   uuidToStr(s.DefaultInventoryGainAccountID),
-		DefaultInventoryLossAccountID:   uuidToStr(s.DefaultInventoryLossAccountID),
-		AutoPostJournal:                 s.AutoPostJournal,
-		RequireCounterparty:             s.RequireCounterparty,
-		AllowNegativeStock:              s.AllowNegativeStock,
-		UpdatedAt:                       s.UpdatedAt.Format("2006-01-02T15:04:05Z"),
-	}
+	return &SettingsResponse{TenantID: s.TenantID.String(), AllowNegativeStock: s.AllowNegativeStock, UpdatedAt: s.UpdatedAt}
 }
 
 // ── محصول پارامتری ───────────────────────────────────────────────

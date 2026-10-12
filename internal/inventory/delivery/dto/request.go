@@ -46,17 +46,7 @@ type UpdateWarehouseRequest struct {
 // ── Settings ────────────────────────────────────────────────────
 
 type UpdateSettingsRequest struct {
-	DefaultInventoryAccountID       string `json:"default_inventory_account_id"        validate:"omitempty,uuid4"`
-	DefaultCOGSAccountID            string `json:"default_cogs_account_id"             validate:"omitempty,uuid4"`
-	DefaultRevenueAccountID         string `json:"default_revenue_account_id"          validate:"omitempty,uuid4"`
-	DefaultPurchasePayableAccountID string `json:"default_purchase_payable_account_id" validate:"omitempty,uuid4"`
-	DefaultSalesReceivableAccountID string `json:"default_sales_receivable_account_id" validate:"omitempty,uuid4"`
-	DefaultCashAccountID            string `json:"default_cash_account_id"             validate:"omitempty,uuid4"`
-	DefaultInventoryGainAccountID   string `json:"default_inventory_gain_account_id"   validate:"omitempty,uuid4"`
-	DefaultInventoryLossAccountID   string `json:"default_inventory_loss_account_id"   validate:"omitempty,uuid4"`
-	AutoPostJournal                 bool   `json:"auto_post_journal"`
-	RequireCounterparty             bool   `json:"require_counterparty"`
-	AllowNegativeStock              bool   `json:"allow_negative_stock"`
+	AllowNegativeStock bool `json:"allow_negative_stock"`
 }
 
 // ── Product Units (واحدهای فرعی) ────────────────────────────────

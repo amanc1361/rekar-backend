@@ -34,10 +34,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW, tenantMW func(http.Ha
 			r.Post("/logo", h.UploadLogo)
 			r.Put("/settings", h.UpdateSettings)
 
-			// راه‌اندازی خودکار و نمای UI
-			r.Post("/onboarding", h.RunOnboarding)
-			r.Put("/ui-mode", h.SetUIMode)
-
 			// سال مالی
 			r.Get("/fiscal-years", h.ListFiscalYears)
 			r.Post("/fiscal-years", h.CreateFiscalYear)
@@ -46,6 +42,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW, tenantMW func(http.Ha
 			// اعضا و دعوت‌ها: context شرکت (مالک بودن و مجوزهای عضو) از شناسه‌ی شرکتِ آدرس؛ هر مسیر مجوز خودش را می‌خواهد
 			r.Group(func(r chi.Router) {
 				r.Use(urlTenantContext(tenantMW))
+				// راه‌اندازی خودکار و نمای UI — به شناسه‌ی شرکت در context نیاز دارند (urlTenantContext)
+				r.Post("/onboarding", h.RunOnboarding)
+				r.Put("/ui-mode", h.SetUIMode)
 				r.With(middleware.RequirePermission("tenant:member:invite")).Post("/members/invite", h.InviteUser)
 				r.With(middleware.RequirePermission("tenant:member:read")).Get("/members", h.ListMembers)
 				r.With(middleware.RequirePermission("tenant:member:invite")).Post("/members", h.CreateMember)
