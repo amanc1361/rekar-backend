@@ -652,63 +652,25 @@ func (s *Service) DeleteHold(ctx context.Context, tenantID, id uuid.UUID) error 
 }
 
 // ── جست‌وجوی کالای صندوق ─────────────────────────────────────────────
+// همان جست‌وجوی کالای فاکتور فروش (واحدها، موجودی انبار صندوق) با قیمت از فهرست قیمت صندوق (خالی = پیش‌فرض)
 
-// Item — کالای قابل فروش صندوق (گونه‌ی کالا)
-type Item struct {
-	VariantID   uuid.UUID       `json:"variant_id"`
-	ProductCode string          `json:"product_code"`
-	Name        string          `json:"name"`
-	SKU         string          `json:"sku"`
-	UnitID      *uuid.UUID      `json:"unit_id"`
-	UnitName    string          `json:"unit_name"`
-	Price       decimal.Decimal `json:"price"`
-	HasPrice    bool            `json:"has_price"`
-	Stock       decimal.Decimal `json:"stock"`
-	Barcode     string          `json:"barcode"`
-}
-
-// SearchItems — بارکد دقیق (اول) یا نام/کد/SKU؛ قیمت از فهرست قیمت صندوق (خالی = پیش‌فرض شرکت)، موجودی انبار صندوق
-func (s *Service) SearchItems(ctx context.Context, tenantID, registerID uuid.UUID, q string, limit int) ([]*Item, error) {
+func (s *Service) SearchItems(ctx context.Context, tenantID, registerID uuid.UUID, q string, limit int) ([]invoicing.GoodsItem, error) {
 	reg, err := s.register(ctx, tenantID, registerID)
 	if err != nil {
 		return nil, err
 	}
-	q = strings.TrimSpace(q)
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	rows, err := s.db.Query(ctx, `
-	  WITH pl AS (SELECT COALESCE($3::uuid, (SELECT id FROM price_lists WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1)) AS id)
-	  SELECT v.id, p.code, p.name, COALESCE(v.sku, ''), p.base_unit_id, COALESCE(u.name, ''), pr.price,
-	         COALESCE((SELECT SUM(si.quantity) FROM stock_items si WHERE si.variant_id = v.id AND si.warehouse_id = $2), 0),
-	         COALESCE((SELECT b.barcode FROM product_barcodes b WHERE b.variant_id = v.id AND b.is_active ORDER BY b.is_primary DESC LIMIT 1), '')
-	    FROM product_variants v
-	    JOIN products p ON p.id = v.product_id
-	    LEFT JOIN units u ON u.id = p.base_unit_id
-	    LEFT JOIN LATERAL (SELECT vp.price FROM product_variant_prices vp, pl
-	        WHERE vp.variant_id = v.id AND vp.price_list_id = pl.id AND vp.is_active
-	          AND (vp.start_date IS NULL OR vp.start_date <= CURRENT_DATE) AND (vp.end_date IS NULL OR vp.end_date >= CURRENT_DATE)
-	        ORDER BY vp.product_unit_id NULLS FIRST, vp.start_date DESC NULLS LAST LIMIT 1) pr ON TRUE
-	   WHERE v.tenant_id = $1 AND v.is_active AND p.is_active
-	     AND ($4 = '' OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = v.id AND b.is_active AND b.barcode = $4)
-	          OR p.name ILIKE '%' || $4 || '%' OR p.code ILIKE $4 || '%' OR v.sku ILIKE $4 || '%')
-	   ORDER BY (EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = v.id AND b.barcode = $4)) DESC, p.name, v.sort_order
-	   LIMIT $5`, tenantID, reg.WarehouseID, reg.PriceListID, q, limit)
+	wh := reg.WarehouseID
+	return invoicing.SearchGoods(ctx, s.db, tenantID, strings.TrimSpace(q), limit, invoicing.PriceList(reg.PriceListID), &wh)
+}
+
+func (s *Service) FindBarcode(ctx context.Context, tenantID, registerID uuid.UUID, code string) (*invoicing.GoodsItem, error) {
+	reg, err := s.register(ctx, tenantID, registerID)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, err
 	}
-	defer rows.Close()
-	out := []*Item{}
-	for rows.Next() {
-		it := &Item{}
-		var price *decimal.Decimal
-		if err := rows.Scan(&it.VariantID, &it.ProductCode, &it.Name, &it.SKU, &it.UnitID, &it.UnitName, &price, &it.Stock, &it.Barcode); err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		if price != nil {
-			it.Price, it.HasPrice = *price, true
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
+	wh := reg.WarehouseID
+	return invoicing.FindByBarcode(ctx, s.db, tenantID, strings.TrimSpace(code), invoicing.PriceList(reg.PriceListID), &wh)
 }

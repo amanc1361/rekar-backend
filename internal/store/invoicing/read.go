@@ -259,3 +259,12 @@ func SetAttachment(ctx context.Context, db *pgxpool.Pool, table string, tenantID
 	}
 	return *old, nil
 }
+
+// PriceList — قیمت فعال کالا در یک فهرست قیمت مشخص (مثل فهرست قیمت صندوق)؛ nil = فهرست پیش‌فرض.
+// شناسه uuid معتبر است (نه ورودی آزاد کاربر)، پس درج مستقیم در عبارت SQL بی‌خطر است.
+func PriceList(id *uuid.UUID) PriceRule {
+	if id == nil {
+		return PriceSaleList
+	}
+	return PriceRule(strings.Replace(string(PriceSaleList), "pl.is_default AND pl.is_active", "pl.id = '"+id.String()+"' AND pl.is_active", 1))
+}
