@@ -20,6 +20,7 @@ import (
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
 	"github.com/saas-accounting/backend/internal/store/partyreports"
+	storepos "github.com/saas-accounting/backend/internal/store/pos"
 	storeproforma "github.com/saas-accounting/backend/internal/store/proforma"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
 	storereports "github.com/saas-accounting/backend/internal/store/reports"
@@ -213,6 +214,7 @@ type Container struct {
 	PrintTemplateHandler   *printtemplate.Handler
 	CustomFieldsHandler    *customfields.Handler
 	DocShareHandler        *docshare.Handler
+	POSHandler             *storepos.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -545,9 +547,10 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.PurchaseInvoiceHandler = storepurchase.NewHandler(purchaseMgr, fileStorage)
 	// پیش‌فاکتور: فقط خواندن مانده از Accounting برای نمایش؛ هیچ اثر حسابداری/انباری/مالیاتی
 	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
+	treasuryVouchers := treasury.NewVouchers(db, c.PostingEngine)
 	c.TreasuryV2Handler = treasury.NewHandler(db,
 		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db)),
-		treasury.NewVouchers(db, c.PostingEngine),
+		treasuryVouchers,
 		treasury.NewReports(db, detailactivity.NewReader(db)))
 	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))
 	c.SalesReportsHandler = storesales.NewHandler(storesales.NewEngine(db))
@@ -892,6 +895,31 @@ func Build(cfg *config.Config) (*Container, error) {
 	printTemplateSvc := printtemplate.NewService(db)
 	c.PrintTemplateHandler = printtemplate.NewHandler(printTemplateSvc)
 	// فیلدهای اختصاصی اسناد فروشگاه (مثل شماره بارنامه)
+	// صندوق فروشگاهی (ساختار جدید): فاکتور فروش استاندارد + قبض دریافت خزانه‌داری
+	c.POSHandler = storepos.NewHandler(storepos.NewService(db, saleMgr,
+		func(ctx context.Context, t, u uuid.UUID, in storepos.ReceiptInput) (uuid.UUID, error) {
+			req := in.ClientRequestID
+			var lines []treasury.LineInput
+			if in.Cash.IsPositive() {
+				acc := in.CashAccountID
+				lines = append(lines, treasury.LineInput{Method: treasury.MCash, CashAccountID: &acc, Amount: in.Cash})
+			}
+			if in.Card.IsPositive() {
+				lines = append(lines, treasury.LineInput{Method: treasury.MPOS, CashAccountID: in.CardAccountID, Amount: in.Card, Reference: in.CardReference})
+			}
+			v, err := treasuryVouchers.Create(ctx, t, u, treasury.Receipt, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID, Description: in.Description, Lines: lines})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return v.ID, nil
+		},
+		func(ctx context.Context, t, u uuid.UUID, name string) (uuid.UUID, error) {
+			p, err := partySvc.Create(ctx, t, u, &party.Input{Name: name, Type: party.TypeBuyerSeller, LegalKind: party.LegalIndividual})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return p.ID, nil
+		}))
 	customFieldsSvc := customfields.NewService(db)
 	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
 	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)

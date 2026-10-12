@@ -105,6 +105,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.PrintTemplateHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.CustomFieldsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.DocShareHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.POSHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Ticketing / Support — تیکت شرکت و صف پشتیبانی سامانه.
 		// صف ادمین پشت AdminMW خودِ پنل پلتفرم می‌رود (بدون X-Tenant-ID).
@@ -132,26 +133,8 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			visitorportalhttp.RegisterRoutes(r, c.VisitorPortalHandler)
 		})
 
-		// ── Phase 5: Storefront / POS Terminal ─────────────────────────
-		// Public: لیست صندوقدارها (public) + login با PIN
-		c.StorefrontHandler.PublicLoginRoutes(r)
-
-		// POS terminal endpoints (CashierToken)
-		r.Group(func(r chi.Router) {
-			r.Use(c.CashierAuthMW)
-			c.StorefrontHandler.PosRoutes(r)
-		})
-
-		// Admin (مدیر فروشگاه): CRUD صندوقدار، گزارش session ها
-		// مدیریت صندوق فروشگاهی (CRUD صندوقدار، گزارش شیفت)
-		r.Group(func(r chi.Router) {
-			r.Use(c.AuthMW)
-			r.Use(enforcedTenantMW)
-			// مسیرهای صندوقدار (PosRoutes) جدا هستند و احراز هویت
-			// خودشان را دارند؛ این گروه برای مدیر فروشگاه است.
-			r.Use(middleware.RequireModule("STOREFRONT"))
-			c.StorefrontHandler.ManageRoutes(r)
-		})
+		// صندوق فروشگاهی قدیمی (ورود صندوقدار با PIN، جلسه، checkout، صندوق‌ها) برداشته شد: جایگزین آن صندوق جدید
+		// بر ساختار فاکتور فروش و خزانه‌داری است (store/pos). کد قدیمی همراه بازسازی فروشگاه آنلاین حذف می‌شود.
 
 		// فروشگاه آنلاین: سفارش، درگاه، ارسال، مراحل کار
 		r.Group(func(r chi.Router) {

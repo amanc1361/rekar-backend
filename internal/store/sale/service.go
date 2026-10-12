@@ -373,3 +373,18 @@ func (m *Manager) Delete(ctx context.Context, tenantID, userID, id uuid.UUID) (s
 	}
 	return "", nil
 }
+
+// Quote — جمع‌های فاکتور فروش با همان محاسبه‌گر ثبت، بدون ذخیره (تراکنش همیشه برگردانده می‌شود)؛
+// صندوق جمع دقیق سرور را پیش از پرداخت نشان می‌دهد تا با فاکتور ثبت‌شده یک ریال هم فرق نکند.
+func (m *Manager) Quote(ctx context.Context, tenantID uuid.UUID, in *Input) (*invoicing.Totals, error) {
+	tx, err := m.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	r, err := m.resolve(ctx, tx, tenantID, in)
+	if err != nil {
+		return nil, err
+	}
+	return r.Totals, nil
+}
