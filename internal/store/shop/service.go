@@ -103,7 +103,7 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 func (s *Service) shopTenant(ctx context.Context, subdomain string) (uuid.UUID, *Settings, error) {
 	var id uuid.UUID
 	err := s.db.QueryRow(ctx, `SELECT t.id FROM tenants t JOIN storefront_settings ss ON ss.tenant_id = t.id
-	      WHERE lower(t.subdomain) = lower($1) AND ss.is_enabled`, strings.TrimSpace(subdomain)).Scan(&id)
+	      WHERE lower(t.subdomain) = lower($1) AND ss.is_enabled AND t.is_active`, strings.TrimSpace(subdomain)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, nil, errShopNotFound
 	}
