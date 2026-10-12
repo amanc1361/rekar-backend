@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
@@ -18,7 +17,6 @@ import (
 	sfdomain "github.com/saas-accounting/backend/internal/storefront/domain"
 	checkoutuc "github.com/saas-accounting/backend/internal/storefront/usecase/checkout"
 	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
-	sessionuc "github.com/saas-accounting/backend/internal/storefront/usecase/session"
 	tenantdom "github.com/saas-accounting/backend/internal/tenant/domain"
 )
 
@@ -213,68 +211,6 @@ func (a *storefrontOwnerAdapter) GetOwnerID(
 // ════════════════════════════════════════════════════════════════════
 // SalesTotalsProvider adapter (session usecase → sale repo)
 // ════════════════════════════════════════════════════════════════════
-
-type storefrontSalesTotalsAdapter struct {
-	repo sfdomain.SaleRepository
-}
-
-var _ sessionuc.SalesTotalsProvider = (*storefrontSalesTotalsAdapter)(nil)
-
-func (a *storefrontSalesTotalsAdapter) GetSessionTotals(
-	ctx context.Context, sessionID uuid.UUID,
-) (sfdomain.SessionTotals, error) {
-	return a.repo.GetSessionTotals(ctx, sessionID)
-}
-
-// ════════════════════════════════════════════════════════════════════
-// UserResolver adapter — یافتن user_id معتبر برای created_by اسناد POS
-// ════════════════════════════════════════════════════════════════════
-//
-// ترتیب: ۱) user_id لینک‌شده‌ی صندوقدار، ۲) مالک tenant، ۳) هر عضو فعال.
-// لازم است چون journal_entries.created_by به users ارجاع FK دارد و
-// cashier_id یک کاربر معتبر نیست.
-
-type storefrontUserResolverAdapter struct {
-	db *pgxpool.Pool
-}
-
-var _ checkoutuc.UserResolver = (*storefrontUserResolverAdapter)(nil)
-
-func (a *storefrontUserResolverAdapter) ResolveCashierUser(
-	ctx context.Context, tenantID, cashierID uuid.UUID,
-) (uuid.UUID, error) {
-	// ۱) user_id لینک‌شده‌ی صندوقدار
-	var linked *uuid.UUID
-	_ = a.db.QueryRow(ctx,
-		`SELECT user_id FROM pos_cashiers WHERE id=$1 AND tenant_id=$2`,
-		cashierID, tenantID,
-	).Scan(&linked)
-	if linked != nil {
-		return *linked, nil
-	}
-
-	// ۲) مالک tenant، یا ۳) هر عضو فعال (اولویت با owner)
-	var userID uuid.UUID
-	err := a.db.QueryRow(ctx, `
-		SELECT user_id FROM tenant_users
-		WHERE tenant_id=$1 AND is_active=true
-		ORDER BY is_owner DESC, joined_at ASC
-		LIMIT 1`, tenantID,
-	).Scan(&userID)
-	if err != nil {
-		return uuid.Nil, apperror.New("NO_USER",
-			"کاربر معتبری برای ثبت سند یافت نشد", 400)
-	}
-	return userID, nil
-}
-
-// ════════════════════════════════════════════════════════════════════
-// OrderNotifier adapter — اطلاع‌رسانی به مشتری هنگام تغییر وضعیت سفارش
-// ════════════════════════════════════════════════════════════════════
-//
-// طراحی: پیام وضعیت را می‌سازد و لاگ می‌کند. برای production می‌توان یک
-// template اختصاصی در SMS.ir تعریف کرد و این adapter را به آن وصل کرد.
-// (sms.Sender فعلی فقط SendOTP دارد که برای کد تأیید است.)
 
 type storefrontOrderNotifier struct{}
 

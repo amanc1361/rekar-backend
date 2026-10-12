@@ -6,6 +6,7 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
 	"github.com/saas-accounting/backend/internal/admincrm"
+	"github.com/saas-accounting/backend/internal/container/adapter"
 	"github.com/saas-accounting/backend/internal/customfields"
 	"github.com/saas-accounting/backend/internal/docshare"
 	"github.com/saas-accounting/backend/internal/fixedassets"
@@ -74,8 +75,6 @@ import (
 	visitorportalhttp "github.com/saas-accounting/backend/internal/visitor_portal/delivery/http"
 	"github.com/saas-accounting/backend/pkg/storage"
 	"github.com/saas-accounting/backend/pkg/visitorjwt"
-
-	"github.com/saas-accounting/backend/internal/container/adapter"
 
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	tenanthttp "github.com/saas-accounting/backend/internal/tenant/delivery/http"
@@ -159,11 +158,8 @@ import (
 	// Phase 5 (Storefront/POS)
 	storefronthttp "github.com/saas-accounting/backend/internal/storefront/delivery/http"
 	storefrontrepo "github.com/saas-accounting/backend/internal/storefront/repository"
-	"github.com/saas-accounting/backend/internal/storefront/usecase/cashier"
-	checkoutuc "github.com/saas-accounting/backend/internal/storefront/usecase/checkout"
 	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
 	orderuc "github.com/saas-accounting/backend/internal/storefront/usecase/order"
-	"github.com/saas-accounting/backend/internal/storefront/usecase/session"
 
 	// Phase E (Payment Gateway)
 	paymenthttp "github.com/saas-accounting/backend/internal/payment/delivery/http"
@@ -236,10 +232,8 @@ type Container struct {
 	SubscriptionMW func(http.Handler) http.Handler
 
 	// Phase 5 (Storefront/POS)
-	StorefrontHandler *storefronthttp.Handler
-	OnlineHandler     *storefronthttp.OnlineHandler
-	StagesHandler     *storefronthttp.StagesHandler
-	CashierAuthMW     func(http.Handler) http.Handler
+	OnlineHandler *storefronthttp.OnlineHandler
+	StagesHandler *storefronthttp.StagesHandler
 
 	// Phase E (Payment Gateway)
 	PaymentHandler *paymenthttp.PaymentHandler
@@ -993,47 +987,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		c.TicketingHandler.SetStorage(fileStorage)
 	}
 
-	// ── Storefront / POS Terminal (Phase 5) ────────────────────────
-	cashierRepo := storefrontrepo.NewCashierRepo(db)
-	storefrontRegisterRepo := storefrontrepo.NewRegisterRepo(db)
-	storefrontSessionRepo := storefrontrepo.NewSessionRepo(db)
-	storefrontSaleRepo := storefrontrepo.NewSaleRepo(db)
-	storefrontCreditRepo := storefrontrepo.NewStoreCreditRepo(db)
-	storefrontProductRepo := storefrontrepo.NewPOSProductRepo(db)
-	storefrontReceiptRepo := storefrontrepo.NewReceiptRepo(db)
-
-	cashierJWTAdapter := adapter.NewCashierJWTAdapter(jwtSvc)
-	cashierManageUC := cashier.NewManageUseCase(cashierRepo)
-	cashierLoginUC := cashier.NewLoginUseCase(cashierRepo, cashierJWTAdapter)
-
-	sessionUC := session.NewUseCase(
-		storefrontSessionRepo, storefrontRegisterRepo, cashierRepo,
-		&storefrontSalesTotalsAdapter{repo: storefrontSaleRepo},
-	)
-
-	// adapters برای checkout
+	// ── فروشگاه آنلاین (بازسازی در فاز ۲؛ docs/pos-rebuild.md) — adapter های فاکتور سفارش آنلاین ──
 	checkoutSalesAdapter := &storefrontSalesAdapter{crud: salesDocsUseCase}
 	checkoutCustomerAdapter := &storefrontCustomerAdapter{repo: salesCustomerRepo}
 	checkoutFiscalAdapter := &storefrontFiscalAdapter{repo: fiscalYearRepo}
-
-	checkoutUC := checkoutuc.New(
-		db,
-		checkoutSalesAdapter,
-		checkoutCustomerAdapter,
-		checkoutFiscalAdapter,
-		storefrontSaleRepo,
-		storefrontCreditRepo,
-		storefrontSessionRepo,
-	)
-
-	// resolver کاربر معتبر برای created_by اسناد (journal به users ارجاع FK دارد)
-	checkoutUC.SetUserResolver(&storefrontUserResolverAdapter{db: db})
-
-	c.StorefrontHandler = storefronthttp.NewHandler(
-		cashierManageUC, cashierLoginUC, sessionUC, storefrontRegisterRepo,
-		checkoutUC, storefrontSaleRepo, storefrontProductRepo, storefrontReceiptRepo,
-	)
-	c.CashierAuthMW = middleware.CashierAuth(jwtSvc)
 
 	// ── Phase D: Online Storefront ────────────────────────────────
 	storefrontSettingsRepo := storefrontrepo.NewStorefrontSettingsRepo(db)
