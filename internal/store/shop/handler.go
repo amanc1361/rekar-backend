@@ -34,6 +34,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.Get("/products", h.catalog)
 		r.Get("/products/{id}", h.product)
 		r.Post("/orders", h.placeOrder)
+		r.Get("/shipping-methods", h.shipping)
 		r.Get("/orders/{number}", h.track)
 	})
 }
@@ -165,5 +166,10 @@ func (h *Handler) markPaid(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	out, err := h.svc.MarkPaid(r.Context(), contextkey.TenantID(r.Context()), id, in.Reference)
+	reply(w, out, err)
+}
+
+func (h *Handler) shipping(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.ShippingOptions(r.Context(), chi.URLParam(r, "subdomain"))
 	reply(w, out, err)
 }

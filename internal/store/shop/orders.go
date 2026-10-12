@@ -555,3 +555,36 @@ func (s *Service) completeOnline(ctx context.Context, tenantID, userID uuid.UUID
 	}
 	return s.ensureReceipt(ctx, tenantID, userID, o, *st.BankAccountID, "")
 }
+
+type ShippingOption struct {
+	ID            uuid.UUID        `json:"id"`
+	Name          string           `json:"name"`
+	Description   string           `json:"description"`
+	CostType      string           `json:"cost_type"`
+	BaseCost      decimal.Decimal  `json:"base_cost"`
+	FreeAbove     *decimal.Decimal `json:"free_above"`
+	EstimatedDays string           `json:"estimated_days"`
+}
+
+// ShippingOptions — روش‌های ارسال فعال فروشگاه (عمومی)
+func (s *Service) ShippingOptions(ctx context.Context, subdomain string) ([]*ShippingOption, error) {
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT id, name, COALESCE(description, ''), cost_type, base_cost, free_above, COALESCE(estimated_days, '')
+	      FROM shipping_methods WHERE tenant_id = $1 AND is_active ORDER BY sort_order, name`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []*ShippingOption{}
+	for rows.Next() {
+		o := &ShippingOption{}
+		if err := rows.Scan(&o.ID, &o.Name, &o.Description, &o.CostType, &o.BaseCost, &o.FreeAbove, &o.EstimatedDays); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
