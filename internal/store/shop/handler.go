@@ -28,6 +28,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders/{id}", h.orderDetail)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/status", h.setStatus)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/mark-paid", h.markPaid)
+		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/products", h.adminProducts)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/products/{id}", h.saveListing)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/products/bulk", h.bulkList)
 	})
 	r.Route("/public/shop/{subdomain}", func(r chi.Router) {
 		r.Get("/", h.info)
@@ -172,4 +175,47 @@ func (h *Handler) markPaid(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) shipping(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.ShippingOptions(r.Context(), chi.URLParam(r, "subdomain"))
 	reply(w, out, err)
+}
+
+func (h *Handler) adminProducts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	items, total, err := h.svc.AdminProducts(r.Context(), contextkey.TenantID(r.Context()), q.Get("q"), q.Get("listed"), page, limit)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"items": items, "total": total})
+}
+
+func (h *Handler) saveListing(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in ListingInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	if err := h.svc.SaveListing(r.Context(), contextkey.TenantID(r.Context()), id, in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) bulkList(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ProductIDs []uuid.UUID `json:"product_ids"`
+		IsListed   bool        `json:"is_listed"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	n, err := h.svc.BulkList(r.Context(), contextkey.TenantID(r.Context()), in.ProductIDs, in.IsListed)
+	reply(w, map[string]int{"updated": n}, err)
 }
