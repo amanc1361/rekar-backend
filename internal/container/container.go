@@ -159,8 +159,6 @@ import (
 	// Phase 5 (Storefront/POS)
 	storefronthttp "github.com/saas-accounting/backend/internal/storefront/delivery/http"
 	storefrontrepo "github.com/saas-accounting/backend/internal/storefront/repository"
-	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
-	orderuc "github.com/saas-accounting/backend/internal/storefront/usecase/order"
 
 	// Phase E (Payment Gateway)
 	paymenthttp "github.com/saas-accounting/backend/internal/payment/delivery/http"
@@ -1025,38 +1023,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		c.TicketingHandler.SetStorage(fileStorage)
 	}
 
-	// ── فروشگاه آنلاین (بازسازی در فاز ۲؛ docs/pos-rebuild.md) — adapter های فاکتور سفارش آنلاین ──
-	checkoutSalesAdapter := &storefrontSalesAdapter{crud: salesDocsUseCase}
-	checkoutCustomerAdapter := &storefrontCustomerAdapter{repo: salesCustomerRepo}
-	checkoutFiscalAdapter := &storefrontFiscalAdapter{repo: fiscalYearRepo}
-
-	// ── Phase D: Online Storefront ────────────────────────────────
+	// ── فروشگاه آنلاین: تنظیمات نمایش و روش‌های ارسال (سفارش، کاتالوگ و پرداخت در internal/store/shop) ──
 	storefrontSettingsRepo := storefrontrepo.NewStorefrontSettingsRepo(db)
-	publicProductRepo := storefrontrepo.NewPublicProductRepo(db)
-	customerOrderRepo := storefrontrepo.NewCustomerOrderRepo(db)
-	shippingMethodRepo := storefrontrepo.NewShippingMethodRepo(db)
-	createOrderUC := orderuc.NewCreate(storefrontSettingsRepo, publicProductRepo, customerOrderRepo)
-	createOrderUC.SetShipping(shippingMethodRepo)
-	createOrderUC.SetCoupons(newStorefrontCouponAdapter(couponUC))
-
-	// Online Order Invoicer — تبدیل اتومات سفارش آنلاین به فاکتور رسمی.
-	// از همان adapter های POS استفاده می‌کند که در بالا ساخته شده‌اند.
-	onlineInvoicer := invoiceuc.NewInvoicer(
-		customerOrderRepo,
-		checkoutSalesAdapter,
-		checkoutCustomerAdapter,
-		checkoutFiscalAdapter,
-		&storefrontWarehouseAdapter{settings: salesSettingsRepo},
-		&storefrontOwnerAdapter{repo: tenantRepo},
-	)
-
-	c.OnlineHandler = storefronthttp.NewOnlineHandler(
-		storefrontSettingsRepo, publicProductRepo, customerOrderRepo, createOrderUC,
-	)
-	c.OnlineHandler.SetInvoiceHook(onlineInvoicer)
-	c.OnlineHandler.SetShipping(shippingMethodRepo)
-	c.OnlineHandler.SetNotifier(newStorefrontOrderNotifier())
-	c.OnlineHandler.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db)) // محصول پارامتری در سایت
+	c.OnlineHandler = storefronthttp.NewOnlineHandler(storefrontSettingsRepo)
+	c.OnlineHandler.SetShipping(storefrontrepo.NewShippingMethodRepo(db))
 
 	// ── مراحل کار قابل‌تعریف + پیامک (چاپ/خدمات/تولیدی) ──
 	c.StagesHandler = storefronthttp.NewStagesHandler(
@@ -1066,7 +1036,6 @@ func Build(cfg *config.Config) (*Container, error) {
 			&shopNameResolver{settings: storefrontSettingsRepo},
 		),
 	)
-	createOrderUC.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
 
 	// ── Phase E: Payment Gateway ──────────────────────────────────
 	gatewayRepo := paymentrepo.NewGatewayRepo(db)

@@ -155,7 +155,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	// اینجا خارج از /api/v1 mount می‌شود چون CORS سیاست متفاوتی نیاز دارد
 	// (همه origins مجاز چون رمز ندارد).
 	r.Route("/public/shop", func(r chi.Router) {
-		c.OnlineHandler.PublicRoutes(r)
 		// Phase E: payment initiate + callback (هر دو بدون auth)
 		c.PaymentHandler.PublicRoutes(r)
 	})
