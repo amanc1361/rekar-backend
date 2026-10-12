@@ -7,6 +7,7 @@ import (
 	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
 	"github.com/saas-accounting/backend/internal/admincrm"
 	"github.com/saas-accounting/backend/internal/customfields"
+	"github.com/saas-accounting/backend/internal/docshare"
 	"github.com/saas-accounting/backend/internal/fixedassets"
 	"github.com/saas-accounting/backend/internal/imports"
 	"github.com/saas-accounting/backend/internal/inventory/costreport"
@@ -211,6 +212,7 @@ type Container struct {
 	FixedAssetsHandler     *fixedassets.Handler
 	PrintTemplateHandler   *printtemplate.Handler
 	CustomFieldsHandler    *customfields.Handler
+	DocShareHandler        *docshare.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -539,8 +541,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.fileStorage = fileStorage
 
 	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
-	c.PurchaseInvoiceHandler = storepurchase.NewHandler(
-		storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db)), fileStorage)
+	purchaseMgr := storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db))
+	c.PurchaseInvoiceHandler = storepurchase.NewHandler(purchaseMgr, fileStorage)
 	// پیش‌فاکتور: فقط خواندن مانده از Accounting برای نمایش؛ هیچ اثر حسابداری/انباری/مالیاتی
 	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
 	c.TreasuryV2Handler = treasury.NewHandler(db,
@@ -552,13 +554,16 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.InvCostReportsHandler = costreport.NewHandler(costreport.New(db))
 	c.PartyReportsHandler = partyreports.NewHandler(partyreports.New(db, detailactivity.NewReader(db)))
 	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
-	c.ProformaHandler = storeproforma.NewHandler(storeproforma.NewManager(db, detailactivity.NewReader(db)), fileStorage)
+	proformaMgr := storeproforma.NewManager(db, detailactivity.NewReader(db))
+	c.ProformaHandler = storeproforma.NewHandler(proformaMgr, fileStorage)
 	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی
-	c.PurchaseReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Purchase, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)
-	c.SaleReturnHandler = storereturns.NewHandler(storereturns.NewManager(storereturns.Sale, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry()), fileStorage)
+	purchaseRetMgr := storereturns.NewManager(storereturns.Purchase, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry())
+	saleRetMgr := storereturns.NewManager(storereturns.Sale, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry())
+	c.PurchaseReturnHandler = storereturns.NewHandler(purchaseRetMgr, fileStorage)
+	c.SaleReturnHandler = storereturns.NewHandler(saleRetMgr, fileStorage)
 	// فاکتور فروش: Store → Inventory (حواله، بها)، Store → Accounting (یک سند)، Store → سامانه مالیاتی (قرارداد صف)
-	c.SaleInvoiceHandler = storesale.NewHandler(
-		storesale.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db), taxmoadian.NewRegistry()), fileStorage)
+	saleMgr := storesale.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db), taxmoadian.NewRegistry())
+	c.SaleInvoiceHandler = storesale.NewHandler(saleMgr, fileStorage)
 
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
@@ -581,7 +586,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.InventoryHandler.SetTransactions(invTransactions)
 
 	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
-	c.PartyHandler = party.NewHandler(party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
+	partySvc := party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine)
+	c.PartyHandler = party.NewHandler(partySvc)
 	c.ServiceHandler = storeservices.NewHandler(storeservices.NewManager(db))
 	c.GeoHandler = geo.NewHandler(db)
 	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
@@ -883,9 +889,19 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.FixedAssetsHandler = fixedassets.NewHandler(fixedassets.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
 	c.FixedAssetsHandler.SetStorage(fileStorage) // پیوست‌ها: زیرساخت ذخیره‌سازی مشترک
 	// قالب‌های چاپ شخصی‌سازی‌شده (قالب‌ساز بلوکی)
-	c.PrintTemplateHandler = printtemplate.NewHandler(printtemplate.NewService(db))
+	printTemplateSvc := printtemplate.NewService(db)
+	c.PrintTemplateHandler = printtemplate.NewHandler(printTemplateSvc)
 	// فیلدهای اختصاصی اسناد فروشگاه (مثل شماره بارنامه)
-	c.CustomFieldsHandler = customfields.NewHandler(customfields.NewService(db))
+	customFieldsSvc := customfields.NewService(db)
+	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
+	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)
+	c.DocShareHandler = docshare.NewHandler(docshare.NewService(db, map[string]docshare.DocLoader{
+		"sale":            func(ctx context.Context, t, id uuid.UUID) (any, error) { return saleMgr.Get(ctx, t, id) },
+		"purchase":        func(ctx context.Context, t, id uuid.UUID) (any, error) { return purchaseMgr.Get(ctx, t, id) },
+		"proforma":        func(ctx context.Context, t, id uuid.UUID) (any, error) { return proformaMgr.Get(ctx, t, id) },
+		"sale_return":     func(ctx context.Context, t, id uuid.UUID) (any, error) { return saleRetMgr.Get(ctx, t, id) },
+		"purchase_return": func(ctx context.Context, t, id uuid.UUID) (any, error) { return purchaseRetMgr.Get(ctx, t, id) },
+	}, func(ctx context.Context, t, id uuid.UUID) (any, error) { return partySvc.Get(ctx, t, id) }, printTemplateSvc, customFieldsSvc))
 	subActive := newActiveModuleChecker(paCatalogRepo)
 	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 
