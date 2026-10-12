@@ -47,6 +47,7 @@ var domainTables = map[string][]purgeTable{
 		{"pos_cashiers", false}, {"pos_registers", false},
 	},
 	"sales": {
+		{"print_templates", false},
 		{"store_credit_movements", false}, {"store_credits", false},
 		{"coupon_usages", false}, {"sales_document_agents", false},
 		{"commissions", false}, {"marketer_attributions", false}, {"visit_logs", false},

@@ -13,6 +13,7 @@ import (
 	"github.com/saas-accounting/backend/internal/messaging"
 	"github.com/saas-accounting/backend/internal/onboarding"
 	"github.com/saas-accounting/backend/internal/platformadmin/entitlement"
+	"github.com/saas-accounting/backend/internal/printtemplate"
 	"github.com/saas-accounting/backend/internal/shared/geo"
 	"github.com/saas-accounting/backend/internal/store/party"
 	"github.com/saas-accounting/backend/internal/store/partynotify"
@@ -207,6 +208,7 @@ type Container struct {
 	ManufacturingHandler   *mfghttp.Handler
 	PayrollHandler         *payhttp.Handler
 	FixedAssetsHandler     *fixedassets.Handler
+	PrintTemplateHandler   *printtemplate.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -878,6 +880,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Fixed Assets — فقط وابسته به حسابداری (تفصیلی موجودیت‌ها + موتور مرکزی ثبت) ──
 	c.FixedAssetsHandler = fixedassets.NewHandler(fixedassets.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
 	c.FixedAssetsHandler.SetStorage(fileStorage) // پیوست‌ها: زیرساخت ذخیره‌سازی مشترک
+	// قالب‌های چاپ شخصی‌سازی‌شده (قالب‌ساز بلوکی)
+	c.PrintTemplateHandler = printtemplate.NewHandler(printtemplate.NewService(db))
 	subActive := newActiveModuleChecker(paCatalogRepo)
 	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 

@@ -102,6 +102,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Fixed Assets
 		c.FixedAssetsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PrintTemplateHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Ticketing / Support — تیکت شرکت و صف پشتیبانی سامانه.
 		// صف ادمین پشت AdminMW خودِ پنل پلتفرم می‌رود (بدون X-Tenant-ID).
