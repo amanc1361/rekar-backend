@@ -91,6 +91,24 @@ func (c *Renderer) RenderURLToPDF(
 	w http.ResponseWriter,
 	filename string,
 ) error {
+	return c.render(reqCtx, targetURL, headers, "", true, w, filename)
+}
+
+// RenderPageToPDF — صفحه‌ای که با جاوااسکریپت ساخته می‌شود (مثل سند با قالب چاپ در فرانت): پیش از چاپ منتظر می‌ماند تا
+// waitSelector ظاهر شود (موتور چاپ آن را پس از پایان صفحه‌بندی می‌گذارد). اندازه و جهت کاغذ از ‎@page‎ خود صفحه.
+func (c *Renderer) RenderPageToPDF(reqCtx context.Context, targetURL, waitSelector string, w http.ResponseWriter, filename string) error {
+	return c.render(reqCtx, targetURL, map[string]interface{}{}, waitSelector, false, w, filename)
+}
+
+func (c *Renderer) render(
+	reqCtx context.Context,
+	targetURL string,
+	headers map[string]interface{},
+	waitSelector string,
+	landscape bool,
+	w http.ResponseWriter,
+	filename string,
+) error {
 	// allocator در هر درخواست ساخته می‌شود تا اگر کانتینر Chrome ری‌استارت
 	// شده و IP عوض شده باشد، دوباره resolve شود.
 	remote, err := resolveChromeURL(c.remote)
@@ -120,6 +138,12 @@ func (c *Renderer) RenderURLToPDF(
 		network.Enable(),
 		network.SetExtraHTTPHeaders(network.Headers(headers)),
 		chromedp.Navigate(targetURL),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			if waitSelector == "" {
+				return nil
+			}
+			return chromedp.WaitReady(waitSelector, chromedp.ByQuery).Do(ctx)
+		}),
 		// منتظر بمان تا فونت‌های embed‌شده لود شوند تا متن فارسی درست رندر شود.
 		chromedp.Evaluate(`document.fonts.ready`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -128,7 +152,7 @@ func (c *Renderer) RenderURLToPDF(
 			_, stream, err := page.PrintToPDF().
 				WithPrintBackground(true).
 				WithPreferCSSPageSize(true). // به @page { size:A4 landscape } احترام بگذار
-				WithLandscape(true).
+				WithLandscape(landscape).
 				WithTransferMode(page.PrintToPDFTransferModeReturnAsStream).
 				Do(ctx)
 			if err != nil {

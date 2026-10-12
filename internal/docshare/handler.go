@@ -1,7 +1,14 @@
 package docshare
 
 import (
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
 	"encoding/json"
+	"github.com/saas-accounting/backend/internal/shared/pdfrender"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -26,6 +33,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.Delete("/document-shares/{id}", h.revoke)
 	})
 	r.Get("/public/document-shares/{token}", h.public)
+	r.Get("/public/document-shares/{token}/pdf", h.pdf)
 }
 
 // canRead — مجوز خواندن نوع سند (مالک همه را دارد)
@@ -97,7 +105,7 @@ func (h *Handler) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
-	out, err := h.svc.Resolve(r.Context(), chi.URLParam(r, "token"))
+	out, err := h.svc.Resolve(r.Context(), chi.URLParam(r, "token"), r.URL.Query().Get("view") != "0")
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -105,4 +113,48 @@ func (h *Handler) public(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	response.OK(w, out)
+}
+
+// ── PDF سمت سرور: Chrome صفحه‌ی حالت PDF فرانت را باز می‌کند (همان قالب و صفحه‌بندی چاپ) ──
+
+var (
+	pdfMu   sync.Mutex
+	pdfLast = map[string]time.Time{}
+)
+
+// throttled — هر لینک حداکثر یک PDF در هر ۵ ثانیه (endpoint عمومی است و ساخت PDF سنگین)
+func throttled(token string) bool {
+	pdfMu.Lock()
+	defer pdfMu.Unlock()
+	now := time.Now()
+	if t, ok := pdfLast[token]; ok && now.Sub(t) < 5*time.Second {
+		return true
+	}
+	if len(pdfLast) > 5000 {
+		pdfLast = map[string]time.Time{}
+	}
+	pdfLast[token] = now
+	return false
+}
+
+func (h *Handler) pdf(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	if !h.svc.Valid(r.Context(), token) {
+		response.Error(w, apperror.New("NOT_FOUND", "این لینک معتبر نیست یا باطل شده است", 404))
+		return
+	}
+	renderer := pdfrender.Get()
+	front := os.Getenv("FRONTEND_INTERNAL_URL")
+	if renderer == nil || front == "" {
+		response.Error(w, apperror.New("PDF_UNAVAILABLE", "تولید PDF روی سرور فعال نیست؛ از دکمه‌ی «چاپ / ذخیره PDF» استفاده کنید", 503))
+		return
+	}
+	if throttled(token) {
+		response.Error(w, apperror.New("TOO_MANY_REQUESTS", "چند ثانیه‌ی دیگر دوباره تلاش کنید", 429))
+		return
+	}
+	target := strings.TrimRight(front, "/") + "/s/" + url.PathEscape(token) + "?pdf=1"
+	if err := renderer.RenderPageToPDF(r.Context(), target, "html.ps-printing .ps-page", w, "rekar-document.pdf"); err != nil {
+		response.Error(w, apperror.ErrInternal.Wrap(err))
+	}
 }

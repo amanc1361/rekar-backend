@@ -133,16 +133,27 @@ type Public struct {
 	Custom   []map[string]string `json:"custom"`
 }
 
-// Resolve — محتوای صفحه‌ی عمومی با توکن (لینک باطل/ناموجود ← یافت نشد) و ثبت بازدید
-func (s *Service) Resolve(ctx context.Context, token string) (*Public, error) {
+// Valid — لینک فعال است؟ (برای تولید PDF؛ بازدید ثبت نمی‌شود)
+func (s *Service) Valid(ctx context.Context, token string) bool {
+	if len(token) < 20 || len(token) > 64 {
+		return false
+	}
+	var ok bool
+	_ = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_shares WHERE token = $1 AND revoked_at IS NULL)`, token).Scan(&ok)
+	return ok
+}
+
+// Resolve — محتوای صفحه‌ی عمومی با توکن (لینک باطل/ناموجود ← یافت نشد)؛ countView: ثبت بازدید (صفحه‌ی ساخت PDF ثبت نمی‌کند)
+func (s *Service) Resolve(ctx context.Context, token string, countView bool) (*Public, error) {
 	notFound := apperror.New("NOT_FOUND", "این لینک معتبر نیست یا باطل شده است", 404)
 	if len(token) < 20 || len(token) > 64 {
 		return nil, notFound
 	}
 	var tenantID, docID uuid.UUID
 	var docType string
-	err := s.db.QueryRow(ctx, `UPDATE document_shares SET view_count = view_count + 1, last_viewed_at = NOW()
-	      WHERE token = $1 AND revoked_at IS NULL RETURNING tenant_id, doc_type, doc_id`, token).Scan(&tenantID, &docType, &docID)
+	err := s.db.QueryRow(ctx, `UPDATE document_shares SET view_count = view_count + CASE WHEN $2 THEN 1 ELSE 0 END,
+	        last_viewed_at = CASE WHEN $2 THEN NOW() ELSE last_viewed_at END
+	      WHERE token = $1 AND revoked_at IS NULL RETURNING tenant_id, doc_type, doc_id`, token, countView).Scan(&tenantID, &docType, &docID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFound
 	}
