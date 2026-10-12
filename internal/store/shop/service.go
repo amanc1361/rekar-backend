@@ -213,6 +213,7 @@ func (s *Service) Catalog(ctx context.Context, subdomain string, q CatalogQuery)
 		if err := rows.Scan(&c.ID, &c.Code, &c.Title, &c.ShortDesc, &c.Category, &c.Image, &c.MinPrice, &c.Available, &c.IsFeatured, &c.VariantsNum); err != nil {
 			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
+		c.Available = capStock(c.Available)
 		out = append(out, c)
 	}
 	return out, total, rows.Err()
@@ -289,20 +290,44 @@ func (s *Service) Product(ctx context.Context, subdomain string, id uuid.UUID) (
 		d.Variants = append(d.Variants, v)
 	}
 	rows.Close()
+	// ویژگی‌های همه‌ی گونه‌ها در یک پرس‌وجو (نه یکی برای هر گونه)
+	byID := make(map[uuid.UUID]*Variant, len(d.Variants))
+	ids := make([]uuid.UUID, 0, len(d.Variants))
 	for _, v := range d.Variants {
-		ar, err := s.db.Query(ctx, `SELECT a.name, av.value FROM product_variant_attribute_values pv
+		byID[v.ID] = v
+		ids = append(ids, v.ID)
+	}
+	if len(ids) > 0 {
+		ar, err := s.db.Query(ctx, `SELECT pv.variant_id, a.name, av.value FROM product_variant_attribute_values pv
 		      JOIN product_attributes a ON a.id = pv.attribute_id JOIN product_attribute_values av ON av.id = pv.value_id
-		     WHERE pv.variant_id = $1 ORDER BY a.name`, v.ID)
+		     WHERE pv.variant_id = ANY($1) ORDER BY a.name`, ids)
 		if err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		for ar.Next() {
+			var vid uuid.UUID
 			var a VariantAttr
-			if ar.Scan(&a.Name, &a.Value) == nil {
-				v.Attributes = append(v.Attributes, a)
+			if ar.Scan(&vid, &a.Name, &a.Value) == nil {
+				if v := byID[vid]; v != nil {
+					v.Attributes = append(v.Attributes, a)
+				}
 			}
 		}
 		ar.Close()
 	}
+	// موجودی دقیق عمومی نمی‌شود (حداکثر publicStockCap)؛ ثبت سفارش موجودی واقعی را کنترل می‌کند
+	for _, v := range d.Variants {
+		v.Available = capStock(v.Available)
+	}
 	return d, nil
+}
+
+// publicStockCap — بیش از این مقدار، موجودی به مشتری «۱۰» نشان داده می‌شود (رقیب موجودی و روند فروش را نبیند)
+var publicStockCap = decimal.NewFromInt(10)
+
+func capStock(d decimal.Decimal) decimal.Decimal {
+	if d.GreaterThan(publicStockCap) {
+		return publicStockCap
+	}
+	return d
 }
