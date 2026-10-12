@@ -6,6 +6,8 @@ package pos
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,10 +46,13 @@ func (s *Service) Returnable(ctx context.Context, tenantID uuid.UUID, number int
 		return nil, rule("POS_RETURNS", "برگشت از فروش در صندوق فعال نیست")
 	}
 	var id uuid.UUID
-	err := s.db.QueryRow(ctx, `SELECT id FROM sale_invoices WHERE tenant_id = $1 AND invoice_number = $2 ORDER BY invoice_date DESC, created_at DESC LIMIT 1`,
-		tenantID, number).Scan(&id)
+	// فقط فاکتورهای فروخته‌شده در صندوق (برگشت فاکتورهای عادی از بخش برگشت فروشگاه با مجوزهای خودش)
+	err := s.db.QueryRow(ctx, `SELECT si.id FROM sale_invoices si
+	      WHERE si.tenant_id = $1 AND si.invoice_number = $2
+	        AND EXISTS (SELECT 1 FROM register_sales rs WHERE rs.tenant_id = si.tenant_id AND rs.invoice_id = si.id AND rs.status = 'completed')
+	      ORDER BY si.invoice_date DESC, si.created_at DESC LIMIT 1`, tenantID, number).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperror.New("NOT_FOUND", "فاکتور فروشی با این شماره یافت نشد", 404)
+		return nil, apperror.New("NOT_FOUND", "فاکتور فروش صندوق با این شماره یافت نشد (برگشت فاکتورهای عادی از بخش برگشت از فروش)", 404)
 	}
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -85,6 +90,17 @@ func (s *Service) Return(ctx context.Context, tenantID, userID uuid.UUID, in Ret
 	}
 	if in.ClientRequestID == uuid.Nil || len(in.Lines) == 0 {
 		return nil, rule("POS_RETURN_INPUT", "ردیف‌های برگشتی را انتخاب کنید")
+	}
+	if len([]rune(strings.TrimSpace(in.Note))) < 3 {
+		return nil, rule("POS_RETURN_REASON", "دلیل برگشت را بنویسید")
+	}
+	var fromRegister bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM register_sales WHERE tenant_id = $1 AND invoice_id = $2 AND status = 'completed')`,
+		tenantID, in.InvoiceID).Scan(&fromRegister); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if !fromRegister {
+		return nil, rule("POS_RETURN_NOT_REGISTER", "فقط فاکتورهای فروخته‌شده در صندوق از صندوق برگشت می‌خورند")
 	}
 	x, err := s.shift(ctx, tenantID, in.ShiftID)
 	if err != nil {
@@ -143,6 +159,19 @@ func (s *Service) Return(ctx context.Context, tenantID, userID uuid.UUID, in Ret
 		if len(lines) == 0 {
 			return nil, rule("POS_RETURN_INPUT", "ردیف‌های برگشتی را انتخاب کنید")
 		}
+		if in.RefundCash {
+			est := decimal.Zero
+			for _, l := range lines {
+				est = est.Add(l.Quantity.Mul(l.UnitPrice).Mul(hundred.Sub(l.DiscountPercent)).Div(hundred))
+			}
+			var final, net decimal.Decimal
+			if s.db.QueryRow(ctx, `SELECT final_amount, lines_net_total FROM sale_invoices WHERE id = $1`, in.InvoiceID).Scan(&final, &net) == nil && net.IsPositive() {
+				est = est.Mul(final).Div(net)
+			}
+			if err := s.refundFits(ctx, tenantID, in.ShiftID, est.Round(0)); err != nil {
+				return nil, err
+			}
+		}
 		var fy uuid.UUID
 		if err := s.db.QueryRow(ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 AND status = 'open' AND $2::date BETWEEN start_date AND end_date
 		      ORDER BY start_date DESC LIMIT 1`, tenantID, today).Scan(&fy); err != nil {
@@ -166,6 +195,9 @@ func (s *Service) Return(ctx context.Context, tenantID, userID uuid.UUID, in Ret
 	}
 	// گام ۲: استرداد نقدی از صندوق
 	if refund.IsPositive() && payID == nil {
+		if err := s.refundFits(ctx, tenantID, in.ShiftID, refund); err != nil {
+			return nil, err
+		}
 		var party uuid.UUID
 		if err := s.db.QueryRow(ctx, `SELECT party_id FROM sale_invoices WHERE id = $1`, in.InvoiceID).Scan(&party); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -183,4 +215,17 @@ func (s *Service) Return(ctx context.Context, tenantID, userID uuid.UUID, in Ret
 	out := &ReturnResult{ID: in.ClientRequestID, ReturnID: *retID, PaymentID: payID, Total: total, RefundCash: refund}
 	_ = s.db.QueryRow(ctx, `SELECT return_number FROM sale_returns WHERE id = $1`, *retID).Scan(&out.ReturnNumber)
 	return out, nil
+}
+
+// refundFits — استرداد نقدی حداکثر به اندازه‌ی نقد موجود شیفت (موجودی اول + نقد خالص فروش − استردادهای قبلی)
+func (s *Service) refundFits(ctx context.Context, tenantID, shiftID uuid.UUID, amount decimal.Decimal) error {
+	rep, err := s.Report(ctx, tenantID, shiftID)
+	if err != nil {
+		return err
+	}
+	if amount.GreaterThan(rep.ExpectedCash) {
+		return rule("POS_REFUND_CASH", fmt.Sprintf("نقد صندوق (%s) برای استرداد %s کافی نیست؛ بدون استرداد نقدی ثبت کنید (بستانکار مشتری)",
+			rep.ExpectedCash.StringFixed(0), amount.StringFixed(0)))
+	}
+	return nil
 }

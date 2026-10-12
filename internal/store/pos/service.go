@@ -81,29 +81,32 @@ type Register struct {
 	SendToTax     bool       `json:"send_to_tax"`
 	ReceiptPaper  string     `json:"receipt_paper"`
 	PriceListID   *uuid.UUID `json:"price_list_id"` // خالی = فهرست قیمت پیش‌فرض
-	IsActive      bool       `json:"is_active"`
+	// MaxDiscountPercent — سقف تخفیف کل فاکتور (درصد از مبلغ فهرست) بدون مجوز «تخفیف بیش از سقف»
+	MaxDiscountPercent decimal.Decimal `json:"max_discount_percent"`
+	IsActive           bool            `json:"is_active"`
 	// شیفت باز (اگر هست)
 	OpenShift *Shift `json:"open_shift"`
 }
 
 type RegisterInput struct {
-	Name          string     `json:"name"`
-	WarehouseID   uuid.UUID  `json:"warehouse_id"`
-	CashAccountID uuid.UUID  `json:"cash_account_id"`
-	CardAccountID *uuid.UUID `json:"card_account_id"`
-	WalkInPartyID *uuid.UUID `json:"walk_in_party_id"`
-	VATEnabled    bool       `json:"vat_enabled"`
-	SendToTax     bool       `json:"send_to_tax"`
-	ReceiptPaper  string     `json:"receipt_paper"`
-	PriceListID   *uuid.UUID `json:"price_list_id"`
-	IsActive      *bool      `json:"is_active"`
+	Name               string          `json:"name"`
+	WarehouseID        uuid.UUID       `json:"warehouse_id"`
+	CashAccountID      uuid.UUID       `json:"cash_account_id"`
+	CardAccountID      *uuid.UUID      `json:"card_account_id"`
+	WalkInPartyID      *uuid.UUID      `json:"walk_in_party_id"`
+	VATEnabled         bool            `json:"vat_enabled"`
+	SendToTax          bool            `json:"send_to_tax"`
+	ReceiptPaper       string          `json:"receipt_paper"`
+	PriceListID        *uuid.UUID      `json:"price_list_id"`
+	MaxDiscountPercent decimal.Decimal `json:"max_discount_percent"`
+	IsActive           *bool           `json:"is_active"`
 }
 
-const regCols = `id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, price_list_id, is_active`
+const regCols = `id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, price_list_id, max_discount_percent, is_active`
 
 func scanReg(row pgx.Row) (*Register, error) {
 	r := &Register{}
-	return r, row.Scan(&r.ID, &r.Name, &r.WarehouseID, &r.CashAccountID, &r.CardAccountID, &r.WalkInPartyID, &r.VATEnabled, &r.SendToTax, &r.ReceiptPaper, &r.PriceListID, &r.IsActive)
+	return r, row.Scan(&r.ID, &r.Name, &r.WarehouseID, &r.CashAccountID, &r.CardAccountID, &r.WalkInPartyID, &r.VATEnabled, &r.SendToTax, &r.ReceiptPaper, &r.PriceListID, &r.MaxDiscountPercent, &r.IsActive)
 }
 
 func (s *Service) Registers(ctx context.Context, tenantID uuid.UUID) ([]*Register, error) {
@@ -184,19 +187,22 @@ func (s *Service) SaveRegister(ctx context.Context, tenantID, userID uuid.UUID, 
 			return nil, rule("REGISTER_PRICE_LIST", "فهرست قیمت صندوق نامعتبر است")
 		}
 	}
+	if in.MaxDiscountPercent.IsNegative() || in.MaxDiscountPercent.GreaterThan(decimal.NewFromInt(100)) {
+		return nil, rule("REGISTER_DISCOUNT", "سقف تخفیف صندوق باید بین ۰ تا ۱۰۰ درصد باشد")
+	}
 	active := in.IsActive == nil || *in.IsActive
 	var rid uuid.UUID
 	var err error
 	if id == nil {
-		err = s.db.QueryRow(ctx, `INSERT INTO cash_registers (tenant_id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, is_active, price_list_id)
-		      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-			tenantID, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID).Scan(&rid)
+		err = s.db.QueryRow(ctx, `INSERT INTO cash_registers (tenant_id, name, warehouse_id, cash_account_id, card_account_id, walk_in_party_id, vat_enabled, send_to_tax, receipt_paper, is_active, price_list_id, max_discount_percent)
+		      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+			tenantID, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID, in.MaxDiscountPercent).Scan(&rid)
 	} else {
 		rid = *id
 		var tag interface{ RowsAffected() int64 }
 		tag, err = s.db.Exec(ctx, `UPDATE cash_registers SET name = $3, warehouse_id = $4, cash_account_id = $5, card_account_id = $6, walk_in_party_id = $7,
-		      vat_enabled = $8, send_to_tax = $9, receipt_paper = $10, is_active = $11, price_list_id = $12 WHERE tenant_id = $1 AND id = $2`,
-			tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID)
+		      vat_enabled = $8, send_to_tax = $9, receipt_paper = $10, is_active = $11, price_list_id = $12, max_discount_percent = $13 WHERE tenant_id = $1 AND id = $2`,
+			tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID, in.MaxDiscountPercent)
 		if err == nil && tag.RowsAffected() == 0 {
 			return nil, apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
 		}
@@ -378,7 +384,9 @@ type CheckoutInput struct {
 	Card            decimal.Decimal       `json:"card"`
 	CardReference   string                `json:"card_reference"`
 	ExpectedTotal   decimal.Decimal       `json:"expected_total"` // جمع نمایش‌داده‌شده به صندوقدار (کنترل پیش از ثبت)
-	Note            string                `json:"note"`
+	// OverrideReason — دلیل تغییر قیمت یا تخفیف بیش از سقف (الزامی در این حالت؛ ثبت در سابقه)
+	OverrideReason string `json:"override_reason"`
+	Note           string `json:"note"`
 }
 
 type CheckoutResult struct {
@@ -449,7 +457,11 @@ func (s *Service) Quote(ctx context.Context, tenantID uuid.UUID, in QuoteInput) 
 	if err != nil {
 		return nil, err
 	}
-	si, err := s.saleInput(ctx, tenantID, reg, in.PartyID, in.Lines, in.InvoiceDiscount, invoicing.SettleCash, nil, "")
+	lines, _, err := s.enforce(ctx, tenantID, reg, in.Lines, in.InvoiceDiscount)
+	if err != nil {
+		return nil, err
+	}
+	si, err := s.saleInput(ctx, tenantID, reg, in.PartyID, lines, in.InvoiceDiscount, invoicing.SettleCash, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -525,7 +537,15 @@ func (s *Service) Checkout(ctx context.Context, tenantID, userID uuid.UUID, in C
 	if n := strings.TrimSpace(in.Note); n != "" {
 		desc += " — " + n
 	}
-	si, err := s.saleInput(ctx, tenantID, reg, party, in.Lines, in.InvoiceDiscount, settle, &req, desc)
+	// قیمت از فهرست قیمت صندوق و سقف تخفیف (سمت سرور؛ تغییر فقط با مجوز و ثبت سابقه)
+	lines, ovs, err := s.enforce(ctx, tenantID, reg, in.Lines, in.InvoiceDiscount)
+	if err != nil {
+		return nil, err
+	}
+	if len(ovs) > 0 && len([]rune(strings.TrimSpace(in.OverrideReason))) < 3 {
+		return nil, rule("POS_OVERRIDE_REASON", "برای تغییر قیمت یا تخفیف بیش از سقف، دلیل را بنویسید")
+	}
+	si, err := s.saleInput(ctx, tenantID, reg, party, lines, in.InvoiceDiscount, settle, &req, desc)
 	if err != nil {
 		return nil, err
 	}
@@ -533,6 +553,7 @@ func (s *Service) Checkout(ctx context.Context, tenantID, userID uuid.UUID, in C
 	if err != nil {
 		return nil, err
 	}
+	s.logOverrides(ctx, tenantID, userID, reg, in.ShiftID, req, ovs, strings.TrimSpace(in.OverrideReason))
 	final := inv.FinalAmount
 	card := in.Card
 	cash := decimal.Min(in.CashReceived, decimal.Max(final.Sub(card), decimal.Zero))
