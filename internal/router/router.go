@@ -105,6 +105,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.PrintTemplateHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.CustomFieldsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.DocShareHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.ShopHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.POSHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Ticketing / Support — تیکت شرکت و صف پشتیبانی سامانه.

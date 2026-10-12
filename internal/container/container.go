@@ -29,6 +29,7 @@ import (
 	storesale "github.com/saas-accounting/backend/internal/store/sale"
 	storesales "github.com/saas-accounting/backend/internal/store/salesreports"
 	storeservices "github.com/saas-accounting/backend/internal/store/services"
+	"github.com/saas-accounting/backend/internal/store/shop"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
 	taxbooks "github.com/saas-accounting/backend/internal/taxsystem/books"
 	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
@@ -210,6 +211,7 @@ type Container struct {
 	PrintTemplateHandler   *printtemplate.Handler
 	CustomFieldsHandler    *customfields.Handler
 	DocShareHandler        *docshare.Handler
+	ShopHandler            *shop.Handler
 	POSHandler             *storepos.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
@@ -924,6 +926,8 @@ func Build(cfg *config.Config) (*Container, error) {
 		}
 		return v.ID, nil
 	})
+	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
+	c.ShopHandler = shop.NewHandler(shop.NewService(db))
 	customFieldsSvc := customfields.NewService(db)
 	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
 	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)
