@@ -914,6 +914,16 @@ func Build(cfg *config.Config) (*Container, error) {
 			}
 			return p.ID, nil
 		}))
+	// برگشت از فروش در صندوق: سند برگشت فروشگاه + استرداد نقدی (قبض پرداخت خزانه‌داری)
+	c.POSHandler.SetReturns(saleRetMgr, func(ctx context.Context, t, u uuid.UUID, in storepos.RefundInput) (uuid.UUID, error) {
+		req, acc := in.ClientRequestID, in.CashAccountID
+		v, err := treasuryVouchers.Create(ctx, t, u, treasury.Payment, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID,
+			Description: in.Description, Lines: []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &acc, Amount: in.Amount}}})
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return v.ID, nil
+	})
 	customFieldsSvc := customfields.NewService(db)
 	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
 	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)

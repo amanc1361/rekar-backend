@@ -51,6 +51,9 @@ type Service struct {
 	receipt ReceiptFunc
 	walkIn  WalkInFunc
 	tz      *time.Location
+	// برگشت از فروش در صندوق (returns.go)
+	returns ReturnManager
+	refund  RefundFunc
 }
 
 func NewService(db *pgxpool.Pool, sales SaleManager, receipt ReceiptFunc, walkIn WalkInFunc) *Service {
@@ -290,6 +293,8 @@ type Report struct {
 	Change       decimal.Decimal  `json:"change"`
 	ExpectedCash decimal.Decimal  `json:"expected_cash"`
 	Difference   *decimal.Decimal `json:"difference"`
+	ReturnsCount int              `json:"returns_count"`
+	Refunds      decimal.Decimal  `json:"refunds"` // استرداد نقدی برگشت‌ها
 }
 
 func (s *Service) Report(ctx context.Context, tenantID, shiftID uuid.UUID) (*Report, error) {
@@ -305,7 +310,10 @@ func (s *Service) Report(ctx context.Context, tenantID, shiftID uuid.UUID) (*Rep
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	r.ExpectedCash = x.OpeningFloat.Add(r.Cash)
+	// استرداد نقدی برگشت‌ها از صندوق کم می‌شود
+	_ = s.db.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(refund_cash), 0) FROM register_returns WHERE tenant_id = $1 AND shift_id = $2 AND status = 'completed'`,
+		tenantID, shiftID).Scan(&r.ReturnsCount, &r.Refunds)
+	r.ExpectedCash = x.OpeningFloat.Add(r.Cash).Sub(r.Refunds)
 	if x.CountedCash != nil {
 		d := x.CountedCash.Sub(r.ExpectedCash)
 		r.Difference = &d

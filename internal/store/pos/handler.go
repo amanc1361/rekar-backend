@@ -37,6 +37,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(sell).Post("/pos/quote", h.quote)
 		r.With(sell).Get("/pos/registers/{id}/items", h.items)
 		r.With(sell).Get("/pos/registers/{id}/barcode", h.barcode)
+		r.With(sell).Get("/pos/returnable", h.returnable)
+		r.With(sell).Post("/pos/returns", h.posReturn)
 		r.With(sell).Get("/pos/registers/{id}/holds", h.holds)
 		r.With(sell).Post("/pos/registers/{id}/holds", h.saveHold)
 		r.With(sell).Delete("/pos/holds/{id}", h.deleteHold)
@@ -301,3 +303,37 @@ func (h *Handler) barcode(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, out)
 }
+
+// returnable — ?number=شماره‌ی فاکتور فروش
+func (h *Handler) returnable(w http.ResponseWriter, r *http.Request) {
+	t, _ := ids(r)
+	n, err := strconv.ParseInt(r.URL.Query().Get("number"), 10, 64)
+	if err != nil || n <= 0 {
+		response.Error(w, apperror.New("INVALID_NUMBER", "شماره‌ی فاکتور نامعتبر است", 400))
+		return
+	}
+	out, err := h.svc.Returnable(r.Context(), t, n)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) posReturn(w http.ResponseWriter, r *http.Request) {
+	t, u := ids(r)
+	var in ReturnInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
+		return
+	}
+	out, err := h.svc.Return(r.Context(), t, u, in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+// SetReturns — اتصال برگشت از فروش صندوق (container)
+func (h *Handler) SetReturns(m ReturnManager, refund RefundFunc) { h.svc.SetReturns(m, refund) }
