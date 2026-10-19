@@ -23,6 +23,7 @@ type CategoryRepository interface {
 // ── ProductRepository ────────────────────────────────────────────
 
 type ProductRepository interface {
+	UpdateCategory(ctx context.Context, tenantID, id uuid.UUID, categoryID *uuid.UUID) error
 	Create(ctx context.Context, in *CreateProductInput) (*Product, error)
 	Update(ctx context.Context, tenantID, id uuid.UUID, in *UpdateProductInput) (*Product, error)
 	UpdateImageURL(ctx context.Context, tenantID, id uuid.UUID, imageURL string) error // Phase 4.2

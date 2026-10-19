@@ -481,3 +481,15 @@ func (r *productRepo) UpdateProductionMode(ctx context.Context, tenantID, id uui
 	}
 	return nil
 }
+
+// UpdateCategory changes only the classification, preserving all other product settings.
+func (r *productRepo) UpdateCategory(ctx context.Context, tenantID, id uuid.UUID, categoryID *uuid.UUID) error {
+	tag, err := r.db.Exec(ctx, `UPDATE products SET category_id=$1, updated_at=NOW() WHERE tenant_id=$2 AND id=$3`, categoryID, tenantID, id)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperror.New("PRODUCT_NOT_FOUND", "کالا یافت نشد", 404)
+	}
+	return nil
+}

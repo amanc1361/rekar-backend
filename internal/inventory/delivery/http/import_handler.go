@@ -104,6 +104,8 @@ func (h *ImportHandler) InspectFile(w http.ResponseWriter, r *http.Request) {
 
 // ProductColumnMapping — نگاشت ستون‌های فایل کالا
 type ProductColumnMapping struct {
+	Category    *int `json:"category"`
+	Subcategory *int `json:"subcategory"`
 	Code        *int `json:"code"`
 	Name        *int `json:"name"`
 	BaseUnit    *int `json:"base_unit"`
@@ -149,7 +151,23 @@ func (h *ImportHandler) ImportProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.importUC.Import(r.Context(), tenantID, rows, dryRun)
+	options := products.ImportOptions{
+		CreateCategories: r.FormValue("create_categories") == "true",
+		UpdateCategories: r.FormValue("update_categories") == "true",
+	}
+	required := []string{}
+	if options.CreateCategories {
+		required = append(required, "inv:category:create")
+	}
+	if options.UpdateCategories {
+		required = append(required, "inv:product:update")
+	}
+	allowed := false
+	middleware.RequireAllPermissions(required...)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { allowed = true })).ServeHTTP(w, r)
+	if !allowed {
+		return
+	}
+	result, err := h.importUC.Import(r.Context(), tenantID, rows, dryRun, options)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -192,6 +210,8 @@ func parseProductsWithMapping(xl *excelize.File, sheet string, m ProductColumnMa
 			continue
 		}
 		out = append(out, products.ProductRow{
+			Category:    cell(row, m.Category),
+			Subcategory: cell(row, m.Subcategory),
 			Code:        code,
 			Name:        name,
 			BaseUnit:    cell(row, m.BaseUnit),
@@ -205,7 +225,13 @@ func parseProductsWithMapping(xl *excelize.File, sheet string, m ProductColumnMa
 
 func normalizeProductHeader(h string) string {
 	h = strings.TrimSpace(strings.ToLower(h))
+	h = strings.ReplaceAll(strings.ReplaceAll(h, "ي", "ی"), "ك", "ک")
+	compact := strings.NewReplacer(" ", "", "_", "", "-", "", "\u200c", "").Replace(h)
 	switch {
+	case strings.Contains(compact, "زیرگروه") || strings.Contains(compact, "subcategory") || strings.Contains(compact, "subgroup"):
+		return "subcategory"
+	case strings.Contains(compact, "گروه") || strings.Contains(compact, "category") || strings.Contains(compact, "group"):
+		return "category"
 	case strings.Contains(h, "barcode") || strings.Contains(h, "بارکد") || strings.Contains(h, "بارکُد"):
 		return "barcode"
 	case strings.Contains(h, "sku"):

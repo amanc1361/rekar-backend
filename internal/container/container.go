@@ -563,7 +563,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
 	)
 	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
-		invproducts.NewImportUseCase(productRepo),
+		invproducts.NewImportUseCase(productRepo, categoryRepo),
 		invproducts.NewOpeningStockUseCase(productRepo, importDocsUC),
 		invproducts.NewWarehouseDocUseCase(productRepo, importDocsUC),
 	)
