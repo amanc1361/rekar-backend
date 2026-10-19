@@ -524,7 +524,6 @@ const couponColsNoAlias = `
 	created_at, created_by, updated_at
 `
 
-
 func scanCoupon(row pgx.Row) (*domain.Coupon, error) {
 	c := &domain.Coupon{}
 	var dtype string

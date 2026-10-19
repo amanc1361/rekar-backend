@@ -32,9 +32,9 @@ func (h *Handler) FloatingTrialBalanceReport(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	q := r.URL.Query()
-	dimID, err := uuid.Parse(q.Get("dimension_type_id"))
+	tafsiliType, err := parseTafsiliType(r)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIMENSION", "نوع تفصیلی نامعتبر است", 400))
+		response.Error(w, err)
 		return
 	}
 	var accountID *uuid.UUID
@@ -43,7 +43,7 @@ func (h *Handler) FloatingTrialBalanceReport(w http.ResponseWriter, r *http.Requ
 			accountID = &id
 		}
 	}
-	report, err := h.floatingTB.Execute(r.Context(), filter, dimID, accountID)
+	report, err := h.floatingTB.Execute(r.Context(), filter, tafsiliType, accountID)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -79,9 +79,9 @@ func (h *Handler) AgingReport(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_ACCOUNT", "حساب نامعتبر است", 400))
 		return
 	}
-	dimID, err := uuid.Parse(q.Get("dimension_type_id"))
+	tafsiliType, err := parseTafsiliType(r)
 	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIMENSION", "نوع تفصیلی نامعتبر است", 400))
+		response.Error(w, err)
 		return
 	}
 	asOf := time.Now()
@@ -93,7 +93,7 @@ func (h *Handler) AgingReport(w http.ResponseWriter, r *http.Request) {
 	direction := q.Get("direction")
 	includeNonFinal := q.Get("include_non_final") == "true"
 
-	report, err := h.aging.Execute(r.Context(), tenantID, fyID, accountID, dimID, asOf, direction, includeNonFinal)
+	report, err := h.aging.Execute(r.Context(), tenantID, fyID, accountID, tafsiliType, asOf, direction, includeNonFinal)
 	if err != nil {
 		response.Error(w, err)
 		return

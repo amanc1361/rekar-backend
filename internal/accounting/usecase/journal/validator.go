@@ -12,30 +12,22 @@ import (
 // validateLines قواعد دامنه روی ردیف‌های یک سند را بررسی می‌کند
 //  1. account_id باید postable باشد
 //  2. هر ردیف یا debit یا credit (نه هر دو، نه هیچ‌کدام)
-//  3. اگر سرفصل required_dimensions دارد، همه‌ی آن‌ها در dimensions ردیف باشند
-//  4. dimensions نباید تکراری باشد (DimensionTypeID یکتا در هر ردیف)
-//  5. اگر allowed_dimensions ست شده، dimensions ردیف باید زیرمجموعه باشد
-//  6. اگر line ارز خارجی دارد، نرخ × مبلغ ≈ ارز پایه (با ۱٪ تلرانس)
+//  3. تفصیلی‌ها اختیاری‌اند؛ اگر داده شوند، هر کدام باید روی معین همان
+//     ردیف مجاز باشد (وابسته به همان معین، یا نوعش در انواع مجاز معین)
+//     و در یک ردیف تکرار نشوند
+//  4. اگر line ارز خارجی دارد، نرخ × مبلغ ≈ ارز پایه (با ۱٪ تلرانس)
 func validateLines(
 	ctx context.Context,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	tenantID uuid.UUID,
 	lines []domain.CreateLineInput,
-	skipRequiredDims bool,
+	opts lineRules,
 ) error {
+	// انواع مجاز هر معین — یک‌بار برای هر معین در این سند
+	moenTypes := map[uuid.UUID][]int16{}
 	if len(lines) < 2 {
 		return apperror.New("INVALID_LINES", "سند حسابداری باید حداقل ۲ ردیف داشته باشد", 400)
-	}
-
-	// dimension type ID → code (برای validation با required_dimensions)
-	dimMap := map[uuid.UUID]string{}
-	allDims, err := dimTypes.List(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	for _, dt := range allDims {
-		dimMap[dt.ID] = dt.Code
 	}
 
 	for idx, line := range lines {
@@ -62,51 +54,60 @@ func validateLines(
 				lineErr(idx, "account is not active"), 400)
 		}
 
-		// قاعده ۴: dimensions بدون تکرار
-		seenDims := map[uuid.UUID]bool{}
-		dimCodes := make(map[string]bool, len(line.Dimensions))
-		for _, d := range line.Dimensions {
-			if seenDims[d.DimensionTypeID] {
-				return apperror.New("DUPLICATE_DIMENSION",
-					lineErr(idx, "duplicate dimension type"), 400)
+		// قاعده ۳: تفصیلی‌ها
+		seen := make(map[uuid.UUID]bool, len(line.TafsiliIDs))
+		for _, id := range line.TafsiliIDs {
+			if seen[id] {
+				return apperror.New("DUPLICATE_TAFSILI",
+					lineErr(idx, "یک تفصیلی دو بار در این ردیف آمده است"), 400)
 			}
-			seenDims[d.DimensionTypeID] = true
-
-			code, ok := dimMap[d.DimensionTypeID]
-			if !ok {
-				return apperror.New("DIMENSION_TYPE_NOT_FOUND",
-					lineErr(idx, "dimension type not found"), 400)
-			}
-			dimCodes[code] = true
+			seen[id] = true
 		}
-
-		// قاعده ۳: required dimensions
-		// سندهای بستن/افتتاحیه از این قاعده معاف‌اند، چون مانده‌ی تجمعی
-		// همه‌ی تفصیلی‌ها را یکجا می‌بندند و نمی‌توانند یک تفصیلی مشخص داشته باشند.
-		if !skipRequiredDims {
-			for _, req := range acc.RequiredDimensions {
-				if !dimCodes[req] {
-					return apperror.New("MISSING_REQUIRED_DIMENSION",
-						lineErr(idx, "missing required dimension: "+req), 400)
+		if !opts.System {
+			// مجاز بودن روی معین + حداکثر یکی از هر نوع
+			typesByID, err := tafsilis.AccessibleTypes(ctx, tenantID, line.AccountID, line.TafsiliIDs)
+			if err != nil {
+				return err
+			}
+			perType := map[int16]bool{}
+			for _, id := range line.TafsiliIDs {
+				t, ok := typesByID[id]
+				if !ok {
+					return apperror.New("TAFSILI_NOT_ALLOWED",
+						lineErr(idx, "تفصیلی انتخاب‌شده روی این معین مجاز نیست یا غیرفعال است"), 400)
+				}
+				if perType[t] {
+					return apperror.New("TAFSILI_TYPE_REPEATED",
+						lineErr(idx, "از هر نوع تفصیلی حداکثر یکی در هر ردیف مجاز است"), 400)
+				}
+				perType[t] = true
+			}
+			// سند دستی: اگر معین نوع تفصیلی دارد، دست‌کم یک تفصیلی از همان انواع
+			if opts.RequireTafsili {
+				types, ok := moenTypes[line.AccountID]
+				if !ok {
+					if types, err = tafsilis.MoenTypes(ctx, tenantID, line.AccountID); err != nil {
+						return err
+					}
+					moenTypes[line.AccountID] = types
+				}
+				if len(types) > 0 {
+					has := false
+					for _, t := range types {
+						if perType[t] {
+							has = true
+							break
+						}
+					}
+					if !has {
+						return apperror.New("TAFSILI_REQUIRED",
+							lineErr(idx, "این معین تفصیلی دارد؛ انتخاب یک تفصیلی از انواع مجاز آن الزامی است"), 400)
+					}
 				}
 			}
 		}
 
-		// قاعده ۵: allowed dimensions
-		if len(acc.AllowedDimensions) > 0 {
-			allowed := map[string]bool{}
-			for _, a := range acc.AllowedDimensions {
-				allowed[a] = true
-			}
-			for code := range dimCodes {
-				if !allowed[code] {
-					return apperror.New("DIMENSION_NOT_ALLOWED",
-						lineErr(idx, "dimension not allowed for this account: "+code), 400)
-				}
-			}
-		}
-
-		// قاعده ۶: ارز خارجی
+		// قاعده ۴: ارز خارجی
 		if line.CurrencyCode != "" && line.CurrencyCode != "IRR" {
 			if line.FCAmount.IsZero() || line.ExchangeRate.IsZero() {
 				return apperror.New("INVALID_FC",
@@ -147,4 +148,28 @@ func intToStr(n int) string {
 		digits = append([]byte{'-'}, digits...)
 	}
 	return string(digits)
+}
+
+// lineRules — قواعد تفصیلی بسته به منبع سند:
+//
+//	دستی، کپی           → Require (اجباری اگر معین نوع دارد) + قواعد عادی
+//	خودکار ماژول‌ها       → قواعد عادی (مجاز بودن، یکی از هر نوع)؛ اجباری نیست
+//	                        تا هر ماژول هنگام اتصالش به تفصیلی آن را بگیرد
+//	معکوس، تجمیعی،
+//	اختتامیه،
+//	افتتاحیه             → System: قرینه/انتقال ردیف‌های ثبت‌شده؛ بدون بررسی
+type lineRules struct {
+	System         bool
+	RequireTafsili bool
+}
+
+// rulesFor — قواعد تفصیلی برای منبع سند
+func rulesFor(src domain.JournalSource) lineRules {
+	switch src {
+	case domain.SourceClosing, domain.SourceOpening, domain.SourceReversal, domain.SourceAggregated:
+		return lineRules{System: true}
+	case domain.SourceManual, domain.SourceCopy:
+		return lineRules{RequireTafsili: true}
+	}
+	return lineRules{}
 }

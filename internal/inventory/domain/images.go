@@ -12,9 +12,10 @@ type ProductImage struct {
 	ID          uuid.UUID
 	TenantID    uuid.UUID
 	ProductID   uuid.UUID
-	ThumbURL    string // 200px
-	CardURL     string // 600px
-	LargeURL    string // 1600px
+	VariantID   *uuid.UUID // nil = تصویر سطح کالا
+	ThumbURL    string     // 200px
+	CardURL     string     // 600px
+	LargeURL    string     // 1600px
 	StorageKeys []string
 	Width       int
 	Height      int

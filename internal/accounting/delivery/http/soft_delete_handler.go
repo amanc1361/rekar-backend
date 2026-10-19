@@ -1,7 +1,6 @@
 package http
 
 import (
-	"time"
 	"net/http"
 	"strconv"
 
@@ -99,77 +98,7 @@ func (h *Handler) ListDeletedJournals(w http.ResponseWriter, r *http.Request) {
 
 // ── Numbering Gaps & Compact ────────────────────────────────────
 
-// GetNumberingGaps GET /accounting/fiscal-years/{id}/numbering-gaps
-func (h *Handler) GetNumberingGaps(w http.ResponseWriter, r *http.Request) {
-	fyID, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	report, err := h.detectGaps.Execute(r.Context(), tenantID, fyID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, report)
-}
-
-// CompactNumbering POST /accounting/fiscal-years/{id}/compact-numbering
-func (h *Handler) CompactNumbering(w http.ResponseWriter, r *http.Request) {
-	fyID, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-
-	result, err := h.compactNums.Execute(r.Context(), tenantID, fyID, userID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, result)
-}
-
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
-
-// RenumberByDateRange POST /accounting/fiscal-years/{id}/renumber-by-date
-// شماره‌گذاری مجدد اسناد یک بازه‌ی تاریخی بر اساس تاریخ و ساعت،
-// در محدوده‌ی شماره‌های خودشان.
-func (h *Handler) RenumberByDateRange(w http.ResponseWriter, r *http.Request) {
-	fyID, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	var req renumberByDateRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	from, err := time.Parse("2006-01-02", req.From)
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "تاریخ شروع نامعتبر است", 400))
-		return
-	}
-	to, err := time.Parse("2006-01-02", req.To)
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_DATE", "تاریخ پایان نامعتبر است", 400))
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-	userID := contextkey.UserID(r.Context())
-
-	result, err := h.compactNums.ExecuteDateRange(r.Context(), tenantID, fyID, userID, from, to)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, result)
-}
 
 type renumberByDateRequest struct {
 	From string `json:"from"` // YYYY-MM-DD (میلادی)

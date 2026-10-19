@@ -30,6 +30,8 @@ type TenantInvitation struct {
 	AcceptedByUserID *uuid.UUID
 	RevokedAt        *time.Time
 	CreatedAt        time.Time
+	// RoleIDs — نقش‌های کاربر پس از پذیرش دعوت (انتخاب اجباری هنگام دعوت)
+	RoleIDs []uuid.UUID
 }
 
 // IsValid آیا دعوت‌نامه قابل پذیرش است
@@ -54,6 +56,7 @@ type CreateInvitationInput struct {
 	Channel   InvitationChannel
 	Token     string
 	ExpiresAt time.Time
+	RoleIDs   []uuid.UUID
 }
 
 // InvitationRepository
@@ -67,6 +70,8 @@ type InvitationRepository interface {
 	List(ctx context.Context, tenantID uuid.UUID, includeAccepted bool) ([]*TenantInvitation, error)
 	// MarkAccepted دعوت‌نامه را به‌عنوان پذیرفته‌شده علامت می‌زند
 	MarkAccepted(ctx context.Context, id, userID uuid.UUID) error
+	// Renew — توکن و مهلت تازه برای دعوت پذیرفته‌نشده و لغونشده (حتی منقضی‌شده)
+	Renew(ctx context.Context, id, tenantID uuid.UUID, token string, expiresAt time.Time) (*TenantInvitation, error)
 	// Revoke حذف نرم (cancel توسط مدیر)
 	Revoke(ctx context.Context, id, tenantID uuid.UUID) error
 }

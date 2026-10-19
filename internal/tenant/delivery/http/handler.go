@@ -1,9 +1,10 @@
 package http
 
 import (
-	"github.com/saas-accounting/backend/internal/onboarding"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/saas-accounting/backend/internal/onboarding"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -26,22 +27,25 @@ type Handler struct {
 	getTenant        *usecase.GetTenantUseCase
 	listTenants      *usecase.ListTenantsUseCase
 	updateTenant     *usecase.UpdateTenantUseCase
+	deleteTenant     *usecase.DeleteTenantUseCase
 	updateSettings   *usecase.UpdateSettingsUseCase
 	createFiscalYear *usecase.CreateFiscalYearUseCase
 	listFiscalYears  *usecase.ListFiscalYearsUseCase
 	closeFiscalYear  *usecase.CloseFiscalYearUseCase
 	inviteUser       *usecase.InviteUserUseCase  // legacy: فقط برای کاربر موجود
 	smartInvite      *usecase.SmartInviteUseCase // جدید: کاربر موجود یا جدید
+	membership       *usecase.MembershipUseCase  // خروج از شرکت و انتقال مالکیت
 	listMembers      *usecase.ListMembersUseCase
 	removeMember     *usecase.RemoveMemberUseCase
 	onboarding       *onboarding.UseCase // تزریق با SetOnboardingUseCase
 	invitations      domain.InvitationRepository
 
 	// ── حفظ‌شده از مخزن ──
-	createMember     *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+	createMember *usecase.CreateMemberUseCase // ساخت مستقیم کاربر با رمز عبور
+	roleGuard    RoleGuard
 
 	// ── حفظ‌شده از مخزن ──
-	memberRepo       domain.MemberRepository // برای گزارش سقف کاربران (seats)
+	memberRepo domain.MemberRepository // برای گزارش سقف کاربران (seats)
 }
 
 func NewHandler(
@@ -274,11 +278,16 @@ func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
 		channel = "" // smart-invite خودش حدس می‌زند
 	}
 
+	if err := h.checkRoles(r.Context(), tenantID, req.RoleIDs); err != nil {
+		response.Error(w, err)
+		return
+	}
 	result, err := h.smartInvite.Execute(r.Context(), tenantID, inviterID,
 		usecase.SmartInviteInput{
 			Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
 			Email:    strings.TrimSpace(req.Email),
 			FullName: strings.TrimSpace(req.FullName),
+			RoleIDs:  req.RoleIDs,
 			Channel:  channel,
 		})
 	if err != nil {
@@ -503,7 +512,6 @@ func (h *Handler) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
 	response.NoContent(w)
 }
 
-
 var errNotConfigured = apperror.New("NOT_CONFIGURED", "راه‌اندازی خودکار پیکربندی نشده است", 500)
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
@@ -537,10 +545,15 @@ func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.checkRoles(r.Context(), tenantID, req.RoleIDs); err != nil {
+		response.Error(w, err)
+		return
+	}
 	member, err := h.createMember.Execute(r.Context(), tenantID, ownerID, usecase.CreateMemberInput{
 		Phone:    validator.NormalizePhone(strings.TrimSpace(req.Phone)),
 		Email:    strings.TrimSpace(req.Email),
 		FullName: strings.TrimSpace(req.FullName),
+		RoleIDs:  req.RoleIDs,
 		Password: req.Password,
 	})
 	if err != nil {
@@ -571,3 +584,143 @@ func (h *Handler) Seats(w http.ResponseWriter, r *http.Request) {
 		"available": unlimited || used < limit,
 	})
 }
+
+// SetDeleteTenant — تزریق حذف شرکت
+func (h *Handler) SetDeleteTenant(uc *usecase.DeleteTenantUseCase) { h.deleteTenant = uc }
+
+// RoleGuard — اعتبار نقش‌های انتخابی هنگام ساخت/دعوت کاربر و ضد افزایش دسترسی (rbac.GrantGuard)
+type RoleGuard interface {
+	CheckRoles(ctx context.Context, tenantID uuid.UUID, roleIDs []uuid.UUID) error
+}
+
+// SetRoleGuard — نگهبان نقش‌ها برای ساخت/دعوت کاربر
+func (h *Handler) SetRoleGuard(g RoleGuard) { h.roleGuard = g }
+
+func (h *Handler) checkRoles(ctx context.Context, tenantID uuid.UUID, roleIDs []uuid.UUID) error {
+	if len(roleIDs) == 0 {
+		return apperror.New("ROLE_REQUIRED", "نقش کاربر را انتخاب کنید", 400)
+	}
+	if h.roleGuard == nil {
+		return nil
+	}
+	return h.roleGuard.CheckRoles(ctx, tenantID, roleIDs)
+}
+
+// SetCreateMember — ساخت مستقیم کاربر با رمز عبور توسط مالک (بدون آن POST /members ۵۰۱ می‌دهد)
+func (h *Handler) SetCreateMember(uc *usecase.CreateMemberUseCase) { h.createMember = uc }
+
+// SetMemberRepo — برای گزارش ظرفیت کاربران (GET /members/seats)
+func (h *Handler) SetMemberRepo(r domain.MemberRepository) { h.memberRepo = r }
+
+// DeleteTenant DELETE /api/v1/tenants/{tenantID} — حذف کامل، فقط مالک.
+// بدنه: {"confirm_name": "<نام دقیق شرکت>"}
+func (h *Handler) DeleteTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantID"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	var req struct {
+		ConfirmName string `json:"confirm_name"`
+	}
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if h.deleteTenant == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "حذف شرکت پیکربندی نشده", 503))
+		return
+	}
+	if err := h.deleteTenant.Execute(r.Context(), contextkey.UserID(r.Context()), tenantID, req.ConfirmName); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"deleted": true})
+}
+
+// SetMemberStatus PUT /tenants/{tenantID}/members/{memberID}/status — {"active": bool}
+func (h *Handler) SetMemberStatus(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	memberID, err := uuidParam(r, "memberID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if err := decode(r, &body); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.removeMember.SetActive(r.Context(), tenantID, contextkey.UserID(r.Context()), memberID, body.Active); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// ResendInvitation POST /tenants/{tenantID}/invitations/{invitationID}/resend — توکن و مهلت ۷ روزه‌ی تازه و ارسال دوباره
+func (h *Handler) ResendInvitation(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	invID, err := uuidParam(r, "invitationID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if h.smartInvite == nil {
+		response.Error(w, errNotConfigured)
+		return
+	}
+	if _, err := h.smartInvite.Resend(r.Context(), tenantID, contextkey.UserID(r.Context()), invID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// LeaveTenant POST /tenants/{tenantID}/leave — خروج عضو از شرکت (بدون نیاز به مجوز؛ مالک نمی‌تواند)
+func (h *Handler) LeaveTenant(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.membership.Leave(r.Context(), tenantID, contextkey.UserID(r.Context())); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// TransferOwnership POST /tenants/{tenantID}/transfer-ownership — {"member_id": "..."}؛ فقط مالک
+func (h *Handler) TransferOwnership(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		MemberID uuid.UUID `json:"member_id"`
+	}
+	if err := decode(r, &body); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.membership.TransferOwnership(r.Context(), tenantID, contextkey.UserID(r.Context()), body.MemberID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.NoContent(w)
+}
+
+// SetMembership — تزریق usecase خروج/انتقال مالکیت
+func (h *Handler) SetMembership(uc *usecase.MembershipUseCase) { h.membership = uc }

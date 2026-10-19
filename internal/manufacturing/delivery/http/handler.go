@@ -1,8 +1,8 @@
 package http
 
 import (
-	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"encoding/json"
+	"github.com/saas-accounting/backend/pkg/xlsxreport"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,15 +20,16 @@ import (
 )
 
 type Handler struct {
-	bom     *usecase.BOMUseCase
-	order   *usecase.ProductionOrderUseCase
-	issue   *usecase.MaterialIssueUseCase
-	receipt *usecase.ProductionReceiptUseCase
-	reports *usecase.ReportsUseCase
-	costing *usecase.CostingUseCase // اختیاری — بهای تمام‌شده
-	explode *usecase.ExplodeUseCase // اختیاری — BOM چندسطحی
-	variance *usecase.VarianceUseCase // اختیاری — تحلیل انحراف
+	bom          *usecase.BOMUseCase
+	order        *usecase.ProductionOrderUseCase
+	issue        *usecase.MaterialIssueUseCase
+	receipt      *usecase.ProductionReceiptUseCase
+	reports      *usecase.ReportsUseCase
+	costing      *usecase.CostingUseCase      // اختیاری — بهای تمام‌شده
+	explode      *usecase.ExplodeUseCase      // اختیاری — BOM چندسطحی
+	variance     *usecase.VarianceUseCase     // اختیاری — تحلیل انحراف
 	availability *usecase.AvailabilityUseCase // اختیاری — تحلیل کفایت مواد
+	flow         *usecase.CostFlow            // اختیاری — برگشت مواد و ردیابی بها
 }
 
 func NewHandler(
@@ -155,6 +156,7 @@ func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
+			UnitID:             it.UnitID,
 			WastagePercent:     it.WastagePercent,
 			SortOrder:          it.SortOrder,
 			Notes:              it.Notes,
@@ -208,6 +210,7 @@ func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
+			UnitID:             it.UnitID,
 			WastagePercent:     it.WastagePercent,
 			SortOrder:          it.SortOrder,
 			Notes:              it.Notes,
@@ -328,8 +331,9 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		PlannedQuantity:        req.PlannedQuantity,
 		SourceWarehouseID:      req.SourceWarehouseID,
 		DestinationWarehouseID: req.DestinationWarehouseID,
-		PlannedStartDate:       req.PlannedStartDate,
-		PlannedEndDate:         req.PlannedEndDate,
+		CostCenterID:           req.CostCenterID,
+		PlannedStartDate:       req.PlannedStartDate.Ptr(),
+		PlannedEndDate:         req.PlannedEndDate.Ptr(),
 		FiscalYearID:           req.FiscalYearID,
 		CostAllocMethod:        domain.CostAllocMethod(req.CostAllocMethod),
 		ScrapMethod:            domain.ScrapCostMethod(req.ScrapMethod),
@@ -367,8 +371,9 @@ func (h *Handler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		PlannedQuantity:        req.PlannedQuantity,
 		SourceWarehouseID:      req.SourceWarehouseID,
 		DestinationWarehouseID: req.DestinationWarehouseID,
-		PlannedStartDate:       req.PlannedStartDate,
-		PlannedEndDate:         req.PlannedEndDate,
+		CostCenterID:           req.CostCenterID,
+		PlannedStartDate:       req.PlannedStartDate.Ptr(),
+		PlannedEndDate:         req.PlannedEndDate.Ptr(),
 		CostAllocMethod:        domain.CostAllocMethod(req.CostAllocMethod),
 		ScrapMethod:            domain.ScrapCostMethod(req.ScrapMethod),
 		Notes:                  req.Notes,
@@ -528,6 +533,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 			ProductID: it.ProductID,
 			Quantity:  it.Quantity,
 			Unit:      it.Unit,
+			UnitID:    it.UnitID,
 			UnitCost:  it.UnitCost,
 			SortOrder: it.SortOrder,
 			Notes:     it.Notes,
@@ -572,7 +578,7 @@ func (h *Handler) CancelIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := h.issue.Cancel(r.Context(), tenantID, id); err != nil {
+	if err := h.issue.Cancel(r.Context(), tenantID, contextkey.UserID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -707,7 +713,7 @@ func (h *Handler) CancelReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := h.receipt.Cancel(r.Context(), tenantID, id); err != nil {
+	if err := h.receipt.Cancel(r.Context(), tenantID, contextkey.UserID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}

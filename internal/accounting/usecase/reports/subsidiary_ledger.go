@@ -13,35 +13,36 @@ import (
 type SubsidiaryLedgerUseCase struct {
 	reports  domain.ReportRepository
 	accounts domain.AccountRepository
-	dimTypes domain.DimensionTypeRepository
+	tafsilis domain.TafsiliRepository
 }
 
 func NewSubsidiaryLedgerUseCase(
 	reports domain.ReportRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 ) *SubsidiaryLedgerUseCase {
 	return &SubsidiaryLedgerUseCase{
-		reports: reports, accounts: accounts, dimTypes: dimTypes,
+		reports: reports, accounts: accounts, tafsilis: tafsilis,
 	}
 }
 
 func (uc *SubsidiaryLedgerUseCase) Execute(
 	ctx context.Context,
 	filter domain.ReportFilter,
-	accountID, dimensionTypeID uuid.UUID,
+	accountID uuid.UUID,
+	tafsiliType *int16,
 ) (*domain.SubsidiaryLedgerReport, error) {
 	acc, err := uc.accounts.GetByID(ctx, filter.TenantID, accountID)
 	if err != nil {
 		return nil, err
 	}
-	dimType, err := uc.dimTypes.GetByID(ctx, filter.TenantID, dimensionTypeID)
+	dimTypeName, err := tafsiliTypeName(ctx, uc.tafsilis, tafsiliType)
 	if err != nil {
 		return nil, apperror.New("DIMENSION_TYPE_NOT_FOUND",
 			"نوع تفصیلی یافت نشد", 400)
 	}
 
-	groupsMap, err := uc.reports.SubsidiaryLedgerLines(ctx, filter, accountID, dimensionTypeID)
+	groupsMap, err := uc.reports.SubsidiaryLedgerLines(ctx, filter, accountID, tafsiliType)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +60,7 @@ func (uc *SubsidiaryLedgerUseCase) Execute(
 		AccountID:   acc.ID,
 		AccountCode: acc.Code,
 		AccountName: acc.Name,
-		GroupBy:     dimType.Code,
+		GroupBy:     dimTypeName,
 		Groups:      groups,
 	}, nil
 }

@@ -1,9 +1,9 @@
 package http
 
 import (
-	"strings"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -329,13 +329,13 @@ func buildCreateInput(tenantID, userID uuid.UUID, req *dto.CreateSalesDocRequest
 		DocDiscountValue: docDiscValue,
 		CouponCode:       req.CouponCode,
 		// Phase 3
-		SalesAgentID:     req.SalesAgentID,
+		SalesAgentID:        req.SalesAgentID,
 		SettlementMethod:    domain.SettlementMethod(req.SettlementMethod),
 		SettlementLines:     toSettlementLines(req.SettlementLines),
 		SettlementAccountID: req.SettlementAccountID,
-		CommissionShares: buildCommissionShares(req.CommissionShares),
-		Lines:            lines,
-		CreatedBy:        userID,
+		CommissionShares:    buildCommissionShares(req.CommissionShares),
+		Lines:               lines,
+		CreatedBy:           userID,
 	}, nil
 }
 
@@ -526,7 +526,6 @@ func (h *Handler) GetDocumentAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, result)
 }
-
 
 // toSettlementLines — تبدیل DTO خطوط تسویه به ورودی domain.
 // مبالغ نامعتبر نادیده گرفته می‌شوند؛ اعتبارسنجی نهایی در usecase است.

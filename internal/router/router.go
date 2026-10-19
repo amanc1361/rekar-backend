@@ -14,7 +14,6 @@ import (
 	agentshttp "github.com/saas-accounting/backend/internal/agents/delivery/http"
 	"github.com/saas-accounting/backend/internal/container"
 	notifhttp "github.com/saas-accounting/backend/internal/notification/delivery/http"
-	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
 	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	visitorauthhttp "github.com/saas-accounting/backend/internal/visitor_auth/delivery/http"
@@ -41,7 +40,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Tenant — auth required, VerifiedMW برای ساخت
 		r.Group(func(r chi.Router) {
 			r.Use(c.AuthMW)
-			c.TenantHandler.RegisterRoutes(r, c.VerifiedMW)
+			c.TenantHandler.RegisterRoutes(r, c.VerifiedMW, c.TenantMW)
 		})
 
 		// Subscription — قبل از همه (تا حتی expired هم بتونه به این endpoint ها برسه)
@@ -70,24 +69,30 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Accounting
 		c.AccountingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-		c.AccountingImportHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Inventory
 		c.InventoryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-		c.InventoryImportHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PartyHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.ServiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PurchaseInvoiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.SaleInvoiceHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PurchaseReturnHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.SaleReturnHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.ProformaHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.StoreReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PartyReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.InvCostReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.SalesReportsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.TreasuryV2Handler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.TaxMoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.TaxBooksHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.GeoHandler.RegisterRoutes(r, c.AuthMW)
+		c.MessagingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.ImportHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.SearchHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Sales
 		c.SalesHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-
-		// Purchases
-		c.PurchasesHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-
-		// Treasury
-		c.TreasuryHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
-
-		// Moadian
-		c.MoadianHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Manufacturing
 		c.ManufacturingHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
@@ -97,6 +102,11 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 
 		// Fixed Assets
 		c.FixedAssetsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.PrintTemplateHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.CustomFieldsHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.DocShareHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.ShopHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.POSHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Ticketing / Support — تیکت شرکت و صف پشتیبانی سامانه.
 		// صف ادمین پشت AdminMW خودِ پنل پلتفرم می‌رود (بدون X-Tenant-ID).
@@ -108,7 +118,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			r.Use(c.AuthMW)
 			r.Use(enforcedTenantMW)
 			notifhttp.RegisterRoutes(r, c.NotificationHandler)
-			poshttp.RegisterRoutes(r, c.POSHandler)
 			pricinghttp.RegisterRoutes(r, c.PricingHandler)
 			agentshttp.RegisterRoutes(r, c.AgentsHandler)
 			// Phase 4: مدیریت credentials visitor توسط مالک (auth کاربر اصلی)
@@ -125,26 +134,8 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			visitorportalhttp.RegisterRoutes(r, c.VisitorPortalHandler)
 		})
 
-		// ── Phase 5: Storefront / POS Terminal ─────────────────────────
-		// Public: لیست صندوقدارها (public) + login با PIN
-		c.StorefrontHandler.PublicLoginRoutes(r)
-
-		// POS terminal endpoints (CashierToken)
-		r.Group(func(r chi.Router) {
-			r.Use(c.CashierAuthMW)
-			c.StorefrontHandler.PosRoutes(r)
-		})
-
-		// Admin (مدیر فروشگاه): CRUD صندوقدار، گزارش session ها
-		// مدیریت صندوق فروشگاهی (CRUD صندوقدار، گزارش شیفت)
-		r.Group(func(r chi.Router) {
-			r.Use(c.AuthMW)
-			r.Use(enforcedTenantMW)
-			// مسیرهای صندوقدار (PosRoutes) جدا هستند و احراز هویت
-			// خودشان را دارند؛ این گروه برای مدیر فروشگاه است.
-			r.Use(middleware.RequireModule("STOREFRONT"))
-			c.StorefrontHandler.ManageRoutes(r)
-		})
+		// صندوق فروشگاهی قدیمی (ورود صندوقدار با PIN، جلسه، checkout، صندوق‌ها) برداشته شد: جایگزین آن صندوق جدید
+		// بر ساختار فاکتور فروش و خزانه‌داری است (store/pos). کد قدیمی همراه بازسازی فروشگاه آنلاین حذف می‌شود.
 
 		// فروشگاه آنلاین: سفارش، درگاه، ارسال، مراحل کار
 		r.Group(func(r chi.Router) {
@@ -164,7 +155,6 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	// اینجا خارج از /api/v1 mount می‌شود چون CORS سیاست متفاوتی نیاز دارد
 	// (همه origins مجاز چون رمز ندارد).
 	r.Route("/public/shop", func(r chi.Router) {
-		c.OnlineHandler.PublicRoutes(r)
 		// Phase E: payment initiate + callback (هر دو بدون auth)
 		c.PaymentHandler.PublicRoutes(r)
 	})
@@ -180,11 +170,11 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	//     می‌شود و URLها مستقیم به باکت می‌خورند و این مسیر بی‌استفاده می‌ماند.
 	if rootDir := c.FileStorageRootDir(); rootDir != "" {
 		fileServer := http.FileServer(http.Dir(rootDir))
-		r.Get("/static/uploads/*", func(w http.ResponseWriter, req *http.Request) {
+		r.Get("/static/uploads/*", privateUploadsGuard(func(w http.ResponseWriter, req *http.Request) {
 			http.StripPrefix("/static/uploads/", fileServer).ServeHTTP(w, req)
-		})
+		}))
 	} else if fs := c.FileStorage(); fs != nil {
-		r.Get("/static/uploads/*", streamStoredFile(fs))
+		r.Get("/static/uploads/*", privateUploadsGuard(streamStoredFile(fs)))
 	}
 
 	return r
@@ -260,5 +250,21 @@ func streamStoredFile(fs storage.Storage) http.HandlerFunc {
 		if _, err := io.Copy(w, body); err != nil {
 			return
 		}
+	}
+}
+
+// privateUploadsGuard — پوشه‌های خصوصی روی مسیر عمومی /static/uploads سرو
+// نمی‌شوند. پیوست سند حسابداری فقط از endpoint احرازشده‌ی خودش (با مجوز
+// خواندن سند) دانلود می‌شود؛ کلیدش هیچ‌جا به کاربر داده نمی‌شود و حدس‌زدنی
+// نیست، ولی این لایه‌ی دفاعی دوم است. مسیر پیش از بررسی پاک‌سازی می‌شود تا
+// ترفندهایی مثل ../ از آن عبور نکنند.
+func privateUploadsGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		clean := path.Clean("/" + req.URL.Path)
+		if strings.Contains(clean, "/journal-attachments/") || strings.HasSuffix(clean, "/journal-attachments") {
+			http.NotFound(w, req)
+			return
+		}
+		next(w, req)
 	}
 }

@@ -585,7 +585,6 @@ func (r *docRepo) ListOutstandingByCustomer(
 	return out, rows.Err()
 }
 
-
 // defaultFactor — اگر ضریب صفر/منفی باشد، ۱ برمی‌گرداند.
 func defaultFactor(f decimal.Decimal) decimal.Decimal {
 	if f.LessThanOrEqual(decimal.Zero) {
@@ -601,7 +600,6 @@ func defaultUnitQty(unitQty, baseQty decimal.Decimal) decimal.Decimal {
 	}
 	return unitQty
 }
-
 
 // SetAutoPayment — ثبت شناسه‌ی پرداخت خودکار (تسویه‌ی نقدی/کارت هنگام تأیید)
 func (r *docRepo) SetAutoPayment(ctx context.Context, tenantID, id, paymentID uuid.UUID) error {

@@ -1,11 +1,11 @@
 package repository
 
 import (
-	"github.com/saas-accounting/backend/internal/subscription/usecase"
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/subscription/usecase"
 	"strings"
 
 	"github.com/google/uuid"
@@ -230,10 +230,10 @@ func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.Modul
 	_, err = r.db.Exec(ctx, `
 		INSERT INTO subscription_payments
 		  (id, tenant_id, plan_id, amount_irr, status, gateway, initiated_by,
-		   module_cart, billing_type, period_months, with_support)
-		VALUES ($1,$2,NULL,$3,'pending',$4,$5,$6,$7,$8,$9)`,
+		   module_cart, billing_type, period_months)
+		VALUES ($1,$2,NULL,$3,'pending',$4,$5,$6,$7,$8)`,
 		id, in.TenantID, in.AmountIRR, in.Gateway, in.InitiatedBy,
-		cart, in.BillingType, in.PeriodMonths, in.WithSupport)
+		cart, in.BillingType, in.PeriodMonths)
 	if err != nil {
 		return uuid.Nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -243,22 +243,21 @@ func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.Modul
 // GetModuleCart — سبد و وضعیت یک پرداخت ماژولی
 func (r *PaymentRepo) GetModuleCart(ctx context.Context, tenantID, paymentID uuid.UUID) (*usecase.ModuleCartData, error) {
 	var (
-		raw     []byte
-		btype   *string
-		months  *int
-		support bool
-		amount  int64
-		status  string
+		raw    []byte
+		btype  *string
+		months *int
+		amount int64
+		status string
 	)
 	err := r.db.QueryRow(ctx, `
-		SELECT module_cart, billing_type, period_months, with_support, amount_irr, status
+		SELECT module_cart, billing_type, period_months, amount_irr, status
 		FROM subscription_payments
 		WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID,
-	).Scan(&raw, &btype, &months, &support, &amount, &status)
+	).Scan(&raw, &btype, &months, &amount, &status)
 	if err != nil {
 		return nil, apperror.ErrNotFound
 	}
-	out := &usecase.ModuleCartData{WithSupport: support, AmountIRR: amount, Status: status}
+	out := &usecase.ModuleCartData{AmountIRR: amount, Status: status}
 	if btype != nil {
 		out.BillingType = *btype
 	}

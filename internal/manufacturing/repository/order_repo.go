@@ -23,7 +23,7 @@ func NewProductionOrderRepo(db *pgxpool.Pool) *ProductionOrderRepo {
 
 const orderSelectColumns = `o.id, o.tenant_id, o.fiscal_year_id, o.order_no, o.product_id, o.bom_id,
 	o.planned_quantity, o.produced_quantity, o.wasted_quantity,
-	o.source_warehouse_id, o.destination_warehouse_id, o.status,
+	o.source_warehouse_id, o.destination_warehouse_id, o.cost_center_id, o.status,
 	o.planned_start_date, o.planned_end_date, o.actual_start_date, o.actual_end_date,
 	o.total_material_cost, COALESCE(o.overhead_cost,0), COALESCE(o.labor_cost,0), COALESCE(o.total_cost,0),
 	COALESCE(o.cost_alloc_method,'by_actual_materials'), COALESCE(o.scrap_method,'absorb'),
@@ -36,7 +36,7 @@ func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 	err := row.Scan(
 		&o.ID, &o.TenantID, &o.FiscalYearID, &o.OrderNo, &o.ProductID, &o.BOMID,
 		&o.PlannedQuantity, &o.ProducedQuantity, &o.WastedQuantity,
-		&o.SourceWarehouseID, &o.DestinationWarehouseID, &o.Status,
+		&o.SourceWarehouseID, &o.DestinationWarehouseID, &o.CostCenterID, &o.Status,
 		&o.PlannedStartDate, &o.PlannedEndDate, &o.ActualStartDate, &o.ActualEndDate,
 		&o.TotalMaterialCost, &o.OverheadCost, &o.LaborCost, &o.TotalCost,
 		&o.CostAllocMethod, &o.ScrapMethod,
@@ -65,12 +65,12 @@ func (r *ProductionOrderRepo) Create(ctx context.Context, o *domain.ProductionOr
 		(id, tenant_id, fiscal_year_id, order_no, product_id, bom_id, planned_quantity,
 		 source_warehouse_id, destination_warehouse_id, status,
 		 planned_start_date, planned_end_date, cost_alloc_method, scrap_method, notes,
-		 sales_document_id, sales_line_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15,''),$16,$17)`,
+		 sales_document_id, sales_line_id, cost_center_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15,''),$16,$17,$18)`,
 		o.ID, o.TenantID, o.FiscalYearID, o.OrderNo, o.ProductID, o.BOMID, o.PlannedQuantity,
 		o.SourceWarehouseID, o.DestinationWarehouseID, o.Status,
 		o.PlannedStartDate, o.PlannedEndDate, string(o.CostAllocMethod), string(o.ScrapMethod), o.Notes,
-		o.SalesDocumentID, o.SalesLineID,
+		o.SalesDocumentID, o.SalesLineID, o.CostCenterID,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -92,12 +92,13 @@ func (r *ProductionOrderRepo) Update(ctx context.Context, o *domain.ProductionOr
 			cost_alloc_method = $9,
 			scrap_method = $10,
 			notes = NULLIF($8,''),
+			cost_center_id = $11,
 			updated_at = NOW()
 		WHERE tenant_id = $1 AND id = $2 AND status = 'draft'`,
 		o.TenantID, o.ID, o.PlannedQuantity,
 		o.SourceWarehouseID, o.DestinationWarehouseID,
 		o.PlannedStartDate, o.PlannedEndDate, o.Notes,
-		string(o.CostAllocMethod), string(o.ScrapMethod),
+		string(o.CostAllocMethod), string(o.ScrapMethod), o.CostCenterID,
 	)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -282,7 +283,6 @@ func (r *ProductionOrderRepo) NextOrderNo(ctx context.Context, tenantID uuid.UUI
 	return fmt.Sprintf("%s%04d", prefix, maxNum+1), nil
 }
 
-
 // ListBySalesDocument — سفارش‌های تولید یک فاکتور (MTO)
 func (r *ProductionOrderRepo) ListBySalesDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*domain.ProductionOrder, error) {
 	rows, err := r.db.Query(ctx, `SELECT `+orderSelectColumns+`
@@ -306,4 +306,30 @@ func (r *ProductionOrderRepo) ListBySalesDocument(ctx context.Context, tenantID,
 		out = append(out, o)
 	}
 	return out, nil
+}
+
+// DefaultWarehouse — انبار پیش‌فرض فعال شرکت (وگرنه نخستین انبار فعال)
+func (r *ProductionOrderRepo) DefaultWarehouse(ctx context.Context, tenantID uuid.UUID) (*uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.db.QueryRow(ctx, `SELECT id FROM warehouses WHERE tenant_id = $1 AND is_active ORDER BY is_default DESC, created_at LIMIT 1`, tenantID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return &id, nil
+}
+
+// ValidateProductionCostCenter — مرکز هزینه‌ی تولیدیِ فعال همین شرکت با تفصیلی حسابداری
+func (r *ProductionOrderRepo) ValidateProductionCostCenter(ctx context.Context, tenantID, id uuid.UUID) error {
+	var ok bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cost_centers WHERE tenant_id = $1 AND id = $2 AND is_active
+	                              AND center_type = 'production' AND accounting_detail_id IS NOT NULL)`, tenantID, id).Scan(&ok); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if !ok {
+		return apperror.New("INVALID_COST_CENTER", "مرکز هزینه باید مرکز هزینه‌ی تولیدیِ فعال (با تفصیلی حسابداری) باشد", 400)
+	}
+	return nil
 }

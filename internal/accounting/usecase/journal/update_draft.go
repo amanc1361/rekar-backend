@@ -17,7 +17,7 @@ import (
 type UpdateDraftUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository
-	dimTypes    domain.DimensionTypeRepository
+	tafsilis    domain.TafsiliRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
 }
@@ -25,12 +25,12 @@ type UpdateDraftUseCase struct {
 func NewUpdateDraftUseCase(
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *UpdateDraftUseCase {
 	return &UpdateDraftUseCase{
-		journals: journals, accounts: accounts, dimTypes: dimTypes,
+		journals: journals, accounts: accounts, tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -46,6 +46,9 @@ func (uc *UpdateDraftUseCase) Execute(
 		return nil, err
 	}
 
+	if err := ensureEngineVoucherConfirmed(ctx, existing, "ویرایش"); err != nil {
+		return nil, err
+	}
 	if !existing.IsEditable() {
 		return nil, apperror.New("ENTRY_NOT_EDITABLE",
 			"این سند نهایی یا ابطال‌شده است — به‌جای آن سند برگشتی صادر کنید", 400)
@@ -66,7 +69,7 @@ func (uc *UpdateDraftUseCase) Execute(
 	}
 
 	// validate
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, tenantID, in.Lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, in.Lines, rulesFor(existing.Source)); err != nil {
 		return nil, err
 	}
 

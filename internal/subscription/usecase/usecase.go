@@ -1,8 +1,8 @@
 package usecase
 
 import (
-	"strconv"
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,14 +67,12 @@ func (uc *SubscriptionUseCase) GetByTenant(ctx context.Context, tenantID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	// اگر trial گذشته و هنوز status='trial' است، خودکار به 'expired' تبدیل کن
+	// وضعیت نمایشی ردیف پلنی قدیمی (فقط در حافظه؛ ذخیره نمی‌شود — دسترسی از مدل ماژولی است)
 	now := time.Now()
 	if s.Status == domain.StatusTrial && s.TrialEndsAt.Before(now) {
 		s.Status = domain.StatusExpired
-		_ = uc.repo.Update(ctx, s)
 	} else if s.Status == domain.StatusActive && s.CurrentPeriodEnd != nil && s.CurrentPeriodEnd.Before(now) {
 		s.Status = domain.StatusExpired
-		_ = uc.repo.Update(ctx, s)
 	}
 	return s, nil
 }
@@ -127,12 +125,12 @@ func (uc *SubscriptionUseCase) ActivateFromPayment(
 // ── Payment UseCase ──────────────────────────────────────
 
 type PaymentUseCase struct {
-	paymentRepo domain.PaymentRepository
-	planRepo    domain.PlanRepository
-	subRepo     domain.SubscriptionRepository
-	configRepo  domain.ConfigRepository
-	subUC       *SubscriptionUseCase
-	frontendURL string
+	paymentRepo    domain.PaymentRepository
+	planRepo       domain.PlanRepository
+	subRepo        domain.SubscriptionRepository
+	configRepo     domain.ConfigRepository
+	subUC          *SubscriptionUseCase
+	frontendURL    string
 	modulePurchase *ModulePurchaseUseCase // SetModulePurchase — خرید ماژولی
 }
 
@@ -365,7 +363,7 @@ func (uc *PaymentUseCase) SetModulePurchase(m *ModulePurchaseUseCase) { uc.modul
 // می‌آید نه از قیمت یک پلن، و سبد در پرداخت ذخیره می‌شود.
 func (uc *PaymentUseCase) InitiateModulePurchase(
 	ctx context.Context, tenantID, userID uuid.UUID,
-	codes []string, periodCode string, lifetime, withSupport bool,
+	codes []string, periodCode string,
 	mobile, email string,
 ) (*InitiateResult, error) {
 	if uc.modulePurchase == nil {
@@ -381,7 +379,7 @@ func (uc *PaymentUseCase) InitiateModulePurchase(
 	}
 
 	paymentID, amount, q, err := uc.modulePurchase.InitiatePurchase(
-		ctx, tenantID, userID, codes, periodCode, lifetime, withSupport, "zarinpal")
+		ctx, tenantID, userID, codes, periodCode, "zarinpal")
 	if err != nil {
 		return nil, err
 	}

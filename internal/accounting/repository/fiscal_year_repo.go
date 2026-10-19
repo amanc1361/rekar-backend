@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/shared/dataerase"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -62,9 +64,28 @@ func (r *fiscalYearRepo) Create(ctx context.Context, in *domain.CreateFiscalYear
 		in.TenantID, in.Name, in.StartDate, in.EndDate)
 	fy, err := scanFY(row)
 	if err != nil {
+		if e := fiscalYearConflict(err); e != nil {
+			return nil, e
+		}
 		return nil, apperror.ErrInternal.Wrap(fmt.Errorf("create fiscal year: %w", err))
 	}
 	return fy, nil
+}
+
+// fiscalYearConflict — قید دیتابیس (migration 103) دوره‌های هم‌پوشان و نام یا
+// شروع تکراری را رد می‌کند؛ پیام خوانا به‌جای خطای خام دیتابیس.
+func fiscalYearConflict(err error) error {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		return nil
+	}
+	switch pe.Code {
+	case "23P01": // exclusion_violation — fiscal_years_no_overlap
+		return apperror.ErrFiscalYearDateConflict
+	case "23505":
+		return apperror.New("FISCAL_YEAR_DUPLICATE", "دوره‌ی مالی با همین نام یا تاریخ شروع وجود دارد", 409)
+	}
+	return nil
 }
 
 func (r *fiscalYearRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.FiscalYear, error) {
@@ -146,6 +167,9 @@ func (r *fiscalYearRepo) Update(
 		name, startDate, endDate, id, tenantID)
 	fy, err := scanFY(row)
 	if err != nil {
+		if e := fiscalYearConflict(err); e != nil {
+			return nil, e
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
 		}
@@ -154,17 +178,47 @@ func (r *fiscalYearRepo) Update(
 	return fy, nil
 }
 
+// Delete — حذف کامل سال مالی همراه همه‌ی داده‌های آن سال، در یک تراکنش:
+// هر جدولی که fiscal_year_id دارد (اسناد حسابداری، انبار، فروش، خرید، خزانه،
+// صندوق، تولید، حقوق، بودجه، قفل دوره، شماره‌گذاری‌ها، …) — از کاتالوگ
+// دیتابیس، نه فهرست دستی؛ ردیف‌های فرزند با CASCADE. موجودی انبار (که به
+// سال مالی وابسته نیست) از حرکت‌های باقی‌مانده دوباره محاسبه می‌شود.
 func (r *fiscalYearRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	cmd, err := r.db.Exec(ctx,
-		`DELETE FROM fiscal_years WHERE id = $1 AND tenant_id = $2`,
-		id, tenantID)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	if cmd.RowsAffected() == 0 {
-		return apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
-	}
-	return nil
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fiscal_years WHERE id = $1 AND tenant_id = $2 FOR UPDATE)`,
+			id, tenantID).Scan(&exists); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if !exists {
+			return apperror.New("FISCAL_YEAR_NOT_FOUND", "سال مالی یافت نشد", 404)
+		}
+		if _, err := dataerase.ByColumn(ctx, tx, "fiscal_year_id", id, "fiscal_years"); err != nil {
+			return apperror.New("FISCAL_YEAR_DELETE_FAILED", "حذف داده‌های سال مالی ممکن نشد: "+err.Error(), 409)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM fiscal_years WHERE id = $1 AND tenant_id = $2`, id, tenantID); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		// موجودی انبار از حرکت‌های باقی‌مانده (میانگین موزون متحرک)
+		if _, err := tx.Exec(ctx, `
+			UPDATE stock_items si
+			   SET quantity    = COALESCE(m.qty, 0),
+			       total_value = COALESCE(m.val, 0),
+			       avg_cost    = CASE WHEN COALESCE(m.qty, 0) > 0 THEN m.val / m.qty ELSE 0 END,
+			       updated_at  = NOW()
+			  FROM stock_items s
+			  LEFT JOIN (
+			      SELECT variant_id, warehouse_id, SUM(quantity) AS qty,
+			             SUM(CASE WHEN movement_type IN ('in', 'opening', 'transfer_in', 'adjustment_in')
+			                      THEN total_cost ELSE -total_cost END) AS val
+			        FROM stock_movements WHERE tenant_id = $1
+			       GROUP BY variant_id, warehouse_id
+			  ) m ON m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id
+			 WHERE si.id = s.id AND s.tenant_id = $1`, tenantID); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		return nil
+	})
 }
 
 func (r *fiscalYearRepo) HasEntries(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {

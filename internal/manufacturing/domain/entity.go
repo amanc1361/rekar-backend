@@ -38,10 +38,14 @@ type BOMItem struct {
 	ComponentProductID uuid.UUID
 	Quantity           decimal.Decimal
 	Unit               string
-	WastagePercent     decimal.Decimal
-	SortOrder          int
-	Notes              string
-	CreatedAt          time.Time
+	// UnitID — واحد کالا از واحدهای تعریف‌شده‌ی خود کالا (خالی = واحد اصلی)؛ Factor = ضریب تبدیل به واحد اصلی
+	UnitID         *uuid.UUID
+	Factor         decimal.Decimal
+	BaseUnit       string
+	WastagePercent decimal.Decimal
+	SortOrder      int
+	Notes          string
+	CreatedAt      time.Time
 
 	// برای نمایش
 	ComponentCode string
@@ -57,7 +61,7 @@ type ExplodedNode struct {
 	ProductCode    string          `json:"product_code"`
 	ProductName    string          `json:"product_name"`
 	ProductType    string          `json:"product_type"`
-	Quantity       decimal.Decimal `json:"quantity"`        // مقدار موردنیاز در این سطح (با احتساب ضرایب بالادست)
+	Quantity       decimal.Decimal `json:"quantity"` // مقدار موردنیاز در این سطح (با احتساب ضرایب بالادست)
 	Unit           string          `json:"unit"`
 	WastagePercent decimal.Decimal `json:"wastage_percent"`
 	Level          int             `json:"level"`           // عمق در درخت (۰ = ریشه)
@@ -72,7 +76,7 @@ type FlatRequirement struct {
 	ProductCode   string          `json:"product_code"`
 	ProductName   string          `json:"product_name"`
 	ProductType   string          `json:"product_type"`
-	TotalQuantity decimal.Decimal `json:"total_quantity"` // مجموع موردنیاز در کل درخت
+	TotalQuantity decimal.Decimal `json:"total_quantity"` // مجموع موردنیاز در کل درخت — به واحد اصلی کالا (هم‌سنج با موجودی انبار)
 	Unit          string          `json:"unit"`
 }
 
@@ -91,24 +95,24 @@ type ExplodedBOM struct {
 
 // MaterialVarianceRow — انحراف یک ماده‌ی مصرفی
 type MaterialVarianceRow struct {
-	ProductID     uuid.UUID       `json:"product_id"`
-	ProductCode   string          `json:"product_code"`
-	ProductName   string          `json:"product_name"`
-	Unit          string          `json:"unit"`
-	StandardQty   decimal.Decimal `json:"standard_qty"`   // مقدار استاندارد (BOM × تعداد برنامه)
-	ActualQty     decimal.Decimal `json:"actual_qty"`     // مقدار واقعی مصرف‌شده
-	QtyVariance   decimal.Decimal `json:"qty_variance"`   // واقعی − استاندارد (مثبت = مصرف بیشتر)
-	StandardCost  decimal.Decimal `json:"standard_cost"`  // بهای استاندارد (مقدار استاندارد × نرخ واقعی)
-	ActualCost    decimal.Decimal `json:"actual_cost"`    // بهای واقعی مصرف
-	CostVariance  decimal.Decimal `json:"cost_variance"`  // واقعی − استاندارد
+	ProductID    uuid.UUID       `json:"product_id"`
+	ProductCode  string          `json:"product_code"`
+	ProductName  string          `json:"product_name"`
+	Unit         string          `json:"unit"`
+	StandardQty  decimal.Decimal `json:"standard_qty"`  // مقدار استاندارد (BOM × تعداد برنامه)
+	ActualQty    decimal.Decimal `json:"actual_qty"`    // مقدار واقعی مصرف‌شده
+	QtyVariance  decimal.Decimal `json:"qty_variance"`  // واقعی − استاندارد (مثبت = مصرف بیشتر)
+	StandardCost decimal.Decimal `json:"standard_cost"` // بهای استاندارد (مقدار استاندارد × نرخ واقعی)
+	ActualCost   decimal.Decimal `json:"actual_cost"`   // بهای واقعی مصرف
+	CostVariance decimal.Decimal `json:"cost_variance"` // واقعی − استاندارد
 }
 
 // ProductionVariance — تحلیل کامل انحراف یک سفارش تولید
 type ProductionVariance struct {
-	OrderID       uuid.UUID `json:"order_id"`
-	OrderNo       string    `json:"order_no"`
-	ProductName   string    `json:"product_name"`
-	Status        string    `json:"status"`
+	OrderID     uuid.UUID `json:"order_id"`
+	OrderNo     string    `json:"order_no"`
+	ProductName string    `json:"product_name"`
+	Status      string    `json:"status"`
 
 	// انحراف مقدار تولید
 	PlannedQuantity  decimal.Decimal `json:"planned_quantity"`
@@ -191,20 +195,21 @@ type ManufacturingSettings struct {
 }
 
 type ProductionOrder struct {
-	ID                     uuid.UUID
-	TenantID               uuid.UUID
-	FiscalYearID           *uuid.UUID
-	OrderNo                string
-	ProductID              uuid.UUID
-	BOMID                  uuid.UUID
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	FiscalYearID *uuid.UUID
+	OrderNo      string
+	ProductID    uuid.UUID
+	BOMID        uuid.UUID
 	// ردیابی MTO: از کدام فاکتور/ردیف فروش آمده
-	SalesDocumentID *uuid.UUID
-	SalesLineID     *uuid.UUID
+	SalesDocumentID        *uuid.UUID
+	SalesLineID            *uuid.UUID
 	PlannedQuantity        decimal.Decimal
 	ProducedQuantity       decimal.Decimal
 	WastedQuantity         decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID
 	Status                 ProductionOrderStatus
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
@@ -249,10 +254,14 @@ type MaterialIssue struct {
 	Status            MaterialIssueStatus
 	TotalCost         decimal.Decimal
 	JournalEntryID    *uuid.UUID
-	Notes             string
-	PostedAt          *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// IsLegacy — ثبت‌شده پیش از قواعد مالکیت بها (بهای دستی، بدون سند انبار)
+	IsLegacy bool
+	// InventoryTransactionID — سند انبار متناظر (بهای واقعی را Inventory تعیین کرده)
+	InventoryTransactionID *uuid.UUID
+	Notes                  string
+	PostedAt               *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 
 	// برای نمایش
 	OrderNo       string
@@ -267,6 +276,7 @@ type MaterialIssueItem struct {
 	ProductID uuid.UUID
 	Quantity  decimal.Decimal
 	Unit      string
+	UnitID    *uuid.UUID // واحد کالا (خالی = واحد اصلی)؛ انبار به واحد اصلی تبدیل می‌کند
 	UnitCost  decimal.Decimal
 	TotalCost decimal.Decimal
 	SortOrder int
@@ -301,10 +311,14 @@ type ProductionReceipt struct {
 	TotalCost         decimal.Decimal
 	Status            ProductionReceiptStatus
 	JournalEntryID    *uuid.UUID
-	Notes             string
-	PostedAt          *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// IsLegacy — ثبت‌شده پیش از قواعد مالکیت بها (بهای دستی، بدون سند انبار)
+	IsLegacy bool
+	// InventoryTransactionID — سند انبار متناظر (بهای واقعی را Inventory تعیین کرده)
+	InventoryTransactionID *uuid.UUID
+	Notes                  string
+	PostedAt               *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 
 	// برای نمایش
 	OrderNo       string
@@ -333,6 +347,7 @@ type CreateBOMItemInput struct {
 	ComponentProductID uuid.UUID
 	Quantity           decimal.Decimal
 	Unit               string
+	UnitID             *uuid.UUID
 	WastagePercent     decimal.Decimal
 	SortOrder          int
 	Notes              string
@@ -357,20 +372,22 @@ type CreateProductionOrderInput struct {
 	PlannedQuantity        decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID // مرکز هزینه‌ی تولیدی (تفصیلی جذب دستمزد/سربار)
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
 	FiscalYearID           *uuid.UUID
 	CostAllocMethod        CostAllocMethod
 	ScrapMethod            ScrapCostMethod
 	Notes                  string
-	SalesDocumentID *uuid.UUID
-	SalesLineID     *uuid.UUID
+	SalesDocumentID        *uuid.UUID
+	SalesLineID            *uuid.UUID
 }
 
 type UpdateProductionOrderInput struct {
 	PlannedQuantity        decimal.Decimal
 	SourceWarehouseID      *uuid.UUID
 	DestinationWarehouseID *uuid.UUID
+	CostCenterID           *uuid.UUID
 	PlannedStartDate       *time.Time
 	PlannedEndDate         *time.Time
 	CostAllocMethod        CostAllocMethod
@@ -422,26 +439,26 @@ type ProductionReceiptListFilter struct {
 
 // MaterialAvailabilityRow — وضعیت یک ماده‌ی خام در برابر موجودی انبار
 type MaterialAvailabilityRow struct {
-	ProductID     uuid.UUID       `json:"product_id"`
-	ProductCode   string          `json:"product_code"`
-	ProductName   string          `json:"product_name"`
-	Unit          string          `json:"unit"`
-	Required      decimal.Decimal `json:"required"`      // مقدار موردنیاز برای کل سفارش
-	Available     decimal.Decimal `json:"available"`     // موجودی فعلی انبار
-	Shortage      decimal.Decimal `json:"shortage"`      // کمبود (اگر موجودی < نیاز)
-	Sufficient    bool            `json:"sufficient"`    // آیا موجودی کافی است؟
+	ProductID   uuid.UUID       `json:"product_id"`
+	ProductCode string          `json:"product_code"`
+	ProductName string          `json:"product_name"`
+	Unit        string          `json:"unit"`
+	Required    decimal.Decimal `json:"required"`   // مقدار موردنیاز برای کل سفارش
+	Available   decimal.Decimal `json:"available"`  // موجودی فعلی انبار
+	Shortage    decimal.Decimal `json:"shortage"`   // کمبود (اگر موجودی < نیاز)
+	Sufficient  bool            `json:"sufficient"` // آیا موجودی کافی است؟
 }
 
 // MaterialAvailability — نتیجه‌ی کامل تحلیل کفایت مواد برای یک BOM + مقدار
 type MaterialAvailability struct {
-	BOMID            uuid.UUID                  `json:"bom_id"`
-	ProductID        uuid.UUID                  `json:"product_id"`
-	ProductName      string                     `json:"product_name"`
-	TargetQuantity   decimal.Decimal            `json:"target_quantity"`   // مقدار درخواستی برای تولید
-	CanProduce       decimal.Decimal            `json:"can_produce"`       // حداکثر مقداری که با موجودی فعلی قابل تولید است
-	AllSufficient    bool                       `json:"all_sufficient"`    // آیا همه‌ی مواد کافی است؟
-	Rows             []*MaterialAvailabilityRow `json:"rows"`
-	WarehouseID      *uuid.UUID                 `json:"warehouse_id"`      // انبار مبدأ (در صورت تعیین)
+	BOMID          uuid.UUID                  `json:"bom_id"`
+	ProductID      uuid.UUID                  `json:"product_id"`
+	ProductName    string                     `json:"product_name"`
+	TargetQuantity decimal.Decimal            `json:"target_quantity"` // مقدار درخواستی برای تولید
+	CanProduce     decimal.Decimal            `json:"can_produce"`     // حداکثر مقداری که با موجودی فعلی قابل تولید است
+	AllSufficient  bool                       `json:"all_sufficient"`  // آیا همه‌ی مواد کافی است؟
+	Rows           []*MaterialAvailabilityRow `json:"rows"`
+	WarehouseID    *uuid.UUID                 `json:"warehouse_id"` // انبار مبدأ (در صورت تعیین)
 }
 
 // ─── داشبورد تولید ─────────────────────────────────────────────────
@@ -462,9 +479,9 @@ type ProductionDashboard struct {
 	CostThisMonth      decimal.Decimal `json:"cost_this_month"`
 
 	// کلی
-	TotalBOMs        int64           `json:"total_boms"`
-	TotalProduced    decimal.Decimal `json:"total_produced"`
-	TotalCost        decimal.Decimal `json:"total_cost"`
+	TotalBOMs     int64           `json:"total_boms"`
+	TotalProduced decimal.Decimal `json:"total_produced"`
+	TotalCost     decimal.Decimal `json:"total_cost"`
 
 	// سفارش‌های در حال انجام (برای نمایش سریع)
 	ActiveOrders []*DashboardOrderRow `json:"active_orders"`

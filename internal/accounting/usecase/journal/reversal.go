@@ -28,7 +28,7 @@ type ReverseEntryInput struct {
 type ReverseEntryUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository
-	dimTypes    domain.DimensionTypeRepository
+	tafsilis    domain.TafsiliRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
 }
@@ -36,12 +36,12 @@ type ReverseEntryUseCase struct {
 func NewReverseEntryUseCase(
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *ReverseEntryUseCase {
 	return &ReverseEntryUseCase{
-		journals: journals, accounts: accounts, dimTypes: dimTypes,
+		journals: journals, accounts: accounts, tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -90,12 +90,9 @@ func (uc *ReverseEntryUseCase) Execute(
 	// مرحله ۴: ساخت ردیف‌های معکوس (debit ↔ credit)
 	lines := make([]domain.CreateLineInput, 0, len(source.Lines))
 	for _, l := range source.Lines {
-		dims := make([]domain.LineDimensionInput, 0, len(l.Dimensions))
-		for _, d := range l.Dimensions {
-			dims = append(dims, domain.LineDimensionInput{
-				DimensionTypeID: d.DimensionTypeID,
-				FloatingSubID:   d.FloatingSubID,
-			})
+		tafIDs := make([]uuid.UUID, 0, len(l.Tafsilis))
+		for _, t := range l.Tafsilis {
+			tafIDs = append(tafIDs, t.TafsiliID)
 		}
 		// debit و credit جابه‌جا می‌شوند
 		lines = append(lines, domain.CreateLineInput{
@@ -106,7 +103,7 @@ func (uc *ReverseEntryUseCase) Execute(
 			CurrencyCode: l.CurrencyCode,
 			FCAmount:     l.FCAmount,
 			ExchangeRate: l.ExchangeRate,
-			Dimensions:   dims,
+			TafsiliIDs:   tafIDs,
 		})
 	}
 
@@ -128,7 +125,7 @@ func (uc *ReverseEntryUseCase) Execute(
 
 	// validate نه چندان لازم چون داریم از سند معتبر کپی می‌کنیم
 	// ولی برای اطمینان دوباره بررسی می‌کنیم
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, tenantID, lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines, rulesFor(domain.SourceReversal)); err != nil {
 		return nil, apperror.New("REVERSAL_VALIDATION_FAILED",
 			"reversal validation failed: "+err.Error(), 500)
 	}

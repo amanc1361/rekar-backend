@@ -33,19 +33,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := &domain.UpdateInventorySettingsInput{
-		AutoPostJournal:     req.AutoPostJournal,
-		RequireCounterparty: req.RequireCounterparty,
-		AllowNegativeStock:  req.AllowNegativeStock,
-	}
-	in.DefaultInventoryAccountID = parseUUID(req.DefaultInventoryAccountID)
-	in.DefaultCOGSAccountID = parseUUID(req.DefaultCOGSAccountID)
-	in.DefaultRevenueAccountID = parseUUID(req.DefaultRevenueAccountID)
-	in.DefaultPurchasePayableAccountID = parseUUID(req.DefaultPurchasePayableAccountID)
-	in.DefaultSalesReceivableAccountID = parseUUID(req.DefaultSalesReceivableAccountID)
-	in.DefaultCashAccountID = parseUUID(req.DefaultCashAccountID)
-	in.DefaultInventoryGainAccountID = parseUUID(req.DefaultInventoryGainAccountID)
-	in.DefaultInventoryLossAccountID = parseUUID(req.DefaultInventoryLossAccountID)
+	in := &domain.UpdateInventorySettingsInput{AllowNegativeStock: req.AllowNegativeStock}
 
 	s, err := h.settings.Update(r.Context(), tenantID, in)
 	if err != nil {

@@ -92,7 +92,7 @@ var (
 	ErrInvalidJSON = New("INVALID_JSON", "ساختار JSON ارسال‌شده نامعتبر است", http.StatusBadRequest)
 	ErrInvalidID   = New("INVALID_ID", "شناسه ارسال‌شده نامعتبر است", http.StatusBadRequest)
 	// ── حفظ‌شده از مخزن ──
-	ErrSeatLimitReached  = New("SEAT_LIMIT_REACHED", "به سقف تعداد کاربران مجاز اشتراک رسیده‌اید. برای افزودن کاربر بیشتر، اشتراک را ارتقا دهید.", http.StatusConflict)
+	ErrSeatLimitReached = New("SEAT_LIMIT_REACHED", "به سقف تعداد کاربران مجاز اشتراک رسیده‌اید. برای افزودن کاربر بیشتر، اشتراک را ارتقا دهید.", http.StatusConflict)
 )
 
 // IsAppError بررسی نوع خطا

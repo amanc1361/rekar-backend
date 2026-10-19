@@ -43,11 +43,15 @@ var domainOrder = []string{
 // جدول‌های فرزند بدون tenant_id (سطرها، آیتم‌ها) عمداً اینجا نیستند: با CASCADE پاک می‌شوند.
 var domainTables = map[string][]purgeTable{
 	"pos": {
-		{"pos_settlements", true}, {"pos_transactions", true},
 		{"pos_payments", false}, {"pos_sales", false}, {"pos_sessions", false},
-		{"pos_cashiers", false}, {"pos_registers", false}, {"pos_devices", false},
+		{"pos_cashiers", false}, {"pos_registers", false},
 	},
 	"sales": {
+		{"print_templates", false},
+		{"document_custom_values", false}, {"custom_field_defs", false},
+		{"document_shares", false},
+		{"pos_scale_settings", false},
+		{"register_holds", false}, {"register_sales", false}, {"register_shifts", false}, {"cash_registers", false},
 		{"store_credit_movements", false}, {"store_credits", false},
 		{"coupon_usages", false}, {"sales_document_agents", false},
 		{"commissions", false}, {"marketer_attributions", false}, {"visit_logs", false},
@@ -58,16 +62,12 @@ var domainTables = map[string][]purgeTable{
 		{"product_storefront", false}, {"customer_orders", false}, {"customers", false},
 		{"shipping_methods", false}, {"storefront_settings", false}, {"sales_settings", false},
 	},
-	"purchases": {
-		{"purchase_payments", true}, {"purchase_documents", true},
-		{"suppliers", false}, {"purchases_settings", false},
-	},
 	"moadian": {
 		{"moadian_submissions", false}, {"moadian_config", false},
 	},
 	"inventory": {
 		{"stock_count_lines", false}, {"stock_counts", false},
-		{"valuation_layers", false}, {"stock_movements", false},
+		{"stock_movements", false},
 		{"inventory_serials", false}, {"inventory_batches", false},
 		{"inventory_documents", true}, {"inv_document_sequences", true},
 		{"stock_items", false}, {"product_units", false},
@@ -81,12 +81,13 @@ var domainTables = map[string][]purgeTable{
 		{"bills_of_materials", false}, {"manufacturing_settings", false},
 	},
 	"treasury": {
-		{"bank_match_links", false}, {"bank_reconciliations", false},
-		{"bank_statements", false}, {"check_events", false}, {"checks", false},
-		{"cheques", false}, {"cheque_books", false}, {"bank_transactions", false},
-		{"internal_transfers", true}, {"treasury_transactions", true},
+		// خزانه‌داری (ترتیب FK): تطبیق ← قبض و چک ← انتقال ← حساب نقدی (پیش از تفصیلی‌ها در حسابداری)
+		{"treasury_reconciliation_events", false}, {"treasury_statement_lines", false}, {"treasury_reconciliations", false},
+		{"treasury_cheque_events", false}, {"treasury_voucher_lines", false}, {"treasury_cheques", false},
+		{"treasury_vouchers", false}, {"treasury_transfers", false}, {"cash_accounts", false},
+		// بایگانی ماژول حذف‌شده‌ی «صندوق و بانک» (migration 149) و درگاه‌های پرداخت
+		{"legacy_treasury_transactions_archive", true}, {"legacy_bank_transactions_archive", false}, {"legacy_treasury_account_map", false},
 		{"payment_transactions", false}, {"payment_gateways", false},
-		{"bank_accounts", false}, {"cash_boxes", false}, {"treasury_settings", false},
 	},
 	"payroll": {
 		{"pay_slips", false}, {"pay_loans", false}, {"pay_periods", true},
@@ -94,23 +95,22 @@ var domainTables = map[string][]purgeTable{
 		{"pay_positions", false}, {"pay_departments", false}, {"pay_settings", false},
 	},
 	"fixed_assets": {
-		{"fa_depreciation_lines", false}, {"fa_disposals", false},
-		{"fa_maintenance", false}, {"fa_depreciation_periods", true},
-		{"fa_assets", false}, {"fa_categories", false},
+		{"fa_attachments", false}, {"fa_physical_counts", false}, // ردیف‌های شمارش با حذف شمارش (cascade)
+		{"fa_transfers", false}, {"fa_depreciation_lines", false}, {"fa_depreciation_runs", true},
+		{"fa_asset_events", false}, {"fa_assets", false}, {"fa_custodians", false}, {"fa_locations", false},
+		{"fa_categories", false},
 	},
 	"accounting": {
-		{"fx_revaluation_lines", false}, {"fx_revaluations", true},
-		{"adjustment_schedules", false}, {"adjusting_entries", true},
 		{"recurring_entries", false}, {"entry_templates", false},
 		{"accounting_audit_log", false},
 		{"dimension_budgets", true}, {"account_budgets", true},
 		{"account_balances", true}, {"period_locks", true},
 		{"journal_sequences", true}, {"posting_rules", false},
-		{"cost_center_details", false}, {"project_details", false},
 		{"exchange_rates", false},
 		{"journal_entries", true},
 		{"floating_subs", false}, {"floating_sub_groups", false},
-		{"dimension_types", false}, {"ledger_accounts", false},
+		{"dimension_types", false}, {"moen_tafsili_types", false}, {"cost_centers", false}, {"tafsili_accounts", false},
+		{"ledger_accounts", false},
 		// fiscal_years فقط در reset کامل و در انتها حذف می‌شود (پایین دستی)
 	},
 	// system — فقط در reset کامل: لاگ‌ها و تنظیمات غیرکسب‌وکاری وابسته به شرکت.

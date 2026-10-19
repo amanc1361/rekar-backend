@@ -42,11 +42,7 @@ type PostingEngine struct {
 	postFinal    *accjournal.PostFinalUseCase
 	reverseEntry *accjournal.ReverseEntryUseCase
 
-	// تفصیلی مشتری — برای حساب‌هایی که required_dimensions=["customer"] دارند
-	// (مثل 1021 بدهکاران تجاری و 4011 فروش در کدینگ پیش‌فرض)
-	accounts     accdomain.AccountRepository
-	dimTypes     accdomain.DimensionTypeRepository
-	floatingSubs accdomain.FloatingSubRepository
+	accounts accdomain.AccountRepository
 }
 
 func NewPostingEngine(
@@ -57,14 +53,12 @@ func NewPostingEngine(
 	postFinal *accjournal.PostFinalUseCase,
 	reverseEntry *accjournal.ReverseEntryUseCase,
 	accounts accdomain.AccountRepository,
-	dimTypes accdomain.DimensionTypeRepository,
-	floatingSubs accdomain.FloatingSubRepository,
 ) *PostingEngine {
 	return &PostingEngine{
 		settings: settings, customers: customers,
 		createDraft: createDraft, promoteTemp: promoteTemp,
 		postFinal: postFinal, reverseEntry: reverseEntry,
-		accounts: accounts, dimTypes: dimTypes, floatingSubs: floatingSubs,
+		accounts: accounts,
 	}
 }
 
@@ -102,19 +96,12 @@ func (e *PostingEngine) PostDocument(
 			"لطفاً حساب درآمد پیش‌فرض را در تنظیمات فروش تعریف کنید", 400)
 	}
 
-	// تفصیلی مشتری برای حساب‌هایی که آن را الزامی/مجاز کرده‌اند
-	dims, err := e.resolveDims(ctx, customer, settings, *receivableAcc)
-	if err != nil {
-		return nil, apperror.New("POSTING_FAILED",
-			"failed to resolve customer dimension: "+err.Error(), 500)
-	}
-
 	var lines []accdomain.CreateLineInput
 	switch doc.DocumentType {
 	case salesdomain.SalesDocInvoice:
-		lines = e.buildInvoiceLines(doc, settings, *receivableAcc, dims)
+		lines = e.buildInvoiceLines(doc, settings, *receivableAcc)
 	case salesdomain.SalesDocReturn:
-		lines = e.buildReturnLines(doc, settings, *receivableAcc, dims)
+		lines = e.buildReturnLines(doc, settings, *receivableAcc)
 	default:
 		return nil, nil
 	}
@@ -163,7 +150,6 @@ func (e *PostingEngine) buildInvoiceLines(
 	doc *salesdomain.SalesDocument,
 	settings *salesdomain.SalesSettings,
 	receivableAcc uuid.UUID,
-	dims resolvedDims,
 ) []accdomain.CreateLineInput {
 	netRevenue := doc.Subtotal.Sub(doc.DiscountAmount)
 	desc := "فاکتور فروش شماره " + intToStr(doc.DocumentNumber)
@@ -179,7 +165,6 @@ func (e *PostingEngine) buildInvoiceLines(
 		CurrencyCode: "IRR",
 		FCAmount:     decimal.Zero,
 		ExchangeRate: decimal.NewFromInt(1),
-		Dimensions:   dims.receivable,
 	})
 
 	// Cr Revenue
@@ -191,7 +176,6 @@ func (e *PostingEngine) buildInvoiceLines(
 		CurrencyCode: "IRR",
 		FCAmount:     decimal.Zero,
 		ExchangeRate: decimal.NewFromInt(1),
-		Dimensions:   dims.revenue,
 	})
 
 	// Cr Tax Payable (if any tax)
@@ -204,7 +188,6 @@ func (e *PostingEngine) buildInvoiceLines(
 			CurrencyCode: "IRR",
 			FCAmount:     decimal.Zero,
 			ExchangeRate: decimal.NewFromInt(1),
-			Dimensions:   dims.tax,
 		})
 	}
 
@@ -216,7 +199,6 @@ func (e *PostingEngine) buildReturnLines(
 	doc *salesdomain.SalesDocument,
 	settings *salesdomain.SalesSettings,
 	receivableAcc uuid.UUID,
-	dims resolvedDims,
 ) []accdomain.CreateLineInput {
 	netRevenue := doc.Subtotal.Sub(doc.DiscountAmount)
 	desc := "برگشت از فروش شماره " + intToStr(doc.DocumentNumber)
@@ -232,7 +214,6 @@ func (e *PostingEngine) buildReturnLines(
 		CurrencyCode: "IRR",
 		FCAmount:     decimal.Zero,
 		ExchangeRate: decimal.NewFromInt(1),
-		Dimensions:   dims.revenue,
 	})
 
 	// Dr Tax (reverse)
@@ -245,7 +226,6 @@ func (e *PostingEngine) buildReturnLines(
 			CurrencyCode: "IRR",
 			FCAmount:     decimal.Zero,
 			ExchangeRate: decimal.NewFromInt(1),
-			Dimensions:   dims.tax,
 		})
 	}
 
@@ -258,7 +238,6 @@ func (e *PostingEngine) buildReturnLines(
 		CurrencyCode: "IRR",
 		FCAmount:     decimal.Zero,
 		ExchangeRate: decimal.NewFromInt(1),
-		Dimensions:   dims.receivable,
 	})
 
 	return result
@@ -465,144 +444,4 @@ func intToStr(n int) string {
 		return "-" + string(digits)
 	}
 	return string(digits)
-}
-
-// ════════════════════════════════════════════════════════════════════
-// تفصیلی مشتری (customer dimension)
-// ════════════════════════════════════════════════════════════════════
-//
-// کدینگ پیش‌فرض حساب‌هایی دارد که بُعد تفصیلی «مشتری» را الزامی می‌کنند
-// (1021 بدهکاران تجاری، 4011 فروش کالا). برای این‌که فاکتورهای خودکار
-// (POS و آنلاین) با این حساب‌ها کار کنند، engine باید تفصیلی مشتری را
-// روی خطوط مربوطه قرار دهد.
-//
-// منطق:
-//   ۱. dimension_type با code='customer' را برای tenant پیدا کن.
-//      اگر تعریف نشده باشد → بدون dimension ادامه می‌دهیم (graceful).
-//   ۲. اگر مشتری floating_sub ندارد، یکی create-on-demand بساز و
-//      customers.floating_sub_id را ست کن (یک‌بار برای همیشه).
-//   ۳. dimension را فقط به خطوطی اضافه کن که حسابشان آن را می‌پذیرد
-//      (required شامل customer، یا allowed خالی/شامل customer).
-
-// resolvedDims — تفصیلی محاسبه‌شده برای هر خط سند فروش
-type resolvedDims struct {
-	receivable []accdomain.LineDimensionInput
-	revenue    []accdomain.LineDimensionInput
-	tax        []accdomain.LineDimensionInput
-}
-
-// resolveDims — تفصیلی مشتری را برای سه حساب سند فروش محاسبه می‌کند.
-func (e *PostingEngine) resolveDims(
-	ctx context.Context,
-	customer *salesdomain.Customer,
-	settings *salesdomain.SalesSettings,
-	receivableAcc uuid.UUID,
-) (resolvedDims, error) {
-	out := resolvedDims{}
-
-	dim, dimCode, err := e.customerDimension(ctx, customer)
-	if err != nil {
-		return out, err
-	}
-	if dim == nil {
-		return out, nil // نوع تفصیلی customer تعریف نشده — بدون dimension
-	}
-
-	out.receivable = e.dimsIfAccepted(ctx, customer.TenantID, receivableAcc, dim, dimCode)
-	if settings.DefaultRevenueAccountID != nil {
-		out.revenue = e.dimsIfAccepted(ctx, customer.TenantID, *settings.DefaultRevenueAccountID, dim, dimCode)
-	}
-	if settings.DefaultTaxPayableAccountID != nil {
-		out.tax = e.dimsIfAccepted(ctx, customer.TenantID, *settings.DefaultTaxPayableAccountID, dim, dimCode)
-	}
-	return out, nil
-}
-
-// customerDimension — تفصیلی مشتری را برمی‌گرداند؛ اگر مشتری floating_sub
-// ندارد، create-on-demand می‌سازد و روی مشتری ذخیره می‌کند.
-//
-// خروجی nil (بدون خطا) یعنی نوع تفصیلی 'customer' برای tenant تعریف نشده.
-func (e *PostingEngine) customerDimension(
-	ctx context.Context,
-	customer *salesdomain.Customer,
-) (*accdomain.LineDimensionInput, string, error) {
-	dt, err := e.dimTypes.GetByCode(ctx, customer.TenantID, "customer")
-	if err != nil {
-		// نوع تفصیلی تعریف نشده → بدون dimension ادامه بده.
-		// (اگر حسابی آن را الزامی کرده باشد، validator خطای واضح می‌دهد.)
-		return nil, "", nil
-	}
-
-	if customer.FloatingSubID != nil {
-		return &accdomain.LineDimensionInput{
-			DimensionTypeID: dt.ID,
-			FloatingSubID:   *customer.FloatingSubID,
-		}, dt.Code, nil
-	}
-
-	// ── create-on-demand ─────────────────────────────────────────
-	// نکته‌ی همروندی: دو confirm همزمان برای مشتری بدون floating_sub
-	// ممکن است دو تفصیلی بسازند که یکی یتیم می‌ماند — بی‌ضرر و بسیار نادر.
-	code, err := e.floatingSubs.NextSubCode(ctx, customer.TenantID, dt.ID)
-	if err != nil {
-		return nil, "", err
-	}
-	sub, err := e.floatingSubs.Create(ctx, &accdomain.CreateFloatingSubInput{
-		TenantID:        customer.TenantID,
-		DimensionTypeID: dt.ID,
-		Code:            code,
-		Name:            customer.Name,
-		Description:     "تفصیلی خودکار مشتری " + customer.Code,
-		Metadata: map[string]any{
-			"customer_id":   customer.ID.String(),
-			"customer_code": customer.Code,
-		},
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	if err := e.customers.SetFloatingSubID(ctx, customer.TenantID, customer.ID, sub.ID); err != nil {
-		return nil, "", err
-	}
-
-	return &accdomain.LineDimensionInput{
-		DimensionTypeID: dt.ID,
-		FloatingSubID:   sub.ID,
-	}, dt.Code, nil
-}
-
-// dimsIfAccepted — اگر حساب، تفصیلی dimCode را می‌پذیرد، آن را برمی‌گرداند.
-//
-// «پذیرفتن» یعنی:
-//   - dimCode در required_dimensions حساب هست (الزامی)، یا
-//   - allowed_dimensions خالی است (همه مجاز)، یا
-//   - dimCode در allowed_dimensions هست.
-//
-// اگر حساب قابل بارگذاری نباشد، fail-open رفتار می‌کنیم (بدون dimension)؛
-// در صورت الزامی بودن، validator مرحله‌ی بعد خطای دقیق می‌دهد.
-func (e *PostingEngine) dimsIfAccepted(
-	ctx context.Context,
-	tenantID, accountID uuid.UUID,
-	dim *accdomain.LineDimensionInput,
-	dimCode string,
-) []accdomain.LineDimensionInput {
-	acc, err := e.accounts.GetByID(ctx, tenantID, accountID)
-	if err != nil || acc == nil {
-		return nil
-	}
-	for _, r := range acc.RequiredDimensions {
-		if r == dimCode {
-			return []accdomain.LineDimensionInput{*dim}
-		}
-	}
-	if len(acc.AllowedDimensions) == 0 {
-		// محدودیتی تعریف نشده — افزودن تفصیلی مشتری برای گزارش‌گیری مفید است
-		return []accdomain.LineDimensionInput{*dim}
-	}
-	for _, a := range acc.AllowedDimensions {
-		if a == dimCode {
-			return []accdomain.LineDimensionInput{*dim}
-		}
-	}
-	return nil
 }

@@ -1,12 +1,40 @@
 package container
 
 import (
-	"log/slog"
-	parenewal "github.com/saas-accounting/backend/internal/platformadmin/scheduler"
 	"context"
 	"fmt"
+	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
+	accimporter "github.com/saas-accounting/backend/internal/accounting/usecase/importer"
+	"github.com/saas-accounting/backend/internal/admincrm"
+	"github.com/saas-accounting/backend/internal/container/adapter"
+	"github.com/saas-accounting/backend/internal/customfields"
+	"github.com/saas-accounting/backend/internal/docshare"
+	"github.com/saas-accounting/backend/internal/fixedassets"
+	"github.com/saas-accounting/backend/internal/imports"
+	"github.com/saas-accounting/backend/internal/inventory/costreport"
+	invimporter "github.com/saas-accounting/backend/internal/inventory/usecase/importer"
+	"github.com/saas-accounting/backend/internal/messaging"
 	"github.com/saas-accounting/backend/internal/onboarding"
+	"github.com/saas-accounting/backend/internal/platformadmin/entitlement"
+	"github.com/saas-accounting/backend/internal/printtemplate"
+	"github.com/saas-accounting/backend/internal/shared/geo"
+	"github.com/saas-accounting/backend/internal/store/party"
+	"github.com/saas-accounting/backend/internal/store/partynotify"
+	"github.com/saas-accounting/backend/internal/store/partyreports"
+	storepos "github.com/saas-accounting/backend/internal/store/pos"
+	storeproforma "github.com/saas-accounting/backend/internal/store/proforma"
+	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
+	storereports "github.com/saas-accounting/backend/internal/store/reports"
+	storereturns "github.com/saas-accounting/backend/internal/store/returns"
+	storesale "github.com/saas-accounting/backend/internal/store/sale"
+	storesales "github.com/saas-accounting/backend/internal/store/salesreports"
+	storeservices "github.com/saas-accounting/backend/internal/store/services"
+	"github.com/saas-accounting/backend/internal/store/shop"
 	storefrontstages "github.com/saas-accounting/backend/internal/storefront/usecase/stages"
+	taxbooks "github.com/saas-accounting/backend/internal/taxsystem/books"
+	taxmoadian "github.com/saas-accounting/backend/internal/taxsystem/moadian"
+	taxofficial "github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
+	"github.com/saas-accounting/backend/internal/treasury"
 	"net/http"
 	"os"
 	"strconv"
@@ -34,11 +62,6 @@ import (
 	notifscheduler "github.com/saas-accounting/backend/internal/notification/scheduler"
 	notifcrud "github.com/saas-accounting/backend/internal/notification/usecase/crud"
 	notifengine "github.com/saas-accounting/backend/internal/notification/usecase/engine"
-	poshttp "github.com/saas-accounting/backend/internal/pos/delivery/http"
-	posrepo "github.com/saas-accounting/backend/internal/pos/repository"
-	posdevice "github.com/saas-accounting/backend/internal/pos/usecase/device"
-	possettlement "github.com/saas-accounting/backend/internal/pos/usecase/settlement"
-	postransaction "github.com/saas-accounting/backend/internal/pos/usecase/transaction"
 	pricinghttp "github.com/saas-accounting/backend/internal/pricing/delivery/http"
 	pricingrepo "github.com/saas-accounting/backend/internal/pricing/repository"
 	pricingcoupon "github.com/saas-accounting/backend/internal/pricing/usecase/coupon"
@@ -54,8 +77,6 @@ import (
 	"github.com/saas-accounting/backend/pkg/storage"
 	"github.com/saas-accounting/backend/pkg/visitorjwt"
 
-	"github.com/saas-accounting/backend/internal/container/adapter"
-
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	tenanthttp "github.com/saas-accounting/backend/internal/tenant/delivery/http"
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
@@ -69,30 +90,24 @@ import (
 
 	accountingadapter "github.com/saas-accounting/backend/internal/accounting/adapter"
 	accountinghttp "github.com/saas-accounting/backend/internal/accounting/delivery/http"
+	"github.com/saas-accounting/backend/internal/accounting/posting"
 	accountingrepo "github.com/saas-accounting/backend/internal/accounting/repository"
-	accountinguc "github.com/saas-accounting/backend/internal/accounting/usecase"
-	accountingadjusting "github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	accountingaggregation "github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
-	accountingbank "github.com/saas-accounting/backend/internal/accounting/usecase/bank"
 	accountingbudget "github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	accountingcoa "github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
-	accountingcheque "github.com/saas-accounting/backend/internal/accounting/usecase/cheque"
 	accountingclosing "github.com/saas-accounting/backend/internal/accounting/usecase/closing"
 	accountingcostcenter "github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
 	accountingcurrency "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
 	accountingdashboard "github.com/saas-accounting/backend/internal/accounting/usecase/dashboard"
 	accountingfy "github.com/saas-accounting/backend/internal/accounting/usecase/fiscal_year"
 	accountingsubs "github.com/saas-accounting/backend/internal/accounting/usecase/floating_subs"
-	accountingfx "github.com/saas-accounting/backend/internal/accounting/usecase/fx"
 	accountingjournal "github.com/saas-accounting/backend/internal/accounting/usecase/journal"
-	accountingproject "github.com/saas-accounting/backend/internal/accounting/usecase/project"
 	accountingrecurring "github.com/saas-accounting/backend/internal/accounting/usecase/recurring"
 	accountingreports "github.com/saas-accounting/backend/internal/accounting/usecase/reports"
 
 	inventoryhttp "github.com/saas-accounting/backend/internal/inventory/delivery/http"
 	searchpkg "github.com/saas-accounting/backend/internal/search"
 
-	purchsuppliers "github.com/saas-accounting/backend/internal/purchases/usecase/suppliers"
 	saleshttp "github.com/saas-accounting/backend/internal/sales/delivery/http"
 	salesrepo "github.com/saas-accounting/backend/internal/sales/repository"
 	salescustomers "github.com/saas-accounting/backend/internal/sales/usecase/customers"
@@ -103,19 +118,6 @@ import (
 	salessettings "github.com/saas-accounting/backend/internal/sales/usecase/settings"
 	salesstatements "github.com/saas-accounting/backend/internal/sales/usecase/statements"
 
-	purchaseshttp "github.com/saas-accounting/backend/internal/purchases/delivery/http"
-	purchasesdomain "github.com/saas-accounting/backend/internal/purchases/domain"
-	purchasesposting "github.com/saas-accounting/backend/internal/purchases/posting"
-	purchasesrepo "github.com/saas-accounting/backend/internal/purchases/repository"
-	purchasesuc "github.com/saas-accounting/backend/internal/purchases/usecase"
-	purchasesreports "github.com/saas-accounting/backend/internal/purchases/usecase/reports"
-	purchasesstatements "github.com/saas-accounting/backend/internal/purchases/usecase/statements"
-
-	moadianclient "github.com/saas-accounting/backend/internal/moadian/client"
-	moadiandelivery "github.com/saas-accounting/backend/internal/moadian/delivery/http"
-	moadianrepo "github.com/saas-accounting/backend/internal/moadian/repository"
-	moadianuc "github.com/saas-accounting/backend/internal/moadian/usecase"
-
 	activityhttp "github.com/saas-accounting/backend/internal/activity/delivery/http"
 	activityrepo "github.com/saas-accounting/backend/internal/activity/repository"
 	activityuc "github.com/saas-accounting/backend/internal/activity/usecase"
@@ -123,18 +125,9 @@ import (
 	backuprepo "github.com/saas-accounting/backend/internal/backup/repository"
 	backupsvc "github.com/saas-accounting/backend/internal/backup/service"
 	backupuc "github.com/saas-accounting/backend/internal/backup/usecase"
-	fahttp "github.com/saas-accounting/backend/internal/fixedassets/delivery/http"
-	farepo "github.com/saas-accounting/backend/internal/fixedassets/repository"
-	fauc "github.com/saas-accounting/backend/internal/fixedassets/usecase"
-	faposting "github.com/saas-accounting/backend/internal/fixedassets/usecase/posting"
-	fareports "github.com/saas-accounting/backend/internal/fixedassets/usecase/reports"
-	tickethttp "github.com/saas-accounting/backend/internal/ticketing/delivery/http"
-	ticketrepo "github.com/saas-accounting/backend/internal/ticketing/repository"
-	ticketuc "github.com/saas-accounting/backend/internal/ticketing/usecase"
 	mfghttp "github.com/saas-accounting/backend/internal/manufacturing/delivery/http"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	mfguc "github.com/saas-accounting/backend/internal/manufacturing/usecase"
-	mfgposting "github.com/saas-accounting/backend/internal/manufacturing/usecase/posting"
 	payhttp "github.com/saas-accounting/backend/internal/payroll/delivery/http"
 	payrepo "github.com/saas-accounting/backend/internal/payroll/repository"
 	payuc "github.com/saas-accounting/backend/internal/payroll/usecase"
@@ -147,36 +140,25 @@ import (
 	submw "github.com/saas-accounting/backend/internal/subscription/middleware"
 	subrepo "github.com/saas-accounting/backend/internal/subscription/repository"
 	subuc "github.com/saas-accounting/backend/internal/subscription/usecase"
-
-	treasurydelivery "github.com/saas-accounting/backend/internal/treasury/delivery/http"
-	treasuryposting "github.com/saas-accounting/backend/internal/treasury/posting"
-	treasuryrepo "github.com/saas-accounting/backend/internal/treasury/repository"
-	treasuryuc "github.com/saas-accounting/backend/internal/treasury/usecase"
+	tickethttp "github.com/saas-accounting/backend/internal/ticketing/delivery/http"
+	ticketrepo "github.com/saas-accounting/backend/internal/ticketing/repository"
+	ticketuc "github.com/saas-accounting/backend/internal/ticketing/usecase"
 
 	accountingtemplates "github.com/saas-accounting/backend/internal/accounting/usecase/templates"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	inventoryrepo "github.com/saas-accounting/backend/internal/inventory/repository"
+	invcatalog "github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	invcategories "github.com/saas-accounting/backend/internal/inventory/usecase/categories"
-	invdocuments "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	invdocuments2 "github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	invposting "github.com/saas-accounting/backend/internal/inventory/usecase/posting"
-	invproducts "github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	invreports "github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	invsettings "github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	invstock "github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	invstockcount "github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
-	invtracking "github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
-	invvaluation "github.com/saas-accounting/backend/internal/inventory/usecase/valuation"
+	invtransactions "github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	invwarehouses "github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 
 	// Phase 5 (Storefront/POS)
 	storefronthttp "github.com/saas-accounting/backend/internal/storefront/delivery/http"
 	storefrontrepo "github.com/saas-accounting/backend/internal/storefront/repository"
-	"github.com/saas-accounting/backend/internal/storefront/usecase/cashier"
-	checkoutuc "github.com/saas-accounting/backend/internal/storefront/usecase/checkout"
-	invoiceuc "github.com/saas-accounting/backend/internal/storefront/usecase/invoice"
-	orderuc "github.com/saas-accounting/backend/internal/storefront/usecase/order"
-	"github.com/saas-accounting/backend/internal/storefront/usecase/session"
 
 	// Phase E (Payment Gateway)
 	paymenthttp "github.com/saas-accounting/backend/internal/payment/delivery/http"
@@ -185,7 +167,7 @@ import (
 	paymentrepo "github.com/saas-accounting/backend/internal/payment/repository"
 	paymentuc "github.com/saas-accounting/backend/internal/payment/usecase"
 
-	"github.com/shopspring/decimal"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
 )
 
 // Container نگهداری تمام dependencies
@@ -193,31 +175,48 @@ type Container struct {
 	DB    *pgxpool.Pool
 	redis *redis.Client
 
-	AuthHandler             *authhttp.Handler
-	AccountingHandler       *accountinghttp.Handler
-	AccountingImportHandler *accountinghttp.ImportHandler
-	InventoryHandler        *inventoryhttp.Handler
-	InventoryImportHandler  *inventoryhttp.ImportHandler
-	SearchHandler           *searchpkg.Handler
-	SalesHandler            *saleshttp.Handler
-	PurchasesHandler        *purchaseshttp.Handler
-	TreasuryHandler         *treasurydelivery.Handler
-	MoadianHandler          *moadiandelivery.Handler
-	SubscriptionHandler     *subdelivery.Handler
-	BackupHandler           *backupdelivery.Handler
-	PlatformAdminHandler    *platformadminhttp.Handler
-	ManufacturingHandler    *mfghttp.Handler
-	PayrollHandler          *payhttp.Handler
-	FixedAssetsHandler      *fahttp.Handler
-	TicketingHandler        *tickethttp.Handler
-	TenantHandler           *tenanthttp.Handler
-	RBACHandler             *rbachttp.Handler
+	AuthHandler       *authhttp.Handler
+	AccountingHandler *accountinghttp.Handler
+	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
+	PostingEngine          *posting.Engine
+	InventoryHandler       *inventoryhttp.Handler
+	PartyHandler           *party.Handler         // طرف حساب (Store)
+	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
+	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
+	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
+	PurchaseReturnHandler  *storereturns.Handler  // برگشت از خرید
+	SaleReturnHandler      *storereturns.Handler  // برگشت از فروش
+	ProformaHandler        *storeproforma.Handler // پیش‌فاکتور (بدون هیچ اثر)
+	StoreReportsHandler    *storereports.Handler  // پیشخوان و گزارش‌های فروشگاه
+	PartyReportsHandler    *partyreports.Handler  // گزارش‌های طرف حساب (مالی از دفتر، تحلیل مشتری از فروش)
+	InvCostReportsHandler  *costreport.Handler    // گزارش‌های حسابداری انبار (میانگین موزون و FIFO)
+	SalesReportsHandler    *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
+	TreasuryV2Handler      *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
+	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
+	TaxBooksHandler        *taxbooks.Handler      // سامانه مالیاتی ← گزارش دفاتر تجاری
+	GeoHandler             *geo.Handler           // کشور/استان/شهر
+	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
+	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
+	ImportHandler          *imports.Handler       // ورود از اکسل (حسابداری و انبار)
+	SearchHandler          *searchpkg.Handler
+	SalesHandler           *saleshttp.Handler
+	SubscriptionHandler    *subdelivery.Handler
+	BackupHandler          *backupdelivery.Handler
+	PlatformAdminHandler   *platformadminhttp.Handler
+	ManufacturingHandler   *mfghttp.Handler
+	PayrollHandler         *payhttp.Handler
+	FixedAssetsHandler     *fixedassets.Handler
+	PrintTemplateHandler   *printtemplate.Handler
+	CustomFieldsHandler    *customfields.Handler
+	DocShareHandler        *docshare.Handler
+	ShopHandler            *shop.Handler
+	POSHandler             *storepos.Handler
+	TicketingHandler       *tickethttp.Handler
+	TenantHandler          *tenanthttp.Handler
+	RBACHandler            *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
-	RenewalScheduler      *parenewal.RenewalScheduler
-
-	POSHandler *poshttp.Handler
 
 	PricingHandler *pricinghttp.Handler
 	AgentsHandler  *agentshttp.Handler
@@ -233,10 +232,8 @@ type Container struct {
 	SubscriptionMW func(http.Handler) http.Handler
 
 	// Phase 5 (Storefront/POS)
-	StorefrontHandler *storefronthttp.Handler
-	OnlineHandler     *storefronthttp.OnlineHandler
-	StagesHandler     *storefronthttp.StagesHandler
-	CashierAuthMW     func(http.Handler) http.Handler
+	OnlineHandler *storefronthttp.OnlineHandler
+	StagesHandler *storefronthttp.StagesHandler
 
 	// Phase E (Payment Gateway)
 	PaymentHandler *paymenthttp.PaymentHandler
@@ -306,6 +303,9 @@ func Build(cfg *config.Config) (*Container, error) {
 		rbacusecase.NewGetPermissionMatrix(memberPermRepo),
 		memberRoleRepo, // بررسی تعلق عضو به شرکت (scope guard)
 	)
+	// ضد افزایش دسترسی: هیچ‌کس به خودش/مالک نقش نمی‌دهد و فراتر از مجوزهای خودش اعطا نمی‌کند
+	grantGuard := rbacusecase.NewGrantGuard(db)
+	c.RBACHandler.SetGrantGuard(grantGuard)
 
 	// ── Tenant repos (handler ساخته می‌شود بعد از accounting init) ──
 	tenantRepo := tenantrepo.NewTenantRepo(db)
@@ -341,20 +341,15 @@ func Build(cfg *config.Config) (*Container, error) {
 	accountRepo := accountingrepo.NewAccountRepo(db)
 	dimTypeRepo := accountingrepo.NewDimensionTypeRepo(db)
 	floatingSubRepo := accountingrepo.NewFloatingSubRepo(db)
-	projectRepo := accountingrepo.NewProjectRepo(db)
-	costCenterRepo := accountingrepo.NewCostCenterRepo(db)
+	tafsiliRepo := accountingrepo.NewTafsiliRepo(db)
+	costCenterRepo := accountingrepo.NewCostCenterRepo(db, tafsiliRepo)
 	dimPnLRepo := accountingrepo.NewDimensionalPnLRepo(db)
-	adjustingRepo := accountingrepo.NewAdjustingEntryRepo(db)
 	budgetRepo := accountingrepo.NewBudgetRepo(db)
-	bankRepo := accountingrepo.NewBankRepo(db)
 	dashboardRepo := accountingrepo.NewDashboardRepo(db)
-	chequeRepo := accountingrepo.NewChequeRepo(db)
 	journalRepo := accountingrepo.NewJournalRepo(db)
 	fiscalYearAccRepo := accountingrepo.NewFiscalYearRepo(db)
 	auditRepo := accountingrepo.NewAuditLogRepo(db)
-	txMgr := accountingrepo.NewTxManager(db)
 	currencyRepo := accountingrepo.NewCurrencyRepo(db)
-	fxRepo := accountingrepo.NewFxRepo(db)
 
 	// Phase 2 repositories
 	templateRepo := accountingrepo.NewTemplateRepo(db)
@@ -366,15 +361,15 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// Phase 2 use cases
 	expandTemplate := accountingtemplates.NewExpandUseCase(
-		templateRepo, journalRepo, accountRepo, dimTypeRepo, floatingSubRepo, fiscalYearAccRepo, auditRepo,
+		templateRepo, journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo,
 	)
 
 	// Journal use cases (extracted for reuse by inventory posting engine)
-	journalCreateDraft := accountingjournal.NewCreateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
+	journalCreateDraft := accountingjournal.NewCreateDraftUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo)
 	journalPromoteTemp := accountingjournal.NewPromoteToTempUseCase(journalRepo, auditRepo)
 	journalPostFinal := accountingjournal.NewPostFinalUseCase(journalRepo, auditRepo)
 	journalBulkPromote := accountingjournal.NewBulkPromoteUseCase(journalRepo, journalPromoteTemp, journalPostFinal)
-	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo)
+	journalReverseEntry := accountingjournal.NewReverseEntryUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo)
 
 	// Seed UseCase — استفاده مشترک بین Handler و AccountingInitializer
 	seedDefaultUC := accountingcoa.NewSeedDefaultUseCase(accountRepo, dimTypeRepo)
@@ -394,6 +389,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		inviteSender, tenantInfo, frontendURL,
 	)
 
+	removeMemberUC := tenantusecase.NewRemoveMemberUseCase(memberRepo)
 	c.TenantHandler = tenanthttp.NewHandler(
 		tenantusecase.NewCreateTenantUseCase(tenantRepo, memberRepo, roleInitializer, accountingInit),
 		tenantusecase.NewGetTenantUseCase(tenantRepo, memberRepo, fiscalYearRepo),
@@ -406,12 +402,18 @@ func Build(cfg *config.Config) (*Container, error) {
 		tenantusecase.NewInviteUserUseCase(memberRepo, userLookup, roleInitializer),
 		smartInviteUC,
 		tenantusecase.NewListMembersUseCase(memberRepo),
-		tenantusecase.NewRemoveMemberUseCase(memberRepo),
+		removeMemberUC,
 		invitationRepo,
 	)
+	deleteTenantUC := tenantusecase.NewDeleteTenantUseCase(db, tenantRepo, memberRepo)
+	c.TenantHandler.SetDeleteTenant(deleteTenantUC)
+	// ساخت مستقیم کاربر توسط مالک و ظرفیت کاربران (پیش‌تر وصل نشده بودند: ۵۰۱ / ظرفیت بی‌مخزن)
+	c.TenantHandler.SetCreateMember(tenantusecase.NewCreateMemberUseCase(memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer))
+	c.TenantHandler.SetMemberRepo(memberRepo)
+	c.TenantHandler.SetRoleGuard(grantGuard) // نقش اجباری و ضد افزایش دسترسی در ساخت/دعوت کاربر
 
 	c.AccountingHandler = accountinghttp.NewHandler(
-		accountingcoa.NewCreateUseCase(accountRepo, auditRepo),
+		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),
 		accountingcoa.NewUpdateUseCase(accountRepo, auditRepo),
 		accountingcoa.NewDeleteUseCase(accountRepo, auditRepo),
 		accountingcoa.NewGetUseCase(accountRepo),
@@ -423,7 +425,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingsubs.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, auditRepo),
 		floatingSubRepo,
 		journalCreateDraft,
-		accountingjournal.NewUpdateDraftUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewUpdateDraftUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewDeleteDraftUseCase(journalRepo, auditRepo),
 		journalPromoteTemp,
 		journalPostFinal,
@@ -432,14 +434,12 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingjournal.NewListUseCase(journalRepo),
 		accountingjournal.NewGetUseCase(journalRepo),
 		// Phase 2
-		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, dimTypeRepo, fiscalYearAccRepo, auditRepo),
+		accountingjournal.NewCopyEntryUseCase(journalRepo, accountRepo, tafsiliRepo, fiscalYearAccRepo, auditRepo),
 		journalReverseEntry,
-		// Soft Delete + Renumber
+		// Soft Delete
 		accountingjournal.NewSoftDeleteUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewRestoreUseCase(journalRepo, fiscalYearAccRepo, auditRepo),
 		accountingjournal.NewListDeletedUseCase(journalRepo),
-		accountingjournal.NewDetectGapsUseCase(journalRepo),
-		accountingjournal.NewCompactNumbersUseCase(journalRepo, fiscalYearAccRepo, txMgr, auditRepo),
 		accountingtemplates.NewCRUDUseCase(templateRepo, auditRepo),
 		expandTemplate,
 		accountingrecurring.NewCRUDUseCase(recurringRepo, templateRepo, auditRepo),
@@ -453,7 +453,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		// Phase 3 — Reports
 		accountingreports.NewTrialBalanceUseCase(reportRepo),
 		accountingreports.NewGeneralLedgerUseCase(reportRepo, accountRepo),
-		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewSubsidiaryLedgerUseCase(reportRepo, accountRepo, tafsiliRepo),
 		accountingreports.NewJournalLedgerUseCase(reportRepo),
 		accountingreports.NewBalanceSheetUseCase(reportRepo, accountRepo, fiscalYearAccRepo),
 		accountingreports.NewProfitLossUseCase(reportRepo, accountRepo),
@@ -461,65 +461,48 @@ func Build(cfg *config.Config) (*Container, error) {
 		accountingreports.NewAccountBrowseUseCase(reportRepo, accountRepo),
 		accountingreports.NewAccountBalanceUseCase(reportRepo),
 		accountingreports.NewExcelExporter(),
-		// Cost Centers + Projects
-		accountingproject.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, projectRepo),
-		accountingcostcenter.NewCRUDUseCase(floatingSubRepo, dimTypeRepo, costCenterRepo),
-		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, floatingSubRepo, dimTypeRepo),
-		// Adjusting Entries
-		accountingadjusting.NewCRUDUseCase(adjustingRepo, accountRepo, fiscalYearAccRepo),
-		accountingadjusting.NewExecuteUseCase(adjustingRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal),
-		accountingadjusting.NewReverseUseCase(adjustingRepo, fiscalYearAccRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		// Cost Centers
+		accountingcostcenter.NewCRUDUseCase(costCenterRepo),
+		accountingreports.NewDimensionalPnLUseCase(dimPnLRepo, tafsiliRepo),
 		// Currencies + FX
-		accountingcurrency.NewCRUDUseCase(currencyRepo, fxRepo),
-		accountingfx.NewRevaluationUseCase(fxRepo, currencyRepo, accountRepo, fiscalYearAccRepo,
-			journalCreateDraft, journalPromoteTemp, journalPostFinal),
+		accountingcurrency.NewCRUDUseCase(currencyRepo),
 		// Budgeting
 		accountingbudget.NewCRUDUseCase(budgetRepo, accountRepo, fiscalYearAccRepo),
-		// Banking
-		accountingbank.NewCRUDUseCase(bankRepo, accountRepo),
 		// Dashboard
 		accountingdashboard.NewSnapshotUseCase(dashboardRepo, fiscalYearAccRepo),
-		// Cheque
-		accountingcheque.NewCRUDUseCase(chequeRepo, bankRepo, accountRepo, fiscalYearAccRepo,
-			journalCreateDraft, journalPromoteTemp, journalPostFinal),
 		// Bulk promote (تبدیل گروهی وضعیت اسناد)
 		journalBulkPromote,
 	)
 	// گزارش‌های پیشرفته: تراز تفصیلی شناور + سن مطالبات/بدهی‌ها
+	c.AccountingHandler.SetTafsilis(tafsiliRepo)
 	c.AccountingHandler.SetAdvancedReports(
-		accountingreports.NewFloatingTrialBalanceUseCase(reportRepo, accountRepo, dimTypeRepo),
-		accountingreports.NewAgingUseCase(reportRepo, accountRepo, dimTypeRepo),
+		accountingreports.NewFloatingTrialBalanceUseCase(reportRepo, accountRepo, tafsiliRepo),
+		accountingreports.NewAgingUseCase(reportRepo, accountRepo, tafsiliRepo),
 	)
 
 	// هندلر ایمپورت سپیدار (مستقل)
-	c.AccountingImportHandler = accountinghttp.NewImportHandler(
-		accountinguc.NewSepidarImportUseCase(accountRepo, floatingSubRepo, dimTypeRepo, journalRepo, fiscalYearAccRepo, auditRepo),
-		journalCreateDraft,
-		accountinguc.NewJournalPromoter(journalPromoteTemp, journalPostFinal),
-	)
+
+	// موتور ثبت سند حسابداری: قالب‌های سراسری (مدیر پلتفرم) + override شرکت.
+	// یک نمونه برای همه (cache قالب‌ها با پنل پلتفرم باطل می‌شود)؛ پیش از
+	// ماژول‌هایی ساخته می‌شود که سند خودکار می‌زنند.
+	postingRepo := accountingrepo.NewPostingRepo(db)
+	c.PostingEngine = posting.NewEngine(postingRepo)
 
 	// ── Inventory module ─────────────────────────────────────────
 	categoryRepo := inventoryrepo.NewCategoryRepo(db)
-	productRepo := inventoryrepo.NewProductRepo(db)
+	// کاتالوگ کالا: کالا، گونه، واحد، ویژگی، بارکد، مالیات، قیمت
+	catalogRepo := inventoryrepo.NewCatalogRepo(db)
+	variantLookup := inventoryrepo.NewVariantLookup(db)
+	catalogService := invcatalog.NewService(catalogRepo).WithOptions(inventoryrepo.NewProductOptionRepo(db))
 	warehouseRepo := inventoryrepo.NewWarehouseRepo(db)
 	stockRepo := inventoryrepo.NewStockRepo(db)
-	docRepo := inventoryrepo.NewDocumentRepo(db)
-	docLineRepo := inventoryrepo.NewDocumentLineRepo(db)
 	movementRepo := inventoryrepo.NewMovementRepo(db)
-	layerRepo := inventoryrepo.NewValuationLayerRepo(db)
 	invSettingsRepo := inventoryrepo.NewSettingsRepo(db)
 
-	valuationEngine := invvaluation.NewEngine(stockRepo, layerRepo, productRepo)
+	// رسید و حواله: قطعی‌سازی اتمی با موتور ثبت سند حسابداری
+	invTransactions := invtransactions.NewService(db, c.PostingEngine)
 
 	// Posting engine — wires inventory documents to accounting journal
-	postingEngine := invposting.NewPostingEngine(
-		invSettingsRepo,
-		productRepo,
-		journalCreateDraft,
-		journalPromoteTemp,
-		journalPostFinal,
-		journalReverseEntry,
-	)
 
 	// Phase 4.2: Storage برای upload عکس‌ها
 	// Provider configurable: "local" (default) یا "s3"
@@ -553,20 +536,32 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	c.fileStorage = fileStorage
 
-	productsUseCase := invproducts.NewCRUDUseCase(productRepo)
-	productUnitRepo := inventoryrepo.NewProductUnitRepo(db)
-	productsUseCase.SetUnitRepo(productUnitRepo)
-	productsUseCase.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
-	productsUseCase.SetCategoryRepo(categoryRepo)
-	importDocsUC := invdocuments.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
-	c.InventoryImportHandler = inventoryhttp.NewImportHandler(
-		invproducts.NewImportUseCase(productRepo, categoryRepo),
-		invproducts.NewOpeningStockUseCase(productRepo, importDocsUC),
-		invproducts.NewWarehouseDocUseCase(productRepo, importDocsUC),
-	)
+	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
+	purchaseMgr := storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db))
+	c.PurchaseInvoiceHandler = storepurchase.NewHandler(purchaseMgr, fileStorage)
+	// پیش‌فاکتور: فقط خواندن مانده از Accounting برای نمایش؛ هیچ اثر حسابداری/انباری/مالیاتی
+	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
+	treasuryVouchers := treasury.NewVouchers(db, c.PostingEngine)
+	c.TreasuryV2Handler = treasury.NewHandler(db,
+		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db)),
+		treasuryVouchers,
+		treasury.NewReports(db, detailactivity.NewReader(db)))
+	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))
+	c.SalesReportsHandler = storesales.NewHandler(storesales.NewEngine(db))
+	c.InvCostReportsHandler = costreport.NewHandler(costreport.New(db))
+	c.PartyReportsHandler = partyreports.NewHandler(partyreports.New(db, detailactivity.NewReader(db)))
+	c.StoreReportsHandler = storereports.NewHandler(storereports.New(db))
+	proformaMgr := storeproforma.NewManager(db, detailactivity.NewReader(db))
+	c.ProformaHandler = storeproforma.NewHandler(proformaMgr, fileStorage)
+	// برگشت از خرید/فروش: Store → Inventory (انواع موجود، مرجع بها)، Store → Accounting (یک سند)، فروش → صف مالیاتی
+	purchaseRetMgr := storereturns.NewManager(storereturns.Purchase, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry())
+	saleRetMgr := storereturns.NewManager(storereturns.Sale, db, invTransactions, c.PostingEngine, taxmoadian.NewRegistry())
+	c.PurchaseReturnHandler = storereturns.NewHandler(purchaseRetMgr, fileStorage)
+	c.SaleReturnHandler = storereturns.NewHandler(saleRetMgr, fileStorage)
+	// فاکتور فروش: Store → Inventory (حواله، بها)، Store → Accounting (یک سند)، Store → سامانه مالیاتی (قرارداد صف)
+	saleMgr := storesale.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db), taxmoadian.NewRegistry())
+	c.SaleInvoiceHandler = storesale.NewHandler(saleMgr, fileStorage)
+
 	c.SearchHandler = searchpkg.NewHandler(searchpkg.NewRepository(db))
 
 	invReportsUseCase := invreports.NewUseCase(stockRepo, movementRepo)
@@ -574,40 +569,38 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	c.InventoryHandler = inventoryhttp.NewHandler(
 		invcategories.NewCRUDUseCase(categoryRepo),
-		productsUseCase,
+		catalogService,
+		variantLookup,
 		invwarehouses.NewCRUDUseCase(warehouseRepo),
-		invdocuments.NewCRUDUseCase(
-			docRepo, docLineRepo, movementRepo, stockRepo,
-			productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-		),
+
 		invstock.NewUseCase(stockRepo, movementRepo),
 		invReportsUseCase,
 		invsettings.NewUseCase(invSettingsRepo),
 		fileStorage,
 	)
-	// بچ/سری ساخت و شماره سریال
-	batchRepo := inventoryrepo.NewBatchRepo(db)
-	serialRepo := inventoryrepo.NewSerialRepo(db)
+	c.InventoryHandler.SetProductList(inventoryrepo.NewProductListRepo(db), inventoryrepo.NewProductLocationRepo(db))
 	c.InventoryHandler.SetImageRepo(inventoryrepo.NewProductImageRepo(db))
-	c.InventoryHandler.SetTrackingUseCase(
-		invtracking.NewUseCase(batchRepo, serialRepo, productRepo),
-	)
-	// انبارگردانی
-	stockCountRepo := inventoryrepo.NewStockCountRepo(db)
-	invDocsUC := invdocuments.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
+	c.InventoryHandler.SetTransactions(invTransactions)
+
+	// ── Store: طرف حساب (Store → Accounting از راه سرویس موجود DetailProvisioning) ──
+	partySvc := party.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine)
+	c.PartyHandler = party.NewHandler(partySvc)
+	c.ServiceHandler = storeservices.NewHandler(storeservices.NewManager(db))
+	c.GeoHandler = geo.NewHandler(db)
+	messagingService := messaging.NewService(db, smsSender) // smsSender: خط و حساب پیامک ریکار
+	// خزانه: عملیات چک، انتقال وجه داخلی و یادآوری سررسید (از همین زیرساخت پیام‌رسانی)
+	c.TreasuryV2Handler.SetOperations(treasury.NewChequeOps(db, c.PostingEngine), treasury.NewTransfers(db, c.PostingEngine), treasury.NewReminders(db, messagingService))
+	c.MessagingHandler = messaging.NewHandler(messagingService)
+	// Store → Accounting (قرارداد فقط‌خواندنی گردش تفصیلی) و ارسال با provider شرکت
+	c.PartyActivityNotifier = partynotify.New(db, detailactivity.NewReader(db), messagingService)
+
+	// ── ورود از اکسل: چارچوب مشترک + importer هر ماژول ──
+	c.ImportHandler = imports.NewHandler(
+		accimporter.NewService(db, accountRepo, tafsiliRepo, journalRepo),
+		invimporter.NewService(db, catalogService, invTransactions),
+		journalRepo)
 	c.InventoryHandler.SetStockCountUseCase(
-		invstockcount.NewUseCase(stockCountRepo, invDocsUC, invSettingsRepo,
-			func(ctx context.Context, tenantID uuid.UUID, _ time.Time) (uuid.UUID, error) {
-				fy, err := fiscalYearRepo.GetActive(ctx, tenantID)
-				if err != nil {
-					return uuid.Nil, err
-				}
-				return fy.ID, nil
-			},
-		),
+		invstockcount.NewService(db, invTransactions),
 	)
 
 	// ── Sales module ─────────────────────────────────────────────
@@ -619,15 +612,11 @@ func Build(cfg *config.Config) (*Container, error) {
 	salesPostingEngine := salesposting.NewPostingEngine(
 		salesSettingsRepo, salesCustomerRepo,
 		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-		accountRepo, dimTypeRepo, floatingSubRepo,
+		accountRepo,
 	)
 
 	// Inventory integration adapter for sales — wraps inventory doc use case
-	invDocUseCase := invdocuments2.NewCRUDUseCase(
-		docRepo, docLineRepo, movementRepo, stockRepo,
-		productRepo, warehouseRepo, invSettingsRepo, valuationEngine, postingEngine,
-	)
-	invAdapter := &inventoryAdapter{inv: invDocUseCase}
+	invAdapter := &inventoryAdapter{}
 
 	// ── Pricing (Phase 1: Price Lists & Coupons) ───────────────────
 	// قبل از sales init می‌شود تا بتوانیم adapter را به sales پاس بدهیم.
@@ -698,13 +687,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	// پیوست فایل روی خط فاکتور (طرح بنر / مشخصات سفارش)
 	c.SalesHandler.SetAttachments(fileStorage, salesrepo.NewAttachmentRepo(db))
+	// پیوست سند حسابداری — همان ذخیره‌ساز مشترک
+	c.AccountingHandler.SetJournalAttachments(fileStorage, accountingrepo.NewJournalAttachmentRepo(db), journalRepo)
 	// تفصیلی مشتری on-demand برای انتخاب‌گر تفصیلی سند دستی
-	c.SalesHandler.SetEnsureSubUseCase(
-		salescustomers.NewEnsureSubUseCase(salesCustomerRepo, dimTypeRepo, floatingSubRepo),
-	)
 
 	// Phase 4: Visitor Portal handlers (پس از sales تا UC ها در دسترس باشند)
-	visitorProductsAdapter := &visitorProductAdapter{productsUC: productsUseCase}
+	visitorProductsAdapter := &visitorProductAdapter{catalog: catalogRepo, lookup: variantLookup}
 	visitorVisitsAdapter := &visitorVisitAdapter{visitUC: visitUseCase}
 	c.VisitorPortalHandler = visitorportalhttp.NewHandler(
 		salesCustomersUseCase, salesDocsUseCase, visitorProductsAdapter, visitorVisitsAdapter,
@@ -712,85 +700,25 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	_ = invdomain.InvDocReceipt // keep import used
 
-	// ── Purchases module ──────────────────────────────────────────
-	purchSupplierRepo := purchasesrepo.NewSupplierRepo(db)
-	purchDocRepo := purchasesrepo.NewPurchaseDocumentRepo(db)
-	purchPaymentRepo := purchasesrepo.NewPurchasePaymentRepo(db)
-	purchSettingsRepo := purchasesrepo.NewPurchasesSettingsRepo(db)
-
-	// purchases inventory adapter — creates receipt docs (incoming inventory)
-	purchInvAdapter := &purchasesInventoryAdapter{inv: invDocUseCase}
-
-	purchPostingEngine := purchasesposting.NewPostingEngine(
-		purchSettingsRepo, purchSupplierRepo, purchInvAdapter,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-	)
-
-	purchDocsUseCase := purchasesuc.NewDocumentCRUD(purchDocRepo, purchPostingEngine)
-	purchPaymentsUseCase := purchasesuc.NewPaymentCRUD(purchPaymentRepo, purchDocRepo, purchPostingEngine)
-	purchSuppliersUseCase := purchasesuc.NewSupplierCRUD(purchSupplierRepo, purchSettingsRepo)
-
-	c.PurchasesHandler = purchaseshttp.NewHandler(
-		purchSuppliersUseCase, purchDocsUseCase, purchPaymentsUseCase,
-		purchasesuc.NewSettings(purchSettingsRepo),
-		purchasesreports.NewUseCase(db),
-		purchasesstatements.NewUseCase(db),
-	)
-	// تفصیلی تأمین‌کننده on-demand
-	c.PurchasesHandler.SetEnsureSubUseCase(
-		purchsuppliers.NewEnsureSubUseCase(purchSupplierRepo, dimTypeRepo, floatingSubRepo),
-	)
-	_ = purchasesdomain.SupplierTypePerson // keep import used
-
-	// ── Treasury ─────────────────────────────────────────────────
-	treasCashBoxRepo := treasuryrepo.NewCashBoxRepo(db)
-	treasBankRepo := treasuryrepo.NewBankAccountRepo(db)
-	treasChequeBookRepo := treasuryrepo.NewChequeBookRepo(db)
-	treasTxRepo := treasuryrepo.NewTreasuryTxRepo(db)
-	treasTransferRepo := treasuryrepo.NewInternalTransferRepo(db)
-	treasStmtRepo := treasuryrepo.NewBankStatementRepo(db)
-	treasSettingsRepo := treasuryrepo.NewTreasurySettingsRepo(db)
-
 	// ── راه‌اندازی خودکار مستأجر (onboarding) ──
 	// همه‌ی repoهای لازم تا اینجا تعریف شده‌اند؛ با setter به TenantHandler تزریق می‌شود.
 	onboardingUC := onboarding.NewUseCase(
 		tenantRepo, accountRepo, seedDefaultUC, warehouseRepo,
-		salesSettingsRepo, invSettingsRepo, purchSettingsRepo, treasSettingsRepo,
+		salesSettingsRepo, invSettingsRepo,
 	)
 	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
 
-	treasPosting := treasuryposting.NewEngine(
-		treasSettingsRepo, treasCashBoxRepo, treasBankRepo, accountRepo,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal, journalReverseEntry,
-	)
-
-	treasCashBoxUC := treasuryuc.NewCashBoxUseCase(treasCashBoxRepo)
-	treasBankUC := treasuryuc.NewBankAccountUseCase(treasBankRepo)
-	treasChequeBookUC := treasuryuc.NewChequeBookUseCase(treasChequeBookRepo)
-	treasTxUC := treasuryuc.NewTransactionUseCase(treasTxRepo, treasPosting)
-	treasTransferUC := treasuryuc.NewTransferUseCase(treasTransferRepo, treasTxRepo, treasPosting)
-	treasStmtUC := treasuryuc.NewStatementUseCase(treasStmtRepo, treasTxRepo)
-	treasSettingsUC := treasuryuc.NewSettingsUseCase(treasSettingsRepo)
-	treasDashboardUC := treasuryuc.NewDashboardUseCase(treasTxRepo, treasCashBoxRepo, treasBankRepo)
-
-	c.TreasuryHandler = treasurydelivery.NewHandler(
-		treasCashBoxUC, treasBankUC, treasChequeBookUC,
-		treasTxUC, treasTransferUC, treasStmtUC, treasSettingsUC,
-		treasDashboardUC,
-	)
-
-	// ── Moadian (سامانه مؤدیان مالیاتی) ──────────────────────────
-	moadianConfigRepo := moadianrepo.NewConfigRepo(db)
-	moadianSubmissionRepo := moadianrepo.NewSubmissionRepo(db)
-	moadianClient := moadianclient.NewClient()
-
-	moadianConfigUC := moadianuc.NewConfigUseCase(moadianConfigRepo)
-	moadianSubmissionUC := moadianuc.NewSubmissionUseCase(
-		moadianConfigRepo, moadianSubmissionRepo, moadianClient, db,
-	)
-	moadianSeasonalUC := moadianuc.NewSeasonalReportUseCase(db)
-	moadianVATUC := moadianuc.NewVATReturnUseCase(db)
-	c.MoadianHandler = moadiandelivery.NewHandler(moadianConfigUC, moadianSubmissionUC, moadianSeasonalUC, moadianVATUC)
+	// ── سامانه مالیاتی ──────────────────────────────────────────
+	// سامانه مالیاتی: اتصال مستقیم طبق دستورالعمل RC_TICS.IS_V01؛ آدرس از پیکربندی سرور (نه ورودی کاربر)؛
+	// شماره‌ی منحصربه‌فرد مالیاتی تا دریافت سند قالب رسمی آن خطای صریح می‌دهد
+	moadianBase := os.Getenv("MOADIAN_BASE_URL")
+	if moadianBase == "" {
+		moadianBase = taxofficial.DefaultBaseURL
+	}
+	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.PendingTaxID{})
+	taxSettings := taxmoadian.NewSettings(db, taxGateway)
+	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
+	c.TaxBooksHandler = taxbooks.NewHandler(taxbooks.NewService(db)) // گزارش دفاتر تجاری (قالب اداره‌ی مالیات)
 
 	// ── Subscription (پلن، اشتراک، خرید) ─────────────────
 	subPlanRepo := subrepo.NewPlanRepo(db)
@@ -848,34 +776,34 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// خرید ماژولی: همان موتور قیمت پنل ادمین، تا قیمت مشتری و قیمت
 	// پشتیبان یکی باشد.
+	billingUC := platformadminuc.NewBillingUseCase(paCatalogRepo) // مشترک: خرید، کاتالوگ، اعطای مدیر
 	subPayUC.SetModulePurchase(subuc.NewModulePurchaseUseCase(
-		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
+		billingUC, subPayRepo))
 	c.SubscriptionHandler.SetModulePurchase(subuc.NewModulePurchaseUseCase(
-		platformadminuc.NewBillingUseCase(paCatalogRepo), subPayRepo))
-	c.SubscriptionHandler.SetModuleCatalog(platformadminuc.NewBillingUseCase(paCatalogRepo))
-	c.SubscriptionHandler.SetStatusProvider(paCatalogRepo)
-	c.SubscriptionHandler.SetAutoRenewSetter(paCatalogRepo)
-	c.SubscriptionHandler.SetAutoRenewReader(paCatalogRepo)
-
-	// تمدید خودکار اشتراک‌های نزدیک انقضا (روزی یک بار)
-	c.RenewalScheduler = parenewal.New(
-		platformadminuc.NewRenewalUseCase(
-			paCatalogRepo,
-			platformadminuc.NewBillingUseCase(paCatalogRepo),
-			slog.Default(),
-		),
-		24*time.Hour,
-		slog.Default(),
-	)
+		billingUC, subPayRepo))
+	c.SubscriptionHandler.SetModuleCatalog(billingUC)
+	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
 	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
-	paCatalogUC.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت در لندینگ
+	paCatalogUC.SetBilling(billingUC) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
-	c.PlatformAdminHandler.SetBilling(platformadminuc.NewBillingUseCase(paCatalogRepo)) // قیمت‌گذاری ماژولی
-	c.PlatformAdminHandler.SetRenewal(platformadminuc.NewRenewalUseCase(
-		paCatalogRepo, platformadminuc.NewBillingUseCase(paCatalogRepo), slog.Default()))
+	// مدیریت کاربران و شرکت‌ها برای بازاریابی، حذف، و منبع پیامک (زیر احراز هویت ادمین)
+	c.PlatformAdminHandler.AddProtectedRoutes(admincrm.NewHandler(admincrm.NewService(db, deleteTenantUC)).Register)
+	// درگاه پرداخت خرید اشتراک (زرین‌پال): تنظیم از پنل مدیریت پلتفرم، پشت محافظ ورود مدیر
+	c.PlatformAdminHandler.AddProtectedRoutes(c.SubscriptionHandler.RegisterPlatformRoutes)
+
+	postingHandler := accountinghttp.NewPostingHandler(
+		posting.NewAdmin(postingRepo, c.PostingEngine),
+		posting.NewCompany(postingRepo, c.PostingEngine, auditRepo),
+		c.PostingEngine,
+	)
+	c.PlatformAdminHandler.AddProtectedRoutes(postingHandler.RegisterPlatformRoutes)
+	// انواع عملیات انبار و نگاشت حسابداری (کنار قالب‌های سند)
+	c.PlatformAdminHandler.AddProtectedRoutes(inventoryhttp.NewTypesAdminHandler(invTransactions).RegisterPlatformRoutes)
+	c.AccountingHandler.AddRoutes(postingHandler.RegisterTenantRoutes)
+	c.PlatformAdminHandler.SetBilling(billingUC) // قیمت‌گذاری ماژولی
 	c.PlatformAdminHandler.SetModuleStats(paStatsRepo)
 
 	// تزریق provider محاسبه‌ی entitlements به subscription handler (برای endpoint فرانت‌اند)
@@ -898,20 +826,20 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ساخت بر اساس سفارش: فروش کالای تولیدی/سفارشی → سفارش تولید خودکار
 	salesDocsUseCase.SetSettlementLines(salesrepo.NewSettlementLineRepo(db)) // تسویه‌ی ترکیبی
 	salesDocsUseCase.SetMTOIntegration(
-		newMTOAdapter(productRepo, mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
+		newMTOAdapter(mfgBOMRepo, mfgOrderRepo, mfgOrderUC),
 	)
 
-	// موتور حسابداری برای manufacturing
-	mfgFYFinder := mfgposting.NewFYFinder(fiscalYearAccRepo)
-	mfgPostingEngine := mfgposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal, mfgFYFinder)
-
+	// مالکیت بها: حواله/برگشت/رسید از مسیر Inventory (بهای واقعی؛ اثر مالی با قالب‌های Inventory) و
+	// جذب دستمزد/سربار و ضایعات با موتور مرکزی (قالب «بهای تبدیل تولید»؛ بدون کد حساب در کد)
+	mfgCostFlow := mfguc.NewCostFlow(db, invTransactions, c.PostingEngine)
 	mfgIssueUC := mfguc.NewMaterialIssueUseCase(mfgIssueRepo, mfgOrderRepo, mfgBOMRepo).
-		WithPosting(mfgPostingEngine)
+		WithCostFlow(mfgCostFlow)
 	mfgCostRepo := mfgrepo.NewProductionCostRepo(db)
 	mfgSettingsRepo := mfgrepo.NewManufacturingSettingsRepo(db)
 	mfgReceiptUC := mfguc.NewProductionReceiptUseCase(mfgReceiptRepo, mfgOrderRepo, mfgIssueRepo).
-		WithPosting(mfgPostingEngine).
-		WithCosts(mfgCostRepo)
+		WithCosts(mfgCostRepo).
+		WithCostFlow(mfgCostFlow)
+	mfgOrderUC.WithCostFlow(mfgCostFlow)
 	mfgCostingUC := mfguc.NewCostingUseCase(mfgCostRepo, mfgSettingsRepo, mfgOrderRepo, mfgIssueRepo)
 
 	mfgReportsRepo := mfgrepo.NewReportsRepo(db)
@@ -919,6 +847,7 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	c.ManufacturingHandler = mfghttp.NewHandler(mfgBOMUC, mfgOrderUC, mfgIssueUC, mfgReceiptUC, mfgReportsUC)
 	c.ManufacturingHandler.SetCostingUseCase(mfgCostingUC)
+	c.ManufacturingHandler.SetCostFlow(mfgCostFlow)
 	c.ManufacturingHandler.SetExplodeUseCase(mfguc.NewExplodeUseCase(mfgBOMRepo))
 	c.ManufacturingHandler.SetVarianceUseCase(mfguc.NewVarianceUseCase(mfgOrderRepo, mfgBOMRepo, mfgIssueRepo, mfgCostRepo))
 	// تحلیل کفایت مواد: explode + موجودی انبار
@@ -953,31 +882,97 @@ func Build(cfg *config.Config) (*Container, error) {
 	payReportsUC := payreports.NewUseCase(payReportsRepo)
 	c.PayrollHandler = payhttp.NewHandler(payDeptUC, payPositionUC, payEmployeeUC, payContractUC, paySettingsUC, payCalculatorUC, payPeriodUC, paySlipUC, payLoanUC, payReportsUC)
 
-	// ── Fixed Assets ─────────────────────────────────────────────
-	faCategoryRepo := farepo.NewCategoryRepo(db)
-	faAssetRepo := farepo.NewAssetRepo(db)
-	faDepPeriodRepo := farepo.NewDepPeriodRepo(db)
-	faDepLineRepo := farepo.NewDepLineRepo(db)
-	faDisposalRepo := farepo.NewDisposalRepo(db)
-	faMaintenanceRepo := farepo.NewMaintenanceRepo(db)
-	faCategoryUC := fauc.NewCategoryUseCase(faCategoryRepo)
-	faAssetUC := fauc.NewAssetUseCase(faAssetRepo, faCategoryRepo)
-	// FA PostingEngine — reuse fyFinder pattern
-	faFYFinder := faposting.NewFYFinder(fiscalYearAccRepo)
-	faPostingEngine := faposting.NewPostingEngine(accountRepo, journalCreateDraft, journalPostFinal, journalReverseEntry, faFYFinder)
-	faDepPeriodUC := fauc.NewDepPeriodUseCase(faDepPeriodRepo, faDepLineRepo, faAssetRepo, faPostingEngine)
-	faDisposalUC := fauc.NewDisposalUseCase(faDisposalRepo, faAssetRepo, faPostingEngine)
-	faMaintenanceUC := fauc.NewMaintenanceUseCase(faMaintenanceRepo, faAssetRepo, faPostingEngine)
-	faReportsRepo := fareports.New(db)
-	faReportsUC := fareports.NewUseCase(faReportsRepo)
-	c.FixedAssetsHandler = fahttp.NewHandler(faCategoryUC, faAssetUC, faDepPeriodUC, faDisposalUC, faMaintenanceUC, faReportsUC)
-	c.SubscriptionMW = submw.EnforceSubscription(subSubUC)
+	// ── Fixed Assets — فقط وابسته به حسابداری (تفصیلی موجودیت‌ها + موتور مرکزی ثبت) ──
+	c.FixedAssetsHandler = fixedassets.NewHandler(fixedassets.NewService(db, posting.NewDetailProvisioning(tafsiliRepo), c.PostingEngine))
+	c.FixedAssetsHandler.SetStorage(fileStorage) // پیوست‌ها: زیرساخت ذخیره‌سازی مشترک
+	// قالب‌های چاپ شخصی‌سازی‌شده (قالب‌ساز بلوکی)
+	printTemplateSvc := printtemplate.NewService(db)
+	c.PrintTemplateHandler = printtemplate.NewHandler(printTemplateSvc)
+	// فیلدهای اختصاصی اسناد فروشگاه (مثل شماره بارنامه)
+	// صندوق فروشگاهی (ساختار جدید): فاکتور فروش استاندارد + قبض دریافت خزانه‌داری
+	c.POSHandler = storepos.NewHandler(storepos.NewService(db, saleMgr,
+		func(ctx context.Context, t, u uuid.UUID, in storepos.ReceiptInput) (uuid.UUID, error) {
+			req := in.ClientRequestID
+			var lines []treasury.LineInput
+			if in.Cash.IsPositive() {
+				acc := in.CashAccountID
+				lines = append(lines, treasury.LineInput{Method: treasury.MCash, CashAccountID: &acc, Amount: in.Cash})
+			}
+			if in.Card.IsPositive() {
+				lines = append(lines, treasury.LineInput{Method: treasury.MPOS, CashAccountID: in.CardAccountID, Amount: in.Card, Reference: in.CardReference})
+			}
+			v, err := treasuryVouchers.Create(ctx, t, u, treasury.Receipt, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID, Description: in.Description, Lines: lines})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return v.ID, nil
+		},
+		func(ctx context.Context, t, u uuid.UUID, name string) (uuid.UUID, error) {
+			p, err := partySvc.Create(ctx, t, u, &party.Input{Name: name, Type: party.TypeBuyerSeller, LegalKind: party.LegalIndividual})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return p.ID, nil
+		}))
+	// برگشت از فروش در صندوق: سند برگشت فروشگاه + استرداد نقدی (قبض پرداخت خزانه‌داری)
+	c.POSHandler.SetReturns(saleRetMgr, func(ctx context.Context, t, u uuid.UUID, in storepos.RefundInput) (uuid.UUID, error) {
+		req, acc := in.ClientRequestID, in.CashAccountID
+		v, err := treasuryVouchers.Create(ctx, t, u, treasury.Payment, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID,
+			Description: in.Description, Lines: []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &acc, Amount: in.Amount}}})
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return v.ID, nil
+	})
+	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
+	shopSvc := shop.NewService(db)
+	c.ShopHandler = shop.NewHandler(shopSvc)
+	c.ShopHandler.SetOTPSender(smsSender) // کد تأیید موبایل برای سفارش پرداخت در محل
+	c.ShopHandler.SetFulfillment(saleMgr,
+		func(ctx context.Context, t, u uuid.UUID, in shop.ReceiptInput) (uuid.UUID, error) {
+			req, acc := in.ClientRequestID, in.AccountID
+			m := treasury.MTransfer
+			if in.Method == "cash" {
+				m = treasury.MCash
+			}
+			v, err := treasuryVouchers.Create(ctx, t, u, treasury.Receipt, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID,
+				Description: in.Description, Lines: []treasury.LineInput{{Method: m, CashAccountID: &acc, Amount: in.Amount, Reference: in.Reference}}})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return v.ID, nil
+		},
+		func(ctx context.Context, t uuid.UUID, name, mobile string) (uuid.UUID, error) {
+			var owner uuid.UUID
+			_ = db.QueryRow(ctx, `SELECT user_id FROM tenant_users WHERE tenant_id = $1 AND is_owner LIMIT 1`, t).Scan(&owner)
+			p, err := partySvc.Create(ctx, t, owner, &party.Input{Name: name, Mobile: mobile, Type: party.TypeBuyerSeller, LegalKind: party.LegalIndividual})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return p.ID, nil
+		})
+	customFieldsSvc := customfields.NewService(db)
+	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
+	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)
+	c.DocShareHandler = docshare.NewHandler(docshare.NewService(db, map[string]docshare.DocLoader{
+		"sale":            func(ctx context.Context, t, id uuid.UUID) (any, error) { return saleMgr.Get(ctx, t, id) },
+		"purchase":        func(ctx context.Context, t, id uuid.UUID) (any, error) { return purchaseMgr.Get(ctx, t, id) },
+		"proforma":        func(ctx context.Context, t, id uuid.UUID) (any, error) { return proformaMgr.Get(ctx, t, id) },
+		"sale_return":     func(ctx context.Context, t, id uuid.UUID) (any, error) { return saleRetMgr.Get(ctx, t, id) },
+		"purchase_return": func(ctx context.Context, t, id uuid.UUID) (any, error) { return purchaseRetMgr.Get(ctx, t, id) },
+	}, func(ctx context.Context, t, id uuid.UUID) (any, error) { return partySvc.Get(ctx, t, id) }, printTemplateSvc, customFieldsSvc))
+	subActive := newActiveModuleChecker(paCatalogRepo)
+	c.SubscriptionMW = submw.EnforceSubscription(subActive)
 
 	// ── Middleware ────────────────────────────────────────────────
 	c.AuthMW = middleware.NewAuth(jwtSvc, func(token string) bool {
 		return tokenStore.IsBlacklisted(context.Background(), token)
 	})
-	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo})
+	// دسترسی‌های مؤثر (پنل مدیریت ← منو و API): کش ۳۰ ثانیه‌ای، پاک‌سازی فوری روی هر تغییر پنل
+	entCache := entitlement.NewCache(30*time.Second, paCatalogUC.EffectiveModules)
+	paCatalogUC.OnEntitlementsChange(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) })
+	billingUC.OnGrant(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) }) // خرید فوراً اعمال شود
+	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo, ent: entCache})
 	c.VerifiedMW = middleware.RequireVerified(&verifiedChecker{users: userRepo})
 
 	// ── Health ────────────────────────────────────────────────────
@@ -1014,6 +1009,14 @@ func Build(cfg *config.Config) (*Container, error) {
 	)
 	ticketUC.SetAttachments(ticketAttRepo)
 	ticketUC.SetNotifier(newTicketNotifier(notifCRUD))
+	// خروج از شرکت و انتقال مالکیت (اعلان خروج برای مالک)
+	membershipUC := tenantusecase.NewMembershipUseCase(memberRepo)
+	membershipUC.SetNotifier(&membershipNotifier{crud: notifCRUD})
+	c.TenantHandler.SetMembership(membershipUC)
+	// واگذاری کار عضوِ خارج‌شونده: تیکت‌های باز به صف دپارتمان، غیرفعال‌سازی صندوقدار پیوندخورده
+	offboarders := []tenantusecase.Offboarder{ticketOffboarder{db: db}, cashierOffboarder{db: db}}
+	removeMemberUC.SetOffboarders(offboarders...)
+	membershipUC.SetOffboarders(offboarders...)
 	ticketSettingsUC := ticketuc.NewSettingsUseCase(ticketDeptRepo, ticketCatRepo, ticketSLARepo)
 
 	c.TicketingHandler = tickethttp.NewHandler(ticketUC, ticketSettingsUC)
@@ -1021,97 +1024,10 @@ func Build(cfg *config.Config) (*Container, error) {
 		c.TicketingHandler.SetStorage(fileStorage)
 	}
 
-	// ── POS System ─────────────────────────────────────────────────
-	posRepository := posrepo.New(db)
-	posDeviceUC := posdevice.New(posRepository, dimTypeRepo, floatingSubRepo)
-	posTxUC := postransaction.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
-		journalCreateDraft, journalPromoteTemp, journalPostFinal)
-	posSettleUC := possettlement.New(posRepository, fiscalYearAccRepo, dimTypeRepo,
-		bankRepo, journalCreateDraft, journalPromoteTemp, journalPostFinal)
-	c.POSHandler = poshttp.NewHandler(posRepository, posDeviceUC, posTxUC, posSettleUC)
-
-	// ── Storefront / POS Terminal (Phase 5) ────────────────────────
-	cashierRepo := storefrontrepo.NewCashierRepo(db)
-	storefrontRegisterRepo := storefrontrepo.NewRegisterRepo(db)
-	storefrontSessionRepo := storefrontrepo.NewSessionRepo(db)
-	storefrontSaleRepo := storefrontrepo.NewSaleRepo(db)
-	storefrontCreditRepo := storefrontrepo.NewStoreCreditRepo(db)
-	storefrontProductRepo := storefrontrepo.NewPOSProductRepo(db)
-	storefrontReceiptRepo := storefrontrepo.NewReceiptRepo(db)
-
-	cashierJWTAdapter := adapter.NewCashierJWTAdapter(jwtSvc)
-	cashierManageUC := cashier.NewManageUseCase(cashierRepo)
-	cashierLoginUC := cashier.NewLoginUseCase(cashierRepo, cashierJWTAdapter)
-
-	sessionUC := session.NewUseCase(
-		storefrontSessionRepo, storefrontRegisterRepo, cashierRepo,
-		&storefrontSalesTotalsAdapter{repo: storefrontSaleRepo},
-	)
-
-	// adapters برای checkout
-	checkoutSalesAdapter := &storefrontSalesAdapter{crud: salesDocsUseCase}
-	checkoutCustomerAdapter := &storefrontCustomerAdapter{repo: salesCustomerRepo}
-	checkoutFiscalAdapter := &storefrontFiscalAdapter{repo: fiscalYearRepo}
-
-	checkoutUC := checkoutuc.New(
-		db,
-		checkoutSalesAdapter,
-		checkoutCustomerAdapter,
-		checkoutFiscalAdapter,
-		storefrontSaleRepo,
-		storefrontCreditRepo,
-		storefrontSessionRepo,
-	)
-
-	// اتصال خزانه: واریز پرداخت‌های POS به صندوق/بانک + تسویه مطالبات
-	checkoutUC.SetTreasuryIntegration(
-		&storefrontTreasuryAdapter{txUC: treasTxUC, db: db},
-		&storefrontRegisterTreasuryAdapter{db: db},
-		&storefrontReceivableAdapter{settings: salesSettingsRepo, db: db},
-	)
-	// resolver کاربر معتبر برای created_by اسناد (journal به users ارجاع FK دارد)
-	checkoutUC.SetUserResolver(&storefrontUserResolverAdapter{db: db})
-
-	c.StorefrontHandler = storefronthttp.NewHandler(
-		cashierManageUC, cashierLoginUC, sessionUC, storefrontRegisterRepo,
-		checkoutUC, storefrontSaleRepo, storefrontProductRepo, storefrontReceiptRepo,
-	)
-	c.CashierAuthMW = middleware.CashierAuth(jwtSvc)
-
-	// ── Phase D: Online Storefront ────────────────────────────────
+	// ── فروشگاه آنلاین: تنظیمات نمایش و روش‌های ارسال (سفارش، کاتالوگ و پرداخت در internal/store/shop) ──
 	storefrontSettingsRepo := storefrontrepo.NewStorefrontSettingsRepo(db)
-	publicProductRepo := storefrontrepo.NewPublicProductRepo(db)
-	customerOrderRepo := storefrontrepo.NewCustomerOrderRepo(db)
-	shippingMethodRepo := storefrontrepo.NewShippingMethodRepo(db)
-	createOrderUC := orderuc.NewCreate(storefrontSettingsRepo, publicProductRepo, customerOrderRepo)
-	createOrderUC.SetShipping(shippingMethodRepo)
-	createOrderUC.SetCoupons(newStorefrontCouponAdapter(couponUC))
-
-	// Online Order Invoicer — تبدیل اتومات سفارش آنلاین به فاکتور رسمی.
-	// از همان adapter های POS استفاده می‌کند که در بالا ساخته شده‌اند.
-	onlineInvoicer := invoiceuc.NewInvoicer(
-		customerOrderRepo,
-		checkoutSalesAdapter,
-		checkoutCustomerAdapter,
-		checkoutFiscalAdapter,
-		&storefrontWarehouseAdapter{settings: salesSettingsRepo},
-		&storefrontOwnerAdapter{repo: tenantRepo},
-	)
-	// تسویه‌ی پرداخت سفارش آنلاین به خزانه (online→بانک، COD→صندوق)
-	onlineInvoicer.SetSettlement(&storefrontOrderSettlementAdapter{
-		treasury: &storefrontTreasuryAdapter{txUC: treasTxUC, db: db},
-		settings: salesSettingsRepo,
-		db:       db,
-	})
-
-	c.OnlineHandler = storefronthttp.NewOnlineHandler(
-		storefrontSettingsRepo, publicProductRepo, customerOrderRepo, createOrderUC,
-	)
-	c.OnlineHandler.SetInvoiceHook(onlineInvoicer)
-	c.OnlineHandler.SetShipping(shippingMethodRepo)
-	c.OnlineHandler.SetNotifier(newStorefrontOrderNotifier())
-	c.StorefrontHandler.SetQuickProduct(productsUseCase)                  // تعریف سریع کالا از صندوق
-	c.OnlineHandler.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db)) // محصول پارامتری در سایت
+	c.OnlineHandler = storefronthttp.NewOnlineHandler(storefrontSettingsRepo)
+	c.OnlineHandler.SetShipping(storefrontrepo.NewShippingMethodRepo(db))
 
 	// ── مراحل کار قابل‌تعریف + پیامک (چاپ/خدمات/تولیدی) ──
 	c.StagesHandler = storefronthttp.NewStagesHandler(
@@ -1121,7 +1037,6 @@ func Build(cfg *config.Config) (*Container, error) {
 			&shopNameResolver{settings: storefrontSettingsRepo},
 		),
 	)
-	createOrderUC.SetOptionRepo(inventoryrepo.NewProductOptionRepo(db))
 
 	// ── Phase E: Payment Gateway ──────────────────────────────────
 	gatewayRepo := paymentrepo.NewGatewayRepo(db)
@@ -1133,14 +1048,12 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	defaultCallback := os.Getenv("REKAR_PAYMENT_CALLBACK_URL")
 	frontendBaseURL := os.Getenv("REKAR_SHOP_BASE_URL")
+	// درگاه پرداخت ← سفارش‌های فروشگاه جدید (پرداخت موفق = فاکتور فروش + قبض بانکی)
 	paymentSvc := paymentuc.NewPaymentService(
-		gatewayRepo, txRepo, customerOrderRepo, providers, defaultCallback,
+		gatewayRepo, txRepo, shopPayments{svc: shopSvc}, providers, defaultCallback,
 	)
-	// تزریق invoicer به PaymentService — بعد از پرداخت موفق، اتومات
-	// فاکتور رسمی فروش ساخته می‌شود.
-	paymentSvc.SetInvoiceHook(onlineInvoicer)
 	c.PaymentHandler = paymenthttp.NewPaymentHandler(
-		paymentSvc, gatewayRepo, storefrontSettingsRepo, frontendBaseURL,
+		paymentSvc, gatewayRepo, shopSvc, frontendBaseURL,
 	)
 
 	return c, nil
@@ -1222,21 +1135,32 @@ func (u *userLookupAdapter) GetByEmail(ctx context.Context, email string) (uuid.
 }
 
 // tenantLoader — implementer of middleware.TenantLoader
-type tenantLoader struct{ repo tenantdomain.MemberRepository }
+// tenantLoader — زمینه‌ی شرکت برای هر درخواست. ماژول‌های روشن و زیرمجموعه‌های خاموش از همان منطق پنل
+// مدیریت (entitlement) می‌آیند تا منو و API یکسان باشند؛ اگر در دسترس نبود، رفتار پیشین (اشتراک‌ها + override).
+type tenantLoader struct {
+	repo tenantdomain.MemberRepository
+	ent  *entitlement.Cache
+}
 
 func (l *tenantLoader) LoadTenantContext(ctx context.Context, tenantID, userID uuid.UUID) (*middleware.TenantCtxData, error) {
 	data, err := l.repo.LoadContextData(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
-	return &middleware.TenantCtxData{
+	out := &middleware.TenantCtxData{
 		TenantUserID:  data.MemberID,
 		IsOwner:       data.IsOwner,
 		IsActive:      data.IsActive,
 		ActiveModules: data.ActiveModules,
 		FiscalYearID:  data.FiscalYearID,
 		Permissions:   data.Permissions,
-	}, nil
+	}
+	if l.ent != nil {
+		if mods, disabled, err := l.ent.Get(ctx, tenantID); err == nil {
+			out.ActiveModules, out.DisabledFeatures = mods, disabled
+		}
+	}
+	return out, nil
 }
 
 // verifiedChecker — implements middleware.VerifiedChecker
@@ -1253,9 +1177,13 @@ func (v *verifiedChecker) IsUserVerified(ctx context.Context, userID uuid.UUID) 
 // ── Inventory Integration Adapter ─────────────────────────────────
 // adapts inventory.CRUDUseCase to sales documents.InventoryIntegration
 
-type inventoryAdapter struct {
-	inv *invdocuments2.CRUDUseCase
-}
+// errInventoryLinkPending — فاکتور فروش و خرید هنوز به رسید و حواله‌ی تازه وصل
+// نیست (بازنویسی آن ماژول‌ها). خطای صریح، نه موفقیت بی‌صدا: تأیید فاکتوری که
+// کالا را از انبار کم نکند موجودی را بی‌صدا غلط می‌کرد.
+var errInventoryLinkPending = apperror.New("INVENTORY_LINK_PENDING",
+	"اتصال فاکتور به انبار در بازنویسی ماژول فروش و خرید انجام می‌شود؛ فعلاً رسید یا حواله را در انبار ثبت کنید", 501)
+
+type inventoryAdapter struct{}
 
 func (a *inventoryAdapter) CreateAndConfirmIssue(
 	ctx context.Context,
@@ -1264,45 +1192,11 @@ func (a *inventoryAdapter) CreateAndConfirmIssue(
 	reference string,
 	lines []salesdocuments.IssueLineInput,
 ) (uuid.UUID, error) {
-	docDate, err := time.Parse("2006-01-02", documentDate)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
-	for _, l := range lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
-		})
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:          tenantID,
-		FiscalYearID:      fiscalYearID,
-		DocumentType:      invdomain.DocTypeIssue,
-		DocumentDate:      docDate,
-		SourceWarehouseID: &warehouseID,
-		Reference:         reference,
-		CounterpartyID:    &customerID,
-		Lines:             invLines,
-		CreatedBy:         userID,
-	}
-
-	doc, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, tenantID, doc.ID, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return confirmed.ID, nil
+	return uuid.Nil, errInventoryLinkPending
 }
 
 func (a *inventoryAdapter) ReverseIssue(ctx context.Context, tenantID, invDocID, userID uuid.UUID, reason string) error {
-	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
+	return errInventoryLinkPending
 }
 
 // CreateAndConfirmReceipt — برای برگشت از فروش (Phase 2): موجودی را افزایش می‌دهد
@@ -1313,116 +1207,13 @@ func (a *inventoryAdapter) CreateAndConfirmReceipt(
 	reference string,
 	lines []salesdocuments.IssueLineInput,
 ) (uuid.UUID, error) {
-	docDate, err := time.Parse("2006-01-02", documentDate)
-	if err != nil {
-		return uuid.Nil, err
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(lines))
-	for _, l := range lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  decimal.Zero, // calculated at confirm via valuation engine
-		})
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:               tenantID,
-		FiscalYearID:           fiscalYearID,
-		DocumentType:           invdomain.DocTypeReceipt,
-		DocumentDate:           docDate,
-		DestinationWarehouseID: &warehouseID,
-		Reference:              reference,
-		CounterpartyID:         &customerID,
-		Lines:                  invLines,
-		CreatedBy:              userID,
-	}
-
-	doc, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, tenantID, doc.ID, userID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return confirmed.ID, nil
+	return uuid.Nil, errInventoryLinkPending
 }
 
 // ── Purchases Inventory Adapter ───────────────────────────────────
 // adapts inventory.CRUDUseCase to purchases posting.InventoryAdapter
 // — purchase invoice creates an inventory RECEIPT (incoming stock)
 // — purchase return creates an inventory ISSUE (outgoing stock back to supplier)
-
-type purchasesInventoryAdapter struct {
-	inv *invdocuments2.CRUDUseCase
-}
-
-func (a *purchasesInventoryAdapter) CreateDocFromPurchase(
-	ctx context.Context,
-	doc *purchasesdomain.PurchaseDocument,
-	userID uuid.UUID,
-) (*uuid.UUID, error) {
-	if doc.WarehouseID == nil {
-		return nil, nil
-	}
-
-	invLines := make([]invdomain.DocumentLineInput, 0, len(doc.Lines))
-	for _, l := range doc.Lines {
-		invLines = append(invLines, invdomain.DocumentLineInput{
-			ProductID: l.ProductID,
-			Quantity:  l.Quantity,
-			UnitCost:  l.UnitPrice, // purchase price IS the unit cost
-		})
-	}
-
-	var docType invdomain.InvDocType
-	var warehouseField *uuid.UUID
-	switch doc.DocumentType {
-	case purchasesdomain.PurchaseDocInvoice:
-		docType = invdomain.DocTypeReceipt // incoming
-		warehouseField = doc.WarehouseID
-	case purchasesdomain.PurchaseDocReturn:
-		docType = invdomain.DocTypeIssue // outgoing back to supplier
-	default:
-		return nil, nil
-	}
-
-	in := &invdomain.CreateDocumentInput{
-		TenantID:       doc.TenantID,
-		FiscalYearID:   doc.FiscalYearID,
-		DocumentType:   docType,
-		DocumentDate:   doc.DocumentDate,
-		Reference:      doc.Reference,
-		CounterpartyID: &doc.SupplierID,
-		Lines:          invLines,
-		CreatedBy:      userID,
-	}
-	if docType == invdomain.DocTypeReceipt {
-		in.DestinationWarehouseID = warehouseField
-	} else {
-		in.SourceWarehouseID = doc.WarehouseID
-	}
-
-	created, err := a.inv.Create(ctx, in, userID)
-	if err != nil {
-		return nil, err
-	}
-	confirmed, err := a.inv.Confirm(ctx, doc.TenantID, created.ID, userID)
-	if err != nil {
-		return nil, err
-	}
-	return &confirmed.ID, nil
-}
-
-func (a *purchasesInventoryAdapter) ReverseDoc(
-	ctx context.Context,
-	tenantID, invDocID, userID uuid.UUID,
-	reason string,
-) error {
-	return a.inv.Void(ctx, tenantID, invDocID, reason, userID)
-}
 
 // FileStorage — خودِ storage، برای استریم کردن فایل‌ها از router
 // وقتی provider=s3 و باکت خصوصی است.

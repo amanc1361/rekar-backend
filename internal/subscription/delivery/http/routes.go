@@ -20,7 +20,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.Use(authMW, tenantMW)
 
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription", h.GetMySubscription)
-		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/entitlements", h.GetMyEntitlements)
+		// وضعیت روشن/خاموش ماژول‌ها (بدون اطلاعات مالی) برای همه‌ی اعضا: منو و فرم‌ها به آن نیاز دارند
+		r.Get("/subscription/entitlements", h.GetMyEntitlements)
 		r.With(middleware.RequirePermission("subscription:cancel")).Post("/subscription/cancel", h.CancelSubscription)
 
 		// Payments
@@ -29,10 +30,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		// خرید ماژولی
 		r.Get("/subscription/modules/catalog", h.ModuleCatalog)
 		r.Get("/subscription/modules/status", h.ModuleStatus)
-		r.Post("/subscription/modules/auto-renew", h.SetAutoRenew)
-		r.Post("/subscription/modules/quote", h.ModuleQuote)
-		r.Post("/subscription/modules/purchase", h.PurchaseModules)
-		r.Post("/subscription/modules/verify", h.VerifyModulePurchase)
+		// خرید و تمدید اشتراک فقط برای مالک/مدیر شرکت (subscription:buy)؛ اعضا پرداختی ندارند
+		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/modules/quote", h.ModuleQuote)
+		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/modules/purchase", h.PurchaseModules)
+		r.With(middleware.RequirePermission("subscription:buy")).Post("/subscription/modules/verify", h.VerifyModulePurchase)
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments", h.ListMyPayments)
 		r.With(middleware.RequirePermission("subscription:read")).Get("/subscription/payments/{id}", h.GetPayment)
 		// Verify — auth کافیه (callback بعد از redirect از زرین‌پال)
@@ -52,4 +53,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		r.With(middleware.RequirePermission("admin:zarinpal:config")).Get("/admin/zarinpal", h.GetZarinpalConfig)
 		r.With(middleware.RequirePermission("admin:zarinpal:config")).Put("/admin/zarinpal", h.SaveZarinpalConfig)
 	})
+}
+
+// RegisterPlatformRoutes — تنظیم درگاه زرین‌پال از پنل مدیریت پلتفرم (پشت محافظ مدیر پلتفرم؛ AddProtectedRoutes)
+func (h *Handler) RegisterPlatformRoutes(r chi.Router) {
+	r.Get("/platform-admin/zarinpal", h.GetZarinpalConfig)
+	r.Put("/platform-admin/zarinpal", h.SaveZarinpalConfig)
 }

@@ -62,14 +62,14 @@ type CreateSalesDocRequest struct {
 	DocDiscountValue string     `json:"doc_discount_value" validate:"omitempty"`
 	CouponCode       string     `json:"coupon_code"        validate:"omitempty,max=50"`
 	// ── Phase 3 fields ─────────────────────────────────────────
-	SalesAgentID     *uuid.UUID               `json:"sales_agent_id"`
+	SalesAgentID *uuid.UUID `json:"sales_agent_id"`
 	// نحوه‌ی تسویه: credit | cash | card | transfer (خالی = credit)
 	SettlementMethod    string     `json:"settlement_method"    validate:"omitempty,oneof=credit cash card transfer"`
 	SettlementAccountID *uuid.UUID `json:"settlement_account_id"`
 	// SettlementLines — تسویه‌ی ترکیبی: چند روش پرداخت با مبالغ جدا.
 	// اگر پر باشد، settlement_method نادیده گرفته می‌شود و باقی‌مانده‌ی
 	// مبلغ فاکتور خودکار نسیه می‌ماند.
-	SettlementLines []SettlementLineDTO `json:"settlement_lines" validate:"omitempty,max=6,dive"`
+	SettlementLines  []SettlementLineDTO      `json:"settlement_lines" validate:"omitempty,max=6,dive"`
 	CommissionShares []CommissionShareRequest `json:"commission_shares" validate:"omitempty,dive"`
 	// ───────────────────────────────────────────────────────────
 	Lines []SalesLineRequest `json:"lines"                 validate:"required,min=1,dive"`
@@ -91,12 +91,12 @@ type SalesLineRequest struct {
 	// ── Phase 1 fields ─────────────────────────────────────────
 	ItemDiscountType  string `json:"item_discount_type"  validate:"omitempty,oneof=percentage fixed"`
 	ItemDiscountValue string `json:"item_discount_value" validate:"omitempty"`
-	UnitName         string `json:"unit_name"         validate:"omitempty,max=60"`
-	UnitQuantity     string `json:"unit_quantity"     validate:"omitempty"`
-	ConversionFactor string `json:"conversion_factor" validate:"omitempty"`
+	UnitName          string `json:"unit_name"         validate:"omitempty,max=60"`
+	UnitQuantity      string `json:"unit_quantity"     validate:"omitempty"`
+	ConversionFactor  string `json:"conversion_factor" validate:"omitempty"`
 	// محصول پارامتری
-	OptionsSnapshot  string `json:"options_snapshot"  validate:"omitempty"`
-	OptionsSummary   string `json:"options_summary"   validate:"omitempty,max=500"`
+	OptionsSnapshot string `json:"options_snapshot"  validate:"omitempty"`
+	OptionsSummary  string `json:"options_summary"   validate:"omitempty,max=500"`
 }
 
 type VoidSalesDocRequest struct {
@@ -143,7 +143,6 @@ type UpdateSalesSettingsRequest struct {
 	AutoPostJournal            bool   `json:"auto_post_journal"`
 	AutoCreateInventoryDoc     bool   `json:"auto_create_inventory_doc"`
 }
-
 
 // SettlementLineDTO — یک خط تسویه‌ی ترکیبی
 type SettlementLineDTO struct {

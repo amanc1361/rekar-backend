@@ -58,31 +58,6 @@ type shippingRequest struct {
 
 // ─── عمومی: لیست روش‌های ارسال فعال برای انتخاب در checkout ──────
 
-func (h *OnlineHandler) publicListShipping(w http.ResponseWriter, r *http.Request) {
-	subdomain := chi.URLParam(r, "subdomain")
-	_, tenantID, err := h.settings.GetBySubdomain(r.Context(), subdomain)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if h.shipping == nil {
-		response.OK(w, []shippingResponse{})
-		return
-	}
-	list, err := h.shipping.List(r.Context(), tenantID, true)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	out := make([]shippingResponse, 0, len(list))
-	for _, m := range list {
-		out = append(out, toShippingResponse(m))
-	}
-	response.OK(w, out)
-}
-
-// ─── admin: مدیریت روش‌های ارسال ────────────────────────────────
-
 func (h *OnlineHandler) adminListShipping(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
 	list, err := h.shipping.List(r.Context(), tenantID, false)

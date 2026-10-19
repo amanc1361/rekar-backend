@@ -11,7 +11,7 @@ import (
 
 // SearchHit — یک نتیجه‌ی جستجو از هر نوع موجودیت
 type SearchHit struct {
-	Type     string `json:"type"`     // customer | supplier | product | sales_invoice | purchase_invoice | journal | treasury_tx | cheque | account
+	Type     string `json:"type"`     // customer | supplier | product | sales_invoice | purchase_invoice | journal | cheque_received | cheque_issued | account
 	ID       string `json:"id"`       // شناسه (برای ساخت لینک)
 	Title    string `json:"title"`    // عنوان اصلی (نام/شماره)
 	Subtitle string `json:"subtitle"` // توضیح فرعی (کد/مبلغ/وضعیت)
@@ -60,25 +60,18 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 		}()
 	}
 
-	// مشتریان
+	// طرف حساب‌ها (Store)
 	run(func() []SearchHit {
-		return r.queryHits(ctx, "customer",
-			`SELECT id, name, COALESCE(NULLIF(phone,''), code, '') FROM customers
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR phone ILIKE $2)
-			 ORDER BY name LIMIT $3`, tenantID, like)
-	})
-	// تأمین‌کنندگان
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "supplier",
-			`SELECT id, name, COALESCE(NULLIF(phone,''), code, '') FROM suppliers
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR phone ILIKE $2)
+		return r.queryHits(ctx, "party",
+			`SELECT id, name, COALESCE(mobile, phone, code) FROM parties
+			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR mobile ILIKE $2 OR phone ILIKE $2 OR national_id ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// کالاها
 	run(func() []SearchHit {
 		return r.queryHits(ctx, "product",
-			`SELECT id, name, COALESCE(NULLIF(code,''), sku, '') FROM products
-			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR sku ILIKE $2 OR barcode ILIKE $2)
+			`SELECT id, name, code FROM products
+			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// حساب‌ها (کدینگ)
@@ -88,29 +81,29 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2)
 			 ORDER BY code LIMIT $3`, tenantID, like)
 	})
-	// فاکتورهای فروش (نام مشتری یا شماره سند یا شرح)
+	// فاکتورهای فروش فروشگاه (شماره، شرح، نام یا کد طرف حساب)
 	run(func() []SearchHit {
 		return r.queryHits(ctx, "sales_invoice",
-			`SELECT sd.id, 'فاکتور فروش #'||sd.document_number,
-			        COALESCE(c.name,'') || ' — ' || COALESCE(sd.total_amount::text,'0')
-			 FROM sales_documents sd
-			 LEFT JOIN customers c ON c.id = sd.customer_id
-			 WHERE sd.tenant_id=$1 AND (
-			   sd.document_number::text ILIKE $2 OR sd.description ILIKE $2 OR c.name ILIKE $2
+			`SELECT si.id, 'فاکتور فروش #'||si.invoice_number,
+			        COALESCE(c.name,'') || ' — ' || COALESCE(si.final_amount::text,'0')
+			 FROM sale_invoices si
+			 JOIN parties c ON c.id = si.party_id
+			 WHERE si.tenant_id=$1 AND (
+			   si.invoice_number::text ILIKE $2 OR si.description ILIKE $2 OR c.name ILIKE $2 OR c.code ILIKE $2
 			 )
-			 ORDER BY sd.document_number DESC LIMIT $3`, tenantID, like)
+			 ORDER BY si.invoice_number DESC LIMIT $3`, tenantID, like)
 	})
 	// فاکتورهای خرید
 	run(func() []SearchHit {
 		return r.queryHits(ctx, "purchase_invoice",
-			`SELECT pd.id, 'فاکتور خرید #'||pd.document_number,
-			        COALESCE(s.name,'') || ' — ' || COALESCE(pd.total_amount::text,'0')
-			 FROM purchase_documents pd
-			 LEFT JOIN suppliers s ON s.id = pd.supplier_id
-			 WHERE pd.tenant_id=$1 AND (
-			   pd.document_number::text ILIKE $2 OR pd.description ILIKE $2 OR s.name ILIKE $2
+			`SELECT pi.id, 'فاکتور خرید #'||pi.invoice_number,
+			        COALESCE(s.name,'') || ' — ' || COALESCE(pi.final_amount::text,'0')
+			 FROM purchase_invoices pi
+			 JOIN parties s ON s.id = pi.party_id
+			 WHERE pi.tenant_id=$1 AND (
+			   pi.invoice_number::text ILIKE $2 OR pi.description ILIKE $2 OR s.name ILIKE $2 OR s.code ILIKE $2
 			 )
-			 ORDER BY pd.document_number DESC LIMIT $3`, tenantID, like)
+			 ORDER BY pi.invoice_number DESC LIMIT $3`, tenantID, like)
 	})
 	// اسناد حسابداری
 	run(func() []SearchHit {
@@ -120,24 +113,17 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			 WHERE tenant_id=$1 AND (document_number::text ILIKE $2 OR description ILIKE $2)
 			 ORDER BY document_number DESC LIMIT $3`, tenantID, like)
 	})
-	// تراکنش‌های خزانه
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "treasury_tx",
-			`SELECT id, 'تراکنش #'||transaction_number,
-			        COALESCE(description,'') || ' — ' || COALESCE(amount::text,'0')
-			 FROM treasury_transactions
-			 WHERE tenant_id=$1 AND (transaction_number::text ILIKE $2 OR description ILIKE $2)
-			 ORDER BY transaction_number DESC LIMIT $3`, tenantID, like)
-	})
-	// چک‌ها
-	run(func() []SearchHit {
-		return r.queryHits(ctx, "cheque",
-			`SELECT id, 'چک '||COALESCE(cheque_number,''),
-			        COALESCE(description,'') || ' — ' || COALESCE(amount::text,'0')
-			 FROM cheques
-			 WHERE tenant_id=$1 AND (cheque_number ILIKE $2 OR description ILIKE $2)
-			 ORDER BY created_at DESC LIMIT $3`, tenantID, like)
-	})
+	// چک‌ها (خزانه‌داری): نوع cheque_received / cheque_issued برای مسیر صفحه‌ی چک
+	for _, dir := range []string{"received", "issued"} {
+		d := dir
+		run(func() []SearchHit {
+			return r.queryHits(ctx, "cheque_"+d,
+				`SELECT c.id, 'چک '||c.cheque_number, p.name || ' — ' || c.amount::text
+				 FROM treasury_cheques c JOIN parties p ON p.id = c.party_id
+				 WHERE c.tenant_id=$1 AND c.direction = '`+d+`' AND (c.cheque_number ILIKE $2 OR c.sayad_id ILIKE $2 OR c.drawer_name ILIKE $2)
+				 ORDER BY c.due_date DESC LIMIT $3`, tenantID, like)
+		})
+	}
 
 	wg.Wait()
 	return all, nil

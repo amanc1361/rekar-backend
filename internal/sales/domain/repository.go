@@ -105,7 +105,6 @@ type SettingsRepository interface {
 	Upsert(ctx context.Context, tenantID uuid.UUID, in *UpdateSalesSettingsInput) (*SalesSettings, error)
 }
 
-
 // SalesLineAttachmentRepository — پیوست فایل روی خط فاکتور
 type SalesLineAttachmentRepository interface {
 	ListByDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*SalesLineAttachment, error)

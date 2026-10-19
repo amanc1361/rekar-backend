@@ -1,12 +1,13 @@
 package http
 
 import (
-	"time"
-	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"context"
 	"encoding/json"
+	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -27,11 +28,9 @@ type Handler struct {
 	// entitlementsFn — اختیاری: وضعیت نهایی ماژول‌های یک شرکت را برمی‌گرداند.
 	// با تابع تزریق می‌شود تا coupling مستقیم به ماژول platformadmin نباشد.
 	entitlementsFn func(ctx context.Context, tenantID uuid.UUID) (any, error)
-	modulePurchase ModuleQuoter // SetModulePurchase — خرید ماژولی (nil-safe)
-	moduleCatalog ModuleCataloger // SetModuleCatalog (nil-safe)
+	modulePurchase ModuleQuoter      // SetModulePurchase — خرید ماژولی (nil-safe)
+	moduleCatalog  ModuleCataloger   // SetModuleCatalog (nil-safe)
 	statusProvider SubStatusProvider // SetStatusProvider (nil-safe)
-	autoRenewSetter AutoRenewSetter // SetAutoRenewSetter (nil-safe)
-	autoRenewReader AutoRenewReader
 }
 
 // SetEntitlementsProvider — تزریق اختیاری تابع محاسبه‌ی entitlements
@@ -327,6 +326,11 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	req.MerchantID = strings.TrimSpace(req.MerchantID)
+	if req.MerchantID != "" && len(req.MerchantID) != 36 {
+		response.Error(w, apperror.New("INVALID_MERCHANT", "شناسه‌ی پذیرنده‌ی زرین‌پال ۳۶ نویسه است (مثل xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)", 400))
+		return
+	}
 	c := &domain.ZarinpalConfig{
 		MerchantID:  req.MerchantID,
 		IsSandbox:   req.IsSandbox,
@@ -370,8 +374,6 @@ func (h *Handler) ModuleQuote(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ModuleCodes []string `json:"module_codes"`
 		PeriodCode  string   `json:"period_code"`
-		Lifetime    bool     `json:"lifetime"`
-		WithSupport bool     `json:"with_support"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		response.Error(w, apperror.ErrInvalidJSON)
@@ -381,12 +383,44 @@ func (h *Handler) ModuleQuote(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503))
 		return
 	}
-	q, err := h.modulePurchase.Quote(r.Context(), req.ModuleCodes, req.PeriodCode, req.Lifetime, req.WithSupport)
+	q, err := h.modulePurchase.Quote(r.Context(), req.ModuleCodes, req.PeriodCode)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, q)
+	response.OK(w, quoteJSON(q))
+}
+
+// quoteLineJSON / quoteJSON — قالب JSON پیش‌فاکتور خرید ماژول (ساختار دامنه برچسب JSON ندارد)
+type quoteLineJSON struct {
+	ModuleCode     string `json:"module_code"`
+	ModuleName     string `json:"module_name"`
+	UnitPrice      string `json:"unit_price"`
+	LineTotal      string `json:"line_total"`
+	ModuleDiscount string `json:"module_discount"`
+	IsCore         bool   `json:"is_core"`
+	AutoAdded      bool   `json:"auto_added"`
+}
+
+type quoteRespJSON struct {
+	Lines             []quoteLineJSON `json:"lines"`
+	PeriodCode        string          `json:"period_code"`
+	PeriodName        string          `json:"period_name"`
+	Months            int             `json:"months"`
+	Subtotal          string          `json:"subtotal"`
+	Total             string          `json:"total"`
+	MonthlyEquivalent string          `json:"monthly_equivalent"`
+	DiscountPercent   string          `json:"discount_percent"`
+}
+
+func quoteJSON(q *padomain.Quote) quoteRespJSON {
+	out := quoteRespJSON{Lines: []quoteLineJSON{}, PeriodCode: q.PeriodCode, PeriodName: q.PeriodName, Months: q.Months,
+		Subtotal: q.Subtotal.String(), Total: q.Total.String(), MonthlyEquivalent: q.MonthlyEquivalent.String(), DiscountPercent: q.DiscountPercent.String()}
+	for _, l := range q.Lines {
+		out.Lines = append(out.Lines, quoteLineJSON{ModuleCode: l.ModuleCode, ModuleName: l.ModuleName, UnitPrice: l.UnitPrice.String(),
+			LineTotal: l.LineTotal.String(), ModuleDiscount: l.ModuleDiscount.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded})
+	}
+	return out
 }
 
 // PurchaseModules — POST /subscription/modules/purchase
@@ -401,8 +435,6 @@ func (h *Handler) PurchaseModules(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ModuleCodes []string `json:"module_codes"`
 		PeriodCode  string   `json:"period_code"`
-		Lifetime    bool     `json:"lifetime"`
-		WithSupport bool     `json:"with_support"`
 		Mobile      string   `json:"mobile"`
 		Email       string   `json:"email"`
 	}
@@ -412,7 +444,7 @@ func (h *Handler) PurchaseModules(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.payments.InitiateModulePurchase(
 		r.Context(), tenantID, userID,
-		req.ModuleCodes, req.PeriodCode, req.Lifetime, req.WithSupport,
+		req.ModuleCodes, req.PeriodCode,
 		req.Mobile, req.Email)
 	if err != nil {
 		response.Error(w, err)
@@ -467,15 +499,14 @@ func (h *Handler) ModuleCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type modResp struct {
-		Code             string   `json:"code"`
-		Name             string   `json:"name"`
-		Description      string   `json:"description"`
-		MonthlyPrice     string   `json:"monthly_price"`
-		LifetimePrice    *string  `json:"lifetime_price"`
-		AnnualSupportFee *string  `json:"annual_support_fee"`
-		IsCore           bool     `json:"is_core"`
-		IsPurchasable    bool     `json:"is_purchasable"`
-		Requires         []string `json:"requires"`
+		Code            string   `json:"code"`
+		Name            string   `json:"name"`
+		Description     string   `json:"description"`
+		MonthlyPrice    string   `json:"monthly_price"`
+		DiscountPercent string   `json:"discount_percent"`
+		IsCore          bool     `json:"is_core"`
+		IsPurchasable   bool     `json:"is_purchasable"`
+		Requires        []string `json:"requires"`
 	}
 	out := make([]modResp, 0, len(mods))
 	for _, m := range mods {
@@ -484,19 +515,11 @@ func (h *Handler) ModuleCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 		e := modResp{
 			Code: m.ModuleCode, Name: m.ModuleName, Description: m.Description,
-			MonthlyPrice: m.MonthlyPrice.String(), IsCore: m.IsCore,
+			MonthlyPrice: m.MonthlyPrice.String(), DiscountPercent: m.DiscountPercent.String(), IsCore: m.IsCore,
 			IsPurchasable: true, Requires: m.Requires,
 		}
 		if e.Requires == nil {
 			e.Requires = []string{}
-		}
-		if m.LifetimePrice != nil {
-			v := m.LifetimePrice.String()
-			e.LifetimePrice = &v
-		}
-		if m.AnnualSupportFee != nil {
-			v := m.AnnualSupportFee.String()
-			e.AnnualSupportFee = &v
 		}
 		out = append(out, e)
 	}
@@ -527,10 +550,9 @@ type ModuleCataloger interface {
 // SetModulePurchase — تزریق (nil-safe)
 func (h *Handler) SetModulePurchase(m ModuleQuoter) { h.modulePurchase = m }
 
-
 // ModuleQuoter — رابط لازم برای پیش‌نمایش قیمت
 type ModuleQuoter interface {
-	Quote(ctx context.Context, codes []string, periodCode string, lifetime, withSupport bool) (*padomain.Quote, error)
+	Quote(ctx context.Context, codes []string, periodCode string) (*padomain.Quote, error)
 }
 
 // ModuleStatus — GET /subscription/modules/status
@@ -559,16 +581,18 @@ func (h *Handler) ModuleStatus(w http.ResponseWriter, r *http.Request) {
 		s := expiry.Format(time.RFC3339)
 		expStr = &s
 	}
-	autoRenew := false
-	if h.autoRenewReader != nil {
-		autoRenew, _ = h.autoRenewReader.AutoRenewEnabled(r.Context(), tenantID)
+	modules := []ModuleExpiry{}
+	if mp, ok := h.statusProvider.(ModuleExpiryProvider); ok {
+		if m, err := mp.ModuleExpiries(r.Context(), tenantID); err == nil {
+			modules = m
+		}
 	}
 	response.OK(w, map[string]any{
 		"active_modules": count,
 		"expires_at":     expStr,
 		"days_left":      daysLeft,
 		"is_trial":       isTrial,
-		"auto_renew":     autoRenew,
+		"modules":        modules,
 	})
 }
 
@@ -580,42 +604,14 @@ type SubStatusProvider interface {
 	TenantSubscriptionStatus(ctx context.Context, tenantID uuid.UUID) (int, *time.Time, bool, error)
 }
 
-// SetAutoRenew — POST /subscription/modules/auto-renew
-// کاربر خودش تمدید خودکار را روشن یا خاموش می‌کند.
-func (h *Handler) SetAutoRenew(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	if tenantID == uuid.Nil {
-		response.Error(w, apperror.New("UNAUTHORIZED", "احراز هویت لازم است", 401))
-		return
-	}
-	if h.autoRenewSetter == nil {
-		response.Error(w, apperror.New("NOT_CONFIGURED", "در دسترس نیست", 503))
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.ErrInvalidJSON)
-		return
-	}
-	if err := h.autoRenewSetter.SetAutoRenew(r.Context(), tenantID, req.Enabled); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"auto_renew": req.Enabled})
+// ModuleExpiry — ماژول فعال شرکت و پایان طرح فعلی آن (تمدید از همین تاریخ شروع می‌شود)
+type ModuleExpiry struct {
+	Code      string     `json:"code"`
+	ExpiresAt *time.Time `json:"expires_at"`
+	IsTrial   bool       `json:"is_trial"`
 }
 
-// SetAutoRenewSetter — تزریق (nil-safe)
-func (h *Handler) SetAutoRenewSetter(s AutoRenewSetter) { h.autoRenewSetter = s }
-
-// SetAutoRenewReader — تزریق (nil-safe)
-func (h *Handler) SetAutoRenewReader(rd AutoRenewReader) { h.autoRenewReader = rd }
-
-type AutoRenewReader interface {
-	AutoRenewEnabled(ctx context.Context, tenantID uuid.UUID) (bool, error)
-}
-
-type AutoRenewSetter interface {
-	SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enabled bool) error
+// ModuleExpiryProvider — اختیاری روی statusProvider
+type ModuleExpiryProvider interface {
+	ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error)
 }

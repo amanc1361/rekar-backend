@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -13,25 +14,25 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/response"
-	storefront "github.com/saas-accounting/backend/internal/storefront/domain"
 )
 
 // PaymentHandler — endpoint های پرداخت
 //
 // مسیرها:
-//   PUBLIC (بدون auth، با subdomain):
-//     POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate
-//     GET  /public/shop/{subdomain}/payment/callback  (gateway برمی‌گرداند)
 //
-//   ADMIN (با auth + tenant):
-//     GET    /storefront/payment-gateways
-//     POST   /storefront/payment-gateways
-//     DELETE /storefront/payment-gateways/{id}
-//     POST   /storefront/payment-gateways/{id}/default
+//	PUBLIC (بدون auth، با subdomain):
+//	  POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate
+//	  GET  /public/shop/{subdomain}/payment/callback  (gateway برمی‌گرداند)
+//
+//	ADMIN (با auth + tenant):
+//	  GET    /storefront/payment-gateways
+//	  POST   /storefront/payment-gateways
+//	  DELETE /storefront/payment-gateways/{id}
+//	  POST   /storefront/payment-gateways/{id}/default
 type PaymentHandler struct {
-	svc             *paymentUC.PaymentService
-	gatewayRepo     domain.GatewayRepository
-	storefrontRepo  storefront.StorefrontSettingsRepository
+	svc         *paymentUC.PaymentService
+	gatewayRepo domain.GatewayRepository
+	shops       TenantResolver
 	// frontendBaseURL — برای ساخت redirect URL پس از verify
 	// مثال: https://armita.rekar.shop
 	frontendBaseURL string
@@ -40,13 +41,13 @@ type PaymentHandler struct {
 func NewPaymentHandler(
 	svc *paymentUC.PaymentService,
 	gatewayRepo domain.GatewayRepository,
-	storefrontRepo storefront.StorefrontSettingsRepository,
+	shops TenantResolver,
 	frontendBaseURL string,
 ) *PaymentHandler {
 	return &PaymentHandler{
 		svc:             svc,
 		gatewayRepo:     gatewayRepo,
-		storefrontRepo:  storefrontRepo,
+		shops:           shops,
 		frontendBaseURL: frontendBaseURL,
 	}
 }
@@ -63,7 +64,7 @@ func (h *PaymentHandler) PublicRoutes(r chi.Router) {
 // ─── POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate ─
 func (h *PaymentHandler) publicInitiate(w http.ResponseWriter, r *http.Request) {
 	subdomain := chi.URLParam(r, "subdomain")
-	_, tenantID, err := h.storefrontRepo.GetBySubdomain(r.Context(), subdomain)
+	tenantID, err := h.shops.TenantBySubdomain(r.Context(), subdomain)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -110,14 +111,15 @@ func (h *PaymentHandler) publicInitiate(w http.ResponseWriter, r *http.Request) 
 // IDPay: ?status=10&track_id=xxx&id=xxx
 //
 // رفتار:
-//   ۱. verify می‌کنیم
-//   ۲. redirect می‌کنیم به frontend با نتیجه:
-//      - success: /orders/{order_number}?paid=1
-//      - failure: /orders/{order_number}?paid=0&error=...
-//      - یا اگر JSON می‌خواهد، Accept: application/json بدهد
+//
+//	۱. verify می‌کنیم
+//	۲. redirect می‌کنیم به frontend با نتیجه:
+//	   - success: /orders/{order_number}?paid=1
+//	   - failure: /orders/{order_number}?paid=0&error=...
+//	   - یا اگر JSON می‌خواهد، Accept: application/json بدهد
 func (h *PaymentHandler) publicCallback(w http.ResponseWriter, r *http.Request) {
 	subdomain := chi.URLParam(r, "subdomain")
-	_, tenantID, err := h.storefrontRepo.GetBySubdomain(r.Context(), subdomain)
+	tenantID, err := h.shops.TenantBySubdomain(r.Context(), subdomain)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -319,4 +321,9 @@ func extractClientIP(r *http.Request) string {
 		return ip
 	}
 	return r.RemoteAddr
+}
+
+// TenantResolver — شرکت فروشگاه از زیردامنه (فروشگاه آنلاین)
+type TenantResolver interface {
+	TenantBySubdomain(ctx context.Context, subdomain string) (uuid.UUID, error)
 }

@@ -4,17 +4,15 @@ import "time"
 
 // ── Chart of Accounts ────────────────────────────────────────────
 
+// CreateAccountRequest — تعریف کل (زیر گروه) یا معین (زیر کل).
+// نوع حساب و ماهیت داخلی از والد استنتاج می‌شوند.
 type CreateAccountRequest struct {
-	ParentID           *string  `json:"parent_id"`
-	Code               string   `json:"code"             validate:"required,min=1,max=30"`
-	Name               string   `json:"name"             validate:"required,min=1,max=255"`
-	Description        string   `json:"description"      validate:"omitempty,max=2000"`
-	AccountType        string   `json:"account_type"     validate:"required,oneof=asset liability equity revenue expense contra_asset contra_revenue memo"`
-	Nature             string   `json:"nature"           validate:"omitempty,oneof=debit credit"`
-	IsPostable         bool     `json:"is_postable"`
-	RequiredDimensions []string `json:"required_dimensions"`
-	AllowedDimensions  []string `json:"allowed_dimensions"`
-	CurrencyCode       string   `json:"currency_code"    validate:"omitempty,len=3"`
+	ParentID       *string `json:"parent_id"        validate:"required"`
+	Code           string  `json:"code"             validate:"omitempty,numeric,min=3,max=5"` // خالی = خودکار
+	Name           string  `json:"name"             validate:"required,min=1,max=255"`
+	Description    string  `json:"description"      validate:"omitempty,max=2000"`
+	Atr            *int16  `json:"atr"              validate:"omitempty,min=1,max=3"` // الزامی برای کل
+	TafsiliTypeIDs []int16 `json:"tafsili_type_ids"`                                  // فقط معین
 }
 
 type UpdateAccountRequest struct {
@@ -23,6 +21,8 @@ type UpdateAccountRequest struct {
 	IsActive           bool     `json:"is_active"`
 	RequiredDimensions []string `json:"required_dimensions"`
 	AllowedDimensions  []string `json:"allowed_dimensions"`
+	Atr                *int16   `json:"atr"              validate:"omitempty,min=1,max=3"` // فقط کل
+	ConfirmReserved    bool     `json:"confirm_reserved"`                                  // تأیید ویرایش سرفصل رزرو
 }
 
 // ── Floating Subs ────────────────────────────────────────────────
@@ -63,19 +63,15 @@ type CreateJournalRequest struct {
 }
 
 type CreateJournalLineDTO struct {
-	AccountID    string                   `json:"account_id"     validate:"required,uuid"`
-	Description  string                   `json:"description"    validate:"omitempty,max=500"`
-	Debit        string                   `json:"debit"          validate:"required"` // decimal as string
-	Credit       string                   `json:"credit"         validate:"required"`
-	CurrencyCode string                   `json:"currency_code"  validate:"omitempty,len=3"`
-	FCAmount     string                   `json:"fc_amount"      validate:"omitempty"`
-	ExchangeRate string                   `json:"exchange_rate"  validate:"omitempty"`
-	Dimensions   []CreateLineDimensionDTO `json:"dimensions"`
-}
-
-type CreateLineDimensionDTO struct {
-	DimensionTypeID string `json:"dimension_type_id" validate:"required,uuid"`
-	FloatingSubID   string `json:"floating_sub_id"   validate:"required,uuid"`
+	AccountID    string `json:"account_id"     validate:"required,uuid"`
+	Description  string `json:"description"    validate:"omitempty,max=500"`
+	Debit        string `json:"debit"          validate:"required"` // decimal as string
+	Credit       string `json:"credit"         validate:"required"`
+	CurrencyCode string `json:"currency_code"  validate:"omitempty,len=3"`
+	FCAmount     string `json:"fc_amount"      validate:"omitempty"`
+	ExchangeRate string `json:"exchange_rate"  validate:"omitempty"`
+	// تفصیلی‌ها — اختیاری، بیش از یکی مجاز
+	TafsiliIDs []string `json:"tafsili_ids"   validate:"omitempty,max=10,dive,uuid"`
 }
 
 type VoidJournalRequest struct {
@@ -116,16 +112,11 @@ type ReverseJournalRequest struct {
 // ── Phase 2 — Templates ──────────────────────────────────────────
 
 type TemplateLineDTO struct {
-	AccountCode       string                 `json:"account_code"      validate:"required"`
-	Side              string                 `json:"side"              validate:"required,oneof=debit credit"`
-	AmountExpr        string                 `json:"amount_expr"       validate:"required"`
-	DescriptionExpr   string                 `json:"description_expr"`
-	DimensionDefaults []TemplateDimensionDTO `json:"dimension_defaults"`
-}
-
-type TemplateDimensionDTO struct {
-	DimensionTypeCode string `json:"dimension_type_code" validate:"required"`
-	FloatingSubCode   string `json:"floating_sub_code"`
+	AccountCode     string   `json:"account_code"      validate:"required"`
+	Side            string   `json:"side"              validate:"required,oneof=debit credit"`
+	AmountExpr      string   `json:"amount_expr"       validate:"required"`
+	DescriptionExpr string   `json:"description_expr"`
+	TafsiliCodes    []string `json:"tafsili_codes" validate:"omitempty,dive,len=7,numeric"`
 }
 
 type TemplateVariableDTO struct {
@@ -166,12 +157,16 @@ type CreateRecurringRequest struct {
 // ── Phase 2 — Aggregation ────────────────────────────────────────
 
 type AggregateRequest struct {
-	FiscalYearID  string `json:"fiscal_year_id" validate:"required,uuid"`
-	FromDate      string `json:"from_date"      validate:"required"`
-	ToDate        string `json:"to_date"        validate:"required"`
-	Period        string `json:"period"         validate:"required,oneof=daily weekly monthly"`
-	Description   string `json:"description"    validate:"required,min=2,max=500"`
-	OnlyAccountID string `json:"only_account_id" validate:"omitempty,uuid"`
+	FiscalYearID string `json:"fiscal_year_id" validate:"required,uuid"`
+	// یکی از سه حالت: بازه‌ی تاریخ، بازه‌ی شماره، یا فهرست دلخواه
+	FromDate      string   `json:"from_date"`
+	ToDate        string   `json:"to_date"`
+	FromNumber    *int     `json:"from_number"`
+	ToNumber      *int     `json:"to_number"`
+	EntryIDs      []string `json:"entry_ids"`
+	Period        string   `json:"period"         validate:"required,oneof=daily weekly monthly"`
+	Description   string   `json:"description"    validate:"required,min=2,max=500"`
+	OnlyAccountID string   `json:"only_account_id" validate:"omitempty,uuid"`
 }
 
 // ════════════════════════════════════════════════════════════

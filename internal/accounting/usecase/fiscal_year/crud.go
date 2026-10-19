@@ -138,20 +138,7 @@ func (uc *CRUDUseCase) Delete(
 		return err
 	}
 
-	if before.Status == domain.FYClosed || before.Status == domain.FYArchived {
-		return apperror.New("FISCAL_YEAR_CLOSED",
-			"سال مالی بسته یا آرشیوشده قابل حذف نیست", 400)
-	}
-
-	hasEntries, err := uc.fiscalYears.HasEntries(ctx, tenantID, id)
-	if err != nil {
-		return err
-	}
-	if hasEntries {
-		return apperror.New("FISCAL_YEAR_HAS_ENTRIES",
-			"این سال مالی دارای اسناد حسابداری است — قابل حذف نیست", 400)
-	}
-
+	// حذف کامل: سال مالی با همه‌ی داده‌هایش، هر وضعیتی که داشته باشد
 	if err := uc.fiscalYears.Delete(ctx, tenantID, id); err != nil {
 		return err
 	}

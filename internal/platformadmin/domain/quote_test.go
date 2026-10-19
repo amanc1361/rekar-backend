@@ -7,14 +7,13 @@ import (
 )
 
 func d(v int64) decimal.Decimal { return decimal.NewFromInt(v) }
-func dp(v int64) *decimal.Decimal { x := decimal.NewFromInt(v); return &x }
 
 func catalog() []*ModulePrice {
 	return []*ModulePrice{
-		{ModuleCode: "ACC", ModuleName: "حسابداری", MonthlyPrice: d(150000), LifetimePrice: dp(4500000), AnnualSupportFee: dp(900000), IsCore: true, IsPurchasable: true},
-		{ModuleCode: "TRE", ModuleName: "خزانه", MonthlyPrice: d(80000), LifetimePrice: dp(2400000), IsCore: true, IsPurchasable: true},
-		{ModuleCode: "INV", ModuleName: "انبار", MonthlyPrice: d(200000), LifetimePrice: dp(6000000), IsPurchasable: true, Requires: []string{"ACC"}},
-		{ModuleCode: "SAL", ModuleName: "خرید و فروش", MonthlyPrice: d(250000), LifetimePrice: dp(7500000), IsPurchasable: true, Requires: []string{"ACC", "INV"}},
+		{ModuleCode: "ACC", ModuleName: "حسابداری", MonthlyPrice: d(150000), IsCore: true, IsPurchasable: true},
+		{ModuleCode: "TRE", ModuleName: "خزانه", MonthlyPrice: d(80000), IsCore: true, IsPurchasable: true},
+		{ModuleCode: "INV", ModuleName: "انبار", MonthlyPrice: d(200000), IsPurchasable: true, Requires: []string{"ACC"}},
+		{ModuleCode: "SAL", ModuleName: "خرید و فروش", MonthlyPrice: d(250000), IsPurchasable: true, Requires: []string{"ACC", "INV"}},
 		{ModuleCode: "STO", ModuleName: "فروشگاه و صندوق", MonthlyPrice: d(300000), IsPurchasable: true, Requires: []string{"SAL"}},
 	}
 }
@@ -67,16 +66,12 @@ func TestQuoteMonthlyVsAnnual(t *testing.T) {
 	}
 }
 
-func TestLifetimeSkipsUnavailable(t *testing.T) {
-	// STO قیمت دائمی ندارد → نباید در سبد دائمی بیاید
-	q := BuildQuote(QuoteRequest{ModuleCodes: []string{"STO"}, Lifetime: true, WithSupport: true}, catalog(), nil)
-	for _, l := range q.Lines {
-		if l.ModuleCode == "STO" {
-			t.Error("STO بدون قیمت دائمی نباید در سبد دائمی باشد")
-		}
-	}
-	// پشتیبانی فقط ACC دارد (900 هزار)
-	if !q.SupportTotal.Equal(d(900000)) {
-		t.Errorf("پشتیبانی: انتظار 900000، دریافت %s", q.SupportTotal)
+func TestModuleDiscount(t *testing.T) {
+	cat := []*ModulePrice{{ModuleCode: "ACC", ModuleName: "حسابداری", MonthlyPrice: d(100000), DiscountPercent: d(20), IsPurchasable: true}}
+	annual := &BillingPeriod{Code: "annual", Name: "سالانه", Months: 12, PriceFactor: d(10)}
+	q := BuildQuote(QuoteRequest{ModuleCodes: []string{"ACC"}, PeriodCode: "annual"}, cat, annual)
+	// ۱۰۰٬۰۰۰ × ۱۰ (ضریب سالانه) × ۸۰٪ = ۸۰۰٬۰۰۰
+	if !q.Total.Equal(d(800000)) || !q.Lines[0].ModuleDiscount.Equal(d(20)) {
+		t.Fatalf("تخفیف ماژول: جمع %s، تخفیف خط %s", q.Total, q.Lines[0].ModuleDiscount)
 	}
 }

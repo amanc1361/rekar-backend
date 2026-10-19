@@ -20,12 +20,13 @@ import (
 )
 
 type Handler struct {
-	uc      *usecase.AdminUseCase
-	catalog *usecase.CatalogUseCase
-	jwtSvc  *jwt.Service
-	billing BillingUC // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
-	renewal RenewalUC // SetRenewal (nil-safe)
+	uc          *usecase.AdminUseCase
+	catalog     *usecase.CatalogUseCase
+	jwtSvc      *jwt.Service
+	billing     BillingUC           // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 	moduleStats ModuleStatsProvider // SetModuleStats (nil-safe)
+	// protectedRoutes — مسیرهای ماژول‌های دیگر پشت همان AdminMW
+	protectedRoutes []func(chi.Router)
 }
 
 func NewHandler(uc *usecase.AdminUseCase, catalog *usecase.CatalogUseCase, jwtSvc *jwt.Service) *Handler {
@@ -624,47 +625,7 @@ func (h *Handler) PublicCatalog(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, cat)
 }
 
-// SetFeaturePrice — PUT /platform-admin/features/{id}/price
-// قیمت افزودنی و تخفیف یک زیرماژول را تعیین می‌کند.
-func (h *Handler) SetFeaturePrice(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_ID", "شناسه زیرماژول نامعتبر", 400))
-		return
-	}
-	var req setPriceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
-		return
-	}
-	if err := h.catalog.SetFeaturePrice(r.Context(), id, req.PriceIRR, req.DiscountPercent); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"ok": true, "price_irr": req.PriceIRR, "discount_percent": req.DiscountPercent})
-}
-
-// SetModulePrice — PUT /platform-admin/modules/{code}/price
-// قیمت پایه و تخفیف یک ماژول را تعیین می‌کند (مدل سپیدار).
-func (h *Handler) SetModulePrice(w http.ResponseWriter, r *http.Request) {
-	code := chi.URLParam(r, "code")
-	if code == "" {
-		response.Error(w, apperror.New("INVALID_CODE", "کد ماژول نامعتبر", 400))
-		return
-	}
-	var req setPriceReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, apperror.New("INVALID_JSON", "داده نامعتبر", 400))
-		return
-	}
-	if err := h.catalog.SetModulePrice(r.Context(), code, req.PriceIRR, req.DiscountPercent); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"ok": true, "price_irr": req.PriceIRR, "discount_percent": req.DiscountPercent})
-}
-
-type setPriceReq struct {
-	PriceIRR        int64   `json:"price_irr"`
-	DiscountPercent float64 `json:"discount_percent"`
+// AddProtectedRoutes — ثبت مسیرهای یک ماژول دیگر پشت محافظ مدیر پلتفرم
+func (h *Handler) AddProtectedRoutes(register func(chi.Router)) {
+	h.protectedRoutes = append(h.protectedRoutes, register)
 }

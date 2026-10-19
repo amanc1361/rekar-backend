@@ -15,6 +15,7 @@ const (
 	fiscalYearIDKey key = "fiscal_year_id"
 	isOwnerKey      key = "is_owner"
 	modulesKey      key = "active_modules"
+	disabledFeatKey key = "disabled_features"
 	permissionsKey  key = "user_permissions"
 	// Phase 4: visitor portal
 	agentIDKey   key = "visitor_agent_id"
@@ -173,4 +174,19 @@ func CashierTenantID(ctx context.Context) uuid.UUID {
 func IsCashier(ctx context.Context) bool {
 	v, _ := ctx.Value(isCashierKey).(bool)
 	return v
+}
+
+// WithDisabledFeatures — زیرمجموعه‌های خاموش شرکت (سراسری، پلن یا تنظیم دستی ادمین)
+func WithDisabledFeatures(ctx context.Context, codes []string) context.Context {
+	m := make(map[string]bool, len(codes))
+	for _, c := range codes {
+		m[c] = true
+	}
+	return context.WithValue(ctx, disabledFeatKey, m)
+}
+
+// FeatureEnabled — زیرمجموعه برای این شرکت روشن است؟ (نبودن در فهرست خاموش‌ها = روشن)
+func FeatureEnabled(ctx context.Context, code string) bool {
+	m, _ := ctx.Value(disabledFeatKey).(map[string]bool)
+	return !m[code]
 }

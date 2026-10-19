@@ -2,26 +2,22 @@ package http
 
 import (
 	"encoding/json"
+	"github.com/saas-accounting/backend/pkg/storage"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/adjusting"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/aggregation"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/bank"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/budget"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/chart_of_accounts"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/cheque"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/closing"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/cost_center"
 	currencyusecase "github.com/saas-accounting/backend/internal/accounting/usecase/currency"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/dashboard"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/fiscal_year"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/floating_subs"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/fx"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
-	"github.com/saas-accounting/backend/internal/accounting/usecase/project"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/recurring"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/reports"
 	"github.com/saas-accounting/backend/internal/accounting/usecase/templates"
@@ -62,8 +58,6 @@ type Handler struct {
 	softDelete   *journal.SoftDeleteUseCase
 	restoreEntry *journal.RestoreUseCase
 	listDeleted  *journal.ListDeletedUseCase
-	detectGaps   *journal.DetectGapsUseCase
-	compactNums  *journal.CompactNumbersUseCase
 
 	templatesCRUD  *templates.CRUDUseCase
 	expandTemplate *templates.ExpandUseCase
@@ -90,27 +84,26 @@ type Handler struct {
 	accountBalance   *reports.AccountBalanceUseCase
 	excelExport      *reports.ExcelExporter
 	// Cost Centers + Projects
-	projectCRUD    *project.CRUDUseCase
 	costCenterCRUD *cost_center.CRUDUseCase
 	dimPnL         *reports.DimensionalPnLUseCase
 	// Adjusting Entries
-	adjustingCRUD    *adjusting.CRUDUseCase
-	adjustingExecute *adjusting.ExecuteUseCase
-	adjustingReverse *adjusting.ReverseUseCase
 	// Currencies + FX
-	currencyCRUD  *currencyusecase.CRUDUseCase
-	fxRevaluation *fx.RevaluationUseCase
+	currencyCRUD *currencyusecase.CRUDUseCase
 	// Budgeting
 	budgetCRUD *budget.CRUDUseCase
 	// Banking
-	bankCRUD *bank.CRUDUseCase
 	// Dashboard
 	dashboardSnapshot *dashboard.SnapshotUseCase
-	// Cheque
-	chequeCRUD *cheque.CRUDUseCase
 
 	// ── حفظ‌شده از مخزن ──
 	floatingSubLedger *reports.FloatingSubLedgerUseCase
+	tafsilis          domain.TafsiliRepository // SetTafsilis — سرفصل تفصیلی
+	// پیوست سند — SetJournalAttachments (nil-safe)
+	attStorage  storage.Storage
+	attachments domain.JournalAttachmentRepository
+	journalRepo domain.JournalRepository
+	// extraRoutes — مسیرهای زیربخش‌ها داخل گروه احراز و شرکت حسابداری
+	extraRoutes []func(chi.Router)
 }
 
 func NewHandler(
@@ -139,8 +132,6 @@ func NewHandler(
 	softDelete *journal.SoftDeleteUseCase,
 	restoreEntry *journal.RestoreUseCase,
 	listDeleted *journal.ListDeletedUseCase,
-	detectGaps *journal.DetectGapsUseCase,
-	compactNums *journal.CompactNumbersUseCase,
 	templatesCRUD *templates.CRUDUseCase,
 	expandTemplate *templates.ExpandUseCase,
 	recurringCRUD *recurring.CRUDUseCase,
@@ -158,18 +149,11 @@ func NewHandler(
 	accountBrowse *reports.AccountBrowseUseCase,
 	accountBalance *reports.AccountBalanceUseCase,
 	excelExport *reports.ExcelExporter,
-	projectCRUD *project.CRUDUseCase,
 	costCenterCRUD *cost_center.CRUDUseCase,
 	dimPnL *reports.DimensionalPnLUseCase,
-	adjustingCRUD *adjusting.CRUDUseCase,
-	adjustingExecute *adjusting.ExecuteUseCase,
-	adjustingReverse *adjusting.ReverseUseCase,
 	currencyCRUD *currencyusecase.CRUDUseCase,
-	fxRevaluation *fx.RevaluationUseCase,
 	budgetCRUD *budget.CRUDUseCase,
-	bankCRUD *bank.CRUDUseCase,
 	dashboardSnapshot *dashboard.SnapshotUseCase,
-	chequeCRUD *cheque.CRUDUseCase,
 	bulkPromote *journal.BulkPromoteUseCase,
 ) *Handler {
 	return &Handler{
@@ -180,10 +164,9 @@ func NewHandler(
 		createDraft: createDraft, updateDraft: updateDraft, deleteDraft: deleteDraft,
 		promoteTemp: promoteTemp, postFinal: postFinal, downgradeDraft: downgradeDraft,
 		bulkPromote: bulkPromote,
-		voidEntry: voidEntry, listJournal: listJournal, getJournal: getJournal,
+		voidEntry:   voidEntry, listJournal: listJournal, getJournal: getJournal,
 		copyEntry: copyEntry, reverseEntry: reverseEntry,
 		softDelete: softDelete, restoreEntry: restoreEntry, listDeleted: listDeleted,
-		detectGaps: detectGaps, compactNums: compactNums,
 		templatesCRUD: templatesCRUD, expandTemplate: expandTemplate,
 		recurringCRUD: recurringCRUD, runDue: runDue,
 		aggregate:     aggregate,
@@ -194,14 +177,10 @@ func NewHandler(
 		balanceSheet: balanceSheet, profitLoss: profitLoss,
 		cashFlow:      cashFlow,
 		accountBrowse: accountBrowse, excelExport: excelExport,
-		accountBalance: accountBalance,
-		projectCRUD: projectCRUD, costCenterCRUD: costCenterCRUD, dimPnL: dimPnL,
-		adjustingCRUD: adjustingCRUD, adjustingExecute: adjustingExecute, adjustingReverse: adjustingReverse,
-		currencyCRUD: currencyCRUD, fxRevaluation: fxRevaluation,
+		accountBalance: accountBalance, costCenterCRUD: costCenterCRUD, dimPnL: dimPnL,
+		currencyCRUD:      currencyCRUD,
 		budgetCRUD:        budgetCRUD,
-		bankCRUD:          bankCRUD,
 		dashboardSnapshot: dashboardSnapshot,
-		chequeCRUD:        chequeCRUD,
 	}
 }
 
@@ -218,4 +197,9 @@ func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 		return uuid.Nil, apperror.ErrInvalidID
 	}
 	return id, nil
+}
+
+// AddRoutes — ثبت مسیرهای یک زیربخش داخل گروه احراز و شرکت حسابداری
+func (h *Handler) AddRoutes(register func(chi.Router)) {
+	h.extraRoutes = append(h.extraRoutes, register)
 }

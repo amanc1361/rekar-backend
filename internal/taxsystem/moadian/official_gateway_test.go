@@ -1,0 +1,114 @@
+package moadian_test
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/taxsystem/moadian"
+	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
+)
+
+// testTaxID — فقط آزمون؛ قالب رسمی taxid پیاده‌سازی نشده است
+type testTaxID struct{}
+
+func (testTaxID) Generate(memory string, _ time.Time, serial int64) (string, string, error) {
+	return memory + "TESTTAXID" + strings.Repeat("0", 7), "0000000001", nil
+}
+
+func TestOfficialGatewayEndToEnd(t *testing.T) {
+	ctx, db, tn, user := setup(t)
+	org, _ := rsa.GenerateKey(rand.Reader, 2048)
+	der, _ := x509.MarshalPKIXPublicKey(&org.PublicKey)
+	var invoice map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "GET_SERVER_INFORMATION":
+			_, _ = w.Write([]byte(`{"result":{"data":{"serverTime":1,"publicKeys":[{"key":"` + base64.StdEncoding.EncodeToString(der) + `","id":"kid","algorithm":"RSA","purpose":1}]}}}`))
+		case "GET_TOKEN":
+			_, _ = w.Write([]byte(`{"result":{"data":{"token":"jwt","expiresIn":4102444800000}}}`))
+		case "GET_FISCAL_INFORMATION":
+			_, _ = w.Write([]byte(`{"result":{"data":{"nameTrade":"فروشگاه","fiscalStatus":"ACTIVE","saleThreshold":50,"economicCode":"14001234567"}}}`))
+		case "normal-enqueue": // رمزگشایی با کلید خصوصی سازمان، به‌ترتیب عکس بند ۶-۳
+			var body struct{ Packets []official.Packet }
+			_ = json.Unmarshal(raw, &body)
+			p := body.Packets[0]
+			ek, _ := base64.StdEncoding.DecodeString(p.SymmetricKey)
+			kh, _ := rsa.DecryptOAEP(sha256.New(), nil, org, ek, nil)
+			key, _ := hex.DecodeString(string(kh))
+			iv, _ := hex.DecodeString(p.IV)
+			block, _ := aes.NewCipher(key)
+			gcm, _ := cipher.NewGCMWithNonceSize(block, 16)
+			ct, _ := base64.StdEncoding.DecodeString(p.Data.(string))
+			x, err := gcm.Open(nil, iv, ct, nil)
+			if err != nil {
+				t.Error("رمزگشایی:", err)
+			}
+			for i := range x {
+				x[i] ^= key[i%len(key)]
+			}
+			_ = json.Unmarshal(x, &invoice)
+			_, _ = w.Write([]byte(`{"result":[{"uid":"` + *p.UID + `","referenceNumber":"REF-77"}]}`))
+		case "INQUIRY_BY_REFERENCE_NUMBER":
+			_, _ = w.Write([]byte(`{"result":{"data":[{"referenceNumber":"REF-77","status":"SUCCESS","data":{"taxResult":"SUCCESS"},"packetType":"RECEIVE_INVOICE_CONFIRM"}]}}`))
+		}
+	}))
+	defer srv.Close()
+	priv, _ := rsa.GenerateKey(rand.Reader, 2048)
+	s := moadian.NewSettings(db, moadian.PendingGateway{})
+	_, _ = s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "AA56CD", EconomicCode: "14001234567", PrivateKeyPEM: pemOf(priv), IsActive: true})
+	client := official.NewClient(srv.URL+"/req/", srv.Client())
+	// تست ارتباط واقعی (بدون صورتحساب)
+	if r := moadian.NewSettings(db, moadian.NewOfficialGateway(db, client, srv.URL, testTaxID{})).Test(ctx, tn); !r.ConfigurationOK || !strings.Contains(r.Official, "اتصال برقرار شد") {
+		t.Fatalf("تست ارتباط: %+v", r)
+	}
+	gw := moadian.NewOfficialGateway(db, client, srv.URL, testTaxID{})
+	q := moadian.NewQueue(db, gw, moadian.NewSettings(db, gw))
+	id, item := enqueue(t, ctx, db, tn, "12", "0012345678")
+	_ = q.SetItemCode(ctx, tn, "service", item, "2153265989636")
+	_ = q.SetUnitCode(ctx, tn, "مورد", "1627")
+	res, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
+	if err != nil || res[0].Outcome != "sent" {
+		t.Fatalf("ارسال: %v %+v", err, res)
+	}
+	h, body := invoice["header"].(map[string]any), invoice["body"].([]any)[0].(map[string]any)
+	if h["ins"] != 1.0 || h["tins"] != "14001234567" || h["tob"] != 1.0 || h["setm"] != 1.0 || h["bid"] != "0012345678" || h["tbill"] != 1100.0 || h["cap"] != 1100.0 {
+		t.Errorf("سرآمد صورتحساب: %v", h)
+	}
+	if body["sstid"] != 2153265989636.0 || body["mu"] != 1627.0 || body["prdis"] != 1000.0 || body["vam"] != 100.0 || body["tsstam"] != 1100.0 || body["vra"] != 0.1 {
+		t.Errorf("ردیف صورتحساب: %v", body)
+	}
+	sub, _ := q.Get(ctx, tn, id)
+	if sub.Status != moadian.StatusSubmitted || sub.OfficialReference != "REF-77" || sub.OfficialTaxID == "" {
+		t.Errorf("پس از ارسال: %+v", sub)
+	}
+	if r, _ := q.Inquire(ctx, tn, user, []uuid.UUID{id}); r[0].Status != moadian.StatusAccepted {
+		t.Errorf("استعلام: %+v", r)
+	}
+	// بدون قالب رسمی taxid: ارسال با خطای صریح، بدون ارسال به سامانه
+	gp := moadian.NewOfficialGateway(db, client, srv.URL, official.PendingTaxID{})
+	qp := moadian.NewQueue(db, gp, moadian.NewSettings(db, gp))
+	id2, item2 := enqueue(t, ctx, db, tn, "13", "0012345678")
+	_ = qp.SetItemCode(ctx, tn, "service", item2, "2153265989636")
+	invoice = nil
+	res, _ = qp.SendSelected(ctx, tn, user, []uuid.UUID{id2})
+	if res[0].Outcome != "failed" || !strings.Contains(strings.Join(res[0].Messages, ""), "قالب شناسه یکتای حافظه مالیاتی") || invoice != nil {
+		t.Errorf("taxid بدون قالب رسمی: %+v", res)
+	}
+	_ = errors.New
+}

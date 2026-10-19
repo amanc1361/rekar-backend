@@ -15,15 +15,15 @@ import (
 // خودکار به سبد اضافه کند — نه اینکه خطا بدهد.
 
 type ModulePrice struct {
-	ModuleCode       string
-	ModuleName       string
-	Description      string
-	MonthlyPrice     decimal.Decimal
-	LifetimePrice    *decimal.Decimal
-	AnnualSupportFee *decimal.Decimal
-	IsCore           bool // اجباری — در سبد قابل حذف نیست
-	IsPurchasable    bool
-	SortOrder        int
+	ModuleCode   string
+	ModuleName   string
+	Description  string
+	MonthlyPrice decimal.Decimal
+	// DiscountPercent — تخفیف ثابت ماژول (درصد، روی قیمت دوره)
+	DiscountPercent decimal.Decimal
+	IsCore          bool // اجباری — در سبد قابل حذف نیست
+	IsPurchasable   bool
+	SortOrder       int
 	// Requires — کدهای ماژول پیش‌نیاز (از module_dependencies)
 	Requires []string
 }
@@ -54,32 +54,28 @@ func (p BillingPeriod) DiscountPercent() decimal.Decimal {
 // QuoteRequest — درخواست محاسبه‌ی قیمت
 type QuoteRequest struct {
 	ModuleCodes []string
-	// PeriodCode — monthly|quarterly|biannual|annual، یا خالی برای lifetime
+	// PeriodCode — monthly|quarterly|biannual|annual
 	PeriodCode string
-	Lifetime   bool
-	// WithSupport — برای خرید دائمی، پشتیبانی سالانه هم اضافه شود؟
-	WithSupport bool
 }
 
 type QuoteLine struct {
-	ModuleCode  string
-	ModuleName  string
-	UnitPrice   decimal.Decimal // ماهانه یا دائمی
-	LineTotal   decimal.Decimal
-	IsCore      bool
-	AutoAdded   bool // به‌خاطر وابستگی خودکار اضافه شده
-	SupportFee  decimal.Decimal
+	ModuleCode string
+	ModuleName string
+	UnitPrice  decimal.Decimal // قیمت ماهانه
+	LineTotal  decimal.Decimal // ماهانه × ضریب دوره × (۱ − تخفیف ماژول)
+	IsCore     bool
+	AutoAdded  bool // به‌خاطر وابستگی خودکار اضافه شده
+	// ModuleDiscount — درصد تخفیف خود ماژول
+	ModuleDiscount decimal.Decimal
 }
 
 type Quote struct {
-	Lines           []QuoteLine
-	PeriodCode      string
-	PeriodName      string
-	Months          int
-	Lifetime        bool
-	Subtotal        decimal.Decimal // جمع خطوط (بدون پشتیبانی)
-	SupportTotal    decimal.Decimal
-	Total           decimal.Decimal
+	Lines      []QuoteLine
+	PeriodCode string
+	PeriodName string
+	Months     int
+	Subtotal   decimal.Decimal // جمع خطوط
+	Total      decimal.Decimal
 	// MonthlyEquivalent — برای مقایسه‌ی دوره‌ها در UI
 	MonthlyEquivalent decimal.Decimal
 	DiscountPercent   decimal.Decimal
@@ -88,17 +84,15 @@ type Quote struct {
 // ── اشتراک مستأجر ─────────────────────────────────────────────────
 
 type TenantModuleSubscription struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	ModuleCode   string
-	BillingType  string // monthly|quarterly|biannual|annual|lifetime|trial
-	StartedAt    string
-	ExpiresAt    *string
-	SupportUntil *string
-	IsTrial      bool
-	AutoRenew    bool
-	IsActive     bool
-	PricePaid    *decimal.Decimal
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	ModuleCode  string
+	BillingType string // monthly|quarterly|biannual|annual|trial
+	StartedAt   string
+	ExpiresAt   *string
+	IsTrial     bool
+	IsActive    bool
+	PricePaid   *decimal.Decimal
 }
 
 type BillingRepository interface {
@@ -109,6 +103,6 @@ type BillingRepository interface {
 	// ActiveModules — کدهای ماژول فعال یک مستأجر (پایه‌ی کنترل دسترسی)
 	ActiveModules(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 	ListTenantSubscriptions(ctx context.Context, tenantID uuid.UUID) ([]*TenantModuleSubscription, error)
-	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, withSupport bool, pricePaid decimal.Decimal) error
+	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, pricePaid decimal.Decimal) error
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
 }

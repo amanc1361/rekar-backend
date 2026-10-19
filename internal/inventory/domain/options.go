@@ -139,7 +139,13 @@ type PriceAdjustment struct {
 
 // ComputePrice — قیمت یک واحد از محصول با گزینه‌های انتخابی.
 // pure — بدون DB. همین منطق در فرانت برای نمایش زنده تکرار می‌شود.
-func ComputePrice(p *Product, options []*ProductOption, sel []OptionSelection) (*PriceBreakdown, error) {
+// ComputePrice — قیمت محصول پارامتری. base از سرویس حل قیمت (فهرست قیمت)
+// می‌آید؛ pp nil یعنی قیمت ثابت.
+func ComputePrice(base decimal.Decimal, pp *ParametricPricing, options []*ProductOption, sel []OptionSelection) (*PriceBreakdown, error) {
+	mode, unitLabel := PricingFixed, ""
+	if pp != nil {
+		mode, unitLabel = pp.Mode, pp.UnitLabel
+	}
 	byKey := map[string]OptionSelection{}
 	for _, s := range sel {
 		byKey[s.Key] = s
@@ -159,10 +165,10 @@ func ComputePrice(p *Product, options []*ProductOption, sel []OptionSelection) (
 		return decimal.Zero, nil, false
 	}
 
-	bd := &PriceBreakdown{Mode: p.PricingMode, BasePrice: p.BasePrice, BaseUnits: decimal.NewFromInt(1)}
+	bd := &PriceBreakdown{Mode: mode, BasePrice: base, BaseUnits: decimal.NewFromInt(1)}
 	var parts []string
 
-	switch p.PricingMode {
+	switch mode {
 	case PricingPerArea:
 		w, wo, okW := find(RoleWidth)
 		h, ho, okH := find(RoleHeight)
@@ -176,7 +182,7 @@ func ComputePrice(p *Product, options []*ProductOption, sel []OptionSelection) (
 			return nil, err
 		}
 		bd.BaseUnits = w.Mul(h)
-		parts = append(parts, fmt.Sprintf("%s×%s = %s %s", w.String(), h.String(), bd.BaseUnits.String(), nz(p.PricingUnitLabel, "مترمربع")))
+		parts = append(parts, fmt.Sprintf("%s×%s = %s %s", w.String(), h.String(), bd.BaseUnits.String(), nz(unitLabel, "مترمربع")))
 	case PricingPerLength:
 		l, lo, ok := find(RoleLength)
 		if !ok {
@@ -186,7 +192,7 @@ func ComputePrice(p *Product, options []*ProductOption, sel []OptionSelection) (
 			return nil, err
 		}
 		bd.BaseUnits = l
-		parts = append(parts, fmt.Sprintf("%s %s", l.String(), nz(p.PricingUnitLabel, "متر")))
+		parts = append(parts, fmt.Sprintf("%s %s", l.String(), nz(unitLabel, "متر")))
 	case PricingPerUnit:
 		q, qo, ok := find(RoleQuantity)
 		if !ok {
@@ -196,7 +202,7 @@ func ComputePrice(p *Product, options []*ProductOption, sel []OptionSelection) (
 			return nil, err
 		}
 		bd.BaseUnits = q
-		parts = append(parts, fmt.Sprintf("%s %s", q.String(), nz(p.PricingUnitLabel, qo.UnitLabel)))
+		parts = append(parts, fmt.Sprintf("%s %s", q.String(), nz(unitLabel, qo.UnitLabel)))
 	default:
 		bd.Mode = PricingFixed
 	}

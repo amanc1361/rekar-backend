@@ -35,50 +35,56 @@ func (r *reorderRepo) Suggestions(
 
 	q := `
 WITH sold AS (
-  SELECT sl.product_id, SUM(sl.quantity)::numeric AS qty
-  FROM sales_document_lines sl
-  JOIN sales_documents sd ON sd.id = sl.document_id
-  WHERE sd.tenant_id = $1
-    AND sd.status = 'confirmed'
-    AND sd.document_type = 'invoice'
-    AND sd.document_date >= CURRENT_DATE - ($2 || ' days')::interval
-  GROUP BY sl.product_id
+  -- فروش دوره: فروش صندوق/فروشگاه آنلاین (اسناد فروش) + فاکتورهای فروش فروشگاه (به واحد اصلی)
+  SELECT x.product_id, SUM(x.qty)::numeric AS qty FROM (
+    SELECT sl.product_id, sl.quantity AS qty
+      FROM sales_document_lines sl
+      JOIN sales_documents sd ON sd.id = sl.document_id
+     WHERE sd.tenant_id = $1 AND sd.status = 'confirmed' AND sd.document_type = 'invoice'
+       AND sd.document_date >= CURRENT_DATE - ($2 || ' days')::interval
+    UNION ALL
+    SELECT l.variant_id, l.quantity * COALESCE(pu.conversion_factor, 1)
+      FROM sale_invoice_lines l
+      JOIN sale_invoices si ON si.id = l.invoice_id
+      JOIN product_variants v ON v.id = l.variant_id
+      LEFT JOIN product_units pu ON pu.product_id = v.product_id AND pu.unit_id = l.unit_id
+     WHERE si.tenant_id = $1 AND l.line_type = 'goods' AND si.invoice_date >= CURRENT_DATE - ($2 || ' days')::interval
+  ) x
+  GROUP BY x.product_id
 ),
 stock AS (
-  SELECT si.product_id, SUM(si.quantity)::numeric AS qty
+  SELECT si.variant_id, SUM(si.quantity)::numeric AS qty
   FROM stock_items si
   WHERE si.tenant_id = $1
     AND ($3::uuid IS NULL OR si.warehouse_id = $3)
-  GROUP BY si.product_id
+  GROUP BY si.variant_id
 ),
 last_supplier AS (
-  SELECT DISTINCT ON (pl.product_id)
-         pl.product_id, pd.supplier_id, COALESCE(s.name, '') AS supplier_name,
-         pl.unit_price
-  FROM purchase_document_lines pl
-  JOIN purchase_documents pd ON pd.id = pl.document_id
-  LEFT JOIN suppliers s ON s.id = pd.supplier_id
-  WHERE pd.tenant_id = $1 AND pd.status = 'confirmed'
-  ORDER BY pl.product_id, pd.document_date DESC
+  -- آخرین خرید هر کالا از فاکتورهای خرید فروشگاه (Inventory نام طرف حساب Store را نمی‌خواند)
+  SELECT DISTINCT ON (l.variant_id)
+         l.variant_id AS product_id, pi.party_id AS supplier_id, ''::text AS supplier_name, l.unit_price
+  FROM purchase_invoice_lines l
+  JOIN purchase_invoices pi ON pi.id = l.invoice_id
+  WHERE pi.tenant_id = $1 AND l.line_type = 'goods'
+  ORDER BY l.variant_id, pi.invoice_date DESC, pi.invoice_number DESC
 )
 SELECT
-  p.id, p.code, p.name, p.base_unit,
+  p.variant_id, p.code, p.name, p.label, p.base_unit,
   COALESCE(st.qty, 0)                                   AS on_hand,
   COALESCE(sd.qty, 0)                                   AS sold_qty,
   (COALESCE(sd.qty, 0) / $2::numeric)                   AS daily_rate,
   COALESCE(p.reorder_point, 0)                          AS reorder_point,
-  COALESCE(p.min_stock_level, 0)                        AS min_level,
   ls.supplier_id,
   COALESCE(ls.supplier_name, '')                        AS supplier_name,
   COALESCE(ls.unit_price, 0)                            AS last_price
-FROM products p
-LEFT JOIN stock st ON st.product_id = p.id
-LEFT JOIN sold  sd ON sd.product_id = p.id
-LEFT JOIN last_supplier ls ON ls.product_id = p.id
+FROM variant_catalog p
+-- ردیف‌های فاکتور فروش و خرید (product_id) پس از بازنویسی آن ماژول‌ها
+-- شناسه‌ی گونه را نگه می‌دارند
+LEFT JOIN stock st ON st.variant_id = p.variant_id
+LEFT JOIN sold  sd ON sd.product_id = p.variant_id
+LEFT JOIN last_supplier ls ON ls.product_id = p.variant_id
 WHERE p.tenant_id = $1
   AND p.is_active = TRUE
-  AND p.track_stock = TRUE
-  AND p.has_variants = FALSE
   AND (
     -- یا زیر نقطه‌ی سفارش است
     (COALESCE(p.reorder_point, 0) > 0 AND COALESCE(st.qty, 0) <= p.reorder_point)
@@ -102,8 +108,8 @@ ORDER BY
 	for rows.Next() {
 		x := &domain.ReorderRow{}
 		if err := rows.Scan(
-			&x.ProductID, &x.ProductCode, &x.ProductName, &x.BaseUnit,
-			&x.OnHand, &x.SoldQty, &x.DailyRate, &x.ReorderPoint, &x.MinLevel,
+			&x.VariantID, &x.ProductCode, &x.ProductName, &x.VariantLabel, &x.BaseUnit,
+			&x.OnHand, &x.SoldQty, &x.DailyRate, &x.ReorderPoint,
 			&x.SupplierID, &x.SupplierName, &x.LastPrice,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)

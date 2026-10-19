@@ -30,6 +30,9 @@ func (uc *VoidUseCase) Execute(
 		return err
 	}
 
+	if err := ensureEngineVoucherConfirmed(ctx, entry, "ابطال"); err != nil {
+		return err
+	}
 	if entry.Status == domain.StatusFinal {
 		return apperror.New("CANNOT_VOID_FINAL",
 			"اسناد نهایی قابل ابطال نیستند — از سند برگشتی استفاده کنید", 400)

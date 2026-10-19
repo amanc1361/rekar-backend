@@ -91,8 +91,8 @@ type SubsidiaryLedgerRow struct {
 	Debit            decimal.Decimal
 	Credit           decimal.Decimal
 	RunningBalance   decimal.Decimal
-	// dimensions این ردیف برای drill
-	Dimensions []*LineDimension
+	// تفصیلی‌های این ردیف برای drill
+	Tafsilis []*LineTafsili
 }
 
 // SubsidiaryLedgerGroup گروه‌بندی بر اساس مقدار dimension
@@ -146,12 +146,12 @@ type JournalLedgerLine struct {
 
 // TrialBalanceRow یک سرفصل قابل-ثبت در تراز آزمایشی
 type TrialBalanceRow struct {
-	AccountID     uuid.UUID
-	AccountCode   string
-	AccountName   string
-	AccountType   AccountType
-	AccountPath   string // مسیر سلسله‌مراتبی (materialized path) مثل 1/10/101/1011
-	AccountLevel  int    // سطح حساب (۰=گروه، ۱=کل، ۲=معین، ۳=تفصیلی)
+	AccountID    uuid.UUID
+	AccountCode  string
+	AccountName  string
+	AccountType  AccountType
+	AccountPath  string // مسیر سلسله‌مراتبی (materialized path) مثل 1/10/101/1011
+	AccountLevel int    // سطح حساب (۰=گروه، ۱=کل، ۲=معین، ۳=تفصیلی)
 	// گردش‌ها (تجمعی — مجموع خام بدهکار و بستانکار)
 	OpeningDebit  decimal.Decimal // مجموع بدهکار قبل از دوره
 	OpeningCredit decimal.Decimal // مجموع بستانکار قبل از دوره
@@ -210,7 +210,7 @@ type TrialBalanceReport struct {
 	TotalOpeningBalanceCredit decimal.Decimal
 	TotalClosingBalanceDebit  decimal.Decimal
 	TotalClosingBalanceCredit decimal.Decimal
-	IsBalanced         bool
+	IsBalanced                bool
 }
 
 // ── Balance Sheet — ترازنامه ──────────────────────────────────────
@@ -378,12 +378,12 @@ func (r *FloatingTrialBalanceRow) ComputeBalances() {
 }
 
 type FloatingTrialBalanceReport struct {
-	DimensionTypeID   uuid.UUID
-	DimensionTypeName string
-	AccountID         *uuid.UUID // nil = همه‌ی معین‌ها
-	AccountCode       string
-	AccountName       string
-	Rows              []*FloatingTrialBalanceRow
+	TafsiliType               *int16 // خالی = همه‌ی انواع
+	TafsiliTypeName           string
+	AccountID                 *uuid.UUID // nil = همه‌ی معین‌ها
+	AccountCode               string
+	AccountName               string
+	Rows                      []*FloatingTrialBalanceRow
 	TotalPeriodDebit          decimal.Decimal
 	TotalPeriodCredit         decimal.Decimal
 	TotalOpeningBalanceDebit  decimal.Decimal
@@ -399,9 +399,9 @@ type FloatingTrialBalanceReport struct {
 // این همان روش استاندارد سن مطالبات بدون تخصیص صریح پرداخت است.
 
 type AgingBucket struct {
-	Label  string          // «۰ تا ۳۰ روز»…
-	MinDay int             // شامل
-	MaxDay int             // شامل؛ -1 = بی‌نهایت
+	Label  string // «۰ تا ۳۰ روز»…
+	MinDay int    // شامل
+	MaxDay int    // شامل؛ -1 = بی‌نهایت
 	Amount decimal.Decimal
 }
 
@@ -409,7 +409,7 @@ type AgingRow struct {
 	FloatingSubID   uuid.UUID
 	FloatingSubCode string
 	FloatingSubName string
-	Balance         decimal.Decimal // مانده‌ی باز (مثبت)
+	Balance         decimal.Decimal   // مانده‌ی باز (مثبت)
 	Buckets         []decimal.Decimal // به همان ترتیب Report.Buckets
 	OldestDays      int               // سن قدیمی‌ترین قلم باز
 }
@@ -466,4 +466,17 @@ type FloatingSubLedgerRow struct {
 	Credit           decimal.Decimal
 	// مانده تجمعی (running balance) — از مانده ابتدای دوره تا این ردیف
 	RunningBalance decimal.Decimal
+}
+
+// CarryForwardRow — مانده‌ی پایان سال به تفکیک «حساب + ترکیب تفصیلی‌ها».
+// سند اختتامیه برای هر ردیف یکی می‌سازد تا مانده‌ی هر شخص، بانک، مرکز
+// هزینه و … جدا به سال بعد برود — نه فقط مانده‌ی کل حساب.
+type CarryForwardRow struct {
+	AccountID    uuid.UUID
+	AccountCode  string
+	AccountName  string
+	AccountType  AccountType
+	TafsiliIDs   []uuid.UUID     // مرتب بر اساس شناسه؛ خالی = بدون تفصیلی
+	TafsiliLabel string          // «کد نام، کد نام» برای شرح ردیف
+	Net          decimal.Decimal // بدهکار − بستانکار
 }

@@ -31,7 +31,7 @@ type CopyEntryInput struct {
 type CopyEntryUseCase struct {
 	journals    domain.JournalRepository
 	accounts    domain.AccountRepository
-	dimTypes    domain.DimensionTypeRepository
+	tafsilis    domain.TafsiliRepository
 	fiscalYears domain.FiscalYearRepository
 	audit       domain.AuditLogRepository
 }
@@ -39,12 +39,12 @@ type CopyEntryUseCase struct {
 func NewCopyEntryUseCase(
 	journals domain.JournalRepository,
 	accounts domain.AccountRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 	fiscalYears domain.FiscalYearRepository,
 	audit domain.AuditLogRepository,
 ) *CopyEntryUseCase {
 	return &CopyEntryUseCase{
-		journals: journals, accounts: accounts, dimTypes: dimTypes,
+		journals: journals, accounts: accounts, tafsilis: tafsilis,
 		fiscalYears: fiscalYears, audit: audit,
 	}
 }
@@ -92,12 +92,9 @@ func (uc *CopyEntryUseCase) Execute(
 
 	lines := make([]domain.CreateLineInput, 0, len(source.Lines))
 	for _, l := range source.Lines {
-		dims := make([]domain.LineDimensionInput, 0, len(l.Dimensions))
-		for _, d := range l.Dimensions {
-			dims = append(dims, domain.LineDimensionInput{
-				DimensionTypeID: d.DimensionTypeID,
-				FloatingSubID:   d.FloatingSubID,
-			})
+		tafIDs := make([]uuid.UUID, 0, len(l.Tafsilis))
+		for _, t := range l.Tafsilis {
+			tafIDs = append(tafIDs, t.TafsiliID)
 		}
 		lines = append(lines, domain.CreateLineInput{
 			AccountID:    l.AccountID,
@@ -107,7 +104,7 @@ func (uc *CopyEntryUseCase) Execute(
 			CurrencyCode: l.CurrencyCode,
 			FCAmount:     l.FCAmount,
 			ExchangeRate: l.ExchangeRate,
-			Dimensions:   dims,
+			TafsiliIDs:   tafIDs,
 		})
 	}
 
@@ -123,7 +120,7 @@ func (uc *CopyEntryUseCase) Execute(
 	}
 
 	// مرحله ۴: validate (همان قواعد سند معمولی)
-	if err := validateLines(ctx, uc.accounts, uc.dimTypes, tenantID, lines, false); err != nil {
+	if err := validateLines(ctx, uc.accounts, uc.tafsilis, tenantID, lines, rulesFor(domain.SourceCopy)); err != nil {
 		return nil, err
 	}
 

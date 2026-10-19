@@ -112,8 +112,6 @@ func (e *Engine) executeRule(
 		return e.runUnreconciledBank(ctx, rule)
 	case domain.RuleOpenEntriesAged:
 		return e.runOpenEntriesAged(ctx, rule)
-	case domain.RulePendingAdjustments:
-		return e.runPendingAdjustments(ctx, rule)
 	case domain.RuleInvoiceOverdue:
 		return e.runInvoiceOverdue(ctx, rule)
 	case domain.RuleLowStock:
@@ -140,12 +138,12 @@ func (e *Engine) runChequeDueSoon(
 	}
 
 	rows, err := e.db.Query(ctx, `
-		SELECT id, direction, cheque_number, amount, due_date, counterparty_name,
-		       (due_date - CURRENT_DATE)::INT AS days
-		FROM checks
-		WHERE tenant_id = $1
-		  AND status IN ('in_hand', 'deposited', 'issued')
-		  AND due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ($2 || ' days')::INTERVAL`,
+		SELECT c.id, c.direction, c.cheque_number, c.amount::text, c.due_date, COALESCE(NULLIF(c.drawer_name, ''), p.name),
+		       (c.due_date - CURRENT_DATE)::INT AS days
+		FROM treasury_cheques c JOIN parties p ON p.id = c.party_id
+		WHERE c.tenant_id = $1
+		  AND ((c.direction = 'received' AND c.status IN ('on_hand', 'deposited')) OR (c.direction = 'issued' AND c.status = 'issued'))
+		  AND c.due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + $2::int`,
 		rule.TenantID, params.DaysAhead,
 	)
 	if err != nil {
@@ -195,7 +193,7 @@ func (e *Engine) runChequeDueSoon(
 			Message:     message,
 			RelatedType: "cheque",
 			RelatedID:   &id,
-			ActionURL:   fmt.Sprintf("/accounting/cheques/%s", id),
+			ActionURL:   fmt.Sprintf("/treasury/cheques/%s/%s", direction, id),
 			ActionLabel: "مشاهده چک",
 			Source:      fmt.Sprintf("rule:%s", rule.ID),
 			DedupKey:    dedupKey,
@@ -212,12 +210,12 @@ func (e *Engine) runChequeOverdue(
 	ctx context.Context, rule *domain.AlertRule,
 ) (int, error) {
 	rows, err := e.db.Query(ctx, `
-		SELECT id, direction, cheque_number, amount, due_date, counterparty_name,
-		       (CURRENT_DATE - due_date)::INT AS days_overdue
-		FROM checks
-		WHERE tenant_id = $1
-		  AND status IN ('in_hand', 'deposited', 'issued')
-		  AND due_date < CURRENT_DATE`,
+		SELECT c.id, c.direction, c.cheque_number, c.amount::text, c.due_date, COALESCE(NULLIF(c.drawer_name, ''), p.name),
+		       (CURRENT_DATE - c.due_date)::INT AS days_overdue
+		FROM treasury_cheques c JOIN parties p ON p.id = c.party_id
+		WHERE c.tenant_id = $1
+		  AND ((c.direction = 'received' AND c.status IN ('on_hand', 'deposited')) OR (c.direction = 'issued' AND c.status = 'issued'))
+		  AND c.due_date < CURRENT_DATE`,
 		rule.TenantID,
 	)
 	if err != nil {
@@ -260,7 +258,7 @@ func (e *Engine) runChequeOverdue(
 			Message:     message,
 			RelatedType: "cheque",
 			RelatedID:   &id,
-			ActionURL:   fmt.Sprintf("/accounting/cheques/%s", id),
+			ActionURL:   fmt.Sprintf("/treasury/cheques/%s/%s", direction, id),
 			ActionLabel: "بررسی چک",
 			Source:      fmt.Sprintf("rule:%s", rule.ID),
 			DedupKey:    dedupKey,
@@ -366,10 +364,10 @@ func (e *Engine) runUnreconciledBank(
 	var n int
 	err := e.db.QueryRow(ctx, `
 		SELECT COUNT(*)
-		FROM bank_transactions
-		WHERE tenant_id = $1
-		  AND match_status IN ('unmatched', 'partial')
-		  AND transaction_date < CURRENT_DATE - INTERVAL '3 days'`,
+		FROM treasury_statement_lines l JOIN treasury_reconciliations r ON r.id = l.reconciliation_id
+		WHERE l.tenant_id = $1 AND r.status = 'open'
+		  AND l.status IN ('unmatched', 'suggested')
+		  AND l.txn_date < CURRENT_DATE - INTERVAL '3 days'`,
 		rule.TenantID,
 	).Scan(&n)
 	if err != nil {
@@ -391,7 +389,7 @@ func (e *Engine) runUnreconciledBank(
 		Severity:    rule.Severity,
 		Title:       title,
 		Message:     message,
-		ActionURL:   "/accounting/bank-accounts",
+		ActionURL:   "/treasury/reconciliation",
 		ActionLabel: "مغایرت‌گیری",
 		Source:      fmt.Sprintf("rule:%s", rule.ID),
 		DedupKey:    dedupKey,
@@ -453,48 +451,6 @@ func (e *Engine) runOpenEntriesAged(
 	return 0, nil
 }
 
-// runPendingAdjustments — تعدیلات معوق
-func (e *Engine) runPendingAdjustments(
-	ctx context.Context, rule *domain.AlertRule,
-) (int, error) {
-	var n int
-	err := e.db.QueryRow(ctx, `
-		SELECT COUNT(*)
-		FROM adjusting_entries ae
-		JOIN fiscal_years fy ON fy.id = ae.fiscal_year_id
-		WHERE ae.tenant_id = $1
-		  AND ae.status = 'pending'
-		  AND fy.status = 'open'`,
-		rule.TenantID,
-	).Scan(&n)
-	if err != nil {
-		return 0, err
-	}
-	if n == 0 {
-		return 0, nil
-	}
-
-	title := fmt.Sprintf("%d تعدیل در انتظار اجرا", n)
-	message := fmt.Sprintf("%d تعدیل پایان دوره در سال مالی باز در حالت pending هستند", n)
-
-	dedupKey := "pending_adjustments"
-	_, created, _ := e.repo.CreateIfNotDeduped(ctx, &domain.CreateNotificationInput{
-		TenantID:    rule.TenantID,
-		Category:    domain.CategoryAdjustment,
-		Type:        "pending_adjustments",
-		Severity:    rule.Severity,
-		Title:       title,
-		Message:     message,
-		ActionURL:   "/accounting/adjusting-entries?status=pending",
-		ActionLabel: "بررسی تعدیلات",
-		Source:      fmt.Sprintf("rule:%s", rule.ID),
-		DedupKey:    dedupKey,
-	}, 7*24*time.Hour)
-	if created {
-		return 1, nil
-	}
-	return 0, nil
-}
 // ════════════════════════════════════════════════════════════════
 // قوانین تجاری (فروش و انبار)
 // ════════════════════════════════════════════════════════════════
@@ -517,7 +473,7 @@ func (e *Engine) runInvoiceOverdue(
 		       COALESCE(c.name, '—') AS customer_name,
 		       (CURRENT_DATE - sd.due_date)::INT AS days_overdue
 		FROM sales_documents sd
-		LEFT JOIN customers c ON c.id = sd.customer_id
+		LEFT JOIN parties c ON c.id = sd.customer_id
 		WHERE sd.tenant_id = $1
 		  AND sd.document_type = 'invoice'
 		  AND sd.status = 'confirmed'

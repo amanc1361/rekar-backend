@@ -29,7 +29,7 @@ func (r *postgresRoleRepo) CreateRole(ctx context.Context, in *domain.CreateRole
 	err := r.db.QueryRow(ctx, `
 		INSERT INTO roles (tenant_id, name, description, is_system)
 		VALUES ($1, $2, $3, false)
-		RETURNING id, tenant_id, name, description, is_system, created_at`,
+		RETURNING id, tenant_id, name, COALESCE(description, ''), is_system, created_at`,
 		tenantID, in.Name, in.Description,
 	).Scan(&role.ID, &role.TenantID, &role.Name, &role.Description, &role.IsSystem, &role.CreatedAt)
 
@@ -45,7 +45,7 @@ func (r *postgresRoleRepo) CreateRole(ctx context.Context, in *domain.CreateRole
 func (r *postgresRoleRepo) GetRoleByID(ctx context.Context, id, tenantID uuid.UUID) (*domain.Role, error) {
 	role := &domain.Role{}
 	err := r.db.QueryRow(ctx, `
-		SELECT id, tenant_id, name, description, is_system, created_at
+		SELECT id, tenant_id, name, COALESCE(description, ''), is_system, created_at
 		FROM roles
 		WHERE id = $1 AND (tenant_id = $2 OR is_system = true)`,
 		id, tenantID,
@@ -63,7 +63,7 @@ func (r *postgresRoleRepo) GetRoleByID(ctx context.Context, id, tenantID uuid.UU
 func (r *postgresRoleRepo) GetSystemRoleByName(ctx context.Context, name string) (*domain.Role, error) {
 	role := &domain.Role{}
 	err := r.db.QueryRow(ctx, `
-		SELECT id, tenant_id, name, description, is_system, created_at
+		SELECT id, tenant_id, name, COALESCE(description, ''), is_system, created_at
 		FROM roles
 		WHERE name = $1 AND is_system = true AND tenant_id IS NULL`,
 		name,
@@ -80,7 +80,7 @@ func (r *postgresRoleRepo) GetSystemRoleByName(ctx context.Context, name string)
 
 func (r *postgresRoleRepo) ListRoles(ctx context.Context, tenantID uuid.UUID) ([]*domain.Role, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, name, description, is_system, created_at
+		SELECT id, tenant_id, name, COALESCE(description, ''), is_system, created_at
 		FROM roles
 		WHERE tenant_id = $1 OR (is_system = true AND tenant_id IS NULL)
 		ORDER BY is_system DESC, name ASC`,
@@ -206,7 +206,7 @@ func (r *postgresRoleRepo) AssignPermissions(ctx context.Context, roleID uuid.UU
 
 func (r *postgresRoleRepo) GetRolePermissions(ctx context.Context, roleID uuid.UUID) ([]*domain.Permission, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT p.id, p.code, p.module_code, p.resource, p.action, p.description
+		SELECT p.id, p.code, p.module_code, p.resource, p.action, COALESCE(p.description, '')
 		FROM role_permissions rp
 		JOIN permissions p ON p.id = rp.permission_id
 		WHERE rp.role_id = $1
@@ -268,7 +268,7 @@ func (r *postgresMemberRoleRepo) AssignRolesToMember(ctx context.Context, tenant
 
 func (r *postgresMemberRoleRepo) GetMemberRoles(ctx context.Context, tenantMemberID uuid.UUID) ([]*domain.Role, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT ro.id, ro.tenant_id, ro.name, ro.description, ro.is_system, ro.created_at
+		SELECT ro.id, ro.tenant_id, ro.name, COALESCE(ro.description, ''), ro.is_system, ro.created_at
 		FROM user_roles ur
 		JOIN roles ro ON ro.id = ur.role_id
 		WHERE ur.tenant_user_id = $1
@@ -319,7 +319,7 @@ func NewPermissionRepo(db *pgxpool.Pool) domain.PermissionRepository {
 
 func (r *postgresPermissionRepo) ListAll(ctx context.Context) ([]*domain.Permission, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, code, module_code, resource, action, description
+		SELECT id, code, module_code, resource, action, COALESCE(description, '')
 		FROM permissions
 		ORDER BY module_code, resource, action`)
 	if err != nil {
@@ -331,7 +331,7 @@ func (r *postgresPermissionRepo) ListAll(ctx context.Context) ([]*domain.Permiss
 
 func (r *postgresPermissionRepo) ListByModule(ctx context.Context, moduleCode string) ([]*domain.Permission, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, code, module_code, resource, action, description
+		SELECT id, code, module_code, resource, action, COALESCE(description, '')
 		FROM permissions
 		WHERE module_code = $1
 		ORDER BY resource, action`,
@@ -347,7 +347,7 @@ func (r *postgresPermissionRepo) ListByModule(ctx context.Context, moduleCode st
 func (r *postgresPermissionRepo) GetByCode(ctx context.Context, code string) (*domain.Permission, error) {
 	p := &domain.Permission{}
 	err := r.db.QueryRow(ctx, `
-		SELECT id, code, module_code, resource, action, description
+		SELECT id, code, module_code, resource, action, COALESCE(description, '')
 		FROM permissions WHERE code = $1`, code,
 	).Scan(&p.ID, &p.Code, &p.ModuleCode, &p.Resource, &p.Action, &p.Description)
 
@@ -390,6 +390,11 @@ func NewRoleInitializerAdapter(memberRoles domain.MemberRoleRepository) tenantdo
 // InitForTenant نقش "owner" را به سازنده tenant اختصاص می‌دهد
 func (a *RoleInitializerAdapter) InitForTenant(ctx context.Context, tenantID, ownerMemberID uuid.UUID) error {
 	return a.memberRoles.AssignSystemRoleByName(ctx, ownerMemberID, "owner")
+}
+
+// AssignRoles نقش‌های انتخاب‌شده هنگام ساخت/دعوت کاربر
+func (a *RoleInitializerAdapter) AssignRoles(ctx context.Context, tenantID, memberID uuid.UUID, roleIDs []uuid.UUID) error {
+	return a.memberRoles.AssignRolesToMember(ctx, memberID, roleIDs)
 }
 
 // AssignDefaultRole نقش "member" را به عضو جدید اختصاص می‌دهد

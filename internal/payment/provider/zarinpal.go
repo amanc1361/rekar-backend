@@ -87,16 +87,16 @@ func (p *ZarinpalProvider) baseURL(gw *domain.PaymentGateway) string {
 // ────────────────────────────────────────────────────────────────
 
 type zarinpalRequestPayload struct {
-	MerchantID  string                  `json:"merchant_id"`
-	Amount      int64                   `json:"amount"` // به ریال
-	CallbackURL string                  `json:"callback_url"`
-	Description string                  `json:"description"`
-	Metadata    *zarinpalRequestMeta    `json:"metadata,omitempty"`
+	MerchantID  string               `json:"merchant_id"`
+	Amount      int64                `json:"amount"` // به ریال
+	CallbackURL string               `json:"callback_url"`
+	Description string               `json:"description"`
+	Metadata    *zarinpalRequestMeta `json:"metadata,omitempty"`
 }
 
 type zarinpalRequestMeta struct {
-	Mobile string `json:"mobile,omitempty"`
-	Email  string `json:"email,omitempty"`
+	Mobile  string `json:"mobile,omitempty"`
+	Email   string `json:"email,omitempty"`
 	OrderID string `json:"order_id,omitempty"`
 }
 
@@ -129,8 +129,8 @@ func (p *ZarinpalProvider) Initiate(
 	}
 	if in.Mobile != "" || in.Email != "" || in.OrderID != "" {
 		payload.Metadata = &zarinpalRequestMeta{
-			Mobile: in.Mobile,
-			Email:  in.Email,
+			Mobile:  in.Mobile,
+			Email:   in.Email,
 			OrderID: in.OrderID,
 		}
 	}
@@ -200,13 +200,13 @@ type zarinpalVerifyPayload struct {
 
 type zarinpalVerifyResponse struct {
 	Data struct {
-		Code      int    `json:"code"`
-		Message   string `json:"message"`
-		CardHash  string `json:"card_hash"`
-		CardPan   string `json:"card_pan"`
-		RefID     int64  `json:"ref_id"`
-		FeeType   string `json:"fee_type"`
-		Fee       int64  `json:"fee"`
+		Code     int    `json:"code"`
+		Message  string `json:"message"`
+		CardHash string `json:"card_hash"`
+		CardPan  string `json:"card_pan"`
+		RefID    int64  `json:"ref_id"`
+		FeeType  string `json:"fee_type"`
+		Fee      int64  `json:"fee"`
 	} `json:"data"`
 	Errors interface{} `json:"errors"`
 }

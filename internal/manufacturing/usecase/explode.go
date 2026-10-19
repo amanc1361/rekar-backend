@@ -144,6 +144,16 @@ func (uc *ExplodeUseCase) expandItems(
 			node.Children = children
 		} else {
 			// برگ (ماده‌ی خام): به فهرست تجمیعی اضافه کن
+			// فهرست تجمیعی به واحد اصلی کالا (هم‌سنج با موجودی انبار؛ ردیف‌های با واحدهای متفاوت درست جمع می‌شوند)
+			factor := it.Factor
+			if !factor.IsPositive() {
+				factor = decimal.NewFromInt(1)
+			}
+			needed := needed.Mul(factor)
+			baseUnit := it.BaseUnit
+			if baseUnit == "" {
+				baseUnit = it.Unit
+			}
 			if existing, ok := flat[it.ComponentProductID]; ok {
 				existing.TotalQuantity = existing.TotalQuantity.Add(needed).Round(4)
 			} else {
@@ -153,7 +163,7 @@ func (uc *ExplodeUseCase) expandItems(
 					ProductName:   it.ComponentName,
 					ProductType:   it.ComponentType,
 					TotalQuantity: needed.Round(4),
-					Unit:          it.Unit,
+					Unit:          baseUnit,
 				}
 			}
 		}

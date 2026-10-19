@@ -73,6 +73,16 @@ type JournalEntry struct {
 	DeletedBy    *uuid.UUID
 	DeleteReason string
 	Metadata     map[string]any
+
+	// مبدأ سند خودکار موتور ثبت سند (migration 103). PostingDocumentTypeID
+	// غیر nil یعنی سند را موتور ساخته: اصلاحش فقط از مدرک مبدأ، نه فرم سند.
+	PostingDocumentTypeID    *uuid.UUID
+	PostingDocumentTypeTitle string
+	SourceModule             string
+	SourceDocumentType       string
+	SourceDocumentID         string
+	SourceDocumentNumber     string
+	SourceRevision           int64
 }
 
 // JournalLine ردیف سند
@@ -88,19 +98,8 @@ type JournalLine struct {
 	CurrencyCode string          // اگر خالی، یعنی ارز پایه
 	FCAmount     decimal.Decimal // مبلغ ارز خارجی
 	ExchangeRate decimal.Decimal // نرخ تبدیل
-	// ابعاد تفصیلی
-	Dimensions []*LineDimension
-}
-
-// LineDimension یک بُعد تفصیلی روی ردیف
-type LineDimension struct {
-	ID                uuid.UUID
-	LineID            uuid.UUID
-	DimensionTypeID   uuid.UUID
-	DimensionTypeCode string // برای راحتی نمایش (denormalized)
-	FloatingSubID     uuid.UUID
-	FloatingSubCode   string // denormalized
-	FloatingSubName   string
+	// تفصیلی‌ها — اختیاری؛ بیش از یکی مجاز است (به ترتیب ثبت)
+	Tafsilis []*LineTafsili
 }
 
 // HasForeignCurrency آیا این ردیف ارز خارجی دارد
@@ -181,13 +180,8 @@ type CreateLineInput struct {
 	CurrencyCode string
 	FCAmount     decimal.Decimal
 	ExchangeRate decimal.Decimal
-	Dimensions   []LineDimensionInput
-}
-
-// LineDimensionInput
-type LineDimensionInput struct {
-	DimensionTypeID uuid.UUID
-	FloatingSubID   uuid.UUID
+	// تفصیلی‌ها — اختیاری؛ هر کدام باید روی معین این ردیف مجاز باشد
+	TafsiliIDs []uuid.UUID
 }
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
@@ -205,3 +199,6 @@ type ImportBatchSummary struct {
 	MinDocumentNumber int       `json:"min_document_number"`
 	MaxDocumentNumber int       `json:"max_document_number"`
 }
+
+// IsEngineGenerated — سند را موتور ثبت سند از یک مدرک مبدأ ساخته است
+func (e *JournalEntry) IsEngineGenerated() bool { return e.PostingDocumentTypeID != nil }

@@ -19,11 +19,9 @@ import (
 
 	accdomain "github.com/saas-accounting/backend/internal/accounting/domain"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
-	purdomain "github.com/saas-accounting/backend/internal/purchases/domain"
 	salesdomain "github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	tenantdomain "github.com/saas-accounting/backend/internal/tenant/domain"
-	treasdomain "github.com/saas-accounting/backend/internal/treasury/domain"
 )
 
 // ChartSeeder — seed کدینگ استاندارد (SeedDefaultUseCase حسابداری)
@@ -38,8 +36,6 @@ type UseCase struct {
 	warehouses invdomain.WarehouseRepository
 	salesSet   salesdomain.SettingsRepository
 	invSet     invdomain.SettingsRepository
-	purSet     purdomain.PurchasesSettingsRepository
-	treasSet   treasdomain.TreasurySettingsRepository
 }
 
 func NewUseCase(
@@ -49,12 +45,10 @@ func NewUseCase(
 	warehouses invdomain.WarehouseRepository,
 	salesSet salesdomain.SettingsRepository,
 	invSet invdomain.SettingsRepository,
-	purSet purdomain.PurchasesSettingsRepository,
-	treasSet treasdomain.TreasurySettingsRepository,
 ) *UseCase {
 	return &UseCase{
 		tenants: tenants, accounts: accounts, seeder: seeder, warehouses: warehouses,
-		salesSet: salesSet, invSet: invSet, purSet: purSet, treasSet: treasSet,
+		salesSet: salesSet, invSet: invSet,
 	}
 }
 
@@ -115,8 +109,10 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	res := &Result{UIMode: uiMode}
 
 	// ── ۱. کدینگ ──
-	if _, err := uc.accounts.GetByCode(ctx, in.TenantID, codeCash); err != nil {
-		// حساب پایه نیست → کدینگ خالی است → seed
+	// گروه «۱ — دارایی‌های جاری» در کدینگ پیش‌فرض همیشه هست؛ نبودنش یعنی
+	// شرکت هنوز سرفصل ندارد. (seed خودش هم تکرارپذیر است.)
+	if _, err := uc.accounts.GetByCode(ctx, in.TenantID, "1"); err != nil {
+		// کدینگ خالی است → seed
 		if err := uc.seeder.Execute(ctx, in.TenantID); err != nil {
 			return nil, err
 		}
@@ -216,63 +212,12 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	invIn := &invdomain.UpdateInventorySettingsInput{AutoPostJournal: true}
+	// حساب‌های انبار را قالب‌های موتور ثبت تعیین می‌کنند (migration 109)؛ اینجا فقط ردیف تنظیمات انبار
+	invIn := &invdomain.UpdateInventorySettingsInput{}
 	if is != nil {
-		invIn.DefaultInventoryAccountID = is.DefaultInventoryAccountID
-		invIn.DefaultCOGSAccountID = is.DefaultCOGSAccountID
-		invIn.DefaultRevenueAccountID = is.DefaultRevenueAccountID
-		invIn.DefaultPurchasePayableAccountID = is.DefaultPurchasePayableAccountID
-		invIn.DefaultSalesReceivableAccountID = is.DefaultSalesReceivableAccountID
-		invIn.DefaultCashAccountID = is.DefaultCashAccountID
-		invIn.DefaultInventoryGainAccountID = is.DefaultInventoryGainAccountID
-		invIn.DefaultInventoryLossAccountID = is.DefaultInventoryLossAccountID
-		invIn.AutoPostJournal = is.AutoPostJournal
-		invIn.RequireCounterparty = is.RequireCounterparty
 		invIn.AllowNegativeStock = is.AllowNegativeStock
 	}
-	fill(&invIn.DefaultInventoryAccountID, codeInventory)
-	fill(&invIn.DefaultCOGSAccountID, codeCOGS)
-	fill(&invIn.DefaultRevenueAccountID, revenueCode)
-	fill(&invIn.DefaultPurchasePayableAccountID, codePayable)
-	fill(&invIn.DefaultSalesReceivableAccountID, codeReceivable)
-	fill(&invIn.DefaultCashAccountID, codeCash)
-	fill(&invIn.DefaultInventoryGainAccountID, codeOtherIncome)
-	fill(&invIn.DefaultInventoryLossAccountID, codeInventoryLoss)
 	if _, err := uc.invSet.Upsert(ctx, in.TenantID, invIn); err != nil {
-		return nil, err
-	}
-
-	// خرید
-	ps, err := uc.purSet.Get(ctx, in.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	if ps == nil {
-		ps = &purdomain.PurchasesSettings{TenantID: in.TenantID, DefaultTaxRate: decimal.NewFromInt(10)}
-	}
-	if ps.DefaultWarehouseID == nil {
-		ps.DefaultWarehouseID = defaultWarehouseID
-	}
-	fill(&ps.DefaultPayableAccountID, codePayable)
-	fill(&ps.DefaultCashAccountID, codeCash)
-	fill(&ps.DefaultPurchaseAccountID, codeInventory)
-	fill(&ps.DefaultTaxAccountID, codeVAT)
-	if err := uc.purSet.Upsert(ctx, ps); err != nil {
-		return nil, err
-	}
-
-	// خزانه
-	ts, err := uc.treasSet.Get(ctx, in.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	if ts == nil {
-		ts = &treasdomain.TreasurySettings{TenantID: in.TenantID}
-	}
-	fill(&ts.DefaultChequeReceivableAccountID, codeChequeReceivable)
-	fill(&ts.DefaultChequePayableAccountID, codeChequePayable)
-	fill(&ts.DefaultBankFeeAccountID, codeBankFee)
-	if err := uc.treasSet.Upsert(ctx, ts); err != nil {
 		return nil, err
 	}
 

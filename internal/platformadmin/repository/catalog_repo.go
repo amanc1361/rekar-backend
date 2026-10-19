@@ -1,11 +1,9 @@
 package repository
 
 import (
-	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
-	"time"
-	"github.com/shopspring/decimal"
-	"fmt"
 	"context"
+	"github.com/shopspring/decimal"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,7 +20,7 @@ func NewCatalogRepo(db *pgxpool.Pool) *CatalogRepo { return &CatalogRepo{db: db}
 // ListModules — همه‌ی ماژول‌های قابل فروش
 func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT code, name, COALESCE(description,''), sort_order, is_active
+		SELECT code, name, COALESCE(description,''), sort_order, is_active, is_sellable
 		FROM modules ORDER BY sort_order`)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -31,7 +29,7 @@ func (r *CatalogRepo) ListModules(ctx context.Context) ([]*domain.Module, error)
 	out := make([]*domain.Module, 0)
 	for rows.Next() {
 		m := &domain.Module{}
-		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive); err != nil {
+		if err := rows.Scan(&m.Code, &m.Name, &m.Description, &m.SortOrder, &m.IsActive, &m.IsSellable); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, m)
@@ -173,8 +171,9 @@ func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID)
 	err := r.db.QueryRow(ctx, `
 		SELECT COALESCE(ARRAY(
 			SELECT module_code FROM tenant_subscriptions
-			WHERE tenant_id=$1 AND is_active=true
-			  AND (expires_at IS NULL OR expires_at > NOW())
+				 WHERE tenant_id=$1 AND is_active=true
+				   AND (expires_at IS NULL OR expires_at > NOW())
+				   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری حساب نمی‌شود
 		), '{}')`, tenantID).Scan(&raw)
 	if err != nil {
 		// بدون اشتراک با پلن → خالی (نه خطا)
@@ -199,34 +198,6 @@ func (r *CatalogRepo) TenantPlanFeatures(ctx context.Context, tenantID uuid.UUID
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
-// SetFeaturePrice — تعیین قیمت و تخفیف سراسری یک زیرماژول
-func (r *CatalogRepo) SetFeaturePrice(ctx context.Context, featureID uuid.UUID, priceIRR int64, discountPercent float64) error {
-	ct, err := r.db.Exec(ctx,
-		`UPDATE module_features SET price_irr = $2, discount_percent = $3, updated_at = NOW() WHERE id = $1`,
-		featureID, priceIRR, discountPercent)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	if ct.RowsAffected() == 0 {
-		return apperror.New("FEATURE_NOT_FOUND", "زیرماژول یافت نشد", 404)
-	}
-	return nil
-}
-
-// SetModulePrice — تعیین قیمت و تخفیف سراسری یک ماژول
-func (r *CatalogRepo) SetModulePrice(ctx context.Context, moduleCode string, priceIRR int64, discountPercent float64) error {
-	ct, err := r.db.Exec(ctx,
-		`UPDATE modules SET price_irr = $2, discount_percent = $3 WHERE code = $1`,
-		moduleCode, priceIRR, discountPercent)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	if ct.RowsAffected() == 0 {
-		return apperror.New("MODULE_NOT_FOUND", "ماژول یافت نشد", 404)
-	}
-	return nil
-}
-
 // ── قیمت‌گذاری ماژولی ─────────────────────────────────────────────
 
 // ListModulePrices — کاتالوگ ماژول‌ها با قیمت و پیش‌نیازها.
@@ -235,7 +206,7 @@ func (r *CatalogRepo) ListModulePrices(ctx context.Context) ([]*domain.ModulePri
 	rows, err := r.db.Query(ctx, `
 		SELECT m.code, m.name, COALESCE(m.description,''), m.sort_order,
 		       COALESCE(mp.monthly_price, 0),
-		       mp.lifetime_price, mp.annual_support_fee,
+		       COALESCE(mp.discount_percent, 0),
 		       COALESCE(mp.is_core, FALSE), COALESCE(mp.is_purchasable, TRUE),
 		       COALESCE(ARRAY(
 		           SELECT d.requires FROM module_dependencies d
@@ -255,7 +226,7 @@ func (r *CatalogRepo) ListModulePrices(ctx context.Context) ([]*domain.ModulePri
 		p := &domain.ModulePrice{}
 		if err := rows.Scan(
 			&p.ModuleCode, &p.ModuleName, &p.Description, &p.SortOrder,
-			&p.MonthlyPrice, &p.LifetimePrice, &p.AnnualSupportFee,
+			&p.MonthlyPrice, &p.DiscountPercent,
 			&p.IsCore, &p.IsPurchasable, &p.Requires,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -269,16 +240,15 @@ func (r *CatalogRepo) ListModulePrices(ctx context.Context) ([]*domain.ModulePri
 func (r *CatalogRepo) UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error {
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO module_prices
-		  (module_code, monthly_price, lifetime_price, annual_support_fee, is_core, is_purchasable, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,NOW())
+		  (module_code, monthly_price, discount_percent, is_core, is_purchasable, updated_at)
+		VALUES ($1,$2,$3,$4,$5,NOW())
 		ON CONFLICT (module_code) DO UPDATE SET
 		  monthly_price      = EXCLUDED.monthly_price,
-		  lifetime_price     = EXCLUDED.lifetime_price,
-		  annual_support_fee = EXCLUDED.annual_support_fee,
+		  discount_percent   = EXCLUDED.discount_percent,
 		  is_core            = EXCLUDED.is_core,
 		  is_purchasable     = EXCLUDED.is_purchasable,
 		  updated_at         = NOW()`,
-		p.ModuleCode, p.MonthlyPrice, p.LifetimePrice, p.AnnualSupportFee, p.IsCore, p.IsPurchasable)
+		p.ModuleCode, p.MonthlyPrice, p.DiscountPercent, p.IsCore, p.IsPurchasable)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -322,54 +292,36 @@ func (r *CatalogRepo) UpsertBillingPeriod(ctx context.Context, p *domain.Billing
 	return nil
 }
 
-// GrantModules — اعطای ماژول‌ها به یک مستأجر.
-// ماژولی که از قبل اشتراک فعال دارد، تمدید می‌شود (نه ردیف تکراری).
+// GrantModules — فعال‌سازی ماژول‌های خریداری/اعطاشده برای یک دوره.
+// تمدید از پایان طرح فعلی همان ماژول شروع می‌شود (طرح فعال یا دوره‌ی آزمایشی)، وگرنه از امروز؛
+// ردیف قبلی برای تاریخچه نگه داشته و غیرفعال می‌شود.
 func (r *CatalogRepo) GrantModules(
 	ctx context.Context, tenantID uuid.UUID, codes []string,
-	billingType string, months int, withSupport bool, pricePaid decimal.Decimal,
+	billingType string, months int, pricePaid decimal.Decimal,
 ) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-
 	for _, code := range codes {
-		// انقضا: برای دوره‌ای از امروز، برای دائمی NULL
-		var expiresExpr string
-		if billingType == "lifetime" {
-			expiresExpr = "NULL"
-		} else {
-			expiresExpr = fmt.Sprintf("NOW() + INTERVAL '%d months'", months)
-		}
-		var supportExpr string
-		if withSupport {
-			supportExpr = "NOW() + INTERVAL '12 months'"
-		} else {
-			supportExpr = "NULL"
-		}
-
-		q := fmt.Sprintf(`
-			INSERT INTO tenant_subscriptions
-			  (tenant_id, module_code, billing_type, billing_period, started_at,
-			   expires_at, support_until, is_active, is_trial, price_paid)
-			VALUES ($1,$2,$3,$4,NOW(),%s,%s,TRUE,FALSE,$5)`, expiresExpr, supportExpr)
-
-		period := billingType
-		if billingType == "lifetime" {
-			period = ""
-		}
-		var periodArg any
-		if period != "" {
-			periodArg = period
-		}
-		// اشتراک قبلی همان ماژول غیرفعال می‌شود تا تاریخچه بماند
-		if _, err := tx.Exec(ctx,
-			`UPDATE tenant_subscriptions SET is_active=FALSE
-			 WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE`, tenantID, code); err != nil {
+		var base time.Time
+		if err := tx.QueryRow(ctx, `
+			SELECT GREATEST(NOW(), COALESCE(MAX(expires_at), NOW())) FROM tenant_subscriptions
+			 WHERE tenant_id = $1 AND module_code = $2 AND is_active = TRUE AND cancelled_at IS NULL`,
+			tenantID, code).Scan(&base); err != nil {
 			return apperror.ErrInternal.Wrap(err)
 		}
-		if _, err := tx.Exec(ctx, q, tenantID, code, billingType, periodArg, pricePaid); err != nil {
+		if _, err := tx.Exec(ctx,
+			`UPDATE tenant_subscriptions SET is_active = FALSE WHERE tenant_id = $1 AND module_code = $2 AND is_active = TRUE`,
+			tenantID, code); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO tenant_subscriptions
+			  (tenant_id, module_code, billing_type, billing_period, started_at, expires_at, is_active, is_trial, price_paid)
+			VALUES ($1, $2, $3, $3, NOW(), $4::timestamptz + make_interval(months => $5), TRUE, FALSE, $6)`,
+			tenantID, code, billingType, base, months, pricePaid); err != nil {
 			return apperror.ErrInternal.Wrap(err)
 		}
 	}
@@ -403,7 +355,8 @@ func (r *CatalogRepo) TenantSubscriptionStatus(
 		FROM tenant_subscriptions ts
 		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
 		WHERE ts.tenant_id = $1
-		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`, tenantID,
+		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
+		  AND ts.module_code IN (SELECT code FROM modules WHERE is_active)`, tenantID,
 	).Scan(&activeCount, &nearestExpiry, &isTrial)
 	if err != nil {
 		return 0, nil, false, apperror.ErrInternal.Wrap(err)
@@ -413,133 +366,32 @@ func (r *CatalogRepo) TenantSubscriptionStatus(
 
 // ── تمدید خودکار ──────────────────────────────────────────────────
 
-// DueForRenewal — اشتراک‌های دوره‌ای که auto_renew دارند و تا N روز
-// دیگر منقضی می‌شوند. دائمی‌ها و تریال‌ها کنار گذاشته می‌شوند: اولی
-// انقضا ندارد و دومی باید به تصمیم خود کاربر خریداری شود.
-func (r *CatalogRepo) DueForRenewal(ctx context.Context, withinDays int) ([]usecase.RenewalCandidate, error) {
+// ModuleExpiry — ماژول فعال شرکت و پایان طرح فعلی آن
+type ModuleExpiry struct {
+	Code      string
+	ExpiresAt *time.Time
+	IsTrial   bool
+}
+
+// ModuleExpiries — ماژول‌های فعال شرکت با پایان طرح فعلی هر کدام (برای تمدید از همان تاریخ)
+func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, module_code, billing_type, expires_at
-		FROM tenant_subscriptions
-		WHERE is_active = TRUE
-		  AND auto_renew = TRUE
-		  AND is_trial = FALSE
-		  AND billing_type <> 'lifetime'
-		  AND expires_at IS NOT NULL
-		  AND expires_at <= NOW() + ($1 || ' days')::interval
-		ORDER BY expires_at`, withinDays)
+		SELECT module_code, MAX(expires_at), bool_or(is_trial)
+		  FROM tenant_subscriptions
+		 WHERE tenant_id = $1 AND is_active = TRUE AND cancelled_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+		   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری نمایش داده نمی‌شود
+		 GROUP BY module_code ORDER BY module_code`, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
-
-	out := []usecase.RenewalCandidate{}
+	out := []ModuleExpiry{}
 	for rows.Next() {
-		var c usecase.RenewalCandidate
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.ModuleCode, &c.BillingType, &c.ExpiresAt); err != nil {
+		var m ModuleExpiry
+		if err := rows.Scan(&m.Code, &m.ExpiresAt, &m.IsTrial); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
-		out = append(out, c)
+		out = append(out, m)
 	}
-	return out, nil
-}
-
-// ExtendSubscription — تمدید مهلت از تاریخ انقضای فعلی، نه از امروز.
-// اگر از امروز حساب می‌شد، مشتری چند روز از اشتراکی که پرداخته را
-// از دست می‌داد.
-func (r *CatalogRepo) ExtendSubscription(
-	ctx context.Context, id uuid.UUID, months int, price decimal.Decimal,
-) error {
-	_, err := r.db.Exec(ctx, `
-		UPDATE tenant_subscriptions
-		SET expires_at = GREATEST(expires_at, NOW()) + ($1 || ' months')::interval,
-		    price_paid = $2,
-		    note = COALESCE(note, '') || ' | تمدید خودکار ' || to_char(NOW(), 'YYYY-MM-DD')
-		WHERE id = $3 AND is_active = TRUE`, months, price, id)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
-}
-
-// SetAutoRenew — روشن/خاموش‌کردن تمدید خودکار برای همه‌ی اشتراک‌های
-// دوره‌ای یک مستأجر
-func (r *CatalogRepo) SetAutoRenew(ctx context.Context, tenantID uuid.UUID, enabled bool) error {
-	_, err := r.db.Exec(ctx, `
-		UPDATE tenant_subscriptions SET auto_renew = $1
-		WHERE tenant_id = $2 AND is_active = TRUE
-		  AND is_trial = FALSE AND billing_type <> 'lifetime'`, enabled, tenantID)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
-}
-
-// UnpaidRenewals — اشتراک‌هایی که خودکار تمدید شده‌اند ولی پرداختی
-// برایشان ثبت نشده. مدیر از اینجا می‌فهمد از چه کسی باید پول بگیرد.
-//
-// «تمدید خودکار» در این سامانه پرداخت نمی‌گیرد (کارت ذخیره نمی‌شود)،
-// پس هر تمدید یک بدهی است تا وقتی پرداخت ثبت شود.
-func (r *CatalogRepo) UnpaidRenewals(ctx context.Context) ([]usecase.UnpaidRenewal, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT ts.id, ts.tenant_id, COALESCE(t.name, ''), COALESCE(t.phone, ''),
-		       ts.module_code, COALESCE(m.name, ts.module_code),
-		       ts.billing_type, ts.expires_at, COALESCE(ts.price_paid, 0),
-		       ts.note
-		FROM tenant_subscriptions ts
-		JOIN tenants t ON t.id = ts.tenant_id
-		LEFT JOIN modules m ON m.code = ts.module_code
-		WHERE ts.is_active = TRUE
-		  AND ts.note LIKE '%تمدید خودکار%'
-		  AND NOT EXISTS (
-		      SELECT 1 FROM subscription_payments sp
-		      WHERE sp.tenant_id = ts.tenant_id
-		        AND sp.status = 'paid'
-		        AND sp.paid_at > ts.expires_at - INTERVAL '40 days'
-		  )
-		ORDER BY ts.expires_at`)
-	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	defer rows.Close()
-
-	out := []usecase.UnpaidRenewal{}
-	for rows.Next() {
-		var u usecase.UnpaidRenewal
-		var note *string
-		if err := rows.Scan(&u.SubscriptionID, &u.TenantID, &u.TenantName, &u.TenantPhone,
-			&u.ModuleCode, &u.ModuleName, &u.BillingType, &u.ExpiresAt, &u.Amount, &note); err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		if note != nil {
-			u.Note = *note
-		}
-		out = append(out, u)
-	}
-	return out, nil
-}
-
-// MarkRenewalPaid — ثبت وصول دستی یک تمدید
-func (r *CatalogRepo) MarkRenewalPaid(ctx context.Context, subscriptionID uuid.UUID) error {
-	_, err := r.db.Exec(ctx, `
-		UPDATE tenant_subscriptions
-		SET note = replace(COALESCE(note,''), 'تمدید خودکار', 'تمدید پرداخت‌شده')
-		WHERE id = $1`, subscriptionID)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
-}
-
-// AutoRenewEnabled — آیا تمدید خودکار برای این مستأجر روشن است؟
-func (r *CatalogRepo) AutoRenewEnabled(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	var on bool
-	err := r.db.QueryRow(ctx, `
-		SELECT COALESCE(BOOL_OR(auto_renew), FALSE)
-		FROM tenant_subscriptions
-		WHERE tenant_id = $1 AND is_active = TRUE
-		  AND is_trial = FALSE AND billing_type <> 'lifetime'`, tenantID).Scan(&on)
-	if err != nil {
-		return false, nil
-	}
-	return on, nil
+	return out, rows.Err()
 }

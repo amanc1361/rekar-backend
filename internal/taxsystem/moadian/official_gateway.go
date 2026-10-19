@@ -1,0 +1,240 @@
+package moadian
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/saas-accounting/backend/internal/taxsystem/contract"
+	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
+)
+
+// OfficialGateway — اتصال مستقیم به API رسمی سامانه مودیان طبق دستورالعمل RC_TICS.IS_V01 (مسیر self-tsp).
+type OfficialGateway struct {
+	db    *pgxpool.Pool
+	c     *official.Client
+	taxid official.TaxIDGenerator
+	base  string
+
+	mu       sync.Mutex
+	server   *official.ServerKey
+	serverAt time.Time
+	tokens   map[string]token // کلید: شناسه‌ی حافظه
+}
+
+type token struct {
+	value string
+	exp   time.Time
+}
+
+func NewOfficialGateway(db *pgxpool.Pool, c *official.Client, base string, taxid official.TaxIDGenerator) *OfficialGateway {
+	return &OfficialGateway{db: db, c: c, taxid: taxid, base: base, tokens: map[string]token{}}
+}
+
+var _ Gateway = (*OfficialGateway)(nil)
+
+func (g *OfficialGateway) Status() string {
+	s := "اتصال مستقیم به سامانه مودیان (دستورالعمل RC_TICS.IS_V01) — " + g.base
+	if _, ok := g.taxid.(official.PendingTaxID); ok {
+		s += "؛ ارسال صورتحساب منتظر قالب رسمی شماره‌ی منحصربه‌فرد مالیاتی"
+	}
+	return s
+}
+
+// serverKey — کلید عمومی سازمان (GET_SERVER_INFORMATION)، یک ساعت نگه‌داری
+func (g *OfficialGateway) serverKey(ctx context.Context) (*official.ServerKey, error) {
+	g.mu.Lock()
+	if g.server != nil && time.Since(g.serverAt) < time.Hour {
+		k := g.server
+		g.mu.Unlock()
+		return k, nil
+	}
+	g.mu.Unlock()
+	_, k, err := g.c.ServerInformation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	g.server, g.serverAt = k, time.Now()
+	g.mu.Unlock()
+	return k, nil
+}
+
+// tokenFor — توکن JWT حافظه، تا یک دقیقه پیش از انقضا
+func (g *OfficialGateway) tokenFor(ctx context.Context, c *Credentials) (string, error) {
+	g.mu.Lock()
+	if t, ok := g.tokens[c.MemoryID]; ok && time.Until(t.exp) > time.Minute {
+		g.mu.Unlock()
+		return t.value, nil
+	}
+	g.mu.Unlock()
+	v, exp, err := g.c.GetToken(ctx, c.MemoryID, c.PrivateKey)
+	if err != nil {
+		return "", err
+	}
+	g.mu.Lock()
+	g.tokens[c.MemoryID] = token{v, exp}
+	g.mu.Unlock()
+	return v, nil
+}
+
+// Check — تست ارتباط واقعی: اطلاعات سرور، توکن، اطلاعات حافظه (بدون ساخت صورتحساب)
+func (g *OfficialGateway) Check(ctx context.Context, c *Credentials) string {
+	if _, err := g.serverKey(ctx); err != nil {
+		return "دریافت اطلاعات سرور ناموفق: " + err.Error()
+	}
+	tok, err := g.tokenFor(ctx, c)
+	if err != nil {
+		return "دریافت توکن ناموفق (شناسه‌ی حافظه یا کلید): " + err.Error()
+	}
+	fi, err := g.c.FiscalInformation(ctx, c.MemoryID, tok, c.PrivateKey)
+	if err != nil {
+		return "استعلام حافظه‌ی مالیاتی ناموفق: " + err.Error()
+	}
+	msg := fmt.Sprintf("اتصال برقرار شد — حافظه «%s»، وضعیت %s، شماره اقتصادی %s، حد مجاز فروش %.0f٪", fi.NameTrade, fi.FiscalStatus, fi.EconomicCode, fi.SaleThreshold)
+	if fi.EconomicCode != "" && fi.EconomicCode != c.EconomicCode {
+		msg += " — هشدار: با کد اقتصادی تنظیمات یکی نیست"
+	}
+	return msg
+}
+
+// lineCodes — شناسه‌ی کالا/خدمت و کد واحد اندازه‌گیری هر ردیف از نگاشت‌های ماژول مالیاتی
+func lineCodes(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, tenantID uuid.UUID) (items, units map[string]string, err error) {
+	items, units = map[string]string{}, map[string]string{}
+	for _, x := range []struct {
+		sql string
+		m   map[string]string
+	}{
+		{`SELECT item_type || ':' || item_id, tax_item_code FROM tax_item_codes WHERE tenant_id = $1`, items},
+		{`SELECT unit_name, unit_code FROM tax_unit_codes WHERE tenant_id = $1`, units},
+	} {
+		rows, err := q.Query(ctx, x.sql, tenantID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for rows.Next() {
+			var k, v string
+			if err := rows.Scan(&k, &v); err != nil {
+				rows.Close()
+				return nil, nil, err
+			}
+			x.m[k] = v
+		}
+		rows.Close()
+	}
+	return items, units, nil
+}
+
+// originalTaxID — شماره‌ی منحصربه‌فرد مالیاتی صورتحساب اصلی (برگشت از فروش، irtaxid)
+func originalTaxID(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, d *contract.Candidate) (string, error) {
+	if d.OriginalSourceID == nil {
+		return "", nil
+	}
+	var t *string
+	err := db.QueryRow(ctx, `SELECT official_tax_id FROM tax_submissions WHERE tenant_id = $1 AND source_type = $2 AND source_id = $3`,
+		tenantID, d.OriginalSourceType, *d.OriginalSourceID).Scan(&t)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (t == nil || *t == "")) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return *t, nil
+}
+
+func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submission) (*SendResult, error) {
+	d := s.Document
+	items, units, err := lineCodes(ctx, g.db, c.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	// سریال صورتحساب: یک بار برای هر رکورد (تلاش مجدد همان taxid را می‌فرستد)
+	var serial int64
+	if err := pgx.BeginFunc(ctx, g.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('tax_serial:' || $1::text))`, c.TenantID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = COALESCE(invoice_serial,
+		        (SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)) WHERE id = $2 RETURNING invoice_serial`,
+			c.TenantID, s.ID).Scan(&serial)
+	}); err != nil {
+		return nil, err
+	}
+	taxID, inno, err := g.taxid.Generate(c.MemoryID, d.SourceDate, serial)
+	if err != nil {
+		return nil, err
+	}
+	in := &official.InvoiceInput{TaxID: taxID, Serial: inno, Issued: d.SourceDate.Add(12 * time.Hour), Created: time.Now(), Subject: 1,
+		SellerEconomicCode: c.EconomicCode, BuyerNationalID: d.Party.NationalID, BuyerEconomicCode: d.Party.EconomicCode, BuyerPostalCode: d.Party.PostalCode,
+		Settlement: map[string]int{"cash": 1, "credit": 2, "mixed": 3}[d.SettlementType]}
+	switch {
+	case d.Party.LegalKind == "legal":
+		in.BuyerType = 2
+	case d.Party.NationalID != "":
+		in.BuyerType = 1
+	default:
+		in.BuyerType = 5 // مصرف‌کننده‌ی نهایی
+	}
+	if d.SourceType == contract.SourceSaleReturn {
+		in.Subject = 4
+		if in.ReferenceTaxID, err = originalTaxID(ctx, g.db, c.TenantID, d); err != nil {
+			return nil, err
+		}
+	}
+	for _, l := range d.Lines {
+		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: items[l.LineType+":"+l.ItemID.String()], UnitCode: units[l.Unit], Name: l.Name,
+			Quantity: l.Quantity, Gross: l.Gross, Discount: l.Discount, Allocated: l.Allocated, VATRate: l.VATRate, VATAmount: l.VATAmount})
+	}
+	payload, err := official.BuildInvoice(in)
+	if err != nil {
+		return nil, err
+	}
+	sk, err := g.serverKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tok, err := g.tokenFor(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	ref, err := g.c.SendInvoice(ctx, c.MemoryID, tok, c.PrivateKey, sk, s.ID.String(), payload, s.RetryCount > 0 || s.Status == StatusRejected)
+	if err != nil {
+		return nil, err
+	}
+	return &SendResult{Reference: ref, TaxID: taxID, OfficialStatus: "QUEUED"}, nil
+}
+
+// Inquire — INQUIRY_BY_REFERENCE_NUMBER؛ SUCCESS ← پذیرفته، FAILED ← رد شده، PENDING ← ارسال‌شده
+func (g *OfficialGateway) Inquire(ctx context.Context, c *Credentials, reference string) (*InquiryResult, error) {
+	tok, err := g.tokenFor(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	items, err := g.c.InquiryByReference(ctx, c.MemoryID, tok, c.PrivateKey, []string{reference})
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.ReferenceNumber != reference && len(items) > 1 {
+			continue
+		}
+		r := &InquiryResult{OfficialStatus: it.Status, Message: it.Data.TaxResult, ResponseCode: it.PacketType}
+		switch it.Status {
+		case "SUCCESS":
+			r.Status = StatusAccepted
+		case "FAILED":
+			r.Status = StatusRejected
+		default:
+			r.Status = StatusSubmitted
+		}
+		return r, nil
+	}
+	return nil, errors.New("نتیجه‌ای برای این رسید در پاسخ استعلام نیست")
+}

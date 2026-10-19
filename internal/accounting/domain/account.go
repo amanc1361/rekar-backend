@@ -17,7 +17,8 @@ const (
 	AccountTypeExpense       AccountType = "expense"
 	AccountTypeContraAsset   AccountType = "contra_asset"
 	AccountTypeContraRevenue AccountType = "contra_revenue"
-	AccountTypeMemo          AccountType = "memo" // حساب انتظامی — خارج از صورت‌های مالی
+	AccountTypeControl       AccountType = "control"    // گروه ۸ — حساب‌های کنترلی
+	AccountTypeMemorandum    AccountType = "memorandum" // گروه ۹ — حساب‌های انتظامی، خارج از صورت‌های مالی
 )
 
 // AccountNature ماهیت طبیعی حساب
@@ -37,9 +38,22 @@ func (t AccountType) IsBalanceSheet() bool {
 	return false
 }
 
-// IsIncomeStatement آیا این نوع حساب در سود و زیان است (موقت)
+// IsIncomeStatement آیا این نوع حساب در سود و زیان است (موقت، در پایان سال بسته می‌شود).
+// صریح است، نه «هر چیزی که ترازنامه‌ای نیست»: حساب‌های کنترلی و انتظامی
+// نه ترازنامه‌ای‌اند نه سود و زیانی، و نباید به سود و زیان بسته شوند.
 func (t AccountType) IsIncomeStatement() bool {
-	return !t.IsBalanceSheet()
+	switch t {
+	case AccountTypeRevenue, AccountTypeExpense, AccountTypeContraRevenue:
+		return true
+	}
+	return false
+}
+
+// IsCarriedForward آیا مانده‌ی این نوع حساب در پایان سال به سال بعد منتقل
+// می‌شود (سند اختتامیه و افتتاحیه). ترازنامه‌ای‌ها به‌علاوه‌ی کنترلی و
+// انتظامی — دو گروه اخیر مثل سپیدار با مانده به سال بعد می‌روند.
+func (t AccountType) IsCarriedForward() bool {
+	return t.IsBalanceSheet() || t == AccountTypeControl || t == AccountTypeMemorandum
 }
 
 // LedgerAccount سرفصل حسابداری — ساختار درختی نامحدود
@@ -65,6 +79,10 @@ type LedgerAccount struct {
 	Metadata           map[string]any
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	// Atr — فقط سطح کل: ۱ بدون ماهیت، ۲ مانده بدهکار، ۳ مانده بستانکار
+	Atr *int16
+	// Rsv — کنترلی و پنهان: ساخته‌ی برنامه. ویرایش/حذف با تأیید صریح.
+	Rsv bool
 }
 
 // CanBeChildOf آیا این حساب می‌تواند فرزند parent باشد
@@ -98,6 +116,9 @@ type CreateAccountInput struct {
 	RequiredDimensions []string
 	AllowedDimensions  []string
 	CurrencyCode       string
+	Atr                *int16  // الزامی برای کل
+	Rsv                bool    // ساخته‌ی برنامه
+	TafsiliTypes       []int16 // انواع تفصیلی مجاز — فقط معین
 }
 
 // UpdateAccountInput
@@ -107,4 +128,7 @@ type UpdateAccountInput struct {
 	IsActive           bool
 	RequiredDimensions []string
 	AllowedDimensions  []string
+	Atr                *int16 // فقط کل
+	// ConfirmReserved — کاربر هشدار ویرایش سرفصل رزرو را دیده و تأیید کرده
+	ConfirmReserved bool
 }

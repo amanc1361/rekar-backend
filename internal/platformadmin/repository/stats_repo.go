@@ -1,8 +1,8 @@
 package repository
 
 import (
-	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"context"
+	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -236,7 +236,7 @@ func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*d
 	// آمار استفاده (هر کدام مستقل تا اگر جدولی نبود مشکلی نباشد)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM sales_documents WHERE tenant_id=$1`, tenantID).Scan(&d.InvoiceCount)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM products WHERE tenant_id=$1`, tenantID).Scan(&d.ProductCount)
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM customers WHERE tenant_id=$1`, tenantID).Scan(&d.CustomerCount)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM parties WHERE tenant_id=$1 AND party_type = 'buyer_seller'`, tenantID).Scan(&d.CustomerCount)
 
 	return d, nil
 }
@@ -275,7 +275,6 @@ func (r *StatsRepo) ModuleStats(ctx context.Context) (*usecase.ModuleStatsData, 
 		FROM tenant_subscriptions ts
 		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
 		WHERE ts.is_active = TRUE AND ts.is_trial = FALSE
-		  AND ts.billing_type <> 'lifetime'
 		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())`).Scan(&out.MRR)
 
 	// شرکت‌های فعال، تریال، و نزدیک انقضا

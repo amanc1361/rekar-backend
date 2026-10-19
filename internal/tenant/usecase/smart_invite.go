@@ -43,6 +43,7 @@ type SmartInviteInput struct {
 	Phone    string
 	Email    string
 	FullName string
+	RoleIDs  []uuid.UUID              // اجباری
 	Channel  domain.InvitationChannel // فقط برای حالت "invited" استفاده می‌شود
 }
 
@@ -87,6 +88,9 @@ func NewSmartInviteUseCase(
 func (uc *SmartInviteUseCase) Execute(
 	ctx context.Context, tenantID, inviterID uuid.UUID, in SmartInviteInput,
 ) (*InviteResult, error) {
+	if len(in.RoleIDs) == 0 {
+		return nil, apperror.New("ROLE_REQUIRED", "نقش کاربر را انتخاب کنید", 400)
+	}
 	// ۱. اعتبارسنجی ورودی
 	in.Phone = strings.TrimSpace(in.Phone)
 	in.Email = strings.TrimSpace(strings.ToLower(in.Email))
@@ -140,7 +144,7 @@ func (uc *SmartInviteUseCase) Execute(
 
 	// ─── حالت ۱: کاربر موجود است → فوراً اضافه کن ───
 	if found {
-		return uc.addExistingUser(ctx, tenantID, targetUserID)
+		return uc.addExistingUser(ctx, tenantID, targetUserID, in.RoleIDs)
 	}
 
 	// ─── حالت ۲: کاربر جدید → invitation ───
@@ -149,7 +153,7 @@ func (uc *SmartInviteUseCase) Execute(
 
 // addExistingUser کاربر موجود را به‌عنوان member اضافه می‌کند
 func (uc *SmartInviteUseCase) addExistingUser(
-	ctx context.Context, tenantID, userID uuid.UUID,
+	ctx context.Context, tenantID, userID uuid.UUID, roleIDs []uuid.UUID,
 ) (*InviteResult, error) {
 	// چک عضو نبودن قبلی
 	existing, err := uc.members.GetMember(ctx, tenantID, userID)
@@ -165,9 +169,10 @@ func (uc *SmartInviteUseCase) addExistingUser(
 		return nil, err
 	}
 
-	// نقش پیش‌فرض member — non-fatal
 	if uc.roles != nil {
-		_ = uc.roles.AssignDefaultRole(ctx, tenantID, member.ID)
+		if err := uc.roles.AssignRoles(ctx, tenantID, member.ID, roleIDs); err != nil {
+			return nil, err
+		}
 	}
 
 	return &InviteResult{Kind: "added", Member: member}, nil
@@ -208,6 +213,7 @@ func (uc *SmartInviteUseCase) createInvitation(
 		Channel:   in.Channel,
 		Token:     token,
 		ExpiresAt: time.Now().Add(InvitationExpiry),
+		RoleIDs:   in.RoleIDs,
 	})
 	if err != nil {
 		return nil, err
@@ -244,6 +250,22 @@ func (uc *SmartInviteUseCase) sendInvitation(
 	case domain.InvitationChannelEmail:
 		_ = uc.sender.SendInvitationEmail(ctx, inv.Email, link, tenantName, inviterName)
 	}
+}
+
+// Resend — دعوت پذیرفته‌نشده (حتی منقضی‌شده) با توکن و مهلت ۷ روزه‌ی تازه دوباره ارسال می‌شود؛ پیوند قبلی باطل می‌شود
+func (uc *SmartInviteUseCase) Resend(ctx context.Context, tenantID, inviterID, invitationID uuid.UUID) (*domain.TenantInvitation, error) {
+	token, err := generateToken(48)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	inv, err := uc.invitations.Renew(ctx, invitationID, tenantID, token, time.Now().Add(InvitationExpiry))
+	if err != nil {
+		return nil, err
+	}
+	if uc.sender != nil {
+		go uc.sendInvitation(context.Background(), tenantID, inviterID, inv)
+	}
+	return inv, nil
 }
 
 // ── helpers ──────────────────────────────────────────────────────────

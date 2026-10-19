@@ -1,8 +1,8 @@
 package http
 
 import (
+	"github.com/go-chi/chi/v5"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,144 +18,33 @@ import (
 // Project Handlers
 // ════════════════════════════════════════════════════════════════
 
-func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
-	perPage, _ := strconv.Atoi(q.Get("per_page"))
-
-	var status *domain.ProjectStatus
-	if s := q.Get("status"); s != "" {
-		st := domain.ProjectStatus(s)
-		status = &st
-	}
-
-	projects, total, err := h.projectCRUD.List(r.Context(), tenantID, status, page, perPage)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-
-	items := make([]*dto.ProjectResponse, len(projects))
-	for i, p := range projects {
-		items[i] = dto.ToProjectResponse(p)
-	}
-	response.OK(w, map[string]any{
-		"items": items, "total": total,
-		"page": page, "per_page": perPage,
-	})
-}
-
-func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	p, err := h.projectCRUD.Get(r.Context(), tenantID, id)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToProjectResponse(p))
-}
-
-func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateProjectRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	in, err := req.ToDomain(tenantID)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-
-	p, err := h.projectCRUD.Create(r.Context(), in)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToProjectResponse(p))
-}
-
-func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	var req dto.UpdateProjectRequest
-	if err := decode(r, &req); err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	p, err := h.projectCRUD.Update(r.Context(), tenantID, id, req.ToDomain())
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, dto.ToProjectResponse(p))
-}
-
-func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	if err := h.projectCRUD.Delete(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"deleted": true})
-}
-
 // ════════════════════════════════════════════════════════════════
 // Cost Center Handlers
-// ════════════════════════════════════════════════════════════════
-
 func (h *Handler) ListCostCenters(w http.ResponseWriter, r *http.Request) {
-	tenantID := contextkey.TenantID(r.Context())
-	q := r.URL.Query()
-
-	var centerType *domain.CostCenterType
-	if s := q.Get("center_type"); s != "" {
-		ct := domain.CostCenterType(s)
-		centerType = &ct
+	var ct *domain.CostCenterType
+	if v := r.URL.Query().Get("center_type"); v != "" {
+		t := domain.CostCenterType(v)
+		ct = &t
 	}
-
-	ccs, err := h.costCenterCRUD.List(r.Context(), tenantID, centerType)
+	ccs, err := h.costCenterCRUD.List(r.Context(), contextkey.TenantID(r.Context()), ct)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-
-	items := make([]*dto.CostCenterResponse, len(ccs))
-	for i, c := range ccs {
-		items[i] = dto.ToCostCenterResponse(c)
+	out := make([]*dto.CostCenterResponse, 0, len(ccs))
+	for _, c := range ccs {
+		out = append(out, dto.ToCostCenterResponse(c))
 	}
-	response.OK(w, items)
+	response.OK(w, out)
 }
 
 func (h *Handler) GetCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		response.Error(w, err)
+		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Get(r.Context(), tenantID, id)
+	c, err := h.costCenterCRUD.Get(r.Context(), contextkey.TenantID(r.Context()), id)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -163,36 +52,33 @@ func (h *Handler) GetCostCenter(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, dto.ToCostCenterResponse(c))
 }
 
+// CreateCostCenter — مرکز و تفصیلی نوع‌دارش (غیرتولیدی ۳۱، تولیدی ۳۲، خدماتی ۳۳)
 func (h *Handler) CreateCostCenter(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateCostCenterRequest
+	var req dto.CostCenterRequest
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Create(r.Context(), req.ToDomain(tenantID))
+	c, err := h.costCenterCRUD.Create(r.Context(), contextkey.TenantID(r.Context()), req.ToDomain())
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToCostCenterResponse(c))
+	response.Created(w, dto.ToCostCenterResponse(c))
 }
 
 func (h *Handler) UpdateCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		response.Error(w, err)
+		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	var req dto.UpdateCostCenterRequest
+	var req dto.CostCenterRequest
 	if err := decode(r, &req); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	c, err := h.costCenterCRUD.Update(r.Context(), tenantID, id, req.ToDomain())
+	c, err := h.costCenterCRUD.Update(r.Context(), contextkey.TenantID(r.Context()), id, req.ToDomain())
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -201,23 +87,17 @@ func (h *Handler) UpdateCostCenter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteCostCenter(w http.ResponseWriter, r *http.Request) {
-	id, err := uuidParam(r, "id")
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	if err := h.costCenterCRUD.Delete(r.Context(), contextkey.TenantID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}
-	tenantID := contextkey.TenantID(r.Context())
-
-	if err := h.costCenterCRUD.Delete(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]any{"deleted": true})
+	response.OK(w, map[string]bool{"deleted": true})
 }
-
-// ════════════════════════════════════════════════════════════════
-// Dimensional P&L Report
-// ════════════════════════════════════════════════════════════════
 
 func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 	tenantID := contextkey.TenantID(r.Context())
@@ -228,9 +108,10 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_FY", "شناسه‌ی سال مالی نامعتبر است", 400))
 		return
 	}
-	dimTypeID, err := uuid.Parse(q.Get("dimension_type_id"))
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_DIM", "شناسه‌ی نوع تفصیلی نامعتبر است", 400))
+	// سود و زیان به تفکیک تفصیلی‌های یک نوع (مثلاً مراکز هزینه ۳۱/۳۲/۳۳) — نوع الزامی است
+	tafsiliType, err := parseTafsiliType(r)
+	if err != nil || tafsiliType == nil {
+		response.Error(w, apperror.New("INVALID_TAFSILI_TYPE", "نوع تفصیلی را مشخص کنید", 400))
 		return
 	}
 
@@ -246,11 +127,11 @@ func (h *Handler) DimensionalPnLReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	report, err := h.dimPnL.Execute(r.Context(), reports.DimensionPnLInput{
-		TenantID:        tenantID,
-		FiscalYearID:    fyID,
-		DimensionTypeID: dimTypeID,
-		FromDate:        from,
-		ToDate:          to,
+		TenantID:     tenantID,
+		FiscalYearID: fyID,
+		TafsiliType:  *tafsiliType,
+		FromDate:     from,
+		ToDate:       to,
 	})
 	if err != nil {
 		response.Error(w, err)

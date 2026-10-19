@@ -36,6 +36,9 @@ func (uc *DeleteDraftUseCase) Execute(
 		return err
 	}
 
+	if err := ensureEngineVoucherConfirmed(ctx, existing, "حذف"); err != nil {
+		return err
+	}
 	if existing.Status != domain.StatusDraft {
 		return apperror.New("ENTRY_NOT_DRAFT",
 			"فقط اسناد پیش‌نویس قابل حذف هستند — برای بقیه از ابطال استفاده کنید", 400)

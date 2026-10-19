@@ -30,7 +30,11 @@ const entrySelectCols = `
 	je.created_at, je.created_by, je.updated_at, je.updated_by,
 	je.posted_at, je.posted_by, je.voided_at, je.voided_by,
 	COALESCE(je.void_reason,''), je.locked,
-	je.deleted_at, je.deleted_by, COALESCE(je.delete_reason,'')
+	je.deleted_at, je.deleted_by, COALESCE(je.delete_reason,''),
+	je.posting_document_type_id,
+	COALESCE((SELECT pdt.title FROM posting_document_types pdt WHERE pdt.id = je.posting_document_type_id), ''),
+	COALESCE(je.source_module,''), COALESCE(je.source_document_type,''), COALESCE(je.source_document_id,''),
+	COALESCE(je.source_document_number,''), COALESCE(je.source_revision, 0)
 `
 
 func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
@@ -45,6 +49,9 @@ func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
 		&e.PostedAt, &e.PostedBy, &e.VoidedAt, &e.VoidedBy,
 		&e.VoidReason, &e.Locked,
 		&e.DeletedAt, &e.DeletedBy, &e.DeleteReason,
+		&e.PostingDocumentTypeID, &e.PostingDocumentTypeTitle,
+		&e.SourceModule, &e.SourceDocumentType, &e.SourceDocumentID,
+		&e.SourceDocumentNumber, &e.SourceRevision,
 	)
 	if err != nil {
 		return nil, err
@@ -92,15 +99,6 @@ func allocateNextNumberTx(
 	}
 
 	return current, nil
-}
-
-// AllocateNextNumber پیاده‌سازی public از interface
-func (r *journalRepo) AllocateNextNumber(ctx context.Context, txWrap domain.Tx, tenantID, fyID uuid.UUID, seqType domain.SequenceType) (int, error) {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return 0, fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	return allocateNextNumberTx(ctx, t.tx, tenantID, fyID, seqType)
 }
 
 // Create یک سند draft می‌سازد
@@ -184,14 +182,14 @@ func insertLinesTx(ctx context.Context, tx pgx.Tx, entryID uuid.UUID, lines []do
 			return apperror.ErrInternal.Wrap(fmt.Errorf("insert line %d: %w", idx+1, err))
 		}
 
-		// dimensions
-		for _, d := range l.Dimensions {
+		// تفصیلی‌ها — به ترتیب ثبت
+		for k, tid := range l.TafsiliIDs {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
-				VALUES ($1,$2,$3)`,
-				lineID, d.DimensionTypeID, d.FloatingSubID)
+				INSERT INTO journal_line_tafsilis (line_id, tafsili_id, sort_order)
+				VALUES ($1, $2, $3)`,
+				lineID, tid, k)
 			if err != nil {
-				return apperror.ErrInternal.Wrap(fmt.Errorf("insert dim line %d: %w", idx+1, err))
+				return apperror.ErrInternal.Wrap(fmt.Errorf("insert tafsili line %d: %w", idx+1, err))
 			}
 		}
 	}
@@ -227,12 +225,12 @@ func (r *journalRepo) loadLines(ctx context.Context, entryID uuid.UUID) ([]*doma
 		if exRate != nil {
 			l.ExchangeRate = *exRate
 		}
-		l.Dimensions = []*domain.LineDimension{}
+		l.Tafsilis = []*domain.LineTafsili{}
 		lines = append(lines, l)
 		lineMap[l.ID] = l
 	}
 
-	// load dimensions
+	// تفصیلی‌ها — یک کوئری برای همه‌ی ردیف‌ها
 	if len(lines) == 0 {
 		return lines, nil
 	}
@@ -240,31 +238,24 @@ func (r *journalRepo) loadLines(ctx context.Context, entryID uuid.UUID) ([]*doma
 	for _, l := range lines {
 		lineIDs = append(lineIDs, l.ID)
 	}
-
-	dimRows, err := r.db.Query(ctx, `
-		SELECT jld.id, jld.line_id, jld.dimension_type_id, dt.code, dt.name,
-		       jld.floating_sub_id, fs.code, fs.name
-		FROM journal_line_dimensions jld
-		JOIN dimension_types dt ON dt.id = jld.dimension_type_id
-		JOIN floating_subs fs ON fs.id = jld.floating_sub_id
-		WHERE jld.line_id = ANY($1)`, lineIDs)
+	tRows, err := r.db.Query(ctx, `
+		SELECT jlt.line_id, t.id, t.type_id, t.code, t.name
+		  FROM journal_line_tafsilis jlt
+		  JOIN tafsili_accounts t ON t.id = jlt.tafsili_id
+		 WHERE jlt.line_id = ANY($1)
+		 ORDER BY jlt.line_id, jlt.sort_order`, lineIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer dimRows.Close()
-
-	for dimRows.Next() {
-		d := &domain.LineDimension{}
-		var dtName string
-		err := dimRows.Scan(
-			&d.ID, &d.LineID, &d.DimensionTypeID, &d.DimensionTypeCode, &dtName,
-			&d.FloatingSubID, &d.FloatingSubCode, &d.FloatingSubName,
-		)
-		if err != nil {
+	defer tRows.Close()
+	for tRows.Next() {
+		var lineID uuid.UUID
+		t := &domain.LineTafsili{}
+		if err := tRows.Scan(&lineID, &t.TafsiliID, &t.TypeID, &t.Code, &t.Name); err != nil {
 			return nil, err
 		}
-		if l, ok := lineMap[d.LineID]; ok {
-			l.Dimensions = append(l.Dimensions, d)
+		if l, ok := lineMap[lineID]; ok {
+			l.Tafsilis = append(l.Tafsilis, t)
 		}
 	}
 
@@ -650,78 +641,6 @@ func (r *journalRepo) ListDeleted(
 	return entries, total, nil
 }
 
-// ListDocumentNumbers — شماره سندهای فعال (غیر حذف‌شده) در یک FY
-// خروجی sorted است برای محاسبه گپ‌ها در سطح frontend
-func (r *journalRepo) ListDocumentNumbers(
-	ctx context.Context, tenantID, fyID uuid.UUID,
-) ([]int, error) {
-	rows, err := r.db.Query(ctx, `
-		SELECT document_number
-		FROM journal_entries
-		WHERE tenant_id = $1 AND fiscal_year_id = $2 AND deleted_at IS NULL
-		ORDER BY document_number`,
-		tenantID, fyID)
-	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	defer rows.Close()
-
-	numbers := []int{}
-	for rows.Next() {
-		var n int
-		if err := rows.Scan(&n); err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		numbers = append(numbers, n)
-	}
-	return numbers, nil
-}
-
-// RenumberDocument — تغییر شماره document یک سند (فقط draft)
-// در یک transaction باید فراخوانی شود
-func (r *journalRepo) RenumberDocument(
-	ctx context.Context, txWrap domain.Tx, tenantID, id uuid.UUID, newNumber int,
-) error {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	cmd, err := t.tx.Exec(ctx, `
-		UPDATE journal_entries
-		SET document_number = $3, updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND status = 'draft' AND deleted_at IS NULL`,
-		id, tenantID, newNumber)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	if cmd.RowsAffected() == 0 {
-		return apperror.New("RENUMBER_NOT_ALLOWED",
-			"تنها سندهای draft قابل شماره‌گذاری مجدد هستند", 400)
-	}
-	return nil
-}
-
-// ResetSequence — تنظیم مقدار next_number به یک عدد خاص
-func (r *journalRepo) ResetSequence(
-	ctx context.Context, txWrap domain.Tx,
-	tenantID, fyID uuid.UUID, seqType domain.SequenceType, newNext int,
-) error {
-	t, ok := txWrap.(*pgTx)
-	if !ok {
-		return fmt.Errorf("نوع تراکنش نامعتبر است")
-	}
-	_, err := t.tx.Exec(ctx, `
-		INSERT INTO journal_sequences (tenant_id, fiscal_year_id, sequence_type, next_number)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (tenant_id, fiscal_year_id, sequence_type) DO UPDATE
-		SET next_number = EXCLUDED.next_number, updated_at = NOW()`,
-		tenantID, fyID, seqType, newNext)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
-}
-
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
 // BulkCreateVouchers چند سند را در یک transaction می‌سازد (ایمپورت سریع).
@@ -819,11 +738,11 @@ func (r *journalRepo) BulkCreateVouchers(
 				lineID, entryID, li+1, l.AccountID, l.Description,
 				l.Debit, l.Credit, ccode, fcAmt, exRate,
 			)
-			for _, d := range l.Dimensions {
+			for k, tid := range l.TafsiliIDs {
 				batch.Queue(`
-					INSERT INTO journal_line_dimensions (line_id, dimension_type_id, floating_sub_id)
-					VALUES ($1,$2,$3)`,
-					lineID, d.DimensionTypeID, d.FloatingSubID)
+					INSERT INTO journal_line_tafsilis (line_id, tafsili_id, sort_order)
+					VALUES ($1, $2, $3)`,
+					lineID, tid, k)
 			}
 		}
 	}

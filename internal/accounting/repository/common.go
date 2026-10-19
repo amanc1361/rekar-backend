@@ -1,33 +1,8 @@
 package repository
 
 import (
-	"context"
 	"encoding/json"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/saas-accounting/backend/internal/accounting/domain"
 )
-
-// pgTxManager پیاده‌سازی TxManager با pgx
-type pgTxManager struct{ db *pgxpool.Pool }
-
-func NewTxManager(db *pgxpool.Pool) domain.TxManager {
-	return &pgTxManager{db: db}
-}
-
-func (m *pgTxManager) BeginTx(ctx context.Context) (domain.Tx, error) {
-	tx, err := m.db.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &pgTx{tx: tx}, nil
-}
-
-type pgTx struct{ tx pgx.Tx }
-
-func (t *pgTx) Commit(ctx context.Context) error   { return t.tx.Commit(ctx) }
-func (t *pgTx) Rollback(ctx context.Context) error { return t.tx.Rollback(ctx) }
 
 // helpers برای jsonb
 func jsonbStringArray(arr []string) []byte {

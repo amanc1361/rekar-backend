@@ -14,6 +14,7 @@ package journal
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -60,6 +61,14 @@ func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) er
 	}
 
 	// 3) سندهای سیستمی قابل حذف نیستند
+	// سند دائم (قطعی) حذف نمی‌شود؛ اصلاحش فقط با سند معکوس
+	if err := ensureEngineVoucherConfirmed(ctx, entry, "حذف"); err != nil {
+		return err
+	}
+	if entry.Status == domain.StatusFinal {
+		return apperror.New("FINAL_NOT_DELETABLE",
+			fmt.Sprintf("سند %d دائم است و حذف نمی‌شود؛ برای اصلاح از سند معکوس استفاده کنید", entry.DocumentNumber), 409)
+	}
 	if entry.Source == domain.SourceClosing || entry.Source == domain.SourceOpening {
 		return apperror.New("SYSTEM_ENTRY_NOT_DELETABLE",
 			"سندهای سیستمی (اختتامیه/افتتاحیه) قابل حذف نیستند. برای حذف، سال مالی را بازکنید.", 400)
@@ -100,9 +109,7 @@ func (uc *SoftDeleteUseCase) Execute(ctx context.Context, in SoftDeleteInput) er
 
 // ── حفظ‌شده از مخزن در merge ─────────────────────────────────
 
-// SoftDeleteResult نتیجه‌ی حذف نرم — در صورت درخواست renumber، خلاصه‌ی
-// شماره‌گذاری مجدد را نیز شامل می‌شود.
+// SoftDeleteResult نتیجه‌ی حذف نرم
 type SoftDeleteResult struct {
-	Deleted        bool           `json:"deleted"`
-	RenumberResult *CompactResult `json:"renumber_result,omitempty"`
+	Deleted bool `json:"deleted"`
 }

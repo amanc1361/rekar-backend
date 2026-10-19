@@ -22,6 +22,7 @@ type CreateMemberInput struct {
 	Email    string
 	FullName string
 	Password string
+	RoleIDs  []uuid.UUID // اجباری؛ اعتبار و ضد افزایش دسترسی در handler (GrantGuard)
 }
 
 // CreateMemberUseCase — ساخت مستقیم کاربر با رمز عبور توسط مالک شرکت و افزودن به‌عنوان عضو.
@@ -60,16 +61,16 @@ func (uc *CreateMemberUseCase) Execute(
 		return nil, apperror.New("WEAK_PASSWORD", "رمز عبور باید حداقل ۸ کاراکتر باشد", 400)
 	}
 
-	// فقط مالک می‌تواند کاربر بسازد
-	owner, err := uc.members.GetMember(ctx, tenantID, ownerID)
+	// مالک یا عضوی که مجوز «دعوت/ساخت کاربر» دارد (مسیر با tenant:member:invite محافظت می‌شود)
+	if len(in.RoleIDs) == 0 {
+		return nil, apperror.New("ROLE_REQUIRED", "نقش کاربر را انتخاب کنید", 400)
+	}
+	caller, err := uc.members.GetMember(ctx, tenantID, ownerID)
 	if err != nil {
 		return nil, err
 	}
-	if owner == nil {
+	if caller == nil || !caller.IsActive {
 		return nil, apperror.ErrNotTenantMember
-	}
-	if !owner.IsOwner {
-		return nil, apperror.ErrNotTenantOwner
 	}
 
 	// اگر کاربری با این شماره/ایمیل از قبل هست، کاربر جدید نمی‌سازیم؛ فقط عضوش می‌کنیم.
@@ -128,7 +129,9 @@ func (uc *CreateMemberUseCase) Execute(
 		return nil, err
 	}
 	if uc.roles != nil {
-		_ = uc.roles.AssignDefaultRole(ctx, tenantID, member.ID)
+		if err := uc.roles.AssignRoles(ctx, tenantID, member.ID, in.RoleIDs); err != nil {
+			return nil, err
+		}
 	}
 	return member, nil
 }

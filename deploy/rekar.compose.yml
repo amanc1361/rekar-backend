@@ -29,6 +29,8 @@ services:
       # سرویس تولید PDF گزارش‌های حجیم؛ Chrome باید بتواند خودِ اپ را صدا بزند.
       CHROME_REMOTE_URL: http://rekar-chrome:9222
       APP_SELF_URL: http://rekar-api:8080
+      # PDF اسناد اشتراکی: Chrome صفحه‌ی حالت PDF فرانت را از شبکه‌ی داخلی باز می‌کند
+      FRONTEND_INTERNAL_URL: http://rekar-frontend:3000
     volumes:
       - rekar-backups:/data/backups
       # فقط وقتی استفاده می‌شود که STORAGE_PROVIDER=local باشد (fallback)

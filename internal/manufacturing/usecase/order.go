@@ -11,6 +11,7 @@ import (
 )
 
 type ProductionOrderUseCase struct {
+	flow   *CostFlow // نهایی‌سازی بها هنگام تکمیل
 	orders domain.ProductionOrderRepository
 	boms   domain.BOMRepository
 }
@@ -64,6 +65,27 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 	if scrapMethod != domain.ScrapAbsorb && scrapMethod != domain.ScrapSeparate {
 		scrapMethod = domain.ScrapAbsorb
 	}
+	// انبار اجباری: اگر داده نشده (مثل تولید برای سفارش فروش)، انبار پیش‌فرض شرکت؛ حواله و رسید بدون انبار ثبت نمی‌شوند
+	if in.SourceWarehouseID == nil || in.DestinationWarehouseID == nil {
+		def, err := uc.orders.DefaultWarehouse(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if def == nil {
+			return nil, apperror.New("NO_WAREHOUSE", "انبار مبدأ مواد و انبار مقصد محصول را تعیین کنید (شرکت انبار فعالی ندارد)", 400)
+		}
+		if in.SourceWarehouseID == nil {
+			in.SourceWarehouseID = def
+		}
+		if in.DestinationWarehouseID == nil {
+			in.DestinationWarehouseID = def
+		}
+	}
+	if in.CostCenterID != nil {
+		if err := uc.orders.ValidateProductionCostCenter(ctx, tenantID, *in.CostCenterID); err != nil {
+			return nil, err
+		}
+	}
 
 	o := &domain.ProductionOrder{
 		TenantID:               tenantID,
@@ -74,6 +96,7 @@ func (uc *ProductionOrderUseCase) Create(ctx context.Context, tenantID uuid.UUID
 		PlannedQuantity:        in.PlannedQuantity,
 		SourceWarehouseID:      in.SourceWarehouseID,
 		DestinationWarehouseID: in.DestinationWarehouseID,
+		CostCenterID:           in.CostCenterID,
 		Status:                 domain.OrderStatusDraft,
 		PlannedStartDate:       in.PlannedStartDate,
 		PlannedEndDate:         in.PlannedEndDate,
@@ -106,6 +129,12 @@ func (uc *ProductionOrderUseCase) Update(ctx context.Context, tenantID, id uuid.
 	o.PlannedQuantity = in.PlannedQuantity
 	o.SourceWarehouseID = in.SourceWarehouseID
 	o.DestinationWarehouseID = in.DestinationWarehouseID
+	if in.CostCenterID != nil {
+		if err := uc.orders.ValidateProductionCostCenter(ctx, tenantID, *in.CostCenterID); err != nil {
+			return nil, err
+		}
+	}
+	o.CostCenterID = in.CostCenterID
 	o.PlannedStartDate = in.PlannedStartDate
 	o.PlannedEndDate = in.PlannedEndDate
 	o.Notes = in.Notes
@@ -161,6 +190,12 @@ func (uc *ProductionOrderUseCase) CancelProduction(ctx context.Context, tenantID
 }
 
 // CompleteOrder — تکمیل سفارش: status می‌شود completed
+// WithCostFlow — تکمیل دستور = نهایی‌سازی بها (پس از آن سند تازه یا ابطال بر دستور ممکن نیست)
+func (uc *ProductionOrderUseCase) WithCostFlow(f *CostFlow) *ProductionOrderUseCase {
+	uc.flow = f
+	return uc
+}
+
 func (uc *ProductionOrderUseCase) CompleteOrder(ctx context.Context, tenantID, id uuid.UUID) error {
 	o, err := uc.orders.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -173,6 +208,16 @@ func (uc *ProductionOrderUseCase) CompleteOrder(ctx context.Context, tenantID, i
 	if o.ProducedQuantity.IsZero() {
 		return apperror.New("NO_PRODUCTION",
 			"سفارشی که هیچ رسیدی برای آن ثبت نشده، قابل تکمیل نیست", 400)
+	}
+	if uc.flow != nil {
+		if err := uc.flow.FinalizeCost(ctx, tenantID, id); err != nil {
+			return err
+		}
+		if err := uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusCompleted); err != nil {
+			_ = uc.flow.ReopenCost(ctx, tenantID, id)
+			return err
+		}
+		return nil
 	}
 	return uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusCompleted)
 }

@@ -14,14 +14,10 @@ import (
 
 type CRUDUseCase struct {
 	currencies domain.CurrencyRepository
-	fxRepo     domain.FxRepository
 }
 
-func NewCRUDUseCase(
-	c domain.CurrencyRepository,
-	fx domain.FxRepository,
-) *CRUDUseCase {
-	return &CRUDUseCase{currencies: c, fxRepo: fx}
+func NewCRUDUseCase(c domain.CurrencyRepository) *CRUDUseCase {
+	return &CRUDUseCase{currencies: c}
 }
 
 // ── Currencies ───────────────────────────────────────────────────
@@ -88,33 +84,4 @@ func (uc *CRUDUseCase) GetRate(
 
 // ── FX Settings ──────────────────────────────────────────────────
 
-func (uc *CRUDUseCase) GetFxSettings(
-	ctx context.Context, tenantID uuid.UUID,
-) (*domain.FxSettings, error) {
-	return uc.fxRepo.GetSettings(ctx, tenantID)
-}
-
-func (uc *CRUDUseCase) UpdateFxSettings(
-	ctx context.Context, tenantID uuid.UUID, settings *domain.FxSettings,
-) error {
-	// اگر rate_source خالی است، manual
-	if settings.RateSource == "" {
-		settings.RateSource = "manual"
-	}
-	// چک قابل قبول بودن
-	switch settings.RateSource {
-	case "manual", "cbi", "tgju":
-	default:
-		return apperror.New("INVALID_RATE_SOURCE",
-			"منبع نرخ نامعتبر است. مقادیر مجاز: manual, cbi, tgju", 400)
-	}
-	return uc.fxRepo.UpdateSettings(ctx, tenantID, settings)
-}
-
 // ── FC Balances Report ───────────────────────────────────────────
-
-func (uc *CRUDUseCase) GetForeignBalances(
-	ctx context.Context, tenantID, fyID uuid.UUID, asOf time.Time,
-) ([]*domain.CurrencyBalance, error) {
-	return uc.fxRepo.GetForeignCurrencyBalances(ctx, tenantID, fyID, asOf)
-}

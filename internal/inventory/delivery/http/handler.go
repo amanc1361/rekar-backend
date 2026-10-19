@@ -1,60 +1,57 @@
 package http
 
 import (
-	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"encoding/json"
+	"github.com/saas-accounting/backend/internal/inventory/domain"
 	"net/http"
 
+	"github.com/saas-accounting/backend/internal/inventory/usecase/catalog"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/categories"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/documents"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/products"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/reports"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/settings"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stock"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/stockcount"
-	"github.com/saas-accounting/backend/internal/inventory/usecase/tracking"
+	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/warehouses"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
 type Handler struct {
-	categories *categories.CRUDUseCase
-	products   *products.CRUDUseCase
-	warehouses *warehouses.CRUDUseCase
-	documents  *documents.CRUDUseCase
-	stock      *stock.UseCase
-	reports    *reports.UseCase
-	settings   *settings.UseCase
-	tracking   *tracking.UseCase // اختیاری — با Setter تزریق می‌شود
-	stockCount *stockcount.UseCase // اختیاری — انبارگردانی
-	storage    storage.Storage   // nil-safe: اگر نباشد، آپلود غیرفعال است
-	images     domain.ProductImageRepository // nil-safe — SetImageRepo
-}
-
-// SetTrackingUseCase — تزریق use case بچ/سریال (پس از ساخت Handler)
-func (h *Handler) SetTrackingUseCase(uc *tracking.UseCase) {
-	h.tracking = uc
+	categories   *categories.CRUDUseCase
+	catalog      *catalog.Service
+	variants     domain.VariantLookup
+	warehouses   *warehouses.CRUDUseCase
+	transactions *transactions.Service // SetTransactions
+	stock        *stock.UseCase
+	reports      *reports.UseCase
+	settings     *settings.UseCase
+	stockCount   *stockcount.Service           // اختیاری — انبارگردانی
+	storage      storage.Storage               // nil-safe: اگر نباشد، آپلود غیرفعال است
+	images       domain.ProductImageRepository // nil-safe — SetImageRepo
+	// لیست کالاها و موقعیت — SetProductList
+	productList      domain.ProductListRepository
+	productLocations domain.ProductLocationRepository
 }
 
 // SetStockCountUseCase — تزریق use case انبارگردانی
-func (h *Handler) SetStockCountUseCase(uc *stockcount.UseCase) {
+func (h *Handler) SetStockCountUseCase(uc *stockcount.Service) {
 	h.stockCount = uc
 }
 
 func NewHandler(
 	categories *categories.CRUDUseCase,
-	products *products.CRUDUseCase,
+	catalog *catalog.Service,
+	variants domain.VariantLookup,
 	warehouses *warehouses.CRUDUseCase,
-	documents *documents.CRUDUseCase,
 	stock *stock.UseCase,
 	reports *reports.UseCase,
 	settings *settings.UseCase,
 	storage storage.Storage,
 ) *Handler {
 	return &Handler{
-		categories: categories, products: products, warehouses: warehouses,
-		documents: documents, stock: stock, reports: reports, settings: settings,
+		categories: categories, catalog: catalog, variants: variants, warehouses: warehouses,
+		stock: stock, reports: reports, settings: settings,
 		storage: storage,
 	}
 }

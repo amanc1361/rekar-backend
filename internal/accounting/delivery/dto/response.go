@@ -29,10 +29,13 @@ type AccountResponse struct {
 	CurrencyCode       string     `json:"currency_code"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+	Atr                *int16     `json:"atr"` // فقط کل
+	Rsv                bool       `json:"rsv"` // ساخته‌ی برنامه — فرانت پیش از ویرایش/حذف هشدار می‌دهد
 }
 
 func ToAccountResponse(a *domain.LedgerAccount) *AccountResponse {
 	return &AccountResponse{
+		Atr: a.Atr, Rsv: a.Rsv,
 		ID: a.ID, ParentID: a.ParentID, Code: a.Code, Name: a.Name,
 		Description: a.Description, AccountType: string(a.AccountType),
 		Nature: string(a.Nature), Level: a.Level, Path: a.Path,
@@ -140,27 +143,39 @@ type JournalEntryResponse struct {
 	PostedBy        *uuid.UUID             `json:"posted_by"`
 	VoidedAt        *time.Time             `json:"voided_at"`
 	VoidReason      string                 `json:"void_reason"`
+	// PostingSource — فقط برای سند خودکار موتور؛ سند در فرم دستی قفل است
+	PostingSource *PostingSourceResponse `json:"posting_source,omitempty"`
+}
+
+// PostingSourceResponse — مدرک مبدأ سند خودکار
+type PostingSourceResponse struct {
+	DocumentTypeTitle string `json:"document_type_title"`
+	Module            string `json:"module"`
+	DocumentType      string `json:"document_type"`
+	DocumentID        string `json:"document_id"`
+	DocumentNumber    string `json:"document_number"`
+	Revision          int64  `json:"revision,omitempty"`
 }
 
 type JournalLineResponse struct {
-	ID           uuid.UUID                `json:"id"`
-	LineNo       int                      `json:"line_no"`
-	AccountID    uuid.UUID                `json:"account_id"`
-	Description  string                   `json:"description"`
-	Debit        string                   `json:"debit"`
-	Credit       string                   `json:"credit"`
-	CurrencyCode string                   `json:"currency_code"`
-	FCAmount     string                   `json:"fc_amount"`
-	ExchangeRate string                   `json:"exchange_rate"`
-	Dimensions   []*LineDimensionResponse `json:"dimensions"`
+	ID           uuid.UUID              `json:"id"`
+	LineNo       int                    `json:"line_no"`
+	AccountID    uuid.UUID              `json:"account_id"`
+	Description  string                 `json:"description"`
+	Debit        string                 `json:"debit"`
+	Credit       string                 `json:"credit"`
+	CurrencyCode string                 `json:"currency_code"`
+	FCAmount     string                 `json:"fc_amount"`
+	ExchangeRate string                 `json:"exchange_rate"`
+	Tafsilis     []*LineTafsiliResponse `json:"tafsilis"`
 }
 
-type LineDimensionResponse struct {
-	DimensionTypeID   uuid.UUID `json:"dimension_type_id"`
-	DimensionTypeCode string    `json:"dimension_type_code"`
-	FloatingSubID     uuid.UUID `json:"floating_sub_id"`
-	FloatingSubCode   string    `json:"floating_sub_code"`
-	FloatingSubName   string    `json:"floating_sub_name"`
+// LineTafsiliResponse — تفصیلی یک ردیف؛ کد کامل در فرانت از «کد معین-کد تفصیلی» ساخته می‌شود
+type LineTafsiliResponse struct {
+	ID     uuid.UUID `json:"id"`
+	TypeID int16     `json:"type_id"`
+	Code   string    `json:"code"`
+	Name   string    `json:"name"`
 }
 
 func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
@@ -181,6 +196,12 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 		PostedAt: e.PostedAt, PostedBy: e.PostedBy,
 		VoidedAt: e.VoidedAt, VoidReason: e.VoidReason,
 	}
+	if e.IsEngineGenerated() {
+		resp.PostingSource = &PostingSourceResponse{
+			DocumentTypeTitle: e.PostingDocumentTypeTitle, Module: e.SourceModule, DocumentType: e.SourceDocumentType,
+			DocumentID: e.SourceDocumentID, DocumentNumber: e.SourceDocumentNumber, Revision: e.SourceRevision,
+		}
+	}
 	for _, l := range e.Lines {
 		ll := &JournalLineResponse{
 			ID: l.ID, LineNo: l.LineNo, AccountID: l.AccountID,
@@ -190,15 +211,11 @@ func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 			CurrencyCode: l.CurrencyCode,
 			FCAmount:     l.FCAmount.String(),
 			ExchangeRate: l.ExchangeRate.String(),
-			Dimensions:   []*LineDimensionResponse{},
+			Tafsilis:     []*LineTafsiliResponse{},
 		}
-		for _, d := range l.Dimensions {
-			ll.Dimensions = append(ll.Dimensions, &LineDimensionResponse{
-				DimensionTypeID:   d.DimensionTypeID,
-				DimensionTypeCode: d.DimensionTypeCode,
-				FloatingSubID:     d.FloatingSubID,
-				FloatingSubCode:   d.FloatingSubCode,
-				FloatingSubName:   d.FloatingSubName,
+		for _, t := range l.Tafsilis {
+			ll.Tafsilis = append(ll.Tafsilis, &LineTafsiliResponse{
+				ID: t.TafsiliID, TypeID: t.TypeID, Code: t.Code, Name: t.Name,
 			})
 		}
 		resp.Lines = append(resp.Lines, ll)
@@ -216,7 +233,7 @@ type FiscalYearResponse struct {
 	Status    string    `json:"status"`
 
 	// ── حفظ‌شده از مخزن ──
-	Description *string   `json:"description"`
+	Description *string `json:"description"`
 }
 
 func ToFiscalYearResponse(fy *domain.FiscalYear) *FiscalYearResponse {
@@ -336,18 +353,18 @@ type TrialBalanceRowDTO struct {
 }
 
 type TrialBalanceResponse struct {
-	Rows               []*TrialBalanceRowDTO `json:"rows"`
-	TotalOpeningDebit  string                `json:"total_opening_debit"`
-	TotalOpeningCredit string                `json:"total_opening_credit"`
-	TotalPeriodDebit   string                `json:"total_period_debit"`
-	TotalPeriodCredit  string                `json:"total_period_credit"`
-	TotalClosingDebit  string                `json:"total_closing_debit"`
-	TotalClosingCredit string                `json:"total_closing_credit"`
-	TotalOpeningBalanceDebit  string         `json:"total_opening_balance_debit"`
-	TotalOpeningBalanceCredit string         `json:"total_opening_balance_credit"`
-	TotalClosingBalanceDebit  string         `json:"total_closing_balance_debit"`
-	TotalClosingBalanceCredit string         `json:"total_closing_balance_credit"`
-	IsBalanced         bool                  `json:"is_balanced"`
+	Rows                      []*TrialBalanceRowDTO `json:"rows"`
+	TotalOpeningDebit         string                `json:"total_opening_debit"`
+	TotalOpeningCredit        string                `json:"total_opening_credit"`
+	TotalPeriodDebit          string                `json:"total_period_debit"`
+	TotalPeriodCredit         string                `json:"total_period_credit"`
+	TotalClosingDebit         string                `json:"total_closing_debit"`
+	TotalClosingCredit        string                `json:"total_closing_credit"`
+	TotalOpeningBalanceDebit  string                `json:"total_opening_balance_debit"`
+	TotalOpeningBalanceCredit string                `json:"total_opening_balance_credit"`
+	TotalClosingBalanceDebit  string                `json:"total_closing_balance_debit"`
+	TotalClosingBalanceCredit string                `json:"total_closing_balance_credit"`
+	IsBalanced                bool                  `json:"is_balanced"`
 }
 
 func ToTrialBalanceResponse(r *domain.TrialBalanceReport) *TrialBalanceResponse {
@@ -365,18 +382,18 @@ func ToTrialBalanceResponse(r *domain.TrialBalanceReport) *TrialBalanceResponse 
 		})
 	}
 	return &TrialBalanceResponse{
-		Rows:               rows,
-		TotalOpeningDebit:  r.TotalOpeningDebit.String(),
-		TotalOpeningCredit: r.TotalOpeningCredit.String(),
-		TotalPeriodDebit:   r.TotalPeriodDebit.String(),
-		TotalPeriodCredit:  r.TotalPeriodCredit.String(),
-		TotalClosingDebit:  r.TotalClosingDebit.String(),
-		TotalClosingCredit: r.TotalClosingCredit.String(),
+		Rows:                      rows,
+		TotalOpeningDebit:         r.TotalOpeningDebit.String(),
+		TotalOpeningCredit:        r.TotalOpeningCredit.String(),
+		TotalPeriodDebit:          r.TotalPeriodDebit.String(),
+		TotalPeriodCredit:         r.TotalPeriodCredit.String(),
+		TotalClosingDebit:         r.TotalClosingDebit.String(),
+		TotalClosingCredit:        r.TotalClosingCredit.String(),
 		TotalOpeningBalanceDebit:  r.TotalOpeningBalanceDebit.String(),
 		TotalOpeningBalanceCredit: r.TotalOpeningBalanceCredit.String(),
 		TotalClosingBalanceDebit:  r.TotalClosingBalanceDebit.String(),
 		TotalClosingBalanceCredit: r.TotalClosingBalanceCredit.String(),
-		IsBalanced:         r.IsBalanced,
+		IsBalanced:                r.IsBalanced,
 	}
 }
 
@@ -582,16 +599,16 @@ func decPtr(d *decimal.Decimal) *string {
 
 func ToBalanceSheetResponse(r *domain.BalanceSheetReport) *BalanceSheetResponse {
 	out := &BalanceSheetResponse{
-		AsOfDate:          r.AsOfDate.Format("2006-01-02"),
-		Assets:            convertBSItems(r.Assets),
-		Liabilities:       convertBSItems(r.Liabilities),
-		Equity:            convertBSItems(r.Equity),
-		TotalAssets:       r.TotalAssets.String(),
-		TotalLiabilities:  r.TotalLiabilities.String(),
-		TotalEquity:       r.TotalEquity.String(),
-		NetIncomeOfPeriod: r.NetIncomeOfPeriod.String(),
-		IsBalanced:        r.IsBalanced,
-		CompareLabel:      r.CompareLabel,
+		AsOfDate:                r.AsOfDate.Format("2006-01-02"),
+		Assets:                  convertBSItems(r.Assets),
+		Liabilities:             convertBSItems(r.Liabilities),
+		Equity:                  convertBSItems(r.Equity),
+		TotalAssets:             r.TotalAssets.String(),
+		TotalLiabilities:        r.TotalLiabilities.String(),
+		TotalEquity:             r.TotalEquity.String(),
+		NetIncomeOfPeriod:       r.NetIncomeOfPeriod.String(),
+		IsBalanced:              r.IsBalanced,
+		CompareLabel:            r.CompareLabel,
 		CompareTotalAssets:      decPtr(r.CompareTotalAssets),
 		CompareTotalLiabilities: decPtr(r.CompareTotalLiabilities),
 		CompareTotalEquity:      decPtr(r.CompareTotalEquity),
@@ -652,13 +669,13 @@ type PnLResponse struct {
 
 func ToPnLResponse(r *domain.PnLReport) *PnLResponse {
 	resp := &PnLResponse{
-		FromDate:     r.FromDate.Format("2006-01-02"),
-		ToDate:       r.ToDate.Format("2006-01-02"),
-		Revenues:     convertPnLItems(r.Revenues),
-		Expenses:     convertPnLItems(r.Expenses),
-		TotalRevenue: r.TotalRevenue.String(),
-		TotalExpense: r.TotalExpense.String(),
-		NetIncome:    r.NetIncome.String(),
+		FromDate:      r.FromDate.Format("2006-01-02"),
+		ToDate:        r.ToDate.Format("2006-01-02"),
+		Revenues:      convertPnLItems(r.Revenues),
+		Expenses:      convertPnLItems(r.Expenses),
+		TotalRevenue:  r.TotalRevenue.String(),
+		TotalExpense:  r.TotalExpense.String(),
+		NetIncome:     r.NetIncome.String(),
 		IsComparative: r.IsComparative,
 	}
 	if r.IsComparative {
@@ -795,18 +812,18 @@ type FloatingTBRowDTO struct {
 }
 
 type FloatingTBResponse struct {
-	DimensionTypeID           uuid.UUID          `json:"dimension_type_id"`
-	DimensionTypeName         string             `json:"dimension_type_name"`
-	AccountID                 *uuid.UUID         `json:"account_id"`
-	AccountCode               string             `json:"account_code"`
-	AccountName               string             `json:"account_name"`
+	TafsiliType               *int16              `json:"tafsili_type"`
+	TafsiliTypeName           string              `json:"tafsili_type_name"`
+	AccountID                 *uuid.UUID          `json:"account_id"`
+	AccountCode               string              `json:"account_code"`
+	AccountName               string              `json:"account_name"`
 	Rows                      []*FloatingTBRowDTO `json:"rows"`
-	TotalPeriodDebit          string             `json:"total_period_debit"`
-	TotalPeriodCredit         string             `json:"total_period_credit"`
-	TotalOpeningBalanceDebit  string             `json:"total_opening_balance_debit"`
-	TotalOpeningBalanceCredit string             `json:"total_opening_balance_credit"`
-	TotalClosingBalanceDebit  string             `json:"total_closing_balance_debit"`
-	TotalClosingBalanceCredit string             `json:"total_closing_balance_credit"`
+	TotalPeriodDebit          string              `json:"total_period_debit"`
+	TotalPeriodCredit         string              `json:"total_period_credit"`
+	TotalOpeningBalanceDebit  string              `json:"total_opening_balance_debit"`
+	TotalOpeningBalanceCredit string              `json:"total_opening_balance_credit"`
+	TotalClosingBalanceDebit  string              `json:"total_closing_balance_debit"`
+	TotalClosingBalanceCredit string              `json:"total_closing_balance_credit"`
 }
 
 func ToFloatingTBResponse(r *domain.FloatingTrialBalanceReport) *FloatingTBResponse {
@@ -820,7 +837,7 @@ func ToFloatingTBResponse(r *domain.FloatingTrialBalanceReport) *FloatingTBRespo
 		})
 	}
 	return &FloatingTBResponse{
-		DimensionTypeID: r.DimensionTypeID, DimensionTypeName: r.DimensionTypeName,
+		TafsiliType: r.TafsiliType, TafsiliTypeName: r.TafsiliTypeName,
 		AccountID: r.AccountID, AccountCode: r.AccountCode, AccountName: r.AccountName,
 		Rows:                      rows,
 		TotalPeriodDebit:          r.TotalPeriodDebit.String(),

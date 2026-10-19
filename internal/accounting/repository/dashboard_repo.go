@@ -115,21 +115,19 @@ func (r *dashboardRepo) GetKPIs(
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 
-	// 4) جمع مطالبات (دارایی‌هایی که floating_subs آن‌ها customer هستند)
+	// 4) جمع مطالبات: دارایی‌های اشخاص — معین‌هایی که انواع تفصیلی ۱۱ تا ۱۶ را می‌پذیرند.
+	// با EXISTS، نه join با تفصیلی‌ها: ردیفِ چندتفصیلی نباید چند بار جمع شود.
 	err = r.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(GREATEST(jl.debit - jl.credit, 0)), 0)
 		FROM journal_lines jl
 		JOIN journal_entries je ON je.id = jl.entry_id
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
-		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
-		LEFT JOIN dimension_types dt ON dt.id = fs.dimension_type_id
 		WHERE je.tenant_id = $1
 		  AND je.entry_date <= $2
 		  AND je.status = 'final'
 		  AND je.deleted_at IS NULL
 		  AND a.account_type = 'asset'
-		  AND (dt.code = 'customer' OR (dt.code IS NULL AND a.name ILIKE '%مشتری%'))`,
+		  AND EXISTS (SELECT 1 FROM moen_tafsili_types mt WHERE mt.moen_id = a.id AND mt.type_id BETWEEN 11 AND 16)`,
 		tenantID, asOf,
 	).Scan(&k.TotalReceivables)
 	if err != nil {
@@ -137,21 +135,18 @@ func (r *dashboardRepo) GetKPIs(
 		k.TotalReceivables = decimal.Zero
 	}
 
-	// 5) جمع پرداختنی‌ها (بدهی به supplier)
+	// 5) جمع پرداختنی‌ها: بدهی‌های اشخاص
 	err = r.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(GREATEST(jl.credit - jl.debit, 0)), 0)
 		FROM journal_lines jl
 		JOIN journal_entries je ON je.id = jl.entry_id
 		JOIN ledger_accounts a ON a.id = jl.account_id
-		LEFT JOIN journal_line_dimensions jld ON jld.line_id = jl.id
-		LEFT JOIN floating_subs fs ON fs.id = jld.floating_sub_id
-		LEFT JOIN dimension_types dt ON dt.id = fs.dimension_type_id
 		WHERE je.tenant_id = $1
 		  AND je.entry_date <= $2
 		  AND je.status = 'final'
 		  AND je.deleted_at IS NULL
 		  AND a.account_type = 'liability'
-		  AND (dt.code = 'supplier' OR (dt.code IS NULL AND a.name ILIKE '%تامین%'))`,
+		  AND EXISTS (SELECT 1 FROM moen_tafsili_types mt WHERE mt.moen_id = a.id AND mt.type_id BETWEEN 11 AND 16)`,
 		tenantID, asOf,
 	).Scan(&k.TotalPayables)
 	if err != nil {
@@ -207,10 +202,10 @@ func (r *dashboardRepo) GetKPIs(
 		tenantID, fiscalYearID,
 	).Scan(&k.OpenEntriesCount)
 
-	// 9) تراکنش‌های بانک بدون تطبیق
+	// 9) تراکنش‌های بانک بدون تطبیق — ردیف‌های صورتحساب تطبیق‌نشده/پیشنهادی در تطبیق‌های باز خزانه
 	_ = r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM bank_transactions
-		 WHERE tenant_id=$1 AND match_status IN ('unmatched', 'partial')`,
+		`SELECT COUNT(*) FROM treasury_statement_lines l JOIN treasury_reconciliations r ON r.id = l.reconciliation_id
+		 WHERE l.tenant_id=$1 AND r.status = 'open' AND l.status IN ('unmatched', 'suggested')`,
 		tenantID,
 	).Scan(&k.UnreconciledTxCount)
 
@@ -388,7 +383,7 @@ func (r *dashboardRepo) GetRevenueDistribution(
 
 func (r *dashboardRepo) getTopEntities(
 	ctx context.Context, tenantID uuid.UUID,
-	dimensionTypeCode string, balanceType string, limit int,
+	balanceType string, limit int,
 ) ([]domain.EntityBalance, error) {
 	if limit <= 0 {
 		limit = 5
@@ -404,21 +399,20 @@ func (r *dashboardRepo) getTopEntities(
 
 	rows, err := r.db.Query(ctx, `
 		SELECT
-			fs.id, fs.name, `+balanceExpr+` AS balance
-		FROM floating_subs fs
-		JOIN dimension_types dt ON dt.id = fs.dimension_type_id
-		JOIN journal_line_dimensions jld ON jld.floating_sub_id = fs.id
-		JOIN journal_lines jl ON jl.id = jld.line_id
+			t.id, t.name, `+balanceExpr+` AS balance
+		FROM tafsili_accounts t
+		JOIN journal_line_tafsilis jlt ON jlt.tafsili_id = t.id
+		JOIN journal_lines jl ON jl.id = jlt.line_id
 		JOIN journal_entries je ON je.id = jl.entry_id
-		WHERE fs.tenant_id = $1
-		  AND dt.code = $2
+		WHERE t.tenant_id = $1
+		  AND t.type_id BETWEEN 11 AND 16
 		  AND je.status = 'final'
 		  AND je.deleted_at IS NULL
-		GROUP BY fs.id, fs.name
+		GROUP BY t.id, t.name
 		HAVING `+balanceExpr+` > 0
 		ORDER BY balance DESC
-		LIMIT $3`,
-		tenantID, dimensionTypeCode, limit,
+		LIMIT $2`,
+		tenantID, limit,
 	)
 	if err != nil {
 		// non-fatal — return empty
@@ -426,9 +420,14 @@ func (r *dashboardRepo) getTopEntities(
 	}
 	defer rows.Close()
 
+	// برچسب سازگار با فرانت: بدهکاران = customer، بستانکاران = supplier
+	entityType := "customer"
+	if balanceType != "debit" {
+		entityType = "supplier"
+	}
 	result := []domain.EntityBalance{}
 	for rows.Next() {
-		e := domain.EntityBalance{EntityType: dimensionTypeCode}
+		e := domain.EntityBalance{EntityType: entityType}
 		if err := rows.Scan(&e.EntityID, &e.EntityName, &e.Balance); err != nil {
 			continue
 		}
@@ -440,13 +439,13 @@ func (r *dashboardRepo) getTopEntities(
 func (r *dashboardRepo) GetTopReceivables(
 	ctx context.Context, tenantID uuid.UUID, limit int,
 ) ([]domain.EntityBalance, error) {
-	return r.getTopEntities(ctx, tenantID, "customer", "debit", limit)
+	return r.getTopEntities(ctx, tenantID, "debit", limit)
 }
 
 func (r *dashboardRepo) GetTopPayables(
 	ctx context.Context, tenantID uuid.UUID, limit int,
 ) ([]domain.EntityBalance, error) {
-	return r.getTopEntities(ctx, tenantID, "supplier", "credit", limit)
+	return r.getTopEntities(ctx, tenantID, "credit", limit)
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -465,21 +464,6 @@ func (r *dashboardRepo) CountOpenJournalEntries(
 	).Scan(&n)
 	if err != nil {
 		return 0, apperror.ErrInternal.Wrap(err)
-	}
-	return n, nil
-}
-
-func (r *dashboardRepo) CountUnreconciledBankTx(
-	ctx context.Context, tenantID uuid.UUID,
-) (int, error) {
-	var n int
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM bank_transactions
-		 WHERE tenant_id=$1 AND match_status IN ('unmatched', 'partial')`,
-		tenantID,
-	).Scan(&n)
-	if err != nil {
-		return 0, nil // non-fatal
 	}
 	return n, nil
 }
@@ -510,21 +494,6 @@ func (r *dashboardRepo) CountBudgetOverruns(
 		FROM budgets b
 		JOIN actuals ac ON ac.account_id = b.account_id
 		WHERE b.account_type = 'expense' AND ac.amount > b.annual_budget`,
-		tenantID, fiscalYearID,
-	).Scan(&n)
-	if err != nil {
-		return 0, nil
-	}
-	return n, nil
-}
-
-func (r *dashboardRepo) CountPendingAdjustments(
-	ctx context.Context, tenantID, fiscalYearID uuid.UUID,
-) (int, error) {
-	var n int
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM adjusting_entries
-		 WHERE tenant_id=$1 AND fiscal_year_id=$2 AND status='pending'`,
 		tenantID, fiscalYearID,
 	).Scan(&n)
 	if err != nil {

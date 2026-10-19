@@ -21,8 +21,10 @@ type TenantCtxData struct {
 	IsOwner       bool
 	IsActive      bool
 	ActiveModules []string
-	FiscalYearID  *uuid.UUID
-	Permissions   []string // کدهای دسترسی محاسبه‌شده
+	// DisabledFeatures — زیرمجموعه‌های خاموش (nil = بدون محدودیت)
+	DisabledFeatures []string
+	FiscalYearID     *uuid.UUID
+	Permissions      []string // کدهای دسترسی محاسبه‌شده
 }
 
 // TenantContext بارگذاری tenant context از header X-Tenant-ID
@@ -61,6 +63,7 @@ func TenantContext(loader TenantLoader) func(http.Handler) http.Handler {
 			ctx = contextkey.WithTenantUserID(ctx, data.TenantUserID)
 			ctx = contextkey.WithIsOwner(ctx, data.IsOwner)
 			ctx = contextkey.WithActiveModules(ctx, data.ActiveModules)
+			ctx = contextkey.WithDisabledFeatures(ctx, data.DisabledFeatures)
 			ctx = contextkey.WithFiscalYearID(ctx, data.FiscalYearID)
 			ctx = contextkey.WithPermissions(ctx, data.Permissions)
 

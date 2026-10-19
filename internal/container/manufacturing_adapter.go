@@ -8,8 +8,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// mfgStockAdapter — StockReader را برای ماژول تولید پیاده می‌کند.
-// موجودی محصول را از جدول stock_items می‌خواند (مجموع همه‌ی انبارها یا یک انبار خاص).
+// mfgStockAdapter — StockReader تولید از موجودی انبار: جمع موجودی گونه‌های کالا در stock_items
+// (انبار موجودی را به ازای گونه نگه می‌دارد؛ فرمول ساخت در سطح کالا است)
 type mfgStockAdapter struct {
 	db *pgxpool.Pool
 }
@@ -22,18 +22,10 @@ func (a *mfgStockAdapter) AvailableQty(
 	ctx context.Context, tenantID, productID uuid.UUID, warehouseID *uuid.UUID,
 ) (decimal.Decimal, error) {
 	var qty decimal.Decimal
-	if warehouseID != nil {
-		err := a.db.QueryRow(ctx, `
-			SELECT COALESCE(SUM(quantity), 0)
-			FROM stock_items
-			WHERE tenant_id = $1 AND product_id = $2 AND warehouse_id = $3`,
-			tenantID, productID, *warehouseID).Scan(&qty)
-		return qty, err
-	}
 	err := a.db.QueryRow(ctx, `
-		SELECT COALESCE(SUM(quantity), 0)
-		FROM stock_items
-		WHERE tenant_id = $1 AND product_id = $2`,
-		tenantID, productID).Scan(&qty)
+		SELECT COALESCE(SUM(si.quantity), 0)
+		  FROM stock_items si JOIN product_variants v ON v.id = si.variant_id
+		 WHERE si.tenant_id = $1 AND v.product_id = $2 AND ($3::uuid IS NULL OR si.warehouse_id = $3)`,
+		tenantID, productID, warehouseID).Scan(&qty)
 	return qty, err
 }

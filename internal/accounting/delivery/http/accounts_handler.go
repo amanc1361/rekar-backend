@@ -42,12 +42,8 @@ func (h *Handler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	in := &domain.CreateAccountInput{
 		TenantID: tenantID, ParentID: parentID,
 		Code: req.Code, Name: req.Name, Description: req.Description,
-		AccountType:        domain.AccountType(req.AccountType),
-		Nature:             domain.AccountNature(req.Nature),
-		IsPostable:         req.IsPostable,
-		RequiredDimensions: req.RequiredDimensions,
-		AllowedDimensions:  req.AllowedDimensions,
-		CurrencyCode:       req.CurrencyCode,
+		Atr:          req.Atr,
+		TafsiliTypes: req.TafsiliTypeIDs,
 	}
 	created, err := h.createAcc.Execute(r.Context(), in, userID)
 	if err != nil {
@@ -83,6 +79,8 @@ func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name, Description: req.Description, IsActive: req.IsActive,
 		RequiredDimensions: req.RequiredDimensions,
 		AllowedDimensions:  req.AllowedDimensions,
+		Atr:                req.Atr,
+		ConfirmReserved:    req.ConfirmReserved,
 	}
 	updated, err := h.updateAcc.Execute(r.Context(), tenantID, id, in, userID)
 	if err != nil {
@@ -104,7 +102,8 @@ func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.deleteAcc.Execute(r.Context(), tenantID, id, userID); err != nil {
+	confirm := r.URL.Query().Get("confirm_reserved") == "true"
+	if err := h.deleteAcc.Execute(r.Context(), tenantID, id, userID, confirm); err != nil {
 		response.Error(w, err)
 		return
 	}

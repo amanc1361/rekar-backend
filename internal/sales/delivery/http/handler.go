@@ -1,9 +1,9 @@
 package http
 
 import (
+	"encoding/json"
 	"github.com/saas-accounting/backend/internal/sales/domain"
 	"github.com/saas-accounting/backend/pkg/storage"
-	"encoding/json"
 	"net/http"
 
 	"github.com/saas-accounting/backend/internal/sales/usecase/customers"
@@ -16,13 +16,12 @@ import (
 )
 
 type Handler struct {
-	customers  *customers.CRUDUseCase
-	documents  *documents.CRUDUseCase
-	payments   *payments.UseCase
-	settings   *settings.UseCase
-	reports    *reports.UseCase
-	statements *statements.UseCase
-	ensureSub  *customers.EnsureSubUseCase // اختیاری — با Setter تزریق می‌شود
+	customers   *customers.CRUDUseCase
+	documents   *documents.CRUDUseCase
+	payments    *payments.UseCase
+	settings    *settings.UseCase
+	reports     *reports.UseCase
+	statements  *statements.UseCase
 	storage     storage.Storage                      // SetAttachments
 	attachments domain.SalesLineAttachmentRepository // SetAttachments
 }

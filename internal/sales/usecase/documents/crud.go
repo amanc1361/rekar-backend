@@ -127,14 +127,14 @@ func computeDocumentTotals(doc *domain.SalesDocument, in *domain.CreateSalesDocI
 		lineTotalDiscount := ld.Add(lineOverallShare)
 
 		doc.Lines = append(doc.Lines, &domain.SalesDocumentLine{
-			LineNo:         i + 1,
-			ProductID:      lineIn.ProductID,
-			Quantity:       lineIn.Quantity,
-			UnitPrice:      lineIn.UnitPrice,
-			DiscountPct:    lineIn.DiscountPct,
-			DiscountAmount: lineTotalDiscount,
-			TaxRate:        lineIn.TaxRate,
-			TaxAmount:      lineTax,
+			LineNo:           i + 1,
+			ProductID:        lineIn.ProductID,
+			Quantity:         lineIn.Quantity,
+			UnitPrice:        lineIn.UnitPrice,
+			DiscountPct:      lineIn.DiscountPct,
+			DiscountAmount:   lineTotalDiscount,
+			TaxRate:          lineIn.TaxRate,
+			TaxAmount:        lineTax,
 			LineSubtotal:     ls,
 			LineTotal:        lineTotal,
 			Description:      strings.TrimSpace(lineIn.Description),
@@ -159,15 +159,15 @@ func computeDocumentTotals(doc *domain.SalesDocument, in *domain.CreateSalesDocI
 
 // CRUDUseCase
 type CRUDUseCase struct {
-	docs       domain.SalesDocumentRepository
-	customers  domain.CustomerRepository
-	settings   domain.SettingsRepository
-	posting    *posting.PostingEngine
-	inventory  InventoryIntegration
-	pricing    PricingIntegration    // nil-safe — اگر pricing module در دسترس نباشد
-	commission CommissionIntegration // nil-safe — اگر agents module در دسترس نباشد
-	payments   PaymentIntegration    // nil-safe — تسویه‌ی خودکار فاکتور نقدی/کارت
-	mto        MTOIntegration        // nil-safe — سفارش تولید خودکار (ساخت بر اساس سفارش)
+	docs            domain.SalesDocumentRepository
+	customers       domain.CustomerRepository
+	settings        domain.SettingsRepository
+	posting         *posting.PostingEngine
+	inventory       InventoryIntegration
+	pricing         PricingIntegration              // nil-safe — اگر pricing module در دسترس نباشد
+	commission      CommissionIntegration           // nil-safe — اگر agents module در دسترس نباشد
+	payments        PaymentIntegration              // nil-safe — تسویه‌ی خودکار فاکتور نقدی/کارت
+	mto             MTOIntegration                  // nil-safe — سفارش تولید خودکار (ساخت بر اساس سفارش)
 	settlementLines domain.SettlementLineRepository // nil-safe — تسویه‌ی ترکیبی
 }
 
@@ -200,23 +200,23 @@ func (uc *CRUDUseCase) Create(ctx context.Context, in *domain.CreateSalesDocInpu
 	}
 
 	doc := &domain.SalesDocument{
-		TenantID:         in.TenantID,
-		FiscalYearID:     in.FiscalYearID,
-		DocumentType:     in.DocumentType,
-		DocumentNumber:   docNum,
-		Status:           domain.SalesStatusDraft,
-		DocumentDate:     in.DocumentDate,
-		DueDate:          in.DueDate,
-		CustomerID:       in.CustomerID,
-		WarehouseID:      in.WarehouseID,
+		TenantID:            in.TenantID,
+		FiscalYearID:        in.FiscalYearID,
+		DocumentType:        in.DocumentType,
+		DocumentNumber:      docNum,
+		Status:              domain.SalesStatusDraft,
+		DocumentDate:        in.DocumentDate,
+		DueDate:             in.DueDate,
+		CustomerID:          in.CustomerID,
+		WarehouseID:         in.WarehouseID,
 		SettlementMethod:    in.SettlementMethod,
 		SettlementAccountID: in.SettlementAccountID,
-		Reference:        strings.TrimSpace(in.Reference),
-		Description:      strings.TrimSpace(in.Description),
-		ParentDocumentID: in.ParentDocumentID,
-		SalesAgentID:     in.SalesAgentID,
-		CreatedBy:        in.CreatedBy,
-		Lines:            []*domain.SalesDocumentLine{},
+		Reference:           strings.TrimSpace(in.Reference),
+		Description:         strings.TrimSpace(in.Description),
+		ParentDocumentID:    in.ParentDocumentID,
+		SalesAgentID:        in.SalesAgentID,
+		CreatedBy:           in.CreatedBy,
+		Lines:               []*domain.SalesDocumentLine{},
 	}
 
 	// مسیر جدید: اگر یکی از فیلدهای فاز ۱ پر است یا pricing integration وجود دارد
@@ -734,13 +734,13 @@ func (uc *CRUDUseCase) GetCustomerBalance(ctx context.Context, tenantID, custome
 
 // CreditCheckResult — نتیجه‌ی بررسی سقف اعتبار مشتری
 type CreditCheckResult struct {
-	CreditLimit    decimal.Decimal `json:"credit_limit"`
-	CurrentBalance decimal.Decimal `json:"current_balance"` // مانده بدهی فعلی مشتری
-	NewInvoiceTotal decimal.Decimal `json:"new_invoice_total"`
+	CreditLimit      decimal.Decimal `json:"credit_limit"`
+	CurrentBalance   decimal.Decimal `json:"current_balance"` // مانده بدهی فعلی مشتری
+	NewInvoiceTotal  decimal.Decimal `json:"new_invoice_total"`
 	ProjectedBalance decimal.Decimal `json:"projected_balance"` // مانده پس از این فاکتور
-	HasLimit       bool            `json:"has_limit"`        // آیا سقف تعریف شده؟
-	Exceeded       bool            `json:"exceeded"`         // آیا از سقف عبور می‌کند؟
-	AvailableCredit decimal.Decimal `json:"available_credit"` // اعتبار باقیمانده
+	HasLimit         bool            `json:"has_limit"`         // آیا سقف تعریف شده؟
+	Exceeded         bool            `json:"exceeded"`          // آیا از سقف عبور می‌کند؟
+	AvailableCredit  decimal.Decimal `json:"available_credit"`  // اعتبار باقیمانده
 }
 
 // CheckCreditLimit — بررسی می‌کند که آیا فاکتور جدید مشتری را از سقف اعتبارش عبور می‌دهد.

@@ -22,16 +22,14 @@ import (
 
 type DimensionalPnLUseCase struct {
 	dimRepo  *repository.DimensionalPnLRepo
-	subs     domain.FloatingSubRepository
-	dimTypes domain.DimensionTypeRepository
+	tafsilis domain.TafsiliRepository
 }
 
 func NewDimensionalPnLUseCase(
 	dimRepo *repository.DimensionalPnLRepo,
-	subs domain.FloatingSubRepository,
-	dimTypes domain.DimensionTypeRepository,
+	tafsilis domain.TafsiliRepository,
 ) *DimensionalPnLUseCase {
-	return &DimensionalPnLUseCase{dimRepo: dimRepo, subs: subs, dimTypes: dimTypes}
+	return &DimensionalPnLUseCase{dimRepo: dimRepo, tafsilis: tafsilis}
 }
 
 // DimensionPnLLine — یک سطر گزارش (یک پروژه یا مرکز هزینه)
@@ -55,28 +53,29 @@ type AccountAmount struct {
 }
 
 type DimensionPnLReport struct {
-	DimensionTypeCode string              `json:"dimension_type_code"`
-	DimensionTypeName string              `json:"dimension_type_name"`
-	FromDate          time.Time           `json:"from_date"`
-	ToDate            time.Time           `json:"to_date"`
-	Lines             []*DimensionPnLLine `json:"lines"`
-	GrandRevenue      decimal.Decimal     `json:"grand_revenue"`
-	GrandExpense      decimal.Decimal     `json:"grand_expense"`
-	GrandNetIncome    decimal.Decimal     `json:"grand_net_income"`
+	TafsiliType     int16               `json:"tafsili_type"`
+	TafsiliTypeName string              `json:"tafsili_type_name"`
+	FromDate        time.Time           `json:"from_date"`
+	ToDate          time.Time           `json:"to_date"`
+	Lines           []*DimensionPnLLine `json:"lines"`
+	GrandRevenue    decimal.Decimal     `json:"grand_revenue"`
+	GrandExpense    decimal.Decimal     `json:"grand_expense"`
+	GrandNetIncome  decimal.Decimal     `json:"grand_net_income"`
 }
 
 type DimensionPnLInput struct {
-	TenantID        uuid.UUID
-	FiscalYearID    uuid.UUID
-	DimensionTypeID uuid.UUID
-	FromDate        time.Time
-	ToDate          time.Time
+	TenantID     uuid.UUID
+	FiscalYearID uuid.UUID
+	TafsiliType  int16 // مثلاً ۳۱/۳۲/۳۳ مراکز هزینه، ۵۱ پروژه
+	FromDate     time.Time
+	ToDate       time.Time
 }
 
 func (uc *DimensionalPnLUseCase) Execute(
 	ctx context.Context, in DimensionPnLInput,
 ) (*DimensionPnLReport, error) {
-	dimType, err := uc.dimTypes.GetByID(ctx, in.TenantID, in.DimensionTypeID)
+	t := in.TafsiliType
+	typeName, err := tafsiliTypeName(ctx, uc.tafsilis, &t)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +88,7 @@ func (uc *DimensionalPnLUseCase) Execute(
 	}
 
 	sums, err := uc.dimRepo.SumByDimensionAndAccount(
-		ctx, in.TenantID, in.FiscalYearID, in.DimensionTypeID,
+		ctx, in.TenantID, in.FiscalYearID, in.TafsiliType,
 		in.FromDate.Format("2006-01-02"), in.ToDate.Format("2006-01-02"),
 		accTypes,
 	)
@@ -98,11 +97,11 @@ func (uc *DimensionalPnLUseCase) Execute(
 	}
 
 	report := &DimensionPnLReport{
-		DimensionTypeCode: dimType.Code,
-		DimensionTypeName: dimType.Name,
-		FromDate:          in.FromDate,
-		ToDate:            in.ToDate,
-		Lines:             []*DimensionPnLLine{},
+		TafsiliType:     in.TafsiliType,
+		TafsiliTypeName: typeName,
+		FromDate:        in.FromDate,
+		ToDate:          in.ToDate,
+		Lines:           []*DimensionPnLLine{},
 	}
 
 	// گروه‌بندی بر اساس sub

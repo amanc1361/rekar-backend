@@ -19,35 +19,23 @@ import (
 //   فروش (Confirm) → این adapter → انبار (حالت تولید کالا) + تولید (BOM و سفارش)
 
 type mtoAdapter struct {
-	products invdomain.ProductRepository
-	boms     mfgdomain.BOMRepository
-	orders   mfgdomain.ProductionOrderRepository
-	orderUC  *mfguc.ProductionOrderUseCase
+	boms    mfgdomain.BOMRepository
+	orders  mfgdomain.ProductionOrderRepository
+	orderUC *mfguc.ProductionOrderUseCase
 }
 
 func newMTOAdapter(
-	products invdomain.ProductRepository,
 	boms mfgdomain.BOMRepository,
 	orders mfgdomain.ProductionOrderRepository,
 	orderUC *mfguc.ProductionOrderUseCase,
 ) *mtoAdapter {
-	return &mtoAdapter{products: products, boms: boms, orders: orders, orderUC: orderUC}
+	return &mtoAdapter{boms: boms, orders: orders, orderUC: orderUC}
 }
 
+// ProductionModeFor — «حالت تأمین» کالا از مدل کاتالوگ کنار رفت (تصمیم مالک
+// محصول). تا بازنویسی تولید بر اساس گونه، ساخت خودکار از فروش غیرفعال است.
 func (a *mtoAdapter) ProductionModeFor(ctx context.Context, tenantID, productID uuid.UUID) (string, string, error) {
-	p, err := a.products.GetByID(ctx, tenantID, productID)
-	if err != nil {
-		return "", "", err
-	}
-	mode := string(p.ProductionMode)
-	if mode == "" {
-		mode = string(invdomain.ProductionNone)
-	}
-	src := string(p.MTOQuantitySource)
-	if src == "" {
-		src = string(invdomain.MTOFromQuantity)
-	}
-	return mode, src, nil
+	return string(invdomain.ProductionNone), string(invdomain.MTOFromQuantity), nil
 }
 
 func (a *mtoAdapter) CreateForSalesLine(ctx context.Context, tenantID uuid.UUID, in salesdocs.MTOOrderInput) (string, error) {

@@ -81,14 +81,13 @@ type CreateNotificationInput struct {
 type RuleType string
 
 const (
-	RuleChequeDueSoon      RuleType = "cheque_due_soon"
-	RuleChequeOverdue      RuleType = "cheque_overdue"
-	RuleBudgetOverrun      RuleType = "budget_overrun"
-	RuleUnreconciledBank   RuleType = "unreconciled_bank"
-	RuleOpenEntriesAged    RuleType = "open_entries_aged"
-	RulePendingAdjustments RuleType = "pending_adjustments"
-	RuleInvoiceOverdue     RuleType = "invoice_overdue"
-	RuleLowStock           RuleType = "low_stock"
+	RuleChequeDueSoon    RuleType = "cheque_due_soon"
+	RuleChequeOverdue    RuleType = "cheque_overdue"
+	RuleBudgetOverrun    RuleType = "budget_overrun"
+	RuleUnreconciledBank RuleType = "unreconciled_bank"
+	RuleOpenEntriesAged  RuleType = "open_entries_aged"
+	RuleInvoiceOverdue   RuleType = "invoice_overdue"
+	RuleLowStock         RuleType = "low_stock"
 )
 
 type Schedule string

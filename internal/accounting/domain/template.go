@@ -40,17 +40,11 @@ type EntryTemplate struct {
 //   - متغیر: "{amount}"
 //   - فرمول ساده: "{amount} * 0.09"  (فعلاً فقط عدد ثابت یا متغیر مستقیم)
 type TemplateLine struct {
-	AccountCode       string              // کد سرفصل
-	Side              string              // 'debit' | 'credit'
-	AmountExpr        string              // عبارت مبلغ — می‌تواند {variable} باشد
-	DescriptionExpr   string              // می‌تواند {variable} داشته باشد
-	DimensionDefaults []TemplateDimension // تفصیلی‌های پیش‌فرض
-}
-
-// TemplateDimension تفصیلی پیش‌فرض در قالب
-type TemplateDimension struct {
-	DimensionTypeCode string // 'customer'، 'cost_center'
-	FloatingSubCode   string // اختیاری — اگر خالی، باید هنگام استفاده انتخاب شود
+	AccountCode     string   // کد سرفصل
+	Side            string   // 'debit' | 'credit'
+	AmountExpr      string   // عبارت مبلغ — می‌تواند {variable} باشد
+	DescriptionExpr string   // می‌تواند {variable} داشته باشد
+	TafsiliCodes    []string // کد تفصیلی‌های پیش‌فرض (هفت رقم)
 }
 
 // TemplateVariable ورودی قالب
