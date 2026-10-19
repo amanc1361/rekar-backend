@@ -274,37 +274,49 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 	}
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := checkGeo(ctx, tx, in); err != nil {
-			return err
-		}
-		code := in.Code
-		if code == "" {
-			var err error
-			if code, err = nextCode(ctx, tx, tenantID); err != nil {
-				return err
-			}
-		}
-		detailID, err := s.details.Provision(ctx, tx, tenantID, detailKind[in.Type], in.Name)
-		if err != nil {
-			return err
-		}
-		active := in.IsActive == nil || *in.IsActive
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO parties (tenant_id, code, name, party_type, legal_kind, national_id, economic_code, mobile, phone, email,
-			       country_id, province_id, city_id, address, postal_code, send_activity_sms, send_activity_email,
-			       accounting_detail_id, is_active, description, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21) RETURNING id`,
-			tenantID, code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
-			nullable(in.Phone), nullable(in.Email), in.CountryID, in.ProvinceID, in.CityID, nullable(in.Address), nullable(in.PostalCode),
-			in.SendActivityBySMS, in.SendActivityByEmail, detailID, active, nullable(in.Description), userID).Scan(&id); err != nil {
-			return err
-		}
-		return s.syncOpening(ctx, tx, tenantID, userID, id, code, detailID, in)
+		var err error
+		id, err = s.createTx(ctx, tx, tenantID, userID, in)
+		return err
 	})
 	if err != nil {
 		return nil, wrap(err)
 	}
 	return s.Get(ctx, tenantID, id)
+}
+
+// createTx is the single write path used by both the form and Excel import.
+// The party and its accounting detail are therefore always committed together.
+func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *Input) (uuid.UUID, error) {
+	if err := checkGeo(ctx, tx, in); err != nil {
+		return uuid.Nil, err
+	}
+	code := in.Code
+	if code == "" {
+		var err error
+		if code, err = nextCode(ctx, tx, tenantID); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	detailID, err := s.details.Provision(ctx, tx, tenantID, detailKind[in.Type], in.Name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	active := in.IsActive == nil || *in.IsActive
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO parties (tenant_id, code, name, party_type, legal_kind, national_id, economic_code, mobile, phone, email,
+		       country_id, province_id, city_id, address, postal_code, send_activity_sms, send_activity_email,
+		       accounting_detail_id, is_active, description, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21) RETURNING id`,
+		tenantID, code, in.Name, in.Type, in.LegalKind, nullable(in.NationalID), nullable(in.EconomicCode), nullable(in.Mobile),
+		nullable(in.Phone), nullable(in.Email), in.CountryID, in.ProvinceID, in.CityID, nullable(in.Address), nullable(in.PostalCode),
+		in.SendActivityBySMS, in.SendActivityByEmail, detailID, active, nullable(in.Description), userID).Scan(&id); err != nil {
+		return uuid.Nil, err
+	}
+	if err := s.syncOpening(ctx, tx, tenantID, userID, id, code, detailID, in); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
 }
 
 // Update — تغییر نوع ← رده‌ی تفصیلی از قرارداد Accounting؛ نام تفصیلی همگام با نام طرف حساب

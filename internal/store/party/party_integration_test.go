@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/accounting/posting"
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	x "github.com/saas-accounting/backend/internal/shared/excelimport"
 	"github.com/saas-accounting/backend/internal/store/party"
 )
 
@@ -25,6 +26,47 @@ type env struct {
 	tn   uuid.UUID
 	user uuid.UUID
 	svc  *party.Service
+}
+
+func customerRows(data [][]string) []x.Row {
+	sh := &x.Sheet{Rows: data}
+	return x.Rows(sh, x.Mapping{"code": 0, "name": 1, "legal_kind": 2, "mobile": 3, "active": 4})
+}
+
+func TestImportCustomersCreatesLinkedDetailsAtomically(t *testing.T) {
+	e := setup(t)
+	rows := customerRows([][]string{{"7001", "مشتری اکسل حقیقی", "حقیقی", "09121234567", "بله"}, {"", "مشتری اکسل حقوقی", "حقوقی", "", "خیر"}})
+
+	dry, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, rows, true)
+	if err != nil || len(dry.Errors) != 0 || dry.Created != 0 || dry.Info["valid_customers"] != 2 {
+		t.Fatalf("بررسی آزمایشی: result=%+v err=%v", dry, err)
+	}
+	var count int
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id = $1`, e.tn).Scan(&count)
+	if count != 0 {
+		t.Fatalf("بررسی آزمایشی داده ثبت کرد: %d", count)
+	}
+
+	got, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, rows, false)
+	if err != nil || len(got.Errors) != 0 || got.Created != 2 {
+		t.Fatalf("ورود نهایی: result=%+v err=%v", got, err)
+	}
+	var linked, type11 int
+	if err := e.db.QueryRow(e.ctx, `SELECT count(*), count(*) FILTER (WHERE t.type_id = 11)
+		FROM parties p JOIN tafsili_accounts t ON t.id = p.accounting_detail_id
+		WHERE p.tenant_id = $1`, e.tn).Scan(&linked, &type11); err != nil || linked != 2 || type11 != 2 {
+		t.Fatalf("اتصال تفصیلی: linked=%d type11=%d err=%v", linked, type11, err)
+	}
+
+	badRows := customerRows([][]string{{"7002", "ردیف سالم", "حقیقی", "", "بله"}, {"7003", "ردیف خراب", "نامعتبر", "", "بله"}})
+	badResult, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, badRows, false)
+	if err != nil || len(badResult.Errors) != 1 || badResult.Created != 0 {
+		t.Fatalf("ورود دارای خطا: result=%+v err=%v", badResult, err)
+	}
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id = $1 AND code = '7002'`, e.tn).Scan(&count)
+	if count != 0 {
+		t.Fatal("در ورود دارای خطا، ردیف سالم نیز نباید ثبت شود")
+	}
 }
 
 func setup(t *testing.T) *env {

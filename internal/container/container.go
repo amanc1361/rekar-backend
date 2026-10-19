@@ -598,6 +598,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.ImportHandler = imports.NewHandler(
 		accimporter.NewService(db, accountRepo, tafsiliRepo, journalRepo),
 		invimporter.NewService(db, catalogService, invTransactions),
+		partySvc,
 		journalRepo)
 	c.InventoryHandler.SetStockCountUseCase(
 		invstockcount.NewService(db, invTransactions),

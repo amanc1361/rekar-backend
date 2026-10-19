@@ -21,6 +21,7 @@ import (
 	x "github.com/saas-accounting/backend/internal/shared/excelimport"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/internal/store/party"
 )
 
 const maxUpload = 10 << 20 // ۱۰ مگابایت
@@ -40,7 +41,7 @@ type Handler struct {
 	journals accdomain.JournalRepository
 }
 
-func NewHandler(acc *accimport.Service, inv *invimport.Service, journals accdomain.JournalRepository) *Handler {
+func NewHandler(acc *accimport.Service, inv *invimport.Service, parties *party.Service, journals accdomain.JournalRepository) *Handler {
 	ids := func(r *http.Request) (uuid.UUID, uuid.UUID) {
 		return contextkey.TenantID(r.Context()), contextkey.UserID(r.Context())
 	}
@@ -77,6 +78,10 @@ func NewHandler(acc *accimport.Service, inv *invimport.Service, journals accdoma
 	add(&kind{invimport.DocumentsSpec, "inventory", "inv:document:create", func(r *http.Request, rows []x.Row, dry bool) (*x.Result, error) {
 		t, u := ids(r)
 		return inv.ImportDocuments(r.Context(), t, u, rows, dry)
+	}})
+	add(&kind{party.CustomersSpec, "store", "store:party:create", func(r *http.Request, rows []x.Row, dry bool) (*x.Result, error) {
+		t, u := ids(r)
+		return parties.ImportCustomers(r.Context(), t, u, rows, dry)
 	}})
 	return h
 }
