@@ -47,7 +47,7 @@ var ProductsSpec = x.Spec{Key: "products", Title: "کالاها",
 		{Key: "type", Title: "نوع کالا", Aliases: []string{"نوع"}, Example: "کالا", Help: "کالا، محصول، نیمه‌ساخته، مواد اولیه، مواد کمکی، قطعات یدکی، امانی نزد دیگران، امانی دیگران، سایر (خالی = کالا)"},
 		{Key: "category", Title: "گروه اصلی", Aliases: []string{"گروه کالا", "گروه", "دسته", "دسته‌بندی", "category", "group"}, Example: "پوشاک", Help: "نام گروه ریشه؛ ساخت گروه جدید با گزینهٔ ساخت خودکار"},
 		{Key: "subcategory", Title: "زیرگروه", Aliases: []string{"زیر گروه", "نام زیرگروه", "subcategory", "sub_category", "subgroup"}, Example: "پیراهن", Help: "نام زیرگروه داخل گروه اصلی؛ گروه اصلی هم باید مشخص شود"},
-		{Key: "base_unit", Title: "واحد اصلی", Aliases: []string{"واحد"}, Example: "عدد", Help: "برای کالای جدید الزامی؛ نام یکی از واحدهای تعریف‌شده"},
+		{Key: "base_unit", Title: "واحد اصلی", Aliases: []string{"واحد"}, Example: "عدد", Help: "نام واحد اصلی؛ اگر خالی باشد «عدد»؛ واحد ناموجود با گزینهٔ ساخت خودکار ساخته می‌شود"},
 		{Key: "units", Title: "واحدهای فرعی", Aliases: []string{"واحد فرعی"}, Example: "کارتن=24، بسته=6", Help: "«واحد=ضریب» جداشده با ویرگول؛ ضریب = چند واحد اصلی"},
 		{Key: "variant", Title: "گونه", Aliases: []string{"ویژگی‌ها", "مشخصه"}, Example: "رنگ: مشکی، سایز: M", Help: "فقط کالای چندگونه: «ویژگی: مقدار» جداشده با ویرگول؛ ویژگی/مقدار جدید ساخته می‌شود"},
 		{Key: "sku", Title: "SKU", Aliases: []string{"کد گونه"}},
@@ -107,6 +107,8 @@ type group struct {
 	run func(ctx context.Context, tx pgx.Tx) error
 }
 
+var errProductValidation = errors.New("product validation failed")
+
 func errMsg(err error) string {
 	var ae *apperror.AppError
 	if errors.As(err, &ae) {
@@ -130,7 +132,9 @@ func (s *Service) execute(ctx context.Context, groups []group, errs *x.Errs, dry
 		}
 		if err := g.run(ctx, sp); err != nil {
 			_ = sp.Rollback(ctx)
-			errs.Add(g.row, "", "%s", errMsg(err))
+			if !errors.Is(err, errProductValidation) {
+				errs.Add(g.row, "", "%s", errMsg(err))
+			}
 			continue
 		}
 		if err := sp.Commit(ctx); err != nil {
@@ -290,6 +294,7 @@ var trackingTypes = map[string]domain.TrackingType{
 }
 
 type ProductOptions struct {
+	CreateUnits      bool
 	CreateCategories bool
 	UpdateCategories bool
 }
@@ -321,6 +326,7 @@ func (s *Service) ImportProducts(ctx context.Context, tenantID uuid.UUID, rows [
 	}
 	existing, created, updated := 0, 0, 0
 	categoryPaths := []string{}
+	unitNames := []string{}
 	var groups []group
 	for _, code := range order {
 		rs := byCode[code]
@@ -357,11 +363,16 @@ func (s *Service) ImportProducts(ctx context.Context, tenantID uuid.UUID, rows [
 			}})
 			continue
 		}
-		in, attrs, ok := s.productInput(r, code, rs, &errs)
-		if !ok {
-			continue
-		}
 		groups = append(groups, group{row: rs[0].No, run: func(ctx context.Context, tx pgx.Tx) error {
+			scoped, units, err := resolveProductUnits(ctx, tx, tenantID, rs[0], r, opt.CreateUnits)
+			if err != nil {
+				return err
+			}
+			in, attrs, ok := s.productInput(scoped, code, rs, &errs)
+			if !ok {
+				return errProductValidation
+			}
+
 			var paths []string
 			if category != "" {
 				id, made, err := resolveProductCategory(ctx, tx, tenantID, category, subcategory, opt.CreateCategories)
@@ -378,6 +389,7 @@ func (s *Service) ImportProducts(ctx context.Context, tenantID uuid.UUID, rows [
 			}
 			created++
 			categoryPaths = append(categoryPaths, paths...)
+			unitNames = append(unitNames, units...)
 			return nil
 		}})
 	}
@@ -390,6 +402,7 @@ func (s *Service) ImportProducts(ctx context.Context, tenantID uuid.UUID, rows [
 	}
 	res.Info["existing_skipped"] = existing
 	res.Info["categories_created"] = categoryPaths
+	res.Info["units_created"] = unitNames
 	if errs.Any() || dryRun {
 		res.Created, res.Updated = 0, 0
 		res.Info["valid_products"], res.Info["valid_updates"] = created, updated
@@ -419,7 +432,11 @@ func (s *Service) productInput(r *refs, code string, rs []x.Row, errs *x.Errs) (
 		fail(h.No, "tracking", "ردیابی باید بدون، بچ یا سریال باشد: %q", h.Str("tracking"))
 	}
 	in.TrackingType = tt
-	base, err := r.unit(h.Str("base_unit"))
+	baseName := x.Normalize(h.Str("base_unit"))
+	if baseName == "" {
+		baseName = "عدد"
+	}
+	base, err := r.unit(baseName)
 	if err != nil || base == nil {
 		fail(h.No, "base_unit", "واحد اصلی %q تعریف نشده است", h.Str("base_unit"))
 	} else {
@@ -517,6 +534,78 @@ func (s *Service) productInput(r *refs, code string, rs []x.Row, errs *x.Errs) (
 		attrs = append(attrs, spec)
 	}
 	return in, attrs, ok
+}
+
+// Resolve units in the current savepoint. Never share newly created IDs with
+// another product: a later validation error may roll this savepoint back.
+func resolveProductUnits(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row x.Row, references *refs, create bool) (*refs, []string, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, tenantID.String()+":import-categories"); err != nil {
+		return nil, nil, err
+	}
+	scoped := *references
+	scoped.units = map[string]uuid.UUID{}
+	records, err := tx.Query(ctx, `SELECT id, name, is_active FROM units WHERE tenant_id=$1`, tenantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	inactive, ambiguous := map[string]bool{}, map[string]bool{}
+	for records.Next() {
+		var id uuid.UUID
+		var name string
+		var active bool
+		if err := records.Scan(&id, &name, &active); err != nil {
+			records.Close()
+			return nil, nil, err
+		}
+		name = x.Normalize(name)
+		if _, exists := scoped.units[name]; exists {
+			ambiguous[name] = true
+		}
+		scoped.units[name] = id
+		inactive[name] = !active
+	}
+	err = records.Err()
+	records.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+	baseName := x.Normalize(row.Str("base_unit"))
+	if baseName == "" {
+		baseName = "عدد"
+	}
+	names := []string{baseName}
+	for _, value := range row.List("units") {
+		parts := strings.SplitN(value, "=", 2)
+		if len(parts) == 2 && x.Normalize(parts[0]) != "" {
+			names = append(names, x.Normalize(parts[0]))
+		}
+	}
+	created := []string{}
+	for _, name := range names {
+		label := "واحد فرعی"
+		if name == baseName {
+			label = "واحد اصلی"
+		}
+		if ambiguous[name] {
+			return nil, nil, fmt.Errorf("واحد «%s» مبهم است؛ چند واحد هم‌نام وجود دارد", name)
+		}
+		if inactive[name] {
+			return nil, nil, fmt.Errorf("واحد «%s» غیرفعال است", name)
+		}
+		if _, found := scoped.units[name]; found {
+			continue
+		}
+		if !create {
+			return nil, nil, fmt.Errorf("%s «%s» تعریف نشده است؛ گزینهٔ «ساخت خودکار واحدهای ناموجود» را در تنظیمات ورود کالاها فعال کنید", label, name)
+		}
+		var id uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO units (tenant_id, name, unit_group) VALUES ($1,$2,'other') ON CONFLICT (tenant_id, name) DO UPDATE SET name=units.name RETURNING id`, tenantID, name).Scan(&id); err != nil {
+			return nil, nil, err
+		}
+		scoped.units[name] = id
+		created = append(created, name)
+	}
+	return &scoped, created, nil
 }
 
 // productCategoryNames keeps every variant of one product in the same classification.

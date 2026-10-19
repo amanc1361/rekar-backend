@@ -83,7 +83,7 @@ func NewHandler(acc *accimport.Service, inv *invimport.Service, journals accdoma
 
 // Product category creation and existing-product edits require their own permissions.
 func productOptions(r *http.Request) (invimport.ProductOptions, error) {
-	options := invimport.ProductOptions{CreateCategories: r.FormValue("create_categories") == "true", UpdateCategories: r.FormValue("update_categories") == "true"}
+	options := invimport.ProductOptions{CreateUnits: r.FormValue("create_units") == "true", CreateCategories: r.FormValue("create_categories") == "true", UpdateCategories: r.FormValue("update_categories") == "true"}
 	if !contextkey.IsOwner(r.Context()) {
 		if options.CreateCategories && !contextkey.HasPermission(r.Context(), "inv:category:create") {
 			return options, apperror.New("PERMISSION_DENIED", "برای ساخت گروه جدید، دسترسی ایجاد گروه کالا لازم است", 403)

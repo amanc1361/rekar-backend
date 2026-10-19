@@ -288,3 +288,83 @@ func TestProductCategoryImport(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+func TestProductImportCreatesMissingUnitsAndCategories(t *testing.T) {
+	e := setup(t)
+	headers := []string{"کد کالا", "نام کالا", "واحد اصلی", "واحدهای فرعی", "گروه اصلی", "زیرگروه"}
+	input := rows(t, importer.ProductsSpec, headers,
+		[]string{"U1", "نخ", "کلاف ویژه", "کارتن ویژه=24", "مواد", "نخ"},
+		[]string{"U2", "نخ دوم", "کلاف ویژه", "کارتن ویژه=12", "مواد", "نخ"},
+		[]string{"U3", "واحد پیش‌فرض", "", "", "مواد", ""},
+	)
+	opt := importer.ProductOptions{CreateUnits: true, CreateCategories: true}
+	check := func(res *x.Result, err error) {
+		t.Helper()
+		if err != nil || res == nil || len(res.Errors) > 0 {
+			t.Fatalf("%+v %v", res, err)
+		}
+	}
+	dry, err := e.svc.ImportProducts(e.ctx, e.tn, input, true, opt)
+	check(dry, err)
+	if len(dry.Info["units_created"].([]string)) != 2 || len(dry.Info["categories_created"].([]string)) != 2 {
+		t.Fatalf("preview: %+v", dry.Info)
+	}
+	if e.n(`SELECT count(*) FROM units WHERE tenant_id=$1 AND name IN ('کلاف ویژه','کارتن ویژه')`, e.tn) != 0 || e.n(`SELECT count(*) FROM product_categories WHERE tenant_id=$1`, e.tn) != 0 {
+		t.Fatal("preview persisted reference data")
+	}
+	res, err := e.svc.ImportProducts(e.ctx, e.tn, input, false, opt)
+	check(res, err)
+	if res.Created != 3 || e.n(`SELECT count(*) FROM units WHERE tenant_id=$1 AND name IN ('کلاف ویژه','کارتن ویژه')`, e.tn) != 2 {
+		t.Fatalf("%+v", res)
+	}
+	if e.n(`SELECT count(*) FROM products p JOIN units u ON u.id=p.base_unit_id WHERE p.tenant_id=$1 AND p.code IN ('U1','U2') AND u.name='کلاف ویژه'`, e.tn) != 2 {
+		t.Fatal("new base unit not linked")
+	}
+	if e.n(`SELECT count(*) FROM product_units pu JOIN products p ON p.id=pu.product_id JOIN units u ON u.id=pu.unit_id WHERE p.tenant_id=$1 AND u.name='کارتن ویژه' AND pu.conversion_factor IN (12,24)`, e.tn) != 2 {
+		t.Fatal("secondary units not linked")
+	}
+	if e.n(`SELECT count(*) FROM products p JOIN units u ON u.id=p.base_unit_id WHERE p.tenant_id=$1 AND p.code='U3' AND u.name='عدد'`, e.tn) != 1 {
+		t.Fatal("empty base unit should default to عدد")
+	}
+	// Existing normalized names are reused, including Arabic Persian letters.
+	normalized := rows(t, importer.ProductsSpec, headers, []string{"U4", "نخ دیگر", "كلاف ویژه", "", "مواد", "نخ"})
+	res, err = e.svc.ImportProducts(e.ctx, e.tn, normalized, false, opt)
+	check(res, err)
+	if len(res.Info["units_created"].([]string)) != 0 {
+		t.Fatal("normalized unit duplicated")
+	}
+	// Turning auto-create off reports how to enable it, without persisting anything.
+	unknown := rows(t, importer.ProductsSpec, headers, []string{"U5", "جدید", "واحد ناشناخته", "", "مواد", "نخ"})
+	res, err = e.svc.ImportProducts(e.ctx, e.tn, unknown, false, importer.ProductOptions{})
+	if err != nil || !hasErr(res, 2, "ساخت خودکار واحدهای ناموجود") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	// All product groups are atomic: an invalid later row rolls back the new units.
+	invalid := rows(t, importer.ProductsSpec, headers,
+		[]string{"U6", "معتبر", "واحد آزمایشی", "بسته آزمایشی=5", "گروه آزمایشی", "زیرگروه آزمایشی"},
+		[]string{"U7", "نامعتبر", "واحد آزمایشی", "بسته آزمایشی=بد", "گروه آزمایشی", "زیرگروه آزمایشی"},
+	)
+	res, err = e.svc.ImportProducts(e.ctx, e.tn, invalid, false, opt)
+	if err != nil || !hasErr(res, 3, "واحد فرعی") || res.Created != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if e.n(`SELECT count(*) FROM units WHERE tenant_id=$1 AND name IN ('واحد آزمایشی','بسته آزمایشی')`, e.tn) != 0 || e.n(`SELECT count(*) FROM product_categories WHERE tenant_id=$1 AND name='گروه آزمایشی'`, e.tn) != 0 {
+		t.Fatal("failed import persisted units or categories")
+	}
+	// A failed first savepoint must not poison the next row's newly created unit ID.
+	invalid = rows(t, importer.ProductsSpec, headers,
+		[]string{"U6", "نامعتبر", "واحد مشترک تازه", "بسته مشترک تازه=بد", "", ""},
+		[]string{"U7", "معتبر", "واحد مشترک تازه", "بسته مشترک تازه=6", "", ""},
+	)
+	res, err = e.svc.ImportProducts(e.ctx, e.tn, invalid, false, opt)
+	if err != nil || len(res.Errors) != 1 || res.Errors[0].Row != 2 {
+		t.Fatalf("savepoint: %+v %v", res, err)
+	}
+	if _, err = e.db.Exec(e.ctx, `UPDATE units SET is_active=false WHERE tenant_id=$1 AND name='کلاف ویژه'`, e.tn); err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.svc.ImportProducts(e.ctx, e.tn, rows(t, importer.ProductsSpec, headers, []string{"U8", "غیرفعال", "کلاف ویژه", "", "", ""}), false, opt)
+	if err != nil || !hasErr(res, 2, "غیرفعال") {
+		t.Fatalf("%+v %v", res, err)
+	}
+}

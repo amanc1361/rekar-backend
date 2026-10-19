@@ -14,6 +14,7 @@ func TestProductOptionsPermissions(t *testing.T) {
 		owner, allowed bool
 	}{
 		{name: "default", allowed: true},
+		{name: "units", form: "create_units=true", allowed: true},
 		{name: "create denied", form: "create_categories=true"},
 		{name: "update denied", form: "update_categories=true"},
 		{name: "create", form: "create_categories=true", permissions: []string{"inv:category:create"}, allowed: true},
@@ -31,7 +32,7 @@ func TestProductOptionsPermissions(t *testing.T) {
 			if (err == nil) != tc.allowed {
 				t.Fatalf("%+v %v", opt, err)
 			}
-			if opt.CreateCategories != strings.Contains(tc.form, "create_categories=true") || opt.UpdateCategories != strings.Contains(tc.form, "update_categories=true") {
+			if opt.CreateCategories != strings.Contains(tc.form, "create_categories=true") || opt.UpdateCategories != strings.Contains(tc.form, "update_categories=true") || opt.CreateUnits != strings.Contains(tc.form, "create_units=true") {
 				t.Fatalf("%+v", opt)
 			}
 		})
