@@ -114,3 +114,44 @@ func TestSurfaceUnitQuantity(t *testing.T) {
 		t.Errorf("SurfaceQuantity: %s", q)
 	}
 }
+
+func TestSurfacePieceCount(t *testing.T) {
+	e := setup(t)
+	product := e.surfaceProduct("S-COUNT", "مترمربع")
+	e.buy(product, e.w1, "100", "100")
+	l := dim(e.goods(product, e.w1, "999", "1000"), "1", "2")
+	count := dec("5")
+	l.PieceCount = &count
+	inv, err := e.s.Create(e.ctx, e.tn, e.user, e.input(false, l))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.s.Get(e.ctx, e.tn, inv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := got.Lines[0]
+	if row.PieceCount == nil || !row.PieceCount.Equal(count) || !row.Quantity.Equal(dec("10")) || !row.GrossAmount.Equal(dec("10000")) {
+		t.Fatalf("unexpected surface row: %+v", row)
+	}
+	if !e.stock(product, e.w1).Equal(dec("90")) {
+		t.Fatal("stock must use total surface quantity")
+	}
+	count = dec("3")
+	if _, err := e.s.Update(e.ctx, e.tn, e.user, inv.ID, e.input(false, l)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = e.s.Get(e.ctx, e.tn, inv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Lines[0].Quantity.Equal(dec("6")) || !got.Lines[0].PieceCount.Equal(count) {
+		t.Fatal("updated count was not retained")
+	}
+	for _, invalid := range []string{"0", "-1", "1.5"} {
+		count = dec(invalid)
+		if _, err := e.s.Create(e.ctx, e.tn, e.user, e.input(false, l)); code(err) != "SURFACE_COUNT_INVALID" {
+			t.Errorf("count %s: %v", invalid, err)
+		}
+	}
+}

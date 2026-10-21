@@ -62,9 +62,10 @@ type LineInput struct {
 	EmployeeShareType    string          `json:"employee_share_type,omitempty"` // percentage | fixed_amount
 	EmployeeSharePercent decimal.Decimal `json:"employee_share_percent"`
 	EmployeeShareAmount  decimal.Decimal `json:"employee_share_amount"`
-	// ابعاد ردیف کالای فاکتور فروش با واحد سطحی: مقدار = طول × عرض (سایر اسناد نادیده می‌گیرند)
-	Length *decimal.Decimal `json:"length,omitempty"`
-	Width  *decimal.Decimal `json:"width,omitempty"`
+	// ابعاد ردیف کالای فاکتور فروش با واحد سطحی: مقدار = طول × عرض × تعداد (سایر اسناد نادیده می‌گیرند)
+	Length     *decimal.Decimal `json:"length,omitempty"`
+	Width      *decimal.Decimal `json:"width,omitempty"`
+	PieceCount *decimal.Decimal `json:"piece_count,omitempty"`
 }
 
 type ChargeInput struct {

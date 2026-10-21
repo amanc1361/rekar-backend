@@ -112,7 +112,7 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if in.FiscalYearID == uuid.Nil {
 		return nil, invoicing.RuleErr("FISCAL_YEAR_REQUIRED", "دوره مالی فعال مشخص نیست")
 	}
-	// واحد سطحی: مقدار در سرور از طول × عرض (پیش از محاسبه‌ی جمع‌ها و سند انبار)
+	// واحد سطحی: مقدار در سرور از طول × عرض × تعداد (پیش از محاسبه‌ی جمع‌ها و سند انبار)
 	if err := applySurface(ctx, tx, tenantID, in.Lines); err != nil {
 		return nil, err
 	}
