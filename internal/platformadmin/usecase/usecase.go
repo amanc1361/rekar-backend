@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -26,9 +27,9 @@ type AdminUseCase struct {
 // SubscriptionManager — عملیات اشتراکی که ادمین به‌صورت دستی انجام می‌دهد.
 // با subscription usecase پیاده‌سازی می‌شود.
 type SubscriptionManager interface {
-	// ActivateFromPayment — فعال‌سازی/تمدید/تغییر پلن (اگر فعال باشد از انقضای فعلی extend می‌شود)
-	ActivateFromPayment(ctx context.Context, tenantID, planID uuid.UUID, durationDays int) (any, error)
-	Cancel(ctx context.Context, tenantID uuid.UUID, reason string) error
+	ListModuleSubscriptions(ctx context.Context, tenantID uuid.UUID) ([]domain.ModuleSubscription, error)
+	SetModuleExpiry(ctx context.Context, tenantID uuid.UUID, codes []string, expiresAt time.Time) error
+	CancelModuleSubscriptions(ctx context.Context, tenantID uuid.UUID, codes []string, reason string) error
 }
 
 // SetSubscriptionManager — تزریق اختیاری مدیریت اشتراک
@@ -65,24 +66,44 @@ func (uc *AdminUseCase) PurgeTenantData(
 	return uc.purge.Purge(ctx, tenantID, fiscalYearID, domains, fullReset)
 }
 
-// ManualSubscription — فعال‌سازی/تمدید/تغییر پلن دستی توسط ادمین
-func (uc *AdminUseCase) ManualSubscription(ctx context.Context, tenantID, planID uuid.UUID, durationDays int) error {
+// ListModuleSubscriptions — authoritative modular subscription state for the admin panel.
+func (uc *AdminUseCase) ListModuleSubscriptions(ctx context.Context, tenantID uuid.UUID) ([]domain.ModuleSubscription, error) {
 	if uc.subMgr == nil {
-		return apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
+		return nil, apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
 	}
-	if durationDays < 1 {
-		return apperror.New("INVALID_DURATION", "مدت اشتراک باید حداقل ۱ روز باشد", 400)
-	}
-	_, err := uc.subMgr.ActivateFromPayment(ctx, tenantID, planID, durationDays)
-	return err
+	return uc.subMgr.ListModuleSubscriptions(ctx, tenantID)
 }
 
-// CancelSubscription — لغو اشتراک یک شرکت توسط ادمین
-func (uc *AdminUseCase) CancelSubscription(ctx context.Context, tenantID uuid.UUID, reason string) error {
+// ManualSubscription sets an inclusive Tehran calendar end date, preserving modules and overrides.
+func (uc *AdminUseCase) ManualSubscription(ctx context.Context, tenantID uuid.UUID, codes []string, expiresOn string) error {
 	if uc.subMgr == nil {
 		return apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
 	}
-	return uc.subMgr.Cancel(ctx, tenantID, reason)
+	end, err := SubscriptionEndDate(expiresOn)
+	if err != nil {
+		return err
+	}
+	return uc.subMgr.SetModuleExpiry(ctx, tenantID, codes, end)
+}
+
+// SubscriptionEndDate returns the exclusive boundary after the chosen day in Tehran.
+func SubscriptionEndDate(value string) (time.Time, error) {
+	zone, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		return time.Time{}, apperror.ErrInternal.Wrap(err)
+	}
+	day, err := time.ParseInLocation("2006-01-02", value, zone)
+	if err != nil || day.Year() < 1900 || day.Year() > 9998 {
+		return time.Time{}, apperror.New("INVALID_EXPIRY_DATE", "تاریخ پایان اشتراک معتبر نیست", 400)
+	}
+	return day.AddDate(0, 0, 1).UTC(), nil
+}
+
+func (uc *AdminUseCase) CancelSubscription(ctx context.Context, tenantID uuid.UUID, codes []string, reason string) error {
+	if uc.subMgr == nil {
+		return apperror.New("NOT_AVAILABLE", "مدیریت اشتراک در دسترس نیست", 500)
+	}
+	return uc.subMgr.CancelModuleSubscriptions(ctx, tenantID, codes, reason)
 }
 
 func NewAdminUseCase(

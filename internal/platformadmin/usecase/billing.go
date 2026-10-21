@@ -114,5 +114,11 @@ func (uc *BillingUseCase) GrantFromQuote(
 }
 
 func (uc *BillingUseCase) RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error {
-	return uc.repo.RevokeModule(ctx, tenantID, code)
+	if err := uc.repo.RevokeModule(ctx, tenantID, code); err != nil {
+		return err
+	}
+	if uc.onGrant != nil {
+		uc.onGrant(&tenantID)
+	}
+	return nil
 }

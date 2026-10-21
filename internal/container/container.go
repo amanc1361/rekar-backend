@@ -785,8 +785,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.SubscriptionHandler.SetModuleCatalog(billingUC)
 	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
-	// تزریق مدیریت دستی اشتراک (آداپتور برای تطبیق امضای any)
-	paUC.SetSubscriptionManager(&platformAdminSubAdapter{sub: subSubUC})
+	// مدیریت دستی تاریخ و لغو از همان منبع اشتراک ماژولی
+	paUC.SetSubscriptionManager(paCatalogRepo)
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	paCatalogUC.SetBilling(billingUC) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
@@ -972,7 +972,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	// دسترسی‌های مؤثر (پنل مدیریت ← منو و API): کش ۳۰ ثانیه‌ای، پاک‌سازی فوری روی هر تغییر پنل
 	entCache := entitlement.NewCache(30*time.Second, paCatalogUC.EffectiveModules)
 	paCatalogUC.OnEntitlementsChange(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) })
-	billingUC.OnGrant(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) }) // خرید فوراً اعمال شود
+	billingUC.OnGrant(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) })
+	paCatalogRepo.OnSubscriptionChange(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) }) // تمدید، کاهش و لغو فوراً اعمال شوند
 	c.TenantMW = middleware.TenantContext(&tenantLoader{repo: memberRepo, ent: entCache})
 	c.VerifiedMW = middleware.RequireVerified(&verifiedChecker{users: userRepo})
 

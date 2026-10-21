@@ -328,7 +328,7 @@ func (uc *CatalogUseCase) ClearOverride(ctx context.Context, tenantID uuid.UUID,
 // EffectiveModules — وضعیت نهایی ماژول‌ها و زیرمجموعه‌ها برای یک شرکت.
 // منطق:
 //
-//	پایه = ماژول‌های پلن (نرمال‌شده). اگر پلن خالی بود (trial/بدون پلن) → همه‌ی ماژول‌ها روشن.
+//	پایه = ماژول‌های دارای اشتراک معتبر؛ نبود اشتراک هرگز ماژول پولی را روشن نمی‌کند.
 //	سپس override های شرکت اعمال می‌شوند (بالاترین اولویت): می‌توانند روشن یا خاموش کنند.
 //	زیرمجموعه‌ها به‌صورت پیش‌فرض با ماژولِ والدشان روشن‌اند، مگر override خاموششان کند.
 func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UUID) ([]*domain.EffectiveModule, error) {
@@ -358,7 +358,6 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 	for _, m := range planModulesRaw {
 		planSet[normalizeModuleCode(m)] = true
 	}
-	planEmpty := len(planSet) == 0 // trial یا بدون پلن → همه روشن
 
 	// مجموعه‌ی زیرمجموعه‌های شامل پلن. خالی = پلن محدودیت زیرمجموعه ندارد.
 	planFeatureSet := map[string]bool{}
@@ -393,7 +392,7 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 			continue
 		}
 		// تصمیم ماژول
-		enabled := planEmpty || planSet[m.Code]
+		enabled := planSet[m.Code]
 		source := "plan"
 		if !m.IsSellable { // ماژول پایه‌ی رایگان (مثل سامانه مالیاتی): برای همه روشن، مگر تنظیم دستی خاموشش کند
 			enabled, source = true, "core"
@@ -418,7 +417,7 @@ func (uc *CatalogUseCase) EffectiveModules(ctx context.Context, tenantID uuid.UU
 			// پایه: زیرمجموعه با ماژول روشن است، مگر پلن محدودیت زیرمجموعه داشته باشد.
 			// اگر پلن لیست features دارد (غیرخالی) و این زیرمجموعه در آن نیست → خاموش.
 			fEnabled := enabled
-			if enabled && !planEmpty && !planFeaturesEmpty && !planFeatureSet[f.FeatureCode] {
+			if enabled && !planFeaturesEmpty && !planFeatureSet[f.FeatureCode] {
 				fEnabled = false
 			}
 			fSource := "plan"

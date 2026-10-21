@@ -212,3 +212,13 @@ func FinalPriceAfterDiscount(price int64, discount float64) int64 {
 	}
 	return int64(float64(price) * (1 - discount/100))
 }
+
+// ModuleSubscription is the latest subscription of a module, including expired/cancelled entries.
+type ModuleSubscription struct {
+	ModuleCode  string     `json:"module_code"`
+	ModuleName  string     `json:"module_name"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	IsActive    bool       `json:"is_active"`
+	IsTrial     bool       `json:"is_trial"`
+	CancelledAt *time.Time `json:"cancelled_at"`
+}

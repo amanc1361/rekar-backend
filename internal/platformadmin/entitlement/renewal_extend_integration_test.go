@@ -58,13 +58,24 @@ func TestGrantExtendsFromCurrentPlanEnd(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT COUNT(*), bool_or(is_active AND expires_at = $2) FROM tenant_subscriptions WHERE tenant_id = $1 AND module_code = 'ACC'`, tn, end).Scan(&rows, &oldActive); err != nil {
 		t.Fatal(err)
 	}
-	if want := end.AddDate(0, 1, 0); acc.Sub(want).Abs() > time.Minute {
+	if want := nextCalendarMonth(end); acc.Sub(want).Abs() > time.Minute {
 		t.Fatalf("تمدید ACC باید از پایان طرح فعلی باشد: %s (انتظار %s)", acc, want)
 	}
-	if want := time.Now().AddDate(0, 1, 0); inv.Sub(want).Abs() > time.Minute {
+	if want := nextCalendarMonth(time.Now()); inv.Sub(want).Abs() > time.Minute {
 		t.Fatalf("ماژول بدون طرح فعال از امروز: %s (انتظار ~%s)", inv, want)
 	}
 	if rows != 2 || oldActive {
 		t.Fatalf("ردیف قبلی برای تاریخچه بماند و غیرفعال شود: ردیف %d، قبلی فعال %v", rows, oldActive)
 	}
+}
+
+// PostgreSQL calendar intervals clamp dates such as October 31 to November 30.
+func nextCalendarMonth(value time.Time) time.Time {
+	next := time.Date(value.Year(), value.Month()+1, 1, value.Hour(), value.Minute(), value.Second(), value.Nanosecond(), value.Location())
+	last := time.Date(next.Year(), next.Month()+1, 0, 0, 0, 0, 0, value.Location()).Day()
+	day := value.Day()
+	if day > last {
+		day = last
+	}
+	return time.Date(next.Year(), next.Month(), day, value.Hour(), value.Minute(), value.Second(), value.Nanosecond(), value.Location())
 }

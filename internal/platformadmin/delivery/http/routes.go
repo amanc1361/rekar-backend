@@ -59,6 +59,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Get("/platform-admin/tenants/{tenantId}/detail", h.GetTenantDetail)
 		r.Put("/platform-admin/tenants/{tenantId}/active", h.SetTenantActive)
 		// مدیریت دستی اشتراک
+		r.Get("/platform-admin/tenants/{tenantId}/subscription", h.ListModuleSubscriptions)
 		r.Post("/platform-admin/tenants/{tenantId}/subscription", h.ManualSubscription)
 		r.Post("/platform-admin/tenants/{tenantId}/subscription/cancel", h.CancelSubscription)
 

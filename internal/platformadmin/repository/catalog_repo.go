@@ -2,8 +2,9 @@ package repository
 
 import (
 	"context"
-	"github.com/shopspring/decimal"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,7 +14,10 @@ import (
 )
 
 // CatalogRepo — ماژول‌ها + فعال/غیرفعال کردن کاربران
-type CatalogRepo struct{ db *pgxpool.Pool }
+type CatalogRepo struct {
+	db                   *pgxpool.Pool
+	onSubscriptionChange func(*uuid.UUID)
+}
 
 func NewCatalogRepo(db *pgxpool.Pool) *CatalogRepo { return &CatalogRepo{db: db} }
 
@@ -163,7 +167,7 @@ func (r *CatalogRepo) DeleteOverride(ctx context.Context, tenantID uuid.UUID, mo
 }
 
 // TenantPlanModules — کدهای ماژولی که پلن فعال شرکت شامل می‌شود.
-// اگر اشتراک trial یا بدون پلن باشد، آرایه‌ی خالی برمی‌گردد (usecase تصمیم می‌گیرد).
+// فقط ماژول‌های با اشتراک معتبر؛ نبود اشتراک مجوز دسترسی ایجاد نمی‌کند.
 func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID) ([]string, error) {
 	var raw []string
 	// مدل فروش ماژولی است: ماژول‌های خریداری‌شده در tenant_subscriptions
@@ -171,13 +175,12 @@ func (r *CatalogRepo) TenantPlanModules(ctx context.Context, tenantID uuid.UUID)
 	err := r.db.QueryRow(ctx, `
 		SELECT COALESCE(ARRAY(
 			SELECT module_code FROM tenant_subscriptions
-				 WHERE tenant_id=$1 AND is_active=true
+				 WHERE tenant_id=$1 AND is_active=true AND cancelled_at IS NULL
 				   AND (expires_at IS NULL OR expires_at > NOW())
 				   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری حساب نمی‌شود
 		), '{}')`, tenantID).Scan(&raw)
 	if err != nil {
-		// بدون اشتراک با پلن → خالی (نه خطا)
-		return []string{}, nil
+		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return raw, nil
 }
@@ -304,6 +307,11 @@ func (r *CatalogRepo) GrantModules(
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	var lockedTenant uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID).Scan(&lockedTenant); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
 	for _, code := range codes {
 		var base time.Time
 		if err := tx.QueryRow(ctx, `
@@ -333,13 +341,7 @@ func (r *CatalogRepo) GrantModules(
 
 // RevokeModule — لغو اشتراک یک ماژول
 func (r *CatalogRepo) RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error {
-	_, err := r.db.Exec(ctx,
-		`UPDATE tenant_subscriptions SET is_active=FALSE, cancelled_at=NOW()
-		 WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE`, tenantID, code)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
-	}
-	return nil
+	return r.CancelModuleSubscriptions(ctx, tenantID, []string{code}, "لغو اشتراک ماژول توسط مدیر")
 }
 
 // TenantSubscriptionStatus — وضعیت اشتراک ماژولی یک مستأجر.

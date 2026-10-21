@@ -521,7 +521,7 @@ func (h *Handler) SetTenantActive(w http.ResponseWriter, r *http.Request) {
 }
 
 // ManualSubscription — POST /platform-admin/tenants/{tenantId}/subscription
-// فعال‌سازی/تمدید/تغییر پلن دستی (مثلاً وقتی مشتری تلفنی پرداخت کرده)
+// تنظیم تاریخ پایان اشتراک‌های موجود، بدون تغییر دسترسی‌های شرکت
 func (h *Handler) ManualSubscription(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
 	if err != nil {
@@ -529,19 +529,14 @@ func (h *Handler) ManualSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		PlanID       string `json:"plan_id"`
-		DurationDays int    `json:"duration_days"`
+		ExpiresOn   string   `json:"expires_on"`
+		ModuleCodes []string `json:"module_codes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
 		return
 	}
-	planID, err := uuid.Parse(req.PlanID)
-	if err != nil {
-		response.Error(w, apperror.New("INVALID_PLAN", "شناسه پلن نامعتبر", 400))
-		return
-	}
-	if err := h.uc.ManualSubscription(r.Context(), tenantID, planID, req.DurationDays); err != nil {
+	if err := h.uc.ManualSubscription(r.Context(), tenantID, req.ModuleCodes, req.ExpiresOn); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -556,10 +551,14 @@ func (h *Handler) CancelSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Reason string `json:"reason"`
+		Reason      string   `json:"reason"`
+		ModuleCodes []string `json:"module_codes"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := h.uc.CancelSubscription(r.Context(), tenantID, req.Reason); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, apperror.New("INVALID_JSON", "بدنه نامعتبر", 400))
+		return
+	}
+	if err := h.uc.CancelSubscription(r.Context(), tenantID, req.ModuleCodes, req.Reason); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -628,4 +627,19 @@ func (h *Handler) PublicCatalog(w http.ResponseWriter, r *http.Request) {
 // AddProtectedRoutes — ثبت مسیرهای یک ماژول دیگر پشت محافظ مدیر پلتفرم
 func (h *Handler) AddProtectedRoutes(register func(chi.Router)) {
 	h.protectedRoutes = append(h.protectedRoutes, register)
+}
+
+// ListModuleSubscriptions — GET /platform-admin/tenants/{tenantId}/subscription
+func (h *Handler) ListModuleSubscriptions(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_ID", "شناسه نامعتبر", 400))
+		return
+	}
+	items, err := h.uc.ListModuleSubscriptions(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, items)
 }

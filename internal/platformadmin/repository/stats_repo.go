@@ -15,6 +15,26 @@ type StatsRepo struct{ db *pgxpool.Pool }
 
 func NewStatsRepo(db *pgxpool.Pool) *StatsRepo { return &StatsRepo{db: db} }
 
+// All admin screens use the same modular source as the subscription gate.
+const moduleSubscriptionSummarySQL = ` LEFT JOIN LATERAL (
+ SELECT
+   CASE WHEN COUNT(*) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL AND (ts.expires_at IS NULL OR ts.expires_at > NOW())) > 0
+     THEN CASE WHEN BOOL_AND(ts.is_trial) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL AND (ts.expires_at IS NULL OR ts.expires_at > NOW())) THEN 'trial' ELSE 'active' END
+     WHEN COUNT(*) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL) > 0 THEN 'expired'
+     WHEN COUNT(*) > 0 THEN 'cancelled' ELSE 'expired' END AS status,
+   CASE WHEN COUNT(*) > 0 THEN 'اشتراک ماژولی' ELSE 'بدون اشتراک' END AS plan_name,
+   MIN(ts.started_at) AS starts_at,
+   CASE WHEN COUNT(*) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL AND (ts.expires_at IS NULL OR ts.expires_at > NOW())) > 0
+     THEN MIN(ts.expires_at) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL AND (ts.expires_at IS NULL OR ts.expires_at > NOW()))
+     ELSE MAX(ts.expires_at) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL) END AS expires_at,
+   COALESCE(SUM(ts.price_paid) FILTER (WHERE ts.is_active AND ts.cancelled_at IS NULL), 0) AS amount,
+   MIN(ts.created_at) AS created_at
+ FROM tenant_subscriptions ts
+ JOIN module_prices mp ON mp.module_code=ts.module_code AND mp.is_purchasable
+ JOIN modules m ON m.code=ts.module_code AND m.is_active
+ WHERE ts.tenant_id=t.id
+ ) s ON TRUE `
+
 func (r *StatsRepo) Dashboard(ctx context.Context) (*domain.DashboardStats, error) {
 	s := &domain.DashboardStats{}
 
@@ -22,22 +42,19 @@ func (r *StatsRepo) Dashboard(ctx context.Context) (*domain.DashboardStats, erro
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM users`).Scan(&s.TotalUsers)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE is_verified = true`).Scan(&s.VerifiedUsers)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants WHERE is_active = true`).Scan(&s.TotalTenants)
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE status = 'active'`).Scan(&s.ActiveSubscriptions)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants t `+moduleSubscriptionSummarySQL+` WHERE s.status = 'active'`).Scan(&s.ActiveSubscriptions)
 	_ = r.db.QueryRow(ctx, `SELECT COALESCE(SUM(amount_irr),0) FROM subscription_payments WHERE status IN ('paid','verified')`).Scan(&s.TotalRevenue)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM contact_messages WHERE status = 'new'`).Scan(&s.NewContactMessages)
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE created_at >= date_trunc('month', NOW())`).Scan(&s.UsersThisMonth)
 	_ = r.db.QueryRow(ctx, `SELECT COALESCE(SUM(amount_irr),0) FROM subscription_payments WHERE status IN ('paid','verified') AND created_at >= date_trunc('month', NOW())`).Scan(&s.RevenueThisMonth)
 
 	// آمار اشتراک به تفکیک وضعیت
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE status = 'trial'`).Scan(&s.TrialSubscriptions)
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions WHERE status = 'expired'`).Scan(&s.ExpiredSubscriptions)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants t `+moduleSubscriptionSummarySQL+` WHERE s.status = 'trial'`).Scan(&s.TrialSubscriptions)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants t `+moduleSubscriptionSummarySQL+` WHERE s.status = 'expired'`).Scan(&s.ExpiredSubscriptions)
 
 	// اشتراک‌های فعال رو به انقضا در ۷ روز آینده
 	_ = r.db.QueryRow(ctx, `
-		SELECT COUNT(*) FROM subscriptions
-		WHERE status = 'active'
-		  AND current_period_end IS NOT NULL
-		  AND current_period_end BETWEEN NOW() AND NOW() + INTERVAL '7 days'`).Scan(&s.ExpiringSoon)
+		SELECT COUNT(*) FROM tenants t `+moduleSubscriptionSummarySQL+` WHERE s.status = 'active' AND s.expires_at BETWEEN NOW() AND NOW() + INTERVAL '7 days'`).Scan(&s.ExpiringSoon)
 
 	// شرکت‌های تازه این ماه
 	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants WHERE created_at >= date_trunc('month', NOW())`).Scan(&s.TenantsThisMonth)
@@ -126,22 +143,16 @@ func (r *StatsRepo) ListSubscriptions(ctx context.Context, status string, page, 
 	}
 	offset := (page - 1) * perPage
 
-	where := `WHERE ($1 = '' OR s.status = $1::subscription_status)`
+	where := `WHERE ($1 = '' OR s.status = $1)`
 
 	var total int64
-	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM subscriptions s `+where, status).Scan(&total)
+	_ = r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants t `+moduleSubscriptionSummarySQL+where, status).Scan(&total)
 
 	rows, err := r.db.Query(ctx, `
-		SELECT s.id, s.tenant_id, t.name,
-		       COALESCE(p.name, 'آزمایشی'),
-		       s.status::text,
-		       COALESCE(p.price_irr, 0),
-		       s.current_period_start, s.current_period_end, s.created_at
-		FROM subscriptions s
-		JOIN tenants t ON t.id = s.tenant_id
-		LEFT JOIN subscription_plans p ON p.id = s.plan_id
-		`+where+`
-		ORDER BY s.created_at DESC LIMIT $2 OFFSET $3`, status, perPage, offset)
+		SELECT t.id, t.id, t.name, s.plan_name, s.status, s.amount,
+               s.starts_at, s.expires_at, COALESCE(s.created_at, t.created_at)
+        FROM tenants t `+moduleSubscriptionSummarySQL+where+`
+		ORDER BY t.created_at DESC, t.id LIMIT $2 OFFSET $3`, status, perPage, offset)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -181,14 +192,11 @@ func (r *StatsRepo) ListTenants(ctx context.Context, search string, page, perPag
 		       COALESCE(u.full_name,''), COALESCE(u.phone,''),
 		       t.is_active,
 		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
-		       COALESCE(p.name, 'آزمایشی'),
-		       COALESCE(s.status::text, 'trial'),
-		       s.current_period_end,
+		       s.plan_name, s.status, s.expires_at,
 		       t.created_at
 		FROM tenants t
 		LEFT JOIN users u ON u.id = t.owner_id
-		LEFT JOIN subscriptions s ON s.tenant_id = t.id
-		LEFT JOIN subscription_plans p ON p.id = s.plan_id
+		`+moduleSubscriptionSummarySQL+`
 		`+where+`
 		ORDER BY t.created_at DESC LIMIT $2 OFFSET $3`, search, perPage, offset)
 	if err != nil {
@@ -217,14 +225,11 @@ func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*d
 		       COALESCE(t.tax_id,''), COALESCE(t.subdomain,''), t.is_active,
 		       COALESCE(u.full_name,''), COALESCE(u.phone,''), COALESCE(u.email,''),
 		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
-		       COALESCE(p.name, 'آزمایشی'),
-		       COALESCE(s.status::text, 'trial'),
-		       s.current_period_end,
+		       s.plan_name, s.status, s.expires_at,
 		       t.created_at
 		FROM tenants t
 		LEFT JOIN users u ON u.id = t.owner_id
-		LEFT JOIN subscriptions s ON s.tenant_id = t.id
-		LEFT JOIN subscription_plans p ON p.id = s.plan_id
+		`+moduleSubscriptionSummarySQL+`
 		WHERE t.id = $1`, tenantID).Scan(
 		&d.ID, &d.Name, &d.LegalName, &d.NationalID, &d.TaxID, &d.Subdomain, &d.IsActive,
 		&d.OwnerName, &d.OwnerPhone, &d.OwnerEmail, &d.UserCount,
