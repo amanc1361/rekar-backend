@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	"github.com/saas-accounting/backend/internal/shared/numbering"
+	"github.com/saas-accounting/backend/internal/store/settlement"
 	"github.com/shopspring/decimal"
 )
 
@@ -59,11 +61,25 @@ type LineInput struct {
 }
 
 type VoucherInput struct {
-	ClientRequestID *uuid.UUID  `json:"client_request_id"`
-	Date            string      `json:"voucher_date"`
-	PartyID         uuid.UUID   `json:"party_id"`
-	Description     string      `json:"description"`
-	Lines           []LineInput `json:"lines"`
+	ClientRequestID *uuid.UUID        `json:"client_request_id"`
+	Date            string            `json:"voucher_date"`
+	PartyID         uuid.UUID         `json:"party_id"`
+	Description     string            `json:"description"`
+	Lines           []LineInput       `json:"lines"`
+	Allocations     []AllocationInput `json:"allocations,omitempty"`
+	RegisterShiftID *uuid.UUID        `json:"register_shift_id,omitempty"`
+	ManageShift     bool              `json:"-"` // trusted caller authorization; never accepted from JSON
+}
+
+type AllocationInput struct {
+	InvoiceID uuid.UUID       `json:"invoice_id"`
+	Amount    decimal.Decimal `json:"amount"`
+}
+
+type resolvedAllocation struct {
+	in     AllocationInput
+	number int64
+	column string
 }
 
 type Vouchers struct {
@@ -160,6 +176,53 @@ func (v *Vouchers) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k
 	return date, party, out, total, nil
 }
 
+func (v *Vouchers) resolveAllocations(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, kind VoucherKind, partyID uuid.UUID, total decimal.Decimal, inputs []AllocationInput) ([]resolvedAllocation, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	invoiceKind := settlement.Sale
+	column := "sale_invoice_id"
+	if kind == Payment {
+		invoiceKind, column = settlement.Purchase, "purchase_invoice_id"
+	}
+	ordered := append([]AllocationInput(nil), inputs...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].InvoiceID.String() < ordered[j].InvoiceID.String() })
+	seen := make(map[uuid.UUID]bool, len(ordered))
+	sum := decimal.Zero
+	out := make([]resolvedAllocation, 0, len(ordered))
+	for _, a := range ordered {
+		if a.InvoiceID == uuid.Nil {
+			return nil, ruleErr("VOUCHER_ALLOCATION_INVOICE_REQUIRED", "فاکتور تخصیص قبض را انتخاب کنید")
+		}
+		if seen[a.InvoiceID] {
+			return nil, ruleErr("VOUCHER_ALLOCATION_DUPLICATE", "هر فاکتور فقط یک بار در تخصیص این قبض مجاز است")
+		}
+		seen[a.InvoiceID] = true
+		if !a.Amount.IsPositive() {
+			return nil, ruleErr("VOUCHER_ALLOCATION_AMOUNT_INVALID", "مبلغ تخصیص باید بیشتر از صفر باشد")
+		}
+		snapshot, err := settlement.Lock(ctx, tx, tenantID, invoiceKind, a.InvoiceID)
+		if errors.Is(err, settlement.ErrInvoiceNotFound) {
+			return nil, ruleErr("VOUCHER_ALLOCATION_INVOICE_INVALID", "فاکتور انتخاب‌شده یافت نشد")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if snapshot.PartyID != partyID {
+			return nil, ruleErr("VOUCHER_ALLOCATION_PARTY_MISMATCH", fmt.Sprintf("طرف حساب فاکتور شماره %d با قبض یکسان نیست", snapshot.Number))
+		}
+		if a.Amount.GreaterThan(snapshot.Outstanding) {
+			return nil, conflict("VOUCHER_ALLOCATION_EXCEEDS_OUTSTANDING", fmt.Sprintf("مبلغ تخصیص فاکتور شماره %d از مانده آن (%s ریال) بیشتر است", snapshot.Number, snapshot.Outstanding.StringFixed(0)))
+		}
+		sum = sum.Add(a.Amount)
+		out = append(out, resolvedAllocation{in: a, number: snapshot.Number, column: column})
+	}
+	if sum.GreaterThan(total) {
+		return nil, ruleErr("VOUCHER_ALLOCATION_EXCEEDS_TOTAL", "جمع تخصیص فاکتورها از مبلغ قبض بیشتر است")
+	}
+	return out, nil
+}
+
 // Create — ثبت قبض در یک تراکنش: شماره، ردیف‌ها، چک‌ها (دریافت/صدور/خرج)، یک سند حسابداری و تاریخچه‌ی چک
 func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind VoucherKind, in *VoucherInput) (*Voucher, error) {
 	if _, ok := methods[kind]; !ok {
@@ -172,8 +235,30 @@ func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind 
 		}
 	}
 	var id uuid.UUID
+	replayed := false
 	err := pgx.BeginFunc(ctx, v.db, func(tx pgx.Tx) error {
+		if in.ClientRequestID != nil {
+			// درخواست های هم زمان با همان شناسه باید پیش از کنترل مانده سری شوند؛
+			// وگرنه درخواست دوم ممکن است تخصیص درخواست اول را ببیند و به جای replay رد شود.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, tenantID.String()+":"+in.ClientRequestID.String()); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT id FROM treasury_vouchers WHERE tenant_id = $1 AND client_request_id = $2`, tenantID, *in.ClientRequestID).Scan(&id); err == nil {
+				replayed = true
+				return nil
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		date, party, lines, total, err := v.resolve(ctx, tx, tenantID, kind, in)
+		if err != nil {
+			return err
+		}
+		allocations, err := v.resolveAllocations(ctx, tx, tenantID, kind, party.ID, total, in.Allocations)
+		if err != nil {
+			return err
+		}
+		cash, account, err := prepareShiftCash(ctx, tx, tenantID, userID, in)
 		if err != nil {
 			return err
 		}
@@ -186,6 +271,18 @@ func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind 
 			tenantID, kind, number, date, party.ID, total, clean(in.Description), in.ClientRequestID, userID).Scan(&id); err != nil {
 			return err
 		}
+		if in.RegisterShiftID != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO treasury_shift_cash (voucher_id, tenant_id, shift_id, cash_account_id, cash_amount) VALUES ($1,$2,$3,$4,$5)`,
+				id, tenantID, *in.RegisterShiftID, account, cash); err != nil {
+				return err
+			}
+		}
+		for _, a := range allocations {
+			query := `INSERT INTO treasury_invoice_allocations (tenant_id, voucher_id, ` + a.column + `, amount) VALUES ($1,$2,$3,$4)`
+			if _, err := tx.Exec(ctx, query, tenantID, id, a.in.InvoiceID, a.in.Amount); err != nil {
+				return err
+			}
+		}
 		return v.apply(ctx, tx, tenantID, userID, kind, id, number, date, party, lines, total, clean(in.Description))
 	})
 	if err != nil {
@@ -197,6 +294,9 @@ func (v *Vouchers) Create(ctx context.Context, tenantID, userID uuid.UUID, kind 
 			}
 		}
 		return nil, wrap(err)
+	}
+	if replayed {
+		return v.Get(ctx, tenantID, kind, id)
 	}
 	return v.Get(ctx, tenantID, kind, id)
 }
@@ -301,6 +401,9 @@ func (v *Vouchers) Cancel(ctx context.Context, tenantID, userID uuid.UUID, kind 
 		}
 		if status == "cancelled" {
 			return conflict("VOUCHER_ALREADY_CANCELLED", "این قبض قبلاً ابطال شده است")
+		}
+		if err := lockLinkedShiftForCancel(ctx, tx, tenantID, id); err != nil {
+			return err
 		}
 		today := time.Now()
 		rows, err := tx.Query(ctx, `SELECT method, cheque_id FROM treasury_voucher_lines WHERE voucher_id = $1 AND cheque_id IS NOT NULL ORDER BY line_no`, id)

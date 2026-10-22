@@ -216,6 +216,13 @@ func (h *Handler) createVoucher(k VoucherKind) http.HandlerFunc {
 			response.Error(w, err)
 			return
 		}
+		if in.RegisterShiftID != nil {
+			if !contextkey.HasModule(r.Context(), "STOREFRONT") || !middleware.Allowed(r.Context(), "store:pos:sell") {
+				response.Error(w, apperror.New("PERMISSION_DENIED", "ارتباط با شیفت به ماژول صندوق فروشگاهی و مجوز فروش نیاز دارد", 403))
+				return
+			}
+			in.ManageShift = middleware.Allowed(r.Context(), "store:pos:manage")
+		}
 		// خرج چک دسترسی جدا دارد
 		for _, l := range in.Lines {
 			if l.Method == MChequeSpend && !middleware.Allowed(r.Context(), "treasury:cheque:spend") {

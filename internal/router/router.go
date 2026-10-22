@@ -107,6 +107,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		c.DocShareHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.ShopHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 		c.POSHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
+		c.RetailDraftHandler.RegisterRoutes(r, c.AuthMW, enforcedTenantMW)
 
 		// Ticketing / Support — تیکت شرکت و صف پشتیبانی سامانه.
 		// صف ادمین پشت AdminMW خودِ پنل پلتفرم می‌رود (بدون X-Tenant-ID).

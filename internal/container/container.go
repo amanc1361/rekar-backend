@@ -25,6 +25,7 @@ import (
 	storeproforma "github.com/saas-accounting/backend/internal/store/proforma"
 	storepurchase "github.com/saas-accounting/backend/internal/store/purchase"
 	storereports "github.com/saas-accounting/backend/internal/store/reports"
+	"github.com/saas-accounting/backend/internal/store/retaildraft"
 	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	storesale "github.com/saas-accounting/backend/internal/store/sale"
 	storesales "github.com/saas-accounting/backend/internal/store/salesreports"
@@ -211,6 +212,7 @@ type Container struct {
 	DocShareHandler        *docshare.Handler
 	ShopHandler            *shop.Handler
 	POSHandler             *storepos.Handler
+	RetailDraftHandler     *retaildraft.Handler
 	TicketingHandler       *tickethttp.Handler
 	TenantHandler          *tenanthttp.Handler
 	RBACHandler            *rbachttp.Handler
@@ -539,6 +541,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// فاکتور خرید: Store → Inventory (رسید) و Store → Accounting (موتور سند، مانده)
 	purchaseMgr := storepurchase.NewManager(db, invTransactions, c.PostingEngine, detailactivity.NewReader(db))
 	c.PurchaseInvoiceHandler = storepurchase.NewHandler(purchaseMgr, fileStorage)
+	c.RetailDraftHandler = retaildraft.NewHandler(db)
 	// پیش‌فاکتور: فقط خواندن مانده از Accounting برای نمایش؛ هیچ اثر حسابداری/انباری/مالیاتی
 	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
 	treasuryVouchers := treasury.NewVouchers(db, c.PostingEngine)

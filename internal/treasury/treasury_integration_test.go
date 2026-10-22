@@ -279,6 +279,133 @@ func TestSpendConcurrencyAndIdempotency(t *testing.T) {
 	}
 }
 
+func (e *env) storeInvoice(kind string, party uuid.UUID, amount int64, number int64) uuid.UUID {
+	e.t.Helper()
+	var fy, id uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 LIMIT 1`, e.tn).Scan(&fy); err != nil {
+		e.t.Fatal(err)
+	}
+	table := "sale_invoices"
+	if kind == "purchase" {
+		table = "purchase_invoices"
+	}
+	query := `INSERT INTO ` + table + ` (tenant_id, fiscal_year_id, invoice_number, invoice_date, party_id, settlement_type, final_amount)
+		VALUES ($1,$2,$3,'2026-07-01',$4,'credit',$5) RETURNING id`
+	if err := e.db.QueryRow(e.ctx, query, e.tn, fy, number, party, d(amount)).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func TestInvoiceAllocationsPartialReturnCancelAndConcurrency(t *testing.T) {
+	e := setup(t)
+	saleID := e.storeInvoice("sale", e.p1, 1000, 101)
+	var fy uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `SELECT id FROM fiscal_years WHERE tenant_id = $1 LIMIT 1`, e.tn).Scan(&fy); err != nil {
+		t.Fatal(err)
+	}
+	// برگشت ۲۰۰ ریالی، سقف قابل دریافت را به ۸۰۰ می رساند.
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO sale_returns
+		(tenant_id, fiscal_year_id, return_number, return_date, original_invoice_id, party_id, final_amount)
+		VALUES ($1,$2,1,'2026-07-02',$3,$4,200)`, e.tn, fy, saleID, e.p1); err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{Date: "2026-07-03", PartyID: e.p1,
+		Lines:       []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(300)}},
+		Allocations: []treasury.AllocationInput{{InvoiceID: saleID, Amount: d(300)}}})
+	if err != nil {
+		t.Fatalf("تخصیص جزئی: %s", code(err))
+	}
+	if len(first.Allocations) != 1 || first.Allocations[0].InvoiceID != saleID || !first.Allocations[0].Amount.Equal(d(300)) {
+		t.Fatalf("تخصیص خوانده شده: %+v", first.Allocations)
+	}
+	if _, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{Date: "2026-07-03", PartyID: e.p2,
+		Lines:       []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(1)}},
+		Allocations: []treasury.AllocationInput{{InvoiceID: saleID, Amount: d(1)}}}); code(err) != "VOUCHER_ALLOCATION_PARTY_MISMATCH" {
+		t.Fatalf("طرف حساب ناسازگار: %s", code(err))
+	}
+	if _, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{Date: "2026-07-03", PartyID: e.p1,
+		Lines:       []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(501)}},
+		Allocations: []treasury.AllocationInput{{InvoiceID: saleID, Amount: d(501)}}}); code(err) != "VOUCHER_ALLOCATION_EXCEEDS_OUTSTANDING" {
+		t.Fatalf("بیش از مانده: %s", code(err))
+	}
+
+	// دو دریافت هم زمان برای مانده ۵۰۰: قفل فاکتور فقط یکی را عبور می دهد.
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok, rejected := 0, 0
+	var winner *treasury.Voucher
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{Date: "2026-07-03", PartyID: e.p1,
+				Lines:       []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(500)}},
+				Allocations: []treasury.AllocationInput{{InvoiceID: saleID, Amount: d(500)}}})
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				ok++
+				winner = v
+			} else if code(err) == "VOUCHER_ALLOCATION_EXCEEDS_OUTSTANDING" {
+				rejected++
+			} else {
+				t.Errorf("خطای رقابت: %s", code(err))
+			}
+		}()
+	}
+	wg.Wait()
+	if ok != 1 || rejected != 1 || winner == nil {
+		t.Fatalf("نتیجه رقابت: موفق=%d رد=%d", ok, rejected)
+	}
+	if _, err := e.v.Cancel(e.ctx, e.tn, e.user, treasury.Receipt, winner.ID, "آزمون آزادسازی مانده"); err != nil {
+		t.Fatal(err)
+	}
+	var posted decimal.Decimal
+	if err := e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(a.amount),0) FROM treasury_invoice_allocations a
+		JOIN treasury_vouchers v ON v.id=a.voucher_id WHERE a.sale_invoice_id=$1 AND v.status='posted'`, saleID).Scan(&posted); err != nil {
+		t.Fatal(err)
+	}
+	if !posted.Equal(d(300)) {
+		t.Fatalf("تخصیص موثر پس از ابطال: %s", posted)
+	}
+	requestID := uuid.New()
+	ids := make([]uuid.UUID, 0, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{ClientRequestID: &requestID, Date: "2026-07-03", PartyID: e.p1,
+				Lines:       []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(100)}},
+				Allocations: []treasury.AllocationInput{{InvoiceID: saleID, Amount: d(100)}}})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				t.Errorf("تکرار هم زمان: %s", code(err))
+				return
+			}
+			ids = append(ids, v.ID)
+		}()
+	}
+	wg.Wait()
+	if len(ids) != 2 || ids[0] != ids[1] {
+		t.Fatalf("تکرار هم زمان باید یک قبض برگرداند: %v", ids)
+	}
+	var allocationCount int
+	if err := e.db.QueryRow(e.ctx, `SELECT count(*) FROM treasury_invoice_allocations WHERE voucher_id = $1`, ids[0]).Scan(&allocationCount); err != nil || allocationCount != 1 {
+		t.Fatalf("تخصیص تکراری: count=%d err=%v", allocationCount, err)
+	}
+
+	// قبض پرداخت فقط به خرید نگاشت می شود.
+	purchaseID := e.storeInvoice("purchase", e.p2, 700, 202)
+	pay, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Payment, &treasury.VoucherInput{Date: "2026-07-04", PartyID: e.p2,
+		Lines:       []treasury.LineInput{{Method: treasury.MBank, CashAccountID: &e.bank.ID, Amount: d(700)}},
+		Allocations: []treasury.AllocationInput{{InvoiceID: purchaseID, Amount: d(700)}}})
+	if err != nil || len(pay.Allocations) != 1 || pay.Allocations[0].InvoiceKind != "purchase" {
+		t.Fatalf("تخصیص خرید: %s %+v", code(err), pay)
+	}
+}
+
 func mustDate(s string) time.Time {
 	t, err := time.Parse("2006-01-02", s)
 	if err != nil {

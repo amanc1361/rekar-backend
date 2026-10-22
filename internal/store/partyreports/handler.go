@@ -38,8 +38,19 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(fin).Get(b+"/statement/{id}/print", h.statementHTML)
 		r.With(fin).Get(b+"/statement/{id}/pdf", h.statementPDF)
 		r.With(fin).Get(b+"/last-transactions", h.last)
+		r.With(fin).Get(b+"/aging/{direction:receivable|payable}", h.aging)
 		r.With(middleware.RequirePermission("store:customer_analytics:read")).Get(b+"/customers", h.customers)
 	})
+}
+
+func (h *Handler) aging(w http.ResponseWriter, r *http.Request) {
+	direction := chi.URLParam(r, "direction")
+	rows, totals, err := h.s.Aging(r.Context(), contextkey.TenantID(r.Context()), direction)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"as_of": today(), "direction": direction, "rows": rows, "totals": totals})
 }
 
 func xlsx(r *http.Request) bool { return r.URL.Query().Get("format") == "xlsx" }

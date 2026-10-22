@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,6 +24,7 @@ import (
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/store/invoicing"
+	"github.com/saas-accounting/backend/internal/store/settlement"
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
 	"github.com/shopspring/decimal"
 )
@@ -87,6 +89,7 @@ type Input struct {
 	ClientRequestID      *uuid.UUID           `json:"client_request_id"`
 	FiscalYearID         uuid.UUID            `json:"fiscal_year_id"`
 	InvoiceDate          string               `json:"invoice_date"`
+	DueDate              string               `json:"due_date"`
 	PartyID              uuid.UUID            `json:"party_id"`
 	SettlementType       invoicing.Settlement `json:"settlement_type"`
 	DefaultWarehouseID   *uuid.UUID           `json:"default_warehouse_id"` // فقط پیش‌فرض ردیف‌های تازه
@@ -120,6 +123,13 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
 	if err != nil {
 		return nil, err
+	}
+	in.DueDate = strings.TrimSpace(in.DueDate)
+	if in.DueDate != "" {
+		due, err := time.Parse("2006-01-02", in.DueDate)
+		if err != nil || due.Before(r.Date) {
+			return nil, invoicing.RuleErr("INVOICE_DUE_DATE_INVALID", "تاریخ سررسید باید معتبر و برابر یا بعد از تاریخ فاکتور باشد")
+		}
 	}
 	for i := range r.Lines {
 		in.Lines[i] = r.Lines[i].In
@@ -231,11 +241,11 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		}
 		t := r.Totals
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO sale_invoices (tenant_id, fiscal_year_id, invoice_number, invoice_date, party_id, settlement_type, default_warehouse_id, vat_enabled,
+			INSERT INTO sale_invoices (tenant_id, fiscal_year_id, invoice_number, invoice_date, due_date, party_id, settlement_type, default_warehouse_id, vat_enabled,
 			       send_to_taxpayer_system, description, gross_total, line_discount_total, lines_net_total, additions_total, deductions_total, vat_total,
 			       final_amount, line_count, client_request_id, created_by, updated_by, source_proforma_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21) RETURNING id`,
-			tenantID, in.FiscalYearID, number, r.Date, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
+			VALUES ($1, $2, $3, $4, NULLIF($5, '')::date, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21, $22) RETURNING id`,
+			tenantID, in.FiscalYearID, number, r.Date, in.DueDate, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
 			strings.TrimSpace(in.Description), t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines),
 			in.ClientRequestID, userID, in.SourceProformaID).Scan(&id); err != nil {
 			return err
@@ -306,12 +316,22 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			return err
 		}
 		t := r.Totals
+		settled, err := settlement.Lock(ctx, tx, tenantID, settlement.Sale, id)
+		if err != nil {
+			return err
+		}
+		if settled.Allocated.IsPositive() && settled.PartyID != in.PartyID {
+			return apperror.New("SALE_SETTLED_PARTY_CHANGE", "طرف حساب فاکتوری که دریافت به آن تخصیص یافته قابل تغییر نیست", 409)
+		}
+		if t.Final.Sub(settled.Returned).LessThan(settled.Allocated) {
+			return apperror.New("SALE_AMOUNT_BELOW_RECEIPTS", "مبلغ جدید فاکتور از جمع برگشت‌ها و دریافت‌های تخصیص‌یافته کمتر است", 409)
+		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE sale_invoices SET invoice_date = $3, party_id = $4, settlement_type = $5, default_warehouse_id = $6, vat_enabled = $7,
-			       send_to_taxpayer_system = $8, description = NULLIF($9, ''), gross_total = $10, line_discount_total = $11, lines_net_total = $12,
-			       additions_total = $13, deductions_total = $14, vat_total = $15, final_amount = $16, line_count = $17, updated_by = $18, updated_at = NOW()
+			UPDATE sale_invoices SET invoice_date = $3, due_date = NULLIF($4, '')::date, party_id = $5, settlement_type = $6, default_warehouse_id = $7, vat_enabled = $8,
+			       send_to_taxpayer_system = $9, description = NULLIF($10, ''), gross_total = $11, line_discount_total = $12, lines_net_total = $13,
+			       additions_total = $14, deductions_total = $15, vat_total = $16, final_amount = $17, line_count = $18, updated_by = $19, updated_at = NOW()
 			 WHERE id = $1 AND tenant_id = $2`,
-			id, tenantID, r.Date, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
+			id, tenantID, r.Date, in.DueDate, in.PartyID, in.SettlementType, in.DefaultWarehouseID, in.VATEnabled, in.SendToTaxpayerSystem,
 			strings.TrimSpace(in.Description), t.Gross, t.Discount, t.LinesNet, t.Additions, t.Deductions, t.VAT, t.Final, len(r.Lines), userID); err != nil {
 			return err
 		}
@@ -351,6 +371,13 @@ func (m *Manager) Delete(ctx context.Context, tenantID, userID, id uuid.UUID) (s
 		}
 		if err := m.guard(ctx, tx, tenantID, id, "حذف"); err != nil {
 			return err
+		}
+		var allocated bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM treasury_invoice_allocations WHERE tenant_id = $1 AND sale_invoice_id = $2)`, tenantID, id).Scan(&allocated); err != nil {
+			return err
+		}
+		if allocated {
+			return apperror.New("SALE_HAS_RECEIPTS", "این فاکتور سابقه دریافت تخصیص‌یافته دارد و قابل حذف نیست؛ در صورت نیاز فاکتور را اصلاح یا برگشت ثبت کنید", 409)
 		}
 		empty := &invoicing.Resolved{Totals: &invoicing.Totals{}}
 		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, 0, empty, fy)); err != nil {

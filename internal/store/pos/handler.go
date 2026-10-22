@@ -26,6 +26,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		sell := middleware.RequirePermission("store:pos:sell")
 		manage := middleware.RequirePermission("store:pos:manage")
 		ret := middleware.RequirePermission(PermReturn) // برگشت در صندوق: مجوز جدا از فروش
+		r.With(sell).Get("/pos/cash-movement-shifts", h.cashMovementShifts)
 		r.With(middleware.RequirePermission("store:pos:sell", "store:pos:manage", "store:pos:report")).Get("/pos/registers", h.registers)
 		r.With(manage).Post("/pos/registers", h.saveRegister)
 		r.With(manage).Put("/pos/registers/{id}", h.saveRegister)
@@ -47,6 +48,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(sell).Post("/pos/registers/{id}/holds", h.saveHold)
 		r.With(sell).Delete("/pos/holds/{id}", h.deleteHold)
 	})
+}
+
+func (h *Handler) cashMovementShifts(w http.ResponseWriter, r *http.Request) {
+	tenantID, userID := ids(r)
+	items, err := h.svc.CashMovementShifts(r.Context(), tenantID, userID, middleware.Allowed(r.Context(), "store:pos:manage"))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, items)
 }
 
 func ids(r *http.Request) (uuid.UUID, uuid.UUID) {

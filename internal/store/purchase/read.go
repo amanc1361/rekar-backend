@@ -63,6 +63,7 @@ type Invoice struct {
 	FiscalYearID          uuid.UUID       `json:"fiscal_year_id"`
 	InvoiceNumber         int64           `json:"invoice_number"`
 	InvoiceDate           time.Time       `json:"invoice_date"`
+	DueDate               *time.Time      `json:"due_date"`
 	SupplierInvoiceNumber string          `json:"supplier_invoice_number"`
 	PartyID               uuid.UUID       `json:"party_id"`
 	PartyCode             string          `json:"party_code"`
@@ -77,6 +78,10 @@ type Invoice struct {
 	DeductionsTotal       decimal.Decimal `json:"deductions_total"`
 	VATTotal              decimal.Decimal `json:"vat_total"`
 	FinalAmount           decimal.Decimal `json:"final_amount"`
+	ReturnedAmount        decimal.Decimal `json:"returned_amount"`
+	AllocatedAmount       decimal.Decimal `json:"allocated_amount"`
+	OutstandingAmount     decimal.Decimal `json:"outstanding_amount"`
+	PaymentStatus         string          `json:"payment_status"`
 	LineCount             int             `json:"line_count"`
 	GoodsLineCount        int             `json:"goods_line_count"`
 	AttachmentName        string          `json:"attachment_name"`
@@ -88,17 +93,26 @@ type Invoice struct {
 	Voucher               *Voucher        `json:"voucher,omitempty"`
 }
 
-const headCols = `i.id, i.fiscal_year_id, i.invoice_number, i.invoice_date, COALESCE(i.supplier_invoice_number, ''), i.party_id, p.code, p.name,
+const headCols = `i.id, i.fiscal_year_id, i.invoice_number, i.invoice_date, i.due_date, COALESCE(i.supplier_invoice_number, ''), i.party_id, p.code, p.name,
 	i.settlement_type, i.vat_enabled, COALESCE(i.description, ''), i.gross_total, i.line_discount_total, i.lines_net_total, i.additions_total,
-	i.deductions_total, i.vat_total, i.final_amount, i.line_count, COALESCE(i.attachment_name, ''), COALESCE(i.attachment_size, 0), i.created_at`
+	i.deductions_total, i.vat_total, i.final_amount, i.line_count, COALESCE(i.attachment_name, ''), COALESCE(i.attachment_size, 0), i.created_at,
+	st.returned_amount, st.allocated_amount, GREATEST(i.final_amount - st.returned_amount - st.allocated_amount, 0),
+	CASE WHEN i.final_amount - st.returned_amount <= 0 THEN 'returned'
+	     WHEN i.final_amount - st.returned_amount <= st.allocated_amount THEN 'paid'
+	     WHEN st.allocated_amount > 0 THEN 'partial' ELSE 'unpaid' END`
 
-const headFrom = ` FROM purchase_invoices i JOIN parties p ON p.id = i.party_id`
+const headFrom = ` FROM purchase_invoices i JOIN parties p ON p.id = i.party_id
+	LEFT JOIN LATERAL (SELECT
+		COALESCE((SELECT SUM(r.final_amount) FROM purchase_returns r WHERE r.tenant_id = i.tenant_id AND r.original_invoice_id = i.id), 0) AS returned_amount,
+		COALESCE((SELECT SUM(a.amount) FROM treasury_invoice_allocations a JOIN treasury_vouchers v ON v.id = a.voucher_id
+		          WHERE a.tenant_id = i.tenant_id AND a.purchase_invoice_id = i.id AND v.status = 'posted'), 0) AS allocated_amount) st ON TRUE`
 
 func scanHead(row pgx.Row) (*Invoice, error) {
 	v := &Invoice{}
-	err := row.Scan(&v.ID, &v.FiscalYearID, &v.InvoiceNumber, &v.InvoiceDate, &v.SupplierInvoiceNumber, &v.PartyID, &v.PartyCode, &v.PartyName,
+	err := row.Scan(&v.ID, &v.FiscalYearID, &v.InvoiceNumber, &v.InvoiceDate, &v.DueDate, &v.SupplierInvoiceNumber, &v.PartyID, &v.PartyCode, &v.PartyName,
 		&v.SettlementType, &v.VATEnabled, &v.Description, &v.GrossTotal, &v.LineDiscountTotal, &v.LinesNetTotal, &v.AdditionsTotal,
-		&v.DeductionsTotal, &v.VATTotal, &v.FinalAmount, &v.LineCount, &v.AttachmentName, &v.AttachmentSize, &v.CreatedAt)
+		&v.DeductionsTotal, &v.VATTotal, &v.FinalAmount, &v.LineCount, &v.AttachmentName, &v.AttachmentSize, &v.CreatedAt,
+		&v.ReturnedAmount, &v.AllocatedAmount, &v.OutstandingAmount, &v.PaymentStatus)
 	return v, err
 }
 
@@ -174,6 +188,7 @@ var ListSpec = listquery.Spec{
 	Columns: map[string]listquery.Column{
 		"invoice_number":          {SQL: "i.invoice_number", Kind: listquery.Number},
 		"invoice_date":            {SQL: "i.invoice_date", Kind: listquery.Date},
+		"due_date":                {SQL: "i.due_date", Kind: listquery.Date},
 		"supplier_invoice_number": {SQL: "COALESCE(i.supplier_invoice_number, '')", Kind: listquery.Text},
 		"party_name":              {SQL: "p.name", Kind: listquery.Text},
 		"settlement_type":         {SQL: "i.settlement_type", Kind: listquery.Enum},

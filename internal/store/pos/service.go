@@ -199,15 +199,39 @@ func (s *Service) SaveRegister(ctx context.Context, tenantID, userID uuid.UUID, 
 			tenantID, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID, in.MaxDiscountPercent).Scan(&rid)
 	} else {
 		rid = *id
-		var tag interface{ RowsAffected() int64 }
-		tag, err = s.db.Exec(ctx, `UPDATE cash_registers SET name = $3, warehouse_id = $4, cash_account_id = $5, card_account_id = $6, walk_in_party_id = $7,
+		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			var oldCash uuid.UUID
+			e := tx.QueryRow(ctx, `SELECT cash_account_id FROM cash_registers WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, rid).Scan(&oldCash)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
+			}
+			if e != nil {
+				return e
+			}
+			if oldCash != in.CashAccountID {
+				var open bool
+				if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM register_shifts WHERE tenant_id=$1 AND register_id=$2 AND status='open')`, tenantID, rid).Scan(&open); e != nil {
+					return e
+				}
+				if open {
+					return rule("REGISTER_OPEN_SHIFT_ACCOUNT", "برای تغییر حساب نقدی صندوق، ابتدا شیفت باز آن را ببندید")
+				}
+			}
+			var tag interface{ RowsAffected() int64 }
+			tag, err = tx.Exec(ctx, `UPDATE cash_registers SET name = $3, warehouse_id = $4, cash_account_id = $5, card_account_id = $6, walk_in_party_id = $7,
 		      vat_enabled = $8, send_to_tax = $9, receipt_paper = $10, is_active = $11, price_list_id = $12, max_discount_percent = $13 WHERE tenant_id = $1 AND id = $2`,
-			tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID, in.MaxDiscountPercent)
-		if err == nil && tag.RowsAffected() == 0 {
-			return nil, apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
-		}
+				tenantID, rid, in.Name, in.WarehouseID, in.CashAccountID, in.CardAccountID, in.WalkInPartyID, in.VATEnabled, in.SendToTax, in.ReceiptPaper, active, in.PriceListID, in.MaxDiscountPercent)
+			if err == nil && tag.RowsAffected() == 0 {
+				return apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
+			}
+			return err
+		})
 	}
 	if err != nil {
+		var ae *apperror.AppError
+		if errors.As(err, &ae) {
+			return nil, err
+		}
 		if strings.Contains(err.Error(), "cash_registers_tenant_id_name_key") {
 			return nil, rule("REGISTER_NAME_TAKEN", "صندوقی با این نام وجود دارد")
 		}
@@ -252,8 +276,15 @@ func (s *Service) openShift(ctx context.Context, tenantID, registerID uuid.UUID)
 	return x, err
 }
 
+type reportQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 func (s *Service) shift(ctx context.Context, tenantID, id uuid.UUID) (*Shift, error) {
-	x, err := scanShift(s.db.QueryRow(ctx, `SELECT `+shiftCols+` FROM register_shifts WHERE tenant_id = $1 AND id = $2`, tenantID, id))
+	return shiftWith(ctx, s.db, tenantID, id)
+}
+func shiftWith(ctx context.Context, q reportQuerier, tenantID, id uuid.UUID) (*Shift, error) {
+	x, err := scanShift(q.QueryRow(ctx, `SELECT `+shiftCols+` FROM register_shifts WHERE tenant_id = $1 AND id = $2`, tenantID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("SHIFT_NOT_FOUND", "شیفت یافت نشد", 404)
 	}
@@ -265,22 +296,31 @@ func (s *Service) shift(ctx context.Context, tenantID, id uuid.UUID) (*Shift, er
 
 // OpenShift — باز کردن شیفت صندوق با موجودی اولیه‌ی نقد (هر صندوق حداکثر یک شیفت باز)
 func (s *Service) OpenShift(ctx context.Context, tenantID, userID, registerID uuid.UUID, float decimal.Decimal) (*Shift, error) {
-	reg, err := s.register(ctx, tenantID, registerID)
-	if err != nil {
-		return nil, err
-	}
-	if !reg.IsActive {
-		return nil, rule("REGISTER_INACTIVE", "این صندوق غیرفعال است")
-	}
 	if float.IsNegative() {
 		return nil, rule("SHIFT_FLOAT", "موجودی اولیه نمی‌تواند منفی باشد")
 	}
 	var id uuid.UUID
-	err = s.db.QueryRow(ctx, `INSERT INTO register_shifts (tenant_id, register_id, user_id, opening_float) VALUES ($1, $2, $3, $4) RETURNING id`,
-		tenantID, registerID, userID, float).Scan(&id)
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var active bool
+		err := tx.QueryRow(ctx, `SELECT is_active FROM cash_registers WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, registerID).Scan(&active)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("REGISTER_NOT_FOUND", "صندوق یافت نشد", 404)
+		}
+		if err != nil {
+			return err
+		}
+		if !active {
+			return rule("REGISTER_INACTIVE", "این صندوق غیرفعال است")
+		}
+		return tx.QueryRow(ctx, `INSERT INTO register_shifts (tenant_id, register_id, user_id, opening_float) VALUES ($1,$2,$3,$4) RETURNING id`, tenantID, registerID, userID, float).Scan(&id)
+	})
 	if err != nil {
 		if strings.Contains(err.Error(), "register_shifts_open_uq") {
 			return nil, rule("SHIFT_ALREADY_OPEN", "این صندوق شیفت باز دارد؛ ابتدا آن را ببندید")
+		}
+		var ae *apperror.AppError
+		if errors.As(err, &ae) {
+			return nil, err
 		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -289,37 +329,55 @@ func (s *Service) OpenShift(ctx context.Context, tenantID, userID, registerID uu
 
 // Report — گزارش Z شیفت: تعداد و جمع فروش، تفکیک نقد/کارت/نسیه، باقی‌مانده‌ی داده‌شده، نقد مورد انتظار و کسری/اضافه
 type Report struct {
-	Shift        *Shift           `json:"shift"`
-	RegisterName string           `json:"register_name"`
-	SalesCount   int              `json:"sales_count"`
-	Total        decimal.Decimal  `json:"total"`
-	Cash         decimal.Decimal  `json:"cash"`
-	Card         decimal.Decimal  `json:"card"`
-	Credit       decimal.Decimal  `json:"credit"`
-	Change       decimal.Decimal  `json:"change"`
-	ExpectedCash decimal.Decimal  `json:"expected_cash"`
-	Difference   *decimal.Decimal `json:"difference"`
-	ReturnsCount int              `json:"returns_count"`
-	Refunds      decimal.Decimal  `json:"refunds"` // استرداد نقدی برگشت‌ها
+	Shift            *Shift           `json:"shift"`
+	RegisterName     string           `json:"register_name"`
+	SalesCount       int              `json:"sales_count"`
+	Total            decimal.Decimal  `json:"total"`
+	Cash             decimal.Decimal  `json:"cash"`
+	Card             decimal.Decimal  `json:"card"`
+	Credit           decimal.Decimal  `json:"credit"`
+	Change           decimal.Decimal  `json:"change"`
+	ExpectedCash     decimal.Decimal  `json:"expected_cash"`
+	Difference       *decimal.Decimal `json:"difference"`
+	ReturnsCount     int              `json:"returns_count"`
+	CashMovementsIn  decimal.Decimal  `json:"cash_movements_in"`
+	CashMovementsOut decimal.Decimal  `json:"cash_movements_out"`
+	Refunds          decimal.Decimal  `json:"refunds"` // استرداد نقدی برگشت‌ها
 }
 
 func (s *Service) Report(ctx context.Context, tenantID, shiftID uuid.UUID) (*Report, error) {
-	x, err := s.shift(ctx, tenantID, shiftID)
+	return s.report(ctx, s.db, tenantID, shiftID)
+}
+
+func (s *Service) report(ctx context.Context, q reportQuerier, tenantID, shiftID uuid.UUID) (*Report, error) {
+	x, err := shiftWith(ctx, q, tenantID, shiftID)
 	if err != nil {
 		return nil, err
 	}
 	r := &Report{Shift: x}
-	_ = s.db.QueryRow(ctx, `SELECT name FROM cash_registers WHERE id = $1`, x.RegisterID).Scan(&r.RegisterName)
-	err = s.db.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(total), 0), COALESCE(SUM(cash), 0), COALESCE(SUM(card), 0), COALESCE(SUM(credit), 0), COALESCE(SUM(change_given), 0)
+	if err := q.QueryRow(ctx, `SELECT name FROM cash_registers WHERE id = $1 AND tenant_id=$2`, x.RegisterID, tenantID).Scan(&r.RegisterName); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	err = q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(total), 0), COALESCE(SUM(cash), 0), COALESCE(SUM(card), 0), COALESCE(SUM(credit), 0), COALESCE(SUM(change_given), 0)
 	      FROM register_sales WHERE tenant_id = $1 AND shift_id = $2 AND status = 'completed'`, tenantID, shiftID).
 		Scan(&r.SalesCount, &r.Total, &r.Cash, &r.Card, &r.Credit, &r.Change)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	// استرداد نقدی برگشت‌ها از صندوق کم می‌شود
-	_ = s.db.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(refund_cash), 0) FROM register_returns WHERE tenant_id = $1 AND shift_id = $2 AND status = 'completed'`,
+	err = q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(refund_cash), 0) FROM register_returns WHERE tenant_id = $1 AND shift_id = $2 AND status = 'completed'`,
 		tenantID, shiftID).Scan(&r.ReturnsCount, &r.Refunds)
-	r.ExpectedCash = x.OpeningFloat.Add(r.Cash).Sub(r.Refunds)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	err = q.QueryRow(ctx, `SELECT COALESCE(SUM(c.cash_amount) FILTER (WHERE v.kind='receipt'),0),
+ COALESCE(SUM(c.cash_amount) FILTER (WHERE v.kind='payment'),0)
+ FROM treasury_shift_cash c JOIN treasury_vouchers v ON v.id=c.voucher_id AND v.tenant_id=c.tenant_id
+ WHERE c.tenant_id=$1 AND c.shift_id=$2 AND v.status='posted'`, tenantID, shiftID).Scan(&r.CashMovementsIn, &r.CashMovementsOut)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	r.ExpectedCash = x.OpeningFloat.Add(r.Cash).Sub(r.Refunds).Add(r.CashMovementsIn).Sub(r.CashMovementsOut)
 	if x.CountedCash != nil {
 		d := x.CountedCash.Sub(r.ExpectedCash)
 		r.Difference = &d
@@ -329,23 +387,43 @@ func (s *Service) Report(ctx context.Context, tenantID, shiftID uuid.UUID) (*Rep
 
 // CloseShift — بستن شیفت با شمارش نقد؛ نقد مورد انتظار = موجودی اولیه + نقد دریافتی فروش‌ها
 func (s *Service) CloseShift(ctx context.Context, tenantID, shiftID uuid.UUID, counted decimal.Decimal, note string) (*Report, error) {
-	r, err := s.Report(ctx, tenantID, shiftID)
-	if err != nil {
-		return nil, err
-	}
-	if r.Shift.Status != "open" {
-		return nil, rule("SHIFT_CLOSED", "این شیفت قبلاً بسته شده است")
-	}
 	if counted.IsNegative() {
 		return nil, rule("SHIFT_COUNT", "مبلغ شمارش‌شده نمی‌تواند منفی باشد")
 	}
-	var pending int
-	_ = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM register_sales WHERE shift_id = $1 AND status = 'pending'`, shiftID).Scan(&pending)
-	if pending > 0 {
-		return nil, rule("SHIFT_PENDING_SALES", "فروشی در این شیفت نیمه‌کاره مانده است؛ آن را دوباره «پرداخت» کنید تا کامل شود")
-	}
-	if _, err := s.db.Exec(ctx, `UPDATE register_shifts SET status = 'closed', closed_at = NOW(), counted_cash = $3, expected_cash = $4, note = $5
-	      WHERE tenant_id = $1 AND id = $2 AND status = 'open'`, tenantID, shiftID, counted, r.ExpectedCash, strings.TrimSpace(note)); err != nil {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var locked uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM register_shifts WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, shiftID).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.New("SHIFT_NOT_FOUND", "شیفت یافت نشد", 404)
+		}
+		if err != nil {
+			return err
+		}
+		r, err := s.report(ctx, tx, tenantID, shiftID)
+		if err != nil {
+			return err
+		}
+		if r.Shift.Status != "open" {
+			return rule("SHIFT_CLOSED", "این شیفت قبلاً بسته شده است")
+		}
+		var pending int
+		err = tx.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM register_sales WHERE tenant_id=$1 AND shift_id=$2 AND status='pending') +
+   (SELECT COUNT(*) FROM register_returns WHERE tenant_id=$1 AND shift_id=$2 AND status='pending')`, tenantID, shiftID).Scan(&pending)
+		if err != nil {
+			return err
+		}
+		if pending > 0 {
+			return rule("SHIFT_PENDING_SALES", "فروش یا برگشتی در این شیفت نیمه‌کاره مانده است؛ ابتدا آن را تکمیل کنید")
+		}
+		_, err = tx.Exec(ctx, `UPDATE register_shifts SET status='closed', closed_at=NOW(), counted_cash=$3, expected_cash=$4, note=$5
+   WHERE tenant_id=$1 AND id=$2 AND status='open'`, tenantID, shiftID, counted, r.ExpectedCash, strings.TrimSpace(note))
+		return err
+	})
+	if err != nil {
+		var ae *apperror.AppError
+		if errors.As(err, &ae) {
+			return nil, err
+		}
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return s.Report(ctx, tenantID, shiftID)

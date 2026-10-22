@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/xuri/excelize/v2"
+	"io/fs"
 	"net/url"
 	"os"
 	"testing"
@@ -19,7 +20,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/accounting/detailactivity"
+	"github.com/saas-accounting/backend/internal/migrate"
 	"github.com/saas-accounting/backend/internal/store/partyreports"
+	"github.com/saas-accounting/backend/migrations"
 	"github.com/shopspring/decimal"
 )
 
@@ -247,6 +250,85 @@ func TestCustomerAnalytics(t *testing.T) {
 	// بازه‌ی فروش خالص
 	if rows, _, _, _ = e.svc.Customers(e.ctx, e.tn, rng("f.net_sales.min", "50", "f.net_sales.max", "85")); len(rows) != 1 || rows[0].Code != "21" {
 		t.Errorf("فیلتر بازه‌ی فروش: %d", len(rows))
+	}
+}
+
+func TestInvoiceAgingUsesDueDateAndOpenAmount(t *testing.T) {
+	testInvoiceAging(t)
+}
+
+func TestFreshDatabaseInvoiceAging(t *testing.T) {
+	adminDSN := os.Getenv("MIGRATE_TEST_ADMIN")
+	if adminDSN == "" {
+		t.Skip("MIGRATE_TEST_ADMIN تنظیم نشده")
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, adminDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	database := "aging_" + uuid.NewString()[:8]
+	if _, err := admin.Exec(ctx, `CREATE DATABASE `+database); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = admin.Exec(ctx, `DROP DATABASE `+database+` WITH (FORCE)`) }()
+	config, err := pgxpool.ParseConfig(adminDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ConnConfig.Database = database
+	db, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlFS, err := fs.Sub(migrations.FS, "sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.New(db, sqlFS).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO users (phone, full_name, password_hash) VALUES ('09120000001','کاربر تست','x')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	t.Setenv("REKAR_TEST_DB", adminDSN+" dbname="+database)
+	testInvoiceAging(t)
+}
+
+func testInvoiceAging(t *testing.T) {
+	e := setup(t)
+	party, _ := e.party("25", "مشتری سررسید", "buyer_seller")
+	today := time.Now().In(time.FixedZone("IRST", 3*3600+1800)).Format("2006-01-02")
+	invoiceDate := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
+	overdue := time.Now().AddDate(0, 0, -10).Format("2006-01-02")
+	future := time.Now().AddDate(0, 0, 10).Format("2006-01-02")
+	insertSale := func(no int, due any, amount int64) uuid.UUID {
+		var id uuid.UUID
+		e.must(e.db.QueryRow(e.ctx, `INSERT INTO sale_invoices (tenant_id,fiscal_year_id,invoice_number,invoice_date,due_date,party_id,settlement_type,final_amount)
+			VALUES ($1,$2,$3,$4,$5,$6,'credit',$7) RETURNING id`, e.tn, e.fy, no, invoiceDate, due, party, amount).Scan(&id))
+		return id
+	}
+	a := insertSale(1, overdue, 1000)
+	insertSale(2, future, 2000)
+	insertSale(3, nil, 3000)
+	_, err := e.db.Exec(e.ctx, `INSERT INTO sale_returns (tenant_id,fiscal_year_id,return_number,return_date,original_invoice_id,party_id,final_amount)
+	 VALUES ($1,$2,1,$3,$4,$5,400)`, e.tn, e.fy, today, a, party)
+	e.must(err)
+	rows, totals, err := e.svc.Aging(e.ctx, e.tn, "receivable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || totals.Count != 3 || !totals.Outstanding.Equal(d(5600)) || !totals.Overdue1To30.Equal(d(600)) || !totals.Future.Equal(d(2000)) || !totals.NoDue.Equal(d(3000)) {
+		t.Fatalf("گزارش سررسید مطالبات: rows=%d totals=%+v", len(rows), totals)
+	}
+	_, err = e.db.Exec(e.ctx, `INSERT INTO purchase_invoices (tenant_id,fiscal_year_id,invoice_number,invoice_date,due_date,party_id,settlement_type,final_amount)
+	 VALUES ($1,$2,1,$3,$3,$4,'credit',700)`, e.tn, e.fy, today, party)
+	e.must(err)
+	_, payable, err := e.svc.Aging(e.ctx, e.tn, "payable")
+	if err != nil || !payable.DueToday.Equal(d(700)) {
+		t.Fatalf("گزارش سررسید بدهی: %+v err=%v", payable, err)
 	}
 }
 

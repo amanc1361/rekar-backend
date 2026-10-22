@@ -22,6 +22,7 @@ import (
 	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/store/invoicing"
+	"github.com/saas-accounting/backend/internal/store/settlement"
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
 	"github.com/shopspring/decimal"
 )
@@ -211,6 +212,23 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if in.OriginalInvoiceID == uuid.Nil {
 		return nil, bad("RETURN_ORIGINAL_REQUIRED", "فاکتور اصلی را انتخاب کنید")
 	}
+	invoiceKind := settlement.Purchase
+	if m.kind == Sale {
+		invoiceKind = settlement.Sale
+	}
+	settled, err := settlement.Lock(ctx, tx, tenantID, invoiceKind, in.OriginalInvoiceID)
+	if errors.Is(err, settlement.ErrInvoiceNotFound) {
+		return nil, bad("RETURN_ORIGINAL_INVALID", "فاکتور اصلی یافت نشد")
+	}
+	if err != nil {
+		return nil, err
+	}
+	oldFinal := decimal.Zero
+	if exclude != nil {
+		if err := tx.QueryRow(ctx, `SELECT final_amount FROM `+id(m.c.returns)+` WHERE id = $1 AND tenant_id = $2`, *exclude, tenantID).Scan(&oldFinal); err != nil {
+			return nil, err
+		}
+	}
 	o, err := m.loadOriginal(ctx, tx, tenantID, in.OriginalInvoiceID, exclude)
 	if err != nil {
 		return nil, err
@@ -276,6 +294,14 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	}
 	if res.r.Totals, err = invoicing.Calculate(calc, charges, in.VATEnabled); err != nil {
 		return nil, err
+	}
+	returnedOther := settled.Returned.Sub(oldFinal)
+	if settled.Final.Sub(returnedOther).Sub(res.r.Totals.Final).LessThan(settled.Allocated) {
+		word := "دریافت"
+		if m.kind == Purchase {
+			word = "پرداخت"
+		}
+		return nil, apperror.New("RETURN_EXCEEDS_SETTLED_BALANCE", "مبلغ برگشت باعث می‌شود خالص فاکتور از "+word+"‌های تخصیص‌یافته کمتر شود", 409)
 	}
 	return res, nil
 }

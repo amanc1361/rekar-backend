@@ -29,6 +29,99 @@ type Service struct {
 	ledger *detailactivity.Reader
 }
 
+type AgingRow struct {
+	InvoiceID   uuid.UUID       `json:"invoice_id"`
+	Number      int64           `json:"invoice_number"`
+	InvoiceDate time.Time       `json:"invoice_date"`
+	DueDate     *time.Time      `json:"due_date"`
+	PartyID     uuid.UUID       `json:"party_id"`
+	PartyCode   string          `json:"party_code"`
+	PartyName   string          `json:"party_name"`
+	Final       decimal.Decimal `json:"final_amount"`
+	Returned    decimal.Decimal `json:"returned_amount"`
+	Allocated   decimal.Decimal `json:"allocated_amount"`
+	Outstanding decimal.Decimal `json:"outstanding_amount"`
+	DaysOverdue *int            `json:"days_overdue"`
+	Bucket      string          `json:"bucket"`
+}
+
+type AgingTotals struct {
+	Count         int             `json:"count"`
+	Outstanding   decimal.Decimal `json:"outstanding_amount"`
+	NoDue         decimal.Decimal `json:"no_due"`
+	Future        decimal.Decimal `json:"future"`
+	DueToday      decimal.Decimal `json:"due_today"`
+	Overdue1To30  decimal.Decimal `json:"overdue_1_30"`
+	Overdue31To60 decimal.Decimal `json:"overdue_31_60"`
+	Overdue61To90 decimal.Decimal `json:"overdue_61_90"`
+	OverdueOver90 decimal.Decimal `json:"overdue_over_90"`
+}
+
+// Aging uses the invoice due date and the same return/allocation rules as invoice settlement.
+// Invoices without a due date are kept in a separate bucket instead of receiving an invented date.
+func (s *Service) Aging(ctx context.Context, tenantID uuid.UUID, direction string) ([]AgingRow, AgingTotals, error) {
+	invoice, returns, allocation := "sale_invoices", "sale_returns", "sale_invoice_id"
+	if direction == "payable" {
+		invoice, returns, allocation = "purchase_invoices", "purchase_returns", "purchase_invoice_id"
+	} else if direction != "receivable" {
+		return nil, AgingTotals{}, bad("REPORT_INVALID", "نوع گزارش سررسید نامعتبر است")
+	}
+	query := `SELECT i.id, i.invoice_number, i.invoice_date, i.due_date, p.id, p.code, p.name, i.final_amount,
+		COALESCE((SELECT SUM(r.final_amount) FROM ` + returns + ` r WHERE r.tenant_id=i.tenant_id AND r.original_invoice_id=i.id),0),
+		COALESCE((SELECT SUM(a.amount) FROM treasury_invoice_allocations a JOIN treasury_vouchers v ON v.id=a.voucher_id
+		 WHERE a.tenant_id=i.tenant_id AND a.` + allocation + `=i.id AND v.status='posted'),0)
+	 FROM ` + invoice + ` i JOIN parties p ON p.id=i.party_id WHERE i.tenant_id=$1 ORDER BY i.due_date NULLS LAST, i.invoice_date, i.invoice_number`
+	rows, err := s.db.Query(ctx, query, tenantID)
+	if err != nil {
+		return nil, AgingTotals{}, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	today := today()
+	out := []AgingRow{}
+	totals := AgingTotals{}
+	for rows.Next() {
+		var r AgingRow
+		if err := rows.Scan(&r.InvoiceID, &r.Number, &r.InvoiceDate, &r.DueDate, &r.PartyID, &r.PartyCode, &r.PartyName, &r.Final, &r.Returned, &r.Allocated); err != nil {
+			return nil, totals, apperror.ErrInternal.Wrap(err)
+		}
+		r.Outstanding = r.Final.Sub(r.Returned).Sub(r.Allocated)
+		if !r.Outstanding.IsPositive() {
+			continue
+		}
+		totals.Count++
+		totals.Outstanding = totals.Outstanding.Add(r.Outstanding)
+		if r.DueDate == nil {
+			r.Bucket = "no_due"
+			totals.NoDue = totals.NoDue.Add(r.Outstanding)
+		} else {
+			days := int(today.Sub(*r.DueDate).Hours() / 24)
+			r.DaysOverdue = &days
+			switch {
+			case days < 0:
+				r.Bucket = "future"
+				totals.Future = totals.Future.Add(r.Outstanding)
+			case days == 0:
+				r.Bucket = "due_today"
+				totals.DueToday = totals.DueToday.Add(r.Outstanding)
+			case days <= 30:
+				r.Bucket = "overdue_1_30"
+				totals.Overdue1To30 = totals.Overdue1To30.Add(r.Outstanding)
+			case days <= 60:
+				r.Bucket = "overdue_31_60"
+				totals.Overdue31To60 = totals.Overdue31To60.Add(r.Outstanding)
+			case days <= 90:
+				r.Bucket = "overdue_61_90"
+				totals.Overdue61To90 = totals.Overdue61To90.Add(r.Outstanding)
+			default:
+				r.Bucket = "overdue_over_90"
+				totals.OverdueOver90 = totals.OverdueOver90.Add(r.Outstanding)
+			}
+		}
+		out = append(out, r)
+	}
+	return out, totals, rows.Err()
+}
+
 func New(db *pgxpool.Pool, ledger *detailactivity.Reader) *Service {
 	return &Service{db: db, ledger: ledger}
 }

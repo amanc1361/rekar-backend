@@ -30,26 +30,37 @@ type VoucherLine struct {
 	Description   string          `json:"description"`
 }
 
+type InvoiceAllocation struct {
+	InvoiceID     uuid.UUID       `json:"invoice_id"`
+	InvoiceKind   string          `json:"invoice_kind"`
+	InvoiceNumber int64           `json:"invoice_number"`
+	Amount        decimal.Decimal `json:"amount"`
+}
+
 type Voucher struct {
-	ID               uuid.UUID       `json:"id"`
-	Kind             VoucherKind     `json:"kind"`
-	Number           int64           `json:"voucher_number"`
-	Date             time.Time       `json:"voucher_date"`
-	PartyID          uuid.UUID       `json:"party_id"`
-	PartyCode        string          `json:"party_code"`
-	PartyName        string          `json:"party_name"`
-	Total            decimal.Decimal `json:"total_amount"`
-	Description      string          `json:"description"`
-	Status           string          `json:"status"`
-	JournalVoucherID *uuid.UUID      `json:"journal_voucher_id"`
-	JournalNumber    *int64          `json:"journal_number"`
-	JournalStatus    string          `json:"journal_status"`
-	Methods          string          `json:"methods"` // خلاصه‌ی روش‌ها در فهرست
-	Version          int             `json:"version"`
-	CreatedAt        time.Time       `json:"created_at"`
-	CancelledAt      *time.Time      `json:"cancelled_at"`
-	CancelReason     string          `json:"cancel_reason"`
-	Lines            []VoucherLine   `json:"lines,omitempty"`
+	ID               uuid.UUID           `json:"id"`
+	Kind             VoucherKind         `json:"kind"`
+	Number           int64               `json:"voucher_number"`
+	Date             time.Time           `json:"voucher_date"`
+	PartyID          uuid.UUID           `json:"party_id"`
+	PartyCode        string              `json:"party_code"`
+	PartyName        string              `json:"party_name"`
+	Total            decimal.Decimal     `json:"total_amount"`
+	Description      string              `json:"description"`
+	Status           string              `json:"status"`
+	JournalVoucherID *uuid.UUID          `json:"journal_voucher_id"`
+	JournalNumber    *int64              `json:"journal_number"`
+	JournalStatus    string              `json:"journal_status"`
+	Methods          string              `json:"methods"` // خلاصه‌ی روش‌ها در فهرست
+	Version          int                 `json:"version"`
+	CreatedAt        time.Time           `json:"created_at"`
+	CancelledAt      *time.Time          `json:"cancelled_at"`
+	CancelReason     string              `json:"cancel_reason"`
+	Lines            []VoucherLine       `json:"lines,omitempty"`
+	Allocations      []InvoiceAllocation `json:"allocations,omitempty"`
+	RegisterShiftID  *uuid.UUID          `json:"register_shift_id,omitempty"`
+	RegisterName     string              `json:"register_name,omitempty"`
+	ShiftCashAmount  *decimal.Decimal    `json:"shift_cash_amount,omitempty"`
 }
 
 const voucherCols = `v.id, v.kind, v.voucher_number, v.voucher_date, v.party_id, p.code, p.name, v.total_amount, COALESCE(v.description, ''), v.status,
@@ -81,6 +92,17 @@ func (v *Vouchers) Get(ctx context.Context, tenantID uuid.UUID, kind VoucherKind
 	if err != nil {
 		return nil, wrap(err)
 	}
+	var shiftID uuid.UUID
+	var cash decimal.Decimal
+	err = v.db.QueryRow(ctx, `SELECT c.shift_id, c.cash_amount, r.name FROM treasury_shift_cash c
+		JOIN register_shifts s ON s.id=c.shift_id AND s.tenant_id=c.tenant_id
+		JOIN cash_registers r ON r.id=s.register_id AND r.tenant_id=s.tenant_id
+		WHERE c.voucher_id=$1 AND c.tenant_id=$2`, id, tenantID).Scan(&shiftID, &cash, &out.RegisterName)
+	if err == nil {
+		out.RegisterShiftID, out.ShiftCashAmount = &shiftID, &cash
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, wrap(err)
+	}
 	rows, err := v.db.Query(ctx, `SELECT l.line_no, l.method, l.cash_account_id, COALESCE(a.title, ''), l.cheque_id, COALESCE(c.cheque_number, ''), c.due_date,
 	       COALESCE(c.status, ''), COALESCE(c.bank_name, ''), COALESCE(c.sayad_id, ''), l.amount, COALESCE(l.reference, ''), l.line_date, COALESCE(l.description, '')
 	  FROM treasury_voucher_lines l LEFT JOIN cash_accounts a ON a.id = COALESCE(l.cash_account_id, (SELECT cash_account_id FROM treasury_cheques WHERE id = l.cheque_id))
@@ -96,6 +118,28 @@ func (v *Vouchers) Get(ctx context.Context, tenantID uuid.UUID, kind VoucherKind
 			return nil, wrap(err)
 		}
 		out.Lines = append(out.Lines, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrap(err)
+	}
+	rows.Close()
+	rows, err = v.db.Query(ctx, `SELECT COALESCE(a.sale_invoice_id, a.purchase_invoice_id),
+	       CASE WHEN a.sale_invoice_id IS NOT NULL THEN 'sale' ELSE 'purchase' END,
+	       COALESCE(s.invoice_number, p.invoice_number), a.amount
+	  FROM treasury_invoice_allocations a
+	  LEFT JOIN sale_invoices s ON s.id = a.sale_invoice_id
+	  LEFT JOIN purchase_invoices p ON p.id = a.purchase_invoice_id
+	 WHERE a.voucher_id = $1 AND a.tenant_id = $2 ORDER BY a.created_at, a.id`, id, tenantID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a InvoiceAllocation
+		if err := rows.Scan(&a.InvoiceID, &a.InvoiceKind, &a.InvoiceNumber, &a.Amount); err != nil {
+			return nil, wrap(err)
+		}
+		out.Allocations = append(out.Allocations, a)
 	}
 	return out, wrap(rows.Err())
 }
