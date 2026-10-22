@@ -33,6 +33,12 @@ func customerRows(data [][]string) []x.Row {
 	return x.Rows(sh, x.Mapping{"code": 0, "name": 1, "legal_kind": 2, "mobile": 3, "active": 4})
 }
 
+func completeCustomerRows(data [][]string) []x.Row {
+	sh := &x.Sheet{Rows: data}
+	return x.Rows(sh, x.Mapping{"code": 0, "name": 1, "party_type": 2, "mobile": 3, "email": 4,
+		"send_activity": 5, "opening_status": 6, "opening_amount": 7, "active": 8})
+}
+
 func TestImportCustomersCreatesLinkedDetailsAtomically(t *testing.T) {
 	e := setup(t)
 	rows := customerRows([][]string{{"7001", "مشتری اکسل حقیقی", "حقیقی", "09121234567", "بله"}, {"", "مشتری اکسل حقوقی", "حقوقی", "", "خیر"}})
@@ -56,6 +62,32 @@ func TestImportCustomersCreatesLinkedDetailsAtomically(t *testing.T) {
 		FROM parties p JOIN tafsili_accounts t ON t.id = p.accounting_detail_id
 		WHERE p.tenant_id = $1`, e.tn).Scan(&linked, &type11); err != nil || linked != 2 || type11 != 2 {
 		t.Fatalf("اتصال تفصیلی: linked=%d type11=%d err=%v", linked, type11, err)
+	}
+
+	// فیلدهای تکمیلی اکسل باید از همان مسیر فرم، نوع تفصیلی و سند مانده قبلی را بسازند.
+	e.fy(t)
+	complete := completeCustomerRows([][]string{
+		{"7101", "بدهکار پیامکی", "خریدار/فروشنده", "09121111111", "", "پیامک", "بدهکار", "1250000", "بله"},
+		{"7102", "بازاریاب بی حساب", "بازاریاب", "", "agent@example.com", "خیر", "بی حساب", "0", "بله"},
+	})
+	imported, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, complete, false)
+	if err != nil || len(imported.Errors) != 0 || imported.Created != 2 {
+		t.Fatalf("ورود فیلدهای تکمیلی: result=%+v err=%v", imported, err)
+	}
+	var sms bool
+	var status string
+	var amount int64
+	var detailType int16
+	var voucherCount int
+	if err := e.db.QueryRow(e.ctx, `SELECT p.send_activity_sms, p.opening_status, p.opening_amount::bigint, t.type_id,
+		(SELECT count(*) FROM journal_entries j WHERE j.tenant_id=p.tenant_id AND j.source_module='STORE' AND j.source_document_id=p.id::text)
+		FROM parties p JOIN tafsili_accounts t ON t.id=p.accounting_detail_id WHERE p.tenant_id=$1 AND p.code='7101'`, e.tn).
+		Scan(&sms, &status, &amount, &detailType, &voucherCount); err != nil || !sms || status != "debtor" || amount != 1_250_000 || detailType != 11 || voucherCount != 1 {
+		t.Fatalf("ذخیره فیلدها/سند مانده: sms=%v status=%s amount=%d type=%d vouchers=%d err=%v", sms, status, amount, detailType, voucherCount, err)
+	}
+	if err := e.db.QueryRow(e.ctx, `SELECT t.type_id FROM parties p JOIN tafsili_accounts t ON t.id=p.accounting_detail_id
+		WHERE p.tenant_id=$1 AND p.code='7102'`, e.tn).Scan(&detailType); err != nil || detailType != 12 {
+		t.Fatalf("نوع بازاریاب: type=%d err=%v", detailType, err)
 	}
 
 	badRows := customerRows([][]string{{"7002", "ردیف سالم", "حقیقی", "", "بله"}, {"7003", "ردیف خراب", "نامعتبر", "", "بله"}})
