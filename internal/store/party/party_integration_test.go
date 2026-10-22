@@ -90,12 +90,12 @@ func TestImportCustomersCreatesLinkedDetailsAtomically(t *testing.T) {
 		t.Fatalf("نوع بازاریاب: type=%d err=%v", detailType, err)
 	}
 
-	badRows := customerRows([][]string{{"7002", "ردیف سالم", "حقیقی", "", "بله"}, {"7003", "ردیف خراب", "نامعتبر", "", "بله"}})
+	badRows := customerRows([][]string{{"7992", "ردیف سالم", "حقیقی", "", "بله"}, {"7993", "ردیف خراب", "نامعتبر", "", "بله"}})
 	badResult, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, badRows, false)
 	if err != nil || len(badResult.Errors) != 1 || badResult.Created != 0 {
 		t.Fatalf("ورود دارای خطا: result=%+v err=%v", badResult, err)
 	}
-	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id = $1 AND code = '7002'`, e.tn).Scan(&count)
+	_ = e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id = $1 AND code = '7992'`, e.tn).Scan(&count)
 	if count != 0 {
 		t.Fatal("در ورود دارای خطا، ردیف سالم نیز نباید ثبت شود")
 	}
