@@ -63,11 +63,36 @@ func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*
 	if period == nil {
 		return nil, apperror.New("INVALID_PERIOD", "دوره‌ی صورتحساب نامعتبر است", 400)
 	}
+	byCode := make(map[string]*domain.ModulePrice, len(mods))
+	queue := append([]string{}, req.ModuleCodes...)
+	for _, m := range mods {
+		byCode[m.ModuleCode] = m
+		if m.IsCore && m.IsPurchasable {
+			queue = append(queue, m.ModuleCode)
+		}
+	}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		code := queue[0]
+		queue = queue[1:]
+		if seen[code] {
+			continue
+		}
+		seen[code] = true
+		m := byCode[code]
+		if m == nil || !m.IsPurchasable {
+			return nil, apperror.New("MODULE_UNAVAILABLE", "ماژول یا پیش‌نیاز آن در دسترس نیست: "+code, 409)
+		}
+		queue = append(queue, m.Requires...)
+	}
 	q := domain.BuildQuote(req, mods, period)
 	return &q, nil
 }
 
 func (uc *BillingUseCase) UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error {
+	if p.ModuleCode == "RETAIL" && p.IsCore {
+		return apperror.New("INVALID_INPUT", "نسخه فروشگاهی اختیاری است و باید برای هر شرکت جداگانه انتخاب شود", 400)
+	}
 	if p.ModuleCode == "" {
 		return apperror.New("INVALID_INPUT", "کد ماژول الزامی است", 400)
 	}

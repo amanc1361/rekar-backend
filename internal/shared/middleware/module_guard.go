@@ -10,13 +10,20 @@ import (
 
 // RequireModule بررسی subscription ماژول
 func RequireModule(code string) func(http.Handler) http.Handler {
+	return RequireAnyModule(code)
+}
+
+// RequireAnyModule permits a shared engine through any explicitly enabled product.
+func RequireAnyModule(codes ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !contextkey.HasModule(r.Context(), code) {
-				response.Error(w, apperror.ErrModuleNotSubscribed)
-				return
+			for _, code := range codes {
+				if contextkey.HasModule(r.Context(), code) {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
-			next.ServeHTTP(w, r)
+			response.Error(w, apperror.ErrModuleNotSubscribed)
 		})
 	}
 }

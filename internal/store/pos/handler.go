@@ -22,7 +22,7 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 // RegisterRoutes — ماژول «صندوق فروشگاهی»: فروش و شیفت با مجوز فروش؛ تعریف صندوق با مجوز مدیریت
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth, tenant, middleware.RequireModule("STOREFRONT"))
+		r.Use(auth, tenant, middleware.RequireAnyModule("STOREFRONT", "RETAIL"))
 		sell := middleware.RequirePermission("store:pos:sell")
 		manage := middleware.RequirePermission("store:pos:manage")
 		ret := middleware.RequirePermission(PermReturn) // برگشت در صندوق: مجوز جدا از فروش
