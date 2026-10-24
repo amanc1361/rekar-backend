@@ -111,6 +111,44 @@ func TestAdminSubscriptionPreservesAccessAndSupportsReductionAndCancellation(t *
 	if err != nil || total == 0 || len(list) == 0 {
 		t.Fatalf("subscription list: %v %d %v", list, total, err)
 	}
+	// Reactivation must be explicit, atomic, and preserve cancellation history and feature settings.
+	for _, codes := range [][]string{{"SAL", "INV"}, {"INV"}} {
+		if err := admin.ManualSubscription(ctx, a, codes, "2029-01-01"); err == nil {
+			t.Fatal("must reject modules with no previous subscription")
+		}
+	}
+	if err := admin.ManualSubscription(ctx, a, []string{"SAL"}, "2000-01-01"); err == nil {
+		t.Fatal("must reject a past reactivation date")
+	}
+	modules, _ = get(t, ctx, cache, a)
+	if slices.Contains(modules, "SAL") {
+		t.Fatal("failed reactivation changed access")
+	}
+	if err := admin.ManualSubscription(ctx, a, []string{"SAL", "SAL"}, "2029-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	modules, disabled = get(t, ctx, cache, a)
+	if !slices.Contains(modules, "SAL") || slices.Contains(modules, "INV") || !slices.Contains(disabled, "sal.services") {
+		t.Fatalf("reactivation lost settings or changed unrelated access: %v %v", modules, disabled)
+	}
+	entries, err = admin.ListModuleSubscriptions(ctx, a)
+	wantEnd, _ = uc.SubscriptionEndDate("2029-01-01")
+	if err != nil || len(entries) != 1 || !entries[0].IsActive || entries[0].CancelledAt != nil || !entries[0].ExpiresAt.Equal(wantEnd) {
+		t.Fatalf("reactivated subscription: %+v %v", entries, err)
+	}
+	var active, cancelled int
+	if err := db.QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE is_active), COUNT(*) FILTER (WHERE cancelled_at IS NOT NULL)
+        FROM tenant_subscriptions WHERE tenant_id=$1 AND module_code='SAL'`, a).Scan(&active, &cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if active != 1 || cancelled != 1 || notifications != 5 {
+		t.Fatalf("history or invalidation mismatch: active=%d cancelled=%d notifications=%d", active, cancelled, notifications)
+	}
+	otherAfter, _ = catalog.EffectiveModules(ctx, b)
+	b2, _ = json.Marshal(otherAfter)
+	if !bytes.Equal(b1, b2) {
+		t.Fatal("reactivation changed another tenant")
+	}
 	if _, _, err := stats.ListTenants(ctx, "", 1, 10); err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func (r *CatalogRepo) ListModuleSubscriptions(ctx context.Context, tenantID uuid
 	return out, nil
 }
 
-// Only existing, non-cancelled current rows can be adjusted. Empty codes means all of those rows.
+// Explicit codes may reactivate existing cancelled modules. Empty codes only adjusts current rows.
 // No entitlement, override, price, or payment row is created or reset by a date change.
 func (r *CatalogRepo) SetModuleExpiry(ctx context.Context, tenantID uuid.UUID, codes []string, expiresAt time.Time) error {
 	return r.changeSubscriptions(ctx, tenantID, codes, &expiresAt, "")
@@ -84,12 +84,43 @@ func (r *CatalogRepo) changeSubscriptions(ctx context.Context, tenantID uuid.UUI
 	if err := rows.Err(); err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && len(codes) == 0 {
 		return apperror.New("NO_SUBSCRIPTION", "اشتراک قابل تغییری وجود ندارد؛ برای فعال‌سازی، ماژول را صریحاً اعطا کنید", 409)
 	}
+	restoreIDs := []uuid.UUID{}
 	for _, code := range codes {
 		if !found[code] {
-			return apperror.New("INVALID_SUBSCRIPTION_MODULE", "ماژول انتخاب‌شده اشتراک قابل تغییر ندارد", 400)
+			if expiresAt == nil {
+				return apperror.New("INVALID_SUBSCRIPTION_MODULE", "ماژول انتخاب‌شده اشتراک قابل تغییر ندارد", 400)
+			}
+			var id uuid.UUID
+			err := tx.QueryRow(ctx, `SELECT id FROM tenant_subscriptions
+                WHERE tenant_id=$1 AND module_code=$2
+                  AND module_code IN (SELECT module_code FROM module_prices WHERE is_purchasable)
+                ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE`, tenantID, code).Scan(&id)
+			if err == pgx.ErrNoRows {
+				return apperror.New("INVALID_SUBSCRIPTION_MODULE", "ماژول انتخاب‌شده اشتراک قبلی ندارد", 400)
+			}
+			if err != nil {
+				return apperror.ErrInternal.Wrap(err)
+			}
+			restoreIDs = append(restoreIDs, id)
+			found[code] = true
+		}
+	}
+	for _, id := range restoreIDs {
+		if !expiresAt.After(time.Now()) {
+			return apperror.New("INVALID_EXPIRY_DATE", "برای فعال‌سازی دوباره، تاریخ پایان امروز یا بعد از آن را انتخاب کنید", 400)
+		}
+		// Keep the cancellation record; activation creates a new subscription without changing overrides.
+		if _, err := tx.Exec(ctx, `INSERT INTO tenant_subscriptions
+            (tenant_id, module_code, billing_type, billing_period, started_at, expires_at, is_active, is_trial, price_paid, note)
+            SELECT tenant_id, module_code,
+                CASE WHEN billing_type='trial' THEN 'monthly' ELSE billing_type END,
+                CASE WHEN billing_period='trial' THEN 'monthly' ELSE billing_period END,
+                NOW(), $2, TRUE, FALSE, 0, 'فعال‌سازی دوباره توسط مدیر پلتفرم'
+            FROM tenant_subscriptions WHERE id=$1`, id, *expiresAt); err != nil {
+			return apperror.ErrInternal.Wrap(err)
 		}
 	}
 	if expiresAt != nil {
