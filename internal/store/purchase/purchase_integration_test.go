@@ -14,6 +14,7 @@ import (
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/store/invoicing"
 	"github.com/saas-accounting/backend/internal/store/purchase"
 	"github.com/shopspring/decimal"
 )
@@ -354,5 +355,35 @@ func TestPurchaseRules(t *testing.T) {
 	}
 	if goods, err := e.m.SearchGoods(e.ctx, e.tn, "P1", 10, nil); err != nil || len(goods) != 1 || len(goods[0].Units) != 1 || !goods[0].DefaultPrice.Equal(dec("1000")) {
 		t.Errorf("جست‌وجوی کالا (واحدها و فی آخرین خرید): %v %+v", err, goods)
+	}
+}
+
+// Services must not require inventory type setup, including goods-to-services edits.
+type serviceInventory struct{ invoicing.Inventory }
+
+func (s serviceInventory) TypeID(context.Context, string) (uuid.UUID, error) {
+	return uuid.Nil, fmt.Errorf("inventory type must not be requested for services")
+}
+func TestServiceOnlyWithoutInventoryType(t *testing.T) {
+	e := setup(t)
+	engine := posting.NewEngine(accrepo.NewPostingRepo(e.db))
+	manager := purchase.NewManager(e.db, serviceInventory{transactions.NewService(e.db, engine)}, engine, detailactivity.NewReader(e.db))
+	invoice, err := manager.Create(e.ctx, e.tn, e.user, e.input(false, e.service("2", "1000")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(invoice.Receipts) != 0 || invoice.GoodsLineCount != 0 || invoice.Voucher == nil {
+		t.Fatalf("invalid service invoice: %+v", invoice)
+	}
+	goods, err := e.m.Create(e.ctx, e.tn, e.user, e.input(false, e.goods(e.p1, e.w1, "3", "1000")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited, err := manager.Update(e.ctx, e.tn, e.user, goods.ID, e.input(false, e.service("1", "3000")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edited.Receipts) != 0 || !e.stock(e.p1, e.w1).IsZero() {
+		t.Fatal("old stock effect was not removed")
 	}
 }

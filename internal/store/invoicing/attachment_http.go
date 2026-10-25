@@ -32,10 +32,13 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		return
 	}
 	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۲۰۰ کیلوبایت است", 413)
-	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+64<<10)
-	if err := r.ParseMultipartForm(MaxAttachmentBytes + 64<<10); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+(64<<10))
+	if err := r.ParseMultipartForm(MaxAttachmentBytes + (64 << 10)); err != nil {
 		response.Error(w, tooLarge)
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -63,7 +66,7 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 	}
 	key, err := files.Save(r.Context(), fmt.Sprintf("%s/%s/%s", prefix, tenantID, id), header.Filename, contentType, bytes.NewReader(data))
 	if err != nil {
-		response.Error(w, apperror.New("UPLOAD_FAILED", "ذخیره‌ی فایل ناموفق بود", 500))
+		response.Error(w, apperror.New("UPLOAD_FAILED", "ذخیره‌ی فایل ناموفق بود", 500).Wrap(err))
 		return
 	}
 	old, err := st.SetAttachment(r.Context(), tenantID, id, key, filepath.Base(header.Filename), contentType, len(data))

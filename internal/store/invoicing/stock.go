@@ -43,10 +43,6 @@ func StockSourceID(invoiceID, warehouseID uuid.UUID) uuid.UUID {
 // جمع بهای برگشتی Inventory (TotalCost هر سند) را برمی‌گرداند — Store بها حساب نمی‌کند.
 func SyncStock(ctx context.Context, tx pgx.Tx, inv Inventory, s *StockSync) (decimal.Decimal, error) {
 	total := decimal.Zero
-	typeID, err := inv.TypeID(ctx, s.TypeCode)
-	if err != nil {
-		return total, err
-	}
 	var order []uuid.UUID
 	groups := map[uuid.UUID][]invdomain.TransactionLineInput{}
 	for i, l := range s.Resolved.Lines {
@@ -75,6 +71,9 @@ func SyncStock(ctx context.Context, tx pgx.Tx, inv Inventory, s *StockSync) (dec
 		existing[wh] = id
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return total, err
+	}
 	for wh, id := range existing {
 		if _, ok := groups[wh]; !ok { // پیوند پیش از سند (FK)
 			if _, err := tx.Exec(ctx, `DELETE FROM `+link+` WHERE invoice_id = $1 AND warehouse_id = $2`, s.InvoiceID, wh); err != nil {
@@ -83,6 +82,15 @@ func SyncStock(ctx context.Context, tx pgx.Tx, inv Inventory, s *StockSync) (dec
 			if err := inv.RemoveInTx(ctx, tx, s.TenantID, s.UserID, id, s.AllowNegative); err != nil {
 				return total, err
 			}
+		}
+	}
+	// Only goods need an inventory document type. Service-only invoices still
+	// remove old stock documents when an existing invoice is changed to services.
+	var typeID uuid.UUID
+	if len(order) > 0 {
+		typeID, err = inv.TypeID(ctx, s.TypeCode)
+		if err != nil {
+			return total, err
 		}
 	}
 	for _, wh := range order {
