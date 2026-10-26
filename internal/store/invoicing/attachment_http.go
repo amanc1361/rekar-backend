@@ -16,7 +16,7 @@ import (
 )
 
 // MaxAttachmentBytes — حداکثر حجم پیوست هر فاکتور
-const MaxAttachmentBytes = 200 << 10
+const MaxAttachmentBytes = 400 << 10
 
 // AttachmentStore — پیوست یک نوع فاکتور (جدول خودش)
 type AttachmentStore interface {
@@ -24,7 +24,7 @@ type AttachmentStore interface {
 	SetAttachment(ctx context.Context, tenantID, id uuid.UUID, key, name, contentType string, size int) (string, error)
 }
 
-// UploadAttachment — یک فایل، حداکثر ۲۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
+// UploadAttachment — یک فایل، حداکثر ۴۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
 func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Storage, st AttachmentStore, tenantID, id uuid.UUID, prefix string) {
 	if files == nil {
 		response.Error(w, apperror.New("STORAGE_UNAVAILABLE", "سرویس ذخیره‌ی فایل در دسترس نیست", 503))
@@ -34,7 +34,7 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		response.Error(w, err)
 		return
 	}
-	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۲۰۰ کیلوبایت است", 413)
+	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۴۰۰ کیلوبایت است", 413)
 	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+(64<<10))
 	if err := r.ParseMultipartForm(MaxAttachmentBytes + (64 << 10)); err != nil {
 		response.Error(w, tooLarge)
@@ -112,7 +112,7 @@ func DownloadAttachment(w http.ResponseWriter, r *http.Request, files storage.St
 		return
 	}
 	if len(data) > MaxAttachmentBytes {
-		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم پیوست بیش از ۲۰۰ کیلوبایت است", 413))
+		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم پیوست بیش از ۴۰۰ کیلوبایت است", 413))
 		return
 	}
 	// Never trust a legacy MIME value. Unsupported historical files remain download-only.

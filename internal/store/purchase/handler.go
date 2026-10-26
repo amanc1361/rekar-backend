@@ -187,7 +187,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]bool{"deleted": true})
 }
 
-// uploadAttachment — یک فایل، حداکثر ۲۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
+// uploadAttachment — یک فایل، حداکثر ۴۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
 func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
 	if err != nil {

@@ -70,7 +70,7 @@ func TestAttachmentUploadLimitsAndTenantIsolation(t *testing.T) {
 		data          []byte
 		count, status int
 	}{
-		{"invoice.pdf", pdfFixture(), 1, 200}, {"invoice.pdf", bytes.Repeat([]byte("X"), MaxAttachmentBytes+1), 1, 413},
+		{"invoice.pdf", pdfFixture(), 1, 200}, {"invoice.pdf", pdfAtSize(400 << 10), 1, 200}, {"invoice.pdf", bytes.Repeat([]byte("X"), MaxAttachmentBytes+1), 1, 413},
 		{"invoice.pdf", pdfFixture(), 2, 400}, {"invoice.exe", []byte("MZpayload"), 1, 400}, {"invoice.pdf", nil, 1, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,4 +117,11 @@ func TestAttachmentDownloadPrivateHeadersAndIsolation(t *testing.T) {
 	if w.Code != 413 {
 		t.Fatal("oversize stored file served")
 	}
+}
+
+func pdfAtSize(size int) []byte {
+	data := bytes.Repeat([]byte(" "), size)
+	copy(data, pdfFixture())
+	copy(data[len(data)-6:], []byte("%%EOF\n"))
+	return data
 }
