@@ -262,9 +262,11 @@ func streamStoredFile(fs storage.Storage) http.HandlerFunc {
 func privateUploadsGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		clean := path.Clean("/" + req.URL.Path)
-		if strings.Contains(clean, "/journal-attachments/") || strings.HasSuffix(clean, "/journal-attachments") {
-			http.NotFound(w, req)
-			return
+		for _, prefix := range []string{"journal-attachments", "purchase-invoices", "sale-invoices", "proforma-invoices", "purchase-returns", "sale-returns"} {
+			if strings.Contains(clean, "/"+prefix+"/") || strings.HasSuffix(clean, "/"+prefix) {
+				http.NotFound(w, req)
+				return
+			}
 		}
 		next(w, req)
 	}

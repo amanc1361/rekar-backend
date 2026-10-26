@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/response"
-	"github.com/saas-accounting/backend/internal/shared/upload"
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
@@ -31,6 +30,10 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		response.Error(w, apperror.New("STORAGE_UNAVAILABLE", "سرویس ذخیره‌ی فایل در دسترس نیست", 503))
 		return
 	}
+	if _, _, _, err := st.AttachmentKey(r.Context(), tenantID, id); err != nil {
+		response.Error(w, err)
+		return
+	}
 	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۲۰۰ کیلوبایت است", 413)
 	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+(64<<10))
 	if err := r.ParseMultipartForm(MaxAttachmentBytes + (64 << 10)); err != nil {
@@ -39,6 +42,16 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 	}
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
+	}
+	count := 0
+	if r.MultipartForm != nil {
+		for _, files := range r.MultipartForm.File {
+			count += len(files)
+		}
+	}
+	if count != 1 {
+		response.Error(w, apperror.New("INVALID_FILES", "برای هر فاکتور دقیقاً یک فایل ارسال کنید", 400))
+		return
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -55,12 +68,8 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		response.Error(w, tooLarge)
 		return
 	}
-	contentType, err := upload.Validate(header.Filename, data)
+	contentType, err := validateAttachment(header.Filename, data)
 	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if _, _, _, err := st.AttachmentKey(r.Context(), tenantID, id); err != nil { // فاکتور همین شرکت
 		response.Error(w, err)
 		return
 	}
@@ -97,9 +106,27 @@ func DownloadAttachment(w http.ResponseWriter, r *http.Request, files storage.St
 		return
 	}
 	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, MaxAttachmentBytes+1))
+	if err != nil {
+		response.Error(w, apperror.New("ATTACHMENT_UNAVAILABLE", "خواندن فایل پیوست ناموفق بود", 500))
+		return
+	}
+	if len(data) > MaxAttachmentBytes {
+		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم پیوست بیش از ۲۰۰ کیلوبایت است", 413))
+		return
+	}
+	// Never trust a legacy MIME value. Unsupported historical files remain download-only.
+	contentType = "application/octet-stream"
+	if validated, err := validateAttachment(name, data); err == nil {
+		contentType = validated
+	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(name)))
-	_, _ = io.Copy(w, rc)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(filepath.Base(name))))
+	w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	_, _ = w.Write(data)
 }
 
 func DeleteAttachment(w http.ResponseWriter, r *http.Request, files storage.Storage, st AttachmentStore, tenantID, id uuid.UUID) {
