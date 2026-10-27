@@ -1,0 +1,12 @@
+DROP TRIGGER IF EXISTS snapshot_variant_attributes ON sale_invoice_lines;
+DROP TRIGGER IF EXISTS snapshot_variant_attributes ON purchase_invoice_lines;
+DROP TRIGGER IF EXISTS snapshot_variant_attributes ON proforma_invoice_lines;
+DROP TRIGGER IF EXISTS snapshot_variant_attributes ON sale_return_lines;
+DROP TRIGGER IF EXISTS snapshot_variant_attributes ON purchase_return_lines;
+DROP FUNCTION IF EXISTS store_snapshot_variant_attributes();
+DROP FUNCTION IF EXISTS store_snapshot_return_variant_attributes();
+ALTER TABLE sale_invoice_lines DROP COLUMN variant_attributes;
+ALTER TABLE purchase_invoice_lines DROP COLUMN variant_attributes;
+ALTER TABLE proforma_invoice_lines DROP COLUMN variant_attributes;
+ALTER TABLE sale_return_lines DROP COLUMN variant_attributes;
+ALTER TABLE purchase_return_lines DROP COLUMN variant_attributes;

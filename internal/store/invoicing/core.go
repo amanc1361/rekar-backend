@@ -218,12 +218,14 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 				_ = tx.QueryRow(ctx, `SELECT base_unit_id FROM variant_catalog WHERE variant_id = $1`, *l.VariantID).Scan(&base)
 				rl.In.UnitID = &base
 			}
-			var whOK bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 AND is_active)`, *l.WarehouseID, tenantID).Scan(&whOK); err != nil {
-				return nil, err
-			}
-			if !whOK {
-				return nil, LineErr(i, "انبار نامعتبر یا غیرفعال است")
+			if !in.NoWarehouse {
+				var whOK bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = $1 AND tenant_id = $2 AND is_active)`, *l.WarehouseID, tenantID).Scan(&whOK); err != nil {
+					return nil, err
+				}
+				if !whOK {
+					return nil, LineErr(i, "انبار نامعتبر یا غیرفعال است")
+				}
 			}
 		case LineService:
 			if l.ServiceID == nil {

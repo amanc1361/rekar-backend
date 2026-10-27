@@ -2,6 +2,7 @@ package returns
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,6 +17,7 @@ import (
 )
 
 type Line struct {
+	VariantAttributes json.RawMessage `json:"variant_attributes"`
 	LineNo            int             `json:"line_no"`
 	OriginalLineID    uuid.UUID       `json:"original_line_id"`
 	VariantID         uuid.UUID       `json:"variant_id"`
@@ -108,14 +110,14 @@ func (m *Manager) Get(ctx context.Context, tenantID, rid uuid.UUID) (*Return, er
 	}
 	rows, err := m.db.Query(ctx, `SELECT l.line_no, l.original_line_id, l.variant_id, l.warehouse_id, w.name, l.unit_id, l.item_code, l.item_name, l.unit_name,
 	       l.quantity, l.original_unit_price, l.unit_price, l.discount_percent, l.discount_amount, l.gross_amount, l.net_amount, l.vat_rate, l.vat_amount,
-	       COALESCE(l.description, '') FROM `+id(m.c.lines)+` l JOIN warehouses w ON w.id = l.warehouse_id WHERE l.return_id = $1 ORDER BY l.line_no`, rid)
+	       COALESCE(l.description, ''), l.variant_attributes FROM `+id(m.c.lines)+` l JOIN warehouses w ON w.id = l.warehouse_id WHERE l.return_id = $1 ORDER BY l.line_no`, rid)
 	if err != nil {
 		return nil, m.wrap(err)
 	}
 	for rows.Next() {
 		var l Line
 		if err := rows.Scan(&l.LineNo, &l.OriginalLineID, &l.VariantID, &l.WarehouseID, &l.WarehouseName, &l.UnitID, &l.ItemCode, &l.ItemName, &l.UnitName,
-			&l.Quantity, &l.OriginalUnitPrice, &l.UnitPrice, &l.DiscountPercent, &l.DiscountAmount, &l.GrossAmount, &l.NetAmount, &l.VATRate, &l.VATAmount, &l.Description); err != nil {
+			&l.Quantity, &l.OriginalUnitPrice, &l.UnitPrice, &l.DiscountPercent, &l.DiscountAmount, &l.GrossAmount, &l.NetAmount, &l.VATRate, &l.VATAmount, &l.Description, &l.VariantAttributes); err != nil {
 			rows.Close()
 			return nil, m.wrap(err)
 		}

@@ -213,3 +213,27 @@ func lockTemplates(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
 	}
 	return nil
 }
+
+// VariantAttributes exposes only print-column choices inside the current tenant.
+type VariantAttribute struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	SampleValues []string  `json:"sample_values"`
+}
+
+func (s *Service) VariantAttributes(ctx context.Context, tenantID uuid.UUID) ([]VariantAttribute, error) {
+	rows, err := s.db.Query(ctx, `SELECT a.id, a.name, ARRAY(SELECT v.value FROM product_attribute_values v WHERE v.attribute_id = a.id AND v.is_active ORDER BY v.sort_order, v.id LIMIT 2) FROM product_attributes a WHERE a.tenant_id = $1 AND a.is_active ORDER BY a.name, a.id`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []VariantAttribute{}
+	for rows.Next() {
+		var a VariantAttribute
+		if err := rows.Scan(&a.ID, &a.Name, &a.SampleValues); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

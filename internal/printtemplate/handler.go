@@ -23,6 +23,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.Use(auth, tenant, middleware.RequireModule("SAL"))
 		manage := middleware.RequirePermission("store:print_template:manage")
 		r.Get("/print-templates", h.list)
+		r.Get("/print-templates/variant-attributes", h.variantAttributes)
 		r.Get("/print-templates/{id}", h.get)
 		r.With(manage).Post("/print-templates", h.create)
 		r.With(manage).Put("/print-templates/{id}", h.update)
@@ -130,4 +131,13 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) variantAttributes(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.VariantAttributes(r.Context(), tn(r))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
 }
