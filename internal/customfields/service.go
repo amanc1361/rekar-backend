@@ -150,6 +150,19 @@ func (s *Service) Values(ctx context.Context, tenantID uuid.UUID, docType string
 
 // SaveValues — فقط فیلدهای تعریف‌شده‌ی همین شرکت و نوع سند ذخیره می‌شوند؛ مقدار خالی حذف می‌شود
 func (s *Service) SaveValues(ctx context.Context, tenantID uuid.UUID, docType string, docID uuid.UUID, vals map[string]string) error {
+	return s.saveValues(ctx, tenantID, docType, docID, vals, uuid.Nil)
+}
+
+// Create-only users may initialize their own document once, with safe retries.
+// Changing existing values requires the document's update permission.
+func (s *Service) SaveInitialValues(ctx context.Context, tenantID uuid.UUID, docType string, docID, userID uuid.UUID, vals map[string]string) error {
+	if userID == uuid.Nil {
+		return apperror.New("PERMISSION_DENIED", "اجازه‌ی تغییر این سند را ندارید", 403)
+	}
+	return s.saveValues(ctx, tenantID, docType, docID, vals, userID)
+}
+
+func (s *Service) saveValues(ctx context.Context, tenantID uuid.UUID, docType string, docID uuid.UUID, vals map[string]string, initialBy uuid.UUID) error {
 	if err := s.docExists(ctx, tenantID, docType, docID); err != nil {
 		return err
 	}
@@ -167,6 +180,19 @@ func (s *Service) SaveValues(ctx context.Context, tenantID uuid.UUID, docType st
 		}
 	}
 	b, _ := json.Marshal(clean)
+	if initialBy != uuid.Nil {
+		tag, err := s.db.Exec(ctx, `INSERT INTO document_custom_values (tenant_id, doc_type, doc_id, vals)
+   SELECT $1, $2, $3, $4::jsonb WHERE EXISTS (SELECT 1 FROM `+pgx.Identifier{docTables[docType]}.Sanitize()+` WHERE tenant_id = $1 AND id = $3 AND created_by = $5)
+   ON CONFLICT (tenant_id, doc_type, doc_id) DO UPDATE SET vals = document_custom_values.vals
+   WHERE document_custom_values.vals = EXCLUDED.vals`, tenantID, docType, docID, string(b), initialBy)
+		if err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return apperror.New("PERMISSION_DENIED", "تغییر فیلدهای سند نیازمند مجوز ویرایش است", 403)
+		}
+		return nil
+	}
 	_, err = s.db.Exec(ctx, `INSERT INTO document_custom_values (tenant_id, doc_type, doc_id, vals) VALUES ($1, $2, $3, $4::jsonb)
 	      ON CONFLICT (tenant_id, doc_type, doc_id) DO UPDATE SET vals = EXCLUDED.vals, updated_at = NOW()`, tenantID, docType, docID, string(b))
 	if err != nil {

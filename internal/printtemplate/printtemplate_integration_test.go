@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -87,5 +88,66 @@ func TestTemplatesDefaultsAndIsolation(t *testing.T) {
 	}
 	if _, err := svc.Create(ctx, tA, user, pt.Input{DocType: "sale", Paper: "a4", Name: "n", Config: json.RawMessage(`[1]`)}); code(err) != "INVALID_CONFIG" {
 		t.Fatalf("محتوای نامعتبر: %s", code(err))
+	}
+}
+
+func TestConcurrentDefaults(t *testing.T) {
+	dsn := os.Getenv("REKAR_TEST_DB")
+	if dsn == "" {
+		t.Skip("REKAR_TEST_DB")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var user, tenant uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO tenants(name,subdomain,owner_id) VALUES ('concurrent print',$1,$2) RETURNING id`, uuid.NewString(), user).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenant)
+	svc := pt.NewService(db)
+	const n = 12
+	ids := make(chan uuid.UUID, n)
+	errs := make(chan error, n)
+	var group sync.WaitGroup
+	for i := 0; i < n; i++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			tpl, e := svc.Create(ctx, tenant, user, pt.Input{DocType: "sale", Paper: "a4", Name: "Concurrent", Config: json.RawMessage(`{"version":1}`)})
+			if e == nil {
+				ids <- tpl.ID
+			}
+			errs <- e
+		}()
+	}
+	group.Wait()
+	close(ids)
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id := range ids {
+		group.Add(1)
+		go func(id uuid.UUID) { defer group.Done(); errs <- svc.SetDefault(ctx, tenant, id) }(id)
+	}
+	group.Wait()
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var total, defaults int
+	if err := db.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE is_default) FROM print_templates WHERE tenant_id=$1`, tenant).Scan(&total, &defaults); err != nil {
+		t.Fatal(err)
+	}
+	if total != n || defaults != 1 {
+		t.Fatalf("total=%d defaults=%d", total, defaults)
 	}
 }

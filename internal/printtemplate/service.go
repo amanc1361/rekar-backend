@@ -59,8 +59,7 @@ func (in *Input) validate() error {
 	if len(in.Config) == 0 || len(in.Config) > maxConfigBytes {
 		return bad("INVALID_CONFIG", "محتوای قالب خالی یا بیش از حد بزرگ است (تصویرها را کوچک‌تر کنید)")
 	}
-	var obj map[string]any
-	if err := json.Unmarshal(in.Config, &obj); err != nil {
+	if !validConfig(in.Config) {
 		return bad("INVALID_CONFIG", "محتوای قالب نامعتبر است")
 	}
 	return nil
@@ -109,11 +108,22 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, in Inp
 	if err := in.validate(); err != nil {
 		return nil, err
 	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := lockTemplates(ctx, tx, tenantID); err != nil {
+		return nil, err
+	}
 	var id uuid.UUID
-	err := s.db.QueryRow(ctx, `INSERT INTO print_templates (tenant_id, doc_type, paper, name, config, is_default, created_by)
+	err = tx.QueryRow(ctx, `INSERT INTO print_templates (tenant_id, doc_type, paper, name, config, is_default, created_by)
 	      VALUES ($1, $2::text, $3::text, $4, $5::jsonb, NOT EXISTS (SELECT 1 FROM print_templates WHERE tenant_id = $1 AND doc_type = $2::text AND paper = $3::text AND is_default), $6)
 	      RETURNING id`, tenantID, in.DocType, in.Paper, in.Name, string(in.Config), userID).Scan(&id)
 	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return s.Get(ctx, tenantID, id)
@@ -138,15 +148,22 @@ func (s *Service) Update(ctx context.Context, tenantID, id uuid.UUID, in Input) 
 
 // SetDefault — همین قالب پیش‌فرض نوع سند/کاغذ خودش می‌شود (در یک تراکنش)
 func (s *Service) SetDefault(ctx context.Context, tenantID, id uuid.UUID) error {
-	cur, err := s.Get(ctx, tenantID, id)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := lockTemplates(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	cur, err := scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM print_templates WHERE tenant_id = $1 AND id = $2`, tenantID, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.New("NOT_FOUND", "قالب یافت نشد", 404)
+	}
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
 	if _, err := tx.Exec(ctx, `UPDATE print_templates SET is_default = FALSE WHERE tenant_id = $1 AND doc_type = $2 AND paper = $3 AND is_default`,
 		tenantID, cur.DocType, cur.Paper); err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -159,15 +176,22 @@ func (s *Service) SetDefault(ctx context.Context, tenantID, id uuid.UUID) error 
 
 // Delete — اگر قالب پیش‌فرض بود، تازه‌ترین قالب دیگر همان نوع/کاغذ پیش‌فرض می‌شود
 func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	cur, err := s.Get(ctx, tenantID, id)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := lockTemplates(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	cur, err := scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM print_templates WHERE tenant_id = $1 AND id = $2`, tenantID, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.New("NOT_FOUND", "قالب یافت نشد", 404)
+	}
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+
 	if _, err := tx.Exec(ctx, `DELETE FROM print_templates WHERE tenant_id = $1 AND id = $2`, tenantID, id); err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -178,4 +202,14 @@ func (s *Service) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// Lock the parent row: all default changes for a tenant share the same lock,
+// including creation when no template row exists yet.
+func lockTemplates(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id = $1 FOR UPDATE`, tenantID).Scan(&id); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }

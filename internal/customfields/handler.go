@@ -17,7 +17,7 @@ type Handler struct{ svc *Service }
 
 func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 
-// تعریف‌ها: خواندن برای همه‌ی اعضا، تغییر با مجوز قالب‌های چاپ و فیلدهای اختصاصی؛ مقدارها: هر عضو (همراه سند)
+// Definitions use template-management permission; values follow document permissions.
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant, middleware.RequireModule("SAL"))
@@ -26,8 +26,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(manage).Post("/custom-fields", h.saveDef)
 		r.With(manage).Put("/custom-fields/{id}", h.saveDef)
 		r.With(manage).Delete("/custom-fields/{id}", h.deleteDef)
-		r.Get("/custom-values/{docType}/{docID}", h.values)
-		r.Put("/custom-values/{docType}/{docID}", h.saveValues)
+		r.With(requireDocumentPermission(false)).Get("/custom-values/{docType}/{docID}", h.values)
+		r.With(requireDocumentPermission(true)).Put("/custom-values/{docType}/{docID}", h.saveValues)
 	})
 }
 
@@ -111,9 +111,46 @@ func (h *Handler) saveValues(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
 		return
 	}
-	if err := h.svc.SaveValues(r.Context(), tn(r), dt, id, vals); err != nil {
+	kind := dt
+	if kind == "sale_return" {
+		kind = "sale"
+	}
+	if kind == "purchase_return" {
+		kind = "purchase"
+	}
+	var saveErr error
+	if middleware.Allowed(r.Context(), "store:"+kind+":update") {
+		saveErr = h.svc.SaveValues(r.Context(), tn(r), dt, id, vals)
+	} else {
+		saveErr = h.svc.SaveInitialValues(r.Context(), tn(r), dt, id, contextkey.UserID(r.Context()), vals)
+	}
+	if err := saveErr; err != nil {
 		response.Error(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func requireDocumentPermission(write bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			kind := chi.URLParam(r, "docType")
+			switch kind {
+			case "sale_return":
+				kind = "sale"
+			case "purchase_return":
+				kind = "purchase"
+			case "sale", "purchase", "proforma":
+			default:
+				response.Error(w, apperror.New("INVALID_DOC_TYPE", "نوع سند نامعتبر است", 400))
+				return
+			}
+			permissions := []string{"store:" + kind + ":read"}
+			// New document forms save values immediately after creating the document.
+			if write {
+				permissions = []string{"store:" + kind + ":create", "store:" + kind + ":update"}
+			}
+			middleware.RequirePermission(permissions...)(next).ServeHTTP(w, r)
+		})
+	}
 }
