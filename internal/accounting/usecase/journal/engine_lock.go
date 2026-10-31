@@ -28,6 +28,15 @@ func autoVoucherConfirmed(ctx context.Context) bool {
 // صریح کاربر: تغییر دستی آن ممکن است با مدرک مبدأ ناهماهنگ شود، و ثبت مجدد
 // مدرک مبدأ (مثلاً ویرایش رسید) سند را دوباره از قالب می‌سازد.
 func ensureEngineVoucherConfirmed(ctx context.Context, e *domain.JournalEntry, action string) error {
+	if e.MergedIntoEntryID != nil {
+		return apperror.New("ENTRY_MERGED", "این سند ادغام شده است؛ ابتدا ادغام را بازگردانید", 409)
+	}
+	if e.AggregationReversedAt != nil {
+		return apperror.New("AGGREGATION_REVERSED", "این ادغام بازگردانده شده است", 409)
+	}
+	if e.Source == domain.SourceAggregated && (action == "حذف" || action == "ابطال") {
+		return apperror.New("UNDO_AGGREGATION_REQUIRED", "برای حذف سند ادغامی از بازگردانی ادغام استفاده کنید", 409)
+	}
 	if !e.IsEngineGenerated() || autoVoucherConfirmed(ctx) {
 		return nil
 	}

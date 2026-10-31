@@ -69,10 +69,12 @@ type JournalEntry struct {
 	VoidReason string
 	Locked     bool
 	// ── Soft Delete ──
-	DeletedAt    *time.Time
-	DeletedBy    *uuid.UUID
-	DeleteReason string
-	Metadata     map[string]any
+	DeletedAt             *time.Time
+	DeletedBy             *uuid.UUID
+	DeleteReason          string
+	MergedIntoEntryID     *uuid.UUID
+	AggregationReversedAt *time.Time
+	Metadata              map[string]any
 
 	// مبدأ سند خودکار موتور ثبت سند (migration 103). PostingDocumentTypeID
 	// غیر nil یعنی سند را موتور ساخته: اصلاحش فقط از مدرک مبدأ، نه فرم سند.
@@ -135,7 +137,7 @@ func (e *JournalEntry) CanTransitionTo(newStatus JournalStatus) bool {
 
 // IsEditable آیا سند قابل ویرایش است
 func (e *JournalEntry) IsEditable() bool {
-	return e.Status == StatusDraft || e.Status == StatusTemp
+	return e.DeletedAt == nil && e.MergedIntoEntryID == nil && e.AggregationReversedAt == nil && (e.Status == StatusDraft || e.Status == StatusTemp)
 }
 
 // ── Errors مخصوص دامنه ─────────────────────────────────────────

@@ -122,27 +122,30 @@ func ToDimensionTypeResponse(d *domain.DimensionType) *DimensionTypeResponse {
 // ── Journal Entry ───────────────────────────────────────────────
 
 type JournalEntryResponse struct {
-	ID              uuid.UUID              `json:"id"`
-	FiscalYearID    uuid.UUID              `json:"fiscal_year_id"`
-	DocumentNumber  int                    `json:"document_number"`
-	JournalNumber   *int                   `json:"journal_number"`
-	ReferenceNumber string                 `json:"reference_number"`
-	EntryDate       string                 `json:"entry_date"` // ISO date
-	Description     string                 `json:"description"`
-	Status          string                 `json:"status"`
-	Source          string                 `json:"source"`
-	SourceRef       *uuid.UUID             `json:"source_ref"`
-	TotalDebit      string                 `json:"total_debit"`
-	TotalCredit     string                 `json:"total_credit"`
-	IsBalanced      bool                   `json:"is_balanced"`
-	Locked          bool                   `json:"locked"`
-	Lines           []*JournalLineResponse `json:"lines"`
-	CreatedAt       time.Time              `json:"created_at"`
-	CreatedBy       uuid.UUID              `json:"created_by"`
-	PostedAt        *time.Time             `json:"posted_at"`
-	PostedBy        *uuid.UUID             `json:"posted_by"`
-	VoidedAt        *time.Time             `json:"voided_at"`
-	VoidReason      string                 `json:"void_reason"`
+	DeletedAt             *time.Time             `json:"deleted_at,omitempty"`
+	MergedIntoEntryID     *uuid.UUID             `json:"merged_into_entry_id,omitempty"`
+	AggregationReversedAt *time.Time             `json:"aggregation_reversed_at,omitempty"`
+	ID                    uuid.UUID              `json:"id"`
+	FiscalYearID          uuid.UUID              `json:"fiscal_year_id"`
+	DocumentNumber        int                    `json:"document_number"`
+	JournalNumber         *int                   `json:"journal_number"`
+	ReferenceNumber       string                 `json:"reference_number"`
+	EntryDate             string                 `json:"entry_date"` // ISO date
+	Description           string                 `json:"description"`
+	Status                string                 `json:"status"`
+	Source                string                 `json:"source"`
+	SourceRef             *uuid.UUID             `json:"source_ref"`
+	TotalDebit            string                 `json:"total_debit"`
+	TotalCredit           string                 `json:"total_credit"`
+	IsBalanced            bool                   `json:"is_balanced"`
+	Locked                bool                   `json:"locked"`
+	Lines                 []*JournalLineResponse `json:"lines"`
+	CreatedAt             time.Time              `json:"created_at"`
+	CreatedBy             uuid.UUID              `json:"created_by"`
+	PostedAt              *time.Time             `json:"posted_at"`
+	PostedBy              *uuid.UUID             `json:"posted_by"`
+	VoidedAt              *time.Time             `json:"voided_at"`
+	VoidReason            string                 `json:"void_reason"`
 	// PostingSource — فقط برای سند خودکار موتور؛ سند در فرم دستی قفل است
 	PostingSource *PostingSourceResponse `json:"posting_source,omitempty"`
 }
@@ -180,6 +183,7 @@ type LineTafsiliResponse struct {
 
 func ToJournalResponse(e *domain.JournalEntry) *JournalEntryResponse {
 	resp := &JournalEntryResponse{
+		DeletedAt: e.DeletedAt, MergedIntoEntryID: e.MergedIntoEntryID, AggregationReversedAt: e.AggregationReversedAt,
 		ID: e.ID, FiscalYearID: e.FiscalYearID,
 		DocumentNumber: e.DocumentNumber, JournalNumber: e.JournalNumber,
 		ReferenceNumber: e.ReferenceNumber,

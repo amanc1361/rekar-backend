@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"time"
 
@@ -69,6 +70,7 @@ func (h *Handler) AggregateEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := &domain.AggregateEntriesInput{
+		Status:       domain.JournalStatus(req.Status),
 		TenantID:     tenantID,
 		FiscalYearID: fyID,
 		FromDate:     from,
@@ -98,4 +100,18 @@ func (h *Handler) AggregateEntries(w http.ResponseWriter, r *http.Request) {
 		TotalAmount:    result.TotalAmount.String(),
 	}
 	response.Created(w, resp)
+}
+
+func (h *Handler) UndoAggregation(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	n, err := h.aggregate.Undo(r.Context(), contextkey.TenantID(r.Context()), id, contextkey.UserID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"restored": n})
 }

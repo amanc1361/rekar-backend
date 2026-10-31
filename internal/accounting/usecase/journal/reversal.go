@@ -58,6 +58,9 @@ func (uc *ReverseEntryUseCase) Execute(
 		return nil, err
 	}
 
+	if source.DeletedAt != nil {
+		return nil, apperror.New("ENTRY_DELETED", "سند حذف‌شده یا ادغام‌شده قابل معکوس کردن نیست", 409)
+	}
 	// مرحله ۲: فقط final قابل reverse است
 	if source.Status != domain.StatusFinal {
 		return nil, apperror.New("CANNOT_REVERSE_NON_FINAL",

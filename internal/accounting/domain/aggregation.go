@@ -22,6 +22,7 @@ type AggregateEntriesInput struct {
 	FromDate     time.Time
 	ToDate       time.Time
 	Period       AggregationPeriod
+	Status       JournalStatus
 	Description  string // مثلاً "ادغام فروش‌های روز ۱۴۰۳/۰۱/۱۵"
 	// اگر مشخص شد، فقط اسناد این سرفصل خاص ادغام می‌شوند (مثلاً همه فروش‌ها)
 	OnlyAccountID *uuid.UUID

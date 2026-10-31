@@ -39,6 +39,9 @@ func (uc *RestoreUseCase) Execute(
 		return apperror.New("NOT_DELETED", "سند حذف شده نیست", 400)
 	}
 
+	if entry.MergedIntoEntryID != nil || entry.AggregationReversedAt != nil {
+		return apperror.New("UNDO_AGGREGATION_REQUIRED", "اسناد ادغام‌شده فقط با بازگردانی ادغام بازیابی می‌شوند", 409)
+	}
 	// 2) سال مالی نباید بسته باشد
 	fy, err := uc.fiscalYears.GetByID(ctx, tenantID, entry.FiscalYearID)
 	if err != nil {

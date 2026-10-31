@@ -10,13 +10,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/shopspring/decimal"
 )
 
-type journalRepo struct{ db *pgxpool.Pool }
+type journalDB interface {
+	Begin(context.Context) (pgx.Tx, error)
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+type journalRepo struct{ db journalDB }
 
 func NewJournalRepo(db *pgxpool.Pool) domain.JournalRepository {
 	return &journalRepo{db: db}
@@ -34,7 +41,8 @@ const entrySelectCols = `
 	je.posting_document_type_id,
 	COALESCE((SELECT pdt.title FROM posting_document_types pdt WHERE pdt.id = je.posting_document_type_id), ''),
 	COALESCE(je.source_module,''), COALESCE(je.source_document_type,''), COALESCE(je.source_document_id,''),
-	COALESCE(je.source_document_number,''), COALESCE(je.source_revision, 0)
+	COALESCE(je.source_document_number,''), COALESCE(je.source_revision, 0),
+ je.merged_into_entry_id, je.aggregation_reversed_at
 `
 
 func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
@@ -52,6 +60,7 @@ func scanEntry(row pgx.Row) (*domain.JournalEntry, error) {
 		&e.PostingDocumentTypeID, &e.PostingDocumentTypeTitle,
 		&e.SourceModule, &e.SourceDocumentType, &e.SourceDocumentID,
 		&e.SourceDocumentNumber, &e.SourceRevision,
+		&e.MergedIntoEntryID, &e.AggregationReversedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -359,7 +368,8 @@ func (r *journalRepo) Update(ctx context.Context, tenantID, id uuid.UUID, in *do
 
 func (r *journalRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 	cmd, err := r.db.Exec(ctx,
-		`DELETE FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND status='draft' AND deleted_at IS NULL`,
+		`DELETE FROM journal_entries WHERE id=$1 AND tenant_id=$2 AND status='draft' AND deleted_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM journal_aggregations WHERE aggregate_entry_id=journal_entries.id)`,
 		id, tenantID)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -570,7 +580,8 @@ func (r *journalRepo) SoftDelete(ctx context.Context, tenantID, id, by uuid.UUID
 	cmd, err := r.db.Exec(ctx, `
 		UPDATE journal_entries
 		SET deleted_at = NOW(), deleted_by = $3, delete_reason = $4, updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM journal_aggregations WHERE aggregate_entry_id=journal_entries.id)`,
 		id, tenantID, by, reason)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -588,7 +599,8 @@ func (r *journalRepo) Restore(ctx context.Context, tenantID, id, by uuid.UUID) e
 		UPDATE journal_entries
 		SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL,
 		    updated_at = NOW(), updated_by = $3
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL`,
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
+ AND merged_into_entry_id IS NULL AND aggregation_reversed_at IS NULL`,
 		id, tenantID, by)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -605,7 +617,7 @@ func (r *journalRepo) ListDeleted(
 	ctx context.Context, tenantID uuid.UUID, fyID *uuid.UUID, page, perPage int,
 ) ([]*domain.JournalEntry, int64, error) {
 	args := []any{tenantID}
-	where := []string{"je.tenant_id = $1", "je.deleted_at IS NOT NULL"}
+	where := []string{"je.tenant_id = $1", "je.deleted_at IS NOT NULL", "je.merged_into_entry_id IS NULL", "je.aggregation_reversed_at IS NULL"}
 	i := 2
 	if fyID != nil {
 		where = append(where, fmt.Sprintf("je.fiscal_year_id = $%d", i))

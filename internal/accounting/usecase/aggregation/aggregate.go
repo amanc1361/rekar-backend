@@ -13,18 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// AggregateUseCase ادغام چندین سند کوچک به یک سند خلاصه
-//
-// منطق:
-//  1. همه‌ی اسناد final در دوره‌ی مشخص را پیدا می‌کنیم
-//  2. ردیف‌های یکسان (account+dimensions) را جمع می‌کنیم
-//  3. یک سند جدید می‌سازیم با مجموع‌ها
-//  4. در journal_aggregations لینک می‌دهیم سند ادغامی به اسناد مبدأ
-//
-// نکته مهم: اسناد مبدأ پاک نمی‌شوند، فقط reference دارند
-// در گزارش‌ها می‌توان جمع را از سند ادغامی گرفت
-//
-// محدودیت: فقط روی اسناد final قابل اعمال است
+// AggregateUseCase replaces source entries atomically and keeps them for undo.
 type AggregateUseCase struct {
 	journals     domain.JournalRepository
 	aggregations domain.AggregationRepository
@@ -69,8 +58,35 @@ func (uc *AggregateUseCase) Execute(
 			"در سال مالی بسته نمی‌توان اسناد را ادغام کرد", 400)
 	}
 
+	// Keep the replacement inside the selected fiscal year, even for a wider date filter.
+	if !in.ToDate.IsZero() && in.ToDate.After(fy.EndDate) {
+		in.ToDate = fy.EndDate
+	}
+	var result *AggregateResult
+	err = uc.aggregations.WithTransaction(ctx, in.TenantID, in.FiscalYearID, func(j domain.JournalRepository, a domain.AggregationRepository) error {
+		worker := *uc
+		worker.journals, worker.aggregations = j, a
+		var err error
+		result, err = worker.execute(ctx, in, userID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (uc *AggregateUseCase) Undo(ctx context.Context, tenantID, entryID, userID uuid.UUID) (int, error) {
+	return uc.aggregations.UndoAggregation(ctx, tenantID, entryID, userID)
+}
+
+func (uc *AggregateUseCase) execute(ctx context.Context, in *domain.AggregateEntriesInput, userID uuid.UUID) (*AggregateResult, error) {
+
 	// مرحله ۲: گرفتن اسناد در دوره
-	finalStatus := domain.StatusFinal
+	selectedStatus := in.Status
+	if selectedStatus == "" {
+		selectedStatus = domain.StatusFinal
+	}
 	var entries []*domain.JournalEntry
 	switch {
 	case len(in.EntryIDs) > 0:
@@ -84,24 +100,31 @@ func (uc *AggregateUseCase) Execute(
 				return nil, apperror.New("ENTRY_OUT_OF_SCOPE",
 					fmt.Sprintf("سند %d در این سال مالی نیست یا حذف شده است", e.DocumentNumber), 400)
 			}
-			if e.Status != domain.StatusFinal {
-				return nil, apperror.New("ENTRY_NOT_FINAL",
-					fmt.Sprintf("سند %d دائم نیست؛ فقط اسناد دائم ادغام می‌شوند", e.DocumentNumber), 400)
+			if e.Status != domain.StatusDraft && e.Status != domain.StatusTemp && e.Status != domain.StatusFinal {
+				return nil, apperror.New("ENTRY_NOT_MERGEABLE",
+					fmt.Sprintf("سند %d قابل ادغام نیست", e.DocumentNumber), 400)
 			}
 			entries = append(entries, e)
 		}
 	default:
 		// بازه‌ی تاریخ یا بازه‌ی شماره
-		filter := domain.JournalFilter{FiscalYearID: &in.FiscalYearID, Status: &finalStatus, AccountID: in.OnlyAccountID}
+		filter := domain.JournalFilter{FiscalYearID: &in.FiscalYearID, Status: &selectedStatus, AccountID: in.OnlyAccountID}
 		if !in.FromDate.IsZero() {
 			filter.FromDate = &in.FromDate
 		}
 		if !in.ToDate.IsZero() {
 			filter.ToDate = &in.ToDate
 		}
-		list, _, err := uc.journals.List(ctx, in.TenantID, filter, 1, 1000)
-		if err != nil {
-			return nil, err
+		var list []*domain.JournalEntry
+		for page := 1; ; page++ {
+			batch, total, err := uc.journals.List(ctx, in.TenantID, filter, page, 500)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, batch...)
+			if int64(len(list)) >= total || len(batch) == 0 {
+				break
+			}
 		}
 		for _, e := range list {
 			if in.FromNumber != nil && e.DocumentNumber < *in.FromNumber {
@@ -115,13 +138,21 @@ func (uc *AggregateUseCase) Execute(
 	}
 	if len(entries) == 0 {
 		return nil, apperror.New("NO_ENTRIES_TO_AGGREGATE",
-			"سند دائمی با این انتخاب یافت نشد", 400)
+			"سندی با این انتخاب یافت نشد", 400)
 	}
 	candidates := []*domain.JournalEntry{}
+	seen := map[uuid.UUID]bool{}
 	for _, e := range entries {
 		// نکته: source = aggregated یا source = reversal اسنادی هستند که خودشان از ادغام آمدند
 		// آن‌ها را ادغام نمی‌کنیم
-		if e.Source == domain.SourceAggregated || e.Source == domain.SourceReversal {
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
+		if e.Source == domain.SourceClosing || e.Source == domain.SourceOpening || e.Source == domain.SourceAggregated || e.Source == domain.SourceReversal {
+			if len(in.EntryIDs) > 0 {
+				return nil, apperror.New("ENTRY_NOT_MERGEABLE", "اسناد سیستمی، ادغامی و معکوس قابل ادغام نیستند", 400)
+			}
 			continue
 		}
 		alreadyAgg, err := uc.aggregations.IsAlreadyAggregated(ctx, e.ID)
@@ -134,9 +165,9 @@ func (uc *AggregateUseCase) Execute(
 		candidates = append(candidates, e)
 	}
 
-	if len(candidates) == 0 {
+	if len(candidates) < 2 {
 		return nil, apperror.New("ALL_ENTRIES_ALREADY_AGGREGATED",
-			"تمام اسناد این بازه قبلاً ادغام شده‌اند", 400)
+			"حداقل دو سند قابل ادغام انتخاب کنید؛ اسناد سیستمی، برگشتی و ادغامی قابل انتخاب نیستند", 400)
 	}
 
 	// مرحله ۴: گرفتن full entries with lines (List فقط headers می‌دهد)
@@ -158,17 +189,23 @@ func (uc *AggregateUseCase) Execute(
 		if err != nil {
 			return nil, err
 		}
+		if len(fullEntries) > 0 && full.Status != fullEntries[0].Status {
+			return nil, apperror.New("MIXED_ENTRY_STATUS", "اسناد انتخاب‌شده باید هم‌وضعیت باشند (پیش‌نویس، موقت یا دائم)", 400)
+		}
 		fullEntries = append(fullEntries, full)
 	}
 
 	// مرحله ۵: ادغام ردیف‌ها بر اساس کلید (حساب + ترکیب تفصیلی‌ها)
 	type aggKey struct {
-		accountID uuid.UUID
-		tafsilis  string // امضای مرتب‌شده‌ی شناسه‌های تفصیلی
+		accountID      uuid.UUID
+		side           bool
+		currency, rate string
+		tafsilis       string // امضای مرتب‌شده‌ی شناسه‌های تفصیلی
 	}
 	type aggValue struct {
-		debit, credit decimal.Decimal
-		tafsiliIDs    []uuid.UUID
+		debit, credit, fcAmount decimal.Decimal
+		exchangeRate            decimal.Decimal
+		tafsiliIDs              []uuid.UUID
 	}
 	aggMap := map[aggKey]*aggValue{}
 	for _, e := range fullEntries {
@@ -177,12 +214,13 @@ func (uc *AggregateUseCase) Execute(
 			for _, t := range l.Tafsilis {
 				ids = append(ids, t.TafsiliID)
 			}
-			key := aggKey{accountID: l.AccountID, tafsilis: tafsiliSignature(ids)}
+			key := aggKey{accountID: l.AccountID, tafsilis: tafsiliSignature(ids), side: l.Debit.IsPositive(), currency: l.CurrencyCode, rate: l.ExchangeRate.String()}
 			if v, ok := aggMap[key]; ok {
 				v.debit = v.debit.Add(l.Debit)
 				v.credit = v.credit.Add(l.Credit)
+				v.fcAmount = v.fcAmount.Add(l.FCAmount)
 			} else {
-				aggMap[key] = &aggValue{debit: l.Debit, credit: l.Credit, tafsiliIDs: ids}
+				aggMap[key] = &aggValue{debit: l.Debit, credit: l.Credit, tafsiliIDs: ids, fcAmount: l.FCAmount, exchangeRate: l.ExchangeRate}
 			}
 		}
 	}
@@ -192,13 +230,14 @@ func (uc *AggregateUseCase) Execute(
 	totalAmount := decimal.Zero
 	for k, v := range aggMap {
 		lines = append(lines, domain.CreateLineInput{
-			AccountID:   k.accountID,
-			Debit:       v.debit,
-			Credit:      v.credit,
-			Description: in.Description,
-			TafsiliIDs:  v.tafsiliIDs,
+			AccountID:    k.accountID,
+			Debit:        v.debit,
+			Credit:       v.credit,
+			Description:  in.Description,
+			TafsiliIDs:   v.tafsiliIDs,
+			CurrencyCode: k.currency, FCAmount: v.fcAmount, ExchangeRate: v.exchangeRate,
 		})
-		totalAmount = totalAmount.Add(v.debit).Add(v.credit)
+		totalAmount = totalAmount.Add(v.debit)
 	}
 
 	if len(lines) < 2 {
@@ -230,14 +269,10 @@ func (uc *AggregateUseCase) Execute(
 		return nil, err
 	}
 
-	_ = uc.audit.Log(ctx, &domain.AuditLogEntry{
-		TenantID:   in.TenantID,
-		EntityType: "journal_entry",
-		EntityID:   created.ID,
-		Action:     "aggregate",
-		UserID:     userID,
-		Note:       fmt.Sprintf("Aggregated %d entries from %s to %s", len(sourceIDs), in.FromDate.Format("2006-01-02"), in.ToDate.Format("2006-01-02")),
-	})
+	created, err = uc.journals.GetByID(ctx, in.TenantID, created.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	return &AggregateResult{
 		AggregateEntry: created,

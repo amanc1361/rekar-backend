@@ -237,6 +237,8 @@ type RecurringRepository interface {
 
 // AggregationRepository
 type AggregationRepository interface {
+	WithTransaction(ctx context.Context, tenantID, fiscalYearID uuid.UUID, run func(JournalRepository, AggregationRepository) error) error
+	UndoAggregation(ctx context.Context, tenantID, entryID, userID uuid.UUID) (int, error)
 	// CreateAggregation سند ادغامی + لینک‌ها به اسناد اصلی در یک transaction
 	CreateAggregation(ctx context.Context, aggEntryID uuid.UUID, sourceIDs []uuid.UUID, periodType, periodKey string) error
 	// GetSourceEntries اسنادی که در یک ادغام منبع هستند

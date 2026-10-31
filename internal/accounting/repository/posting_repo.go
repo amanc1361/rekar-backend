@@ -239,6 +239,9 @@ func (r *postingRepo) FindPeriod(ctx context.Context, tx pgx.Tx, tenantID uuid.U
 // درج کرده باشد، درج ما کاری نمی‌کند و مسیر به‌روزرسانی روی همان سند اجرا
 // می‌شود — دو درخواست هم‌زمان هرگز دو سند نمی‌سازند.
 func (r *postingRepo) PersistVoucher(ctx context.Context, tx pgx.Tx, h *domain.PostingVoucherHeader, lines []*domain.PostingVoucherLine) (*domain.PostingPersistResult, error) {
+	if err := checkMergedSource(ctx, tx, h.TenantID, h.SourceModule, h.SourceDocumentType, h.SourceDocumentID); err != nil {
+		return nil, err
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		var id, fyID uuid.UUID
 		var status string
@@ -766,6 +769,9 @@ func (r *postingRepo) FindVoucherBySource(ctx context.Context, tx pgx.Tx, tenant
 // (یا پیش‌نویس) باشد. سند قطعی دست نمی‌خورد و وضعیتش برگردانده می‌شود تا
 // موتور خطای دقیق بدهد. ابطال (نه حذف): ردپای ممیزی می‌ماند.
 func (r *postingRepo) VoidSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) (string, error) {
+	if err := checkMergedSource(ctx, tx, tenantID, module, documentType, documentID); err != nil {
+		return "", err
+	}
 	var id uuid.UUID
 	var status string
 	err := tx.QueryRow(ctx, `
@@ -807,6 +813,9 @@ func (r *postingRepo) ExportConfig(ctx context.Context) ([]byte, error) {
 }
 
 func (r *postingRepo) DiscardSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) (string, error) {
+	if err := checkMergedSource(ctx, tx, tenantID, module, documentType, documentID); err != nil {
+		return "", err
+	}
 	var id uuid.UUID
 	var status string
 	err := tx.QueryRow(ctx, `
@@ -849,6 +858,9 @@ func (r *postingRepo) querier(tx pgx.Tx) interface {
 // سند موقت ← باطل (مانند VoidSourceVoucher)؛ سند قطعی ← سند معکوس (ردیف‌ها و تفصیلی‌ها با جابه‌جایی
 // بدهکار/بستانکار، source='reversal'، source_ref = سند اصلی) در دوره‌ی باز تاریخ ابطال. سند اصلی دست نمی‌خورد.
 func (r *postingRepo) ReverseSourceVoucher(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID string, date time.Time, reason string) (string, *uuid.UUID, error) {
+	if err := checkMergedSource(ctx, tx, tenantID, module, documentType, documentID); err != nil {
+		return "", nil, err
+	}
 	var id, fyID uuid.UUID
 	var status string
 	var docNum int
@@ -903,4 +915,15 @@ func (r *postingRepo) ReverseSourceVoucher(ctx context.Context, tx pgx.Tx, tenan
 		return "", nil, apperror.ErrInternal.Wrap(fmt.Errorf("insert reversal lines: %w", err))
 	}
 	return "reversed", &rev, nil
+}
+
+func checkMergedSource(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) error {
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM journal_entries WHERE tenant_id=$1 AND source_module=$2 AND source_document_type=$3 AND source_document_id=$4 AND merged_into_entry_id IS NOT NULL)`, tenantID, module, documentType, documentID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return apperror.New("SOURCE_VOUCHER_MERGED", "سند حسابداری این مدرک ادغام شده است؛ ابتدا ادغام را بازگردانید", 409)
+	}
+	return nil
 }

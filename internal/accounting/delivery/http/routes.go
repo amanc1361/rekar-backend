@@ -120,7 +120,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/recurring/run-due", h.RunDueRecurrings)
 
 		// ── Aggregation ────────────────────────────────────────────
-		r.With(middleware.RequirePermission("acc:journal:create")).Post("/accounting/aggregations", h.AggregateEntries)
+		r.With(middleware.RequirePermission("acc:journal:create"), middleware.RequirePermission("acc:journal:delete")).Post("/accounting/aggregations", h.AggregateEntries)
+		r.With(middleware.RequirePermission("acc:journal:delete"), middleware.RequirePermission("acc:journal:restore")).Post("/accounting/aggregations/{id}/undo", h.UndoAggregation)
 
 		// ── Reports ────────────────────────────────────────────────
 		r.With(middleware.RequirePermission("acc:report:read")).Get("/accounting/reports/trial-balance", h.TrialBalanceReport)

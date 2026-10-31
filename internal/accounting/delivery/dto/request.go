@@ -157,6 +157,7 @@ type CreateRecurringRequest struct {
 // ── Phase 2 — Aggregation ────────────────────────────────────────
 
 type AggregateRequest struct {
+	Status       string `json:"status" validate:"omitempty,oneof=draft temp final"`
 	FiscalYearID string `json:"fiscal_year_id" validate:"required,uuid"`
 	// یکی از سه حالت: بازه‌ی تاریخ، بازه‌ی شماره، یا فهرست دلخواه
 	FromDate      string   `json:"from_date"`
