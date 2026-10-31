@@ -24,7 +24,10 @@ var CustomersSpec = x.Spec{Key: "customers", Title: "طرف حساب‌ها", De
 	{Key: "mobile", Title: "موبایل", Aliases: []string{"شماره همراه", "تلفن همراه"}, Example: "09121234567"},
 	{Key: "phone", Title: "تلفن", Example: "02188776655"},
 	{Key: "email", Title: "ایمیل", Example: "info@example.com"},
-	{Key: "address", Title: "نشانی", Aliases: []string{"آدرس"}, Example: "تهران، خیابان نمونه"},
+	{Key: "country", Title: "کشور", Aliases: []string{"نام کشور", "Country"}, Help: "نام کشور یا کد دوحرفی؛ خالی یعنی ایران", Example: "ایران"},
+	{Key: "province", Title: "استان", Aliases: []string{"نام استان", "Province", "State"}, Help: "استان باید متعلق به کشور باشد", Example: "تهران"},
+	{Key: "city", Title: "شهر", Aliases: []string{"نام شهر", "City"}, Help: "شهر باید متعلق به استان باشد؛ با استان خالی فقط شهر یکتا پذیرفته می‌شود", Example: "تهران"},
+	{Key: "address", Title: "نشانی", Aliases: []string{"آدرس", "آدرس کامل", "نشانی کامل", "Address"}, Example: "تهران، خیابان نمونه"},
 	{Key: "postal_code", Title: "کد پستی", Example: "1234567890"},
 	{Key: "send_activity", Title: "ارسال گردش حساب", Aliases: []string{"روش ارسال گردش حساب", "ارسال صورتحساب"}, Help: "خیر، پیامک، ایمیل یا هر دو", Example: "پیامک"},
 	{Key: "opening_status", Title: "وضعیت قبلی مشتری", Aliases: []string{"وضعیت قبلی", "مانده قبلی", "وضعیت مانده اول دوره"}, Help: "بی حساب، بدهکار یا بستانکار؛ خالی یعنی بی حساب", Example: "بدهکار"},
@@ -112,6 +115,10 @@ func (s *Service) ImportCustomers(ctx context.Context, tenantID, userID uuid.UUI
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	geo, err := loadImportGeo(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("load import geography: %w", err)
+	}
 	seen := map[string]bool{}
 	var openFiscalYearID uuid.UUID
 	openFiscalYearLoaded := false
@@ -168,6 +175,10 @@ func (s *Service) ImportCustomers(ctx context.Context, tenantID, userID uuid.UUI
 			Phone: row.Str("phone"), Email: row.Str("email"), Address: row.Str("address"), PostalCode: row.Str("postal_code"),
 			SendActivityBySMS: sms, SendActivityByEmail: mail, IsActive: &active, OpeningStatus: opening,
 			OpeningAmount: amount, Description: row.Str("description")}
+		if field, err := geo.resolve(row, in); err != nil {
+			res.Errors = append(res.Errors, x.RowError{Row: row.No, Field: field, Message: importErrMessage(err)})
+			continue
+		}
 		if opening != OpeningNone {
 			if err := loadOpenFiscalYear(); errors.Is(err, pgx.ErrNoRows) {
 				res.Errors = append(res.Errors, x.RowError{Row: row.No, Field: "opening_status", Message: "برای ثبت وضعیت قبلی، دوره مالی باز تعریف نشده است"})

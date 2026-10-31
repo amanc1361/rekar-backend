@@ -1,6 +1,7 @@
 package party_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -473,5 +474,82 @@ func TestPartyCode(t *testing.T) {
 	}
 	if _, err := e.svc.Update(e.ctx, e.tn, e.user, manual.ID, &party.Input{Code: "1", Name: "دستی", Type: party.TypeBuyerSeller}); code(err) != "PARTY_CODE_DUPLICATE" {
 		t.Errorf("ویرایش به کد تکراری: %v", code(err))
+	}
+}
+
+func TestImportCustomerAddress(t *testing.T) {
+	e := setup(t)
+	makeRows := func(data [][]string) []x.Row {
+		return x.Rows(&x.Sheet{Rows: data}, x.Mapping{"code": 0, "name": 1, "country": 2, "province": 3, "city": 4, "address": 5, "postal_code": 6})
+	}
+	rows := makeRows([][]string{
+		{"8501", "آدرس کامل", "", "تهران", "تهران", "خیابان نمونه، پلاک ۱۲", "1234567890"},
+		{"8502", "استان از شهر", "ايران", "", "تبريز", "خیابان دوم", ""},
+		{"8503", "بدون تقسیمات", "IR", "", "", "نشانی متنی", ""},
+	})
+	preview, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, rows, true)
+	if err != nil || len(preview.Errors) != 0 || preview.Info["valid_customers"] != 3 {
+		t.Fatalf("preview=%+v err=%v", preview, err)
+	}
+	var count int
+	if err := e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id=$1`, e.tn).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("dry run persisted data: %d %v", count, err)
+	}
+	result, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, rows, false)
+	if err != nil || len(result.Errors) != 0 || result.Created != 3 {
+		t.Fatalf("import=%+v err=%v", result, err)
+	}
+	var country, province, city, address, postal string
+	err = e.db.QueryRow(e.ctx, `SELECT co.name,pr.name,ci.name,p.address,p.postal_code FROM parties p
+ JOIN geo_countries co ON co.id=p.country_id JOIN geo_provinces pr ON pr.id=p.province_id JOIN geo_cities ci ON ci.id=p.city_id
+ WHERE p.tenant_id=$1 AND p.code='8501'`, e.tn).Scan(&country, &province, &city, &address, &postal)
+	if err != nil || country != "ایران" || province != "تهران" || city != "تهران" || address != "خیابان نمونه، پلاک 12" || postal != "1234567890" {
+		t.Fatalf("stored address: %q %q %q %q %q %v", country, province, city, address, postal, err)
+	}
+	err = e.db.QueryRow(e.ctx, `SELECT pr.name,ci.name FROM parties p JOIN geo_provinces pr ON pr.id=p.province_id JOIN geo_cities ci ON ci.id=p.city_id WHERE p.tenant_id=$1 AND p.code='8502'`, e.tn).Scan(&province, &city)
+	if err != nil || province != "آذربایجان شرقی" || city != "تبریز" {
+		t.Fatalf("inferred province: %s %s %v", province, city, err)
+	}
+	bad := makeRows([][]string{{"8590", "سالم", "", "تهران", "تهران", "", ""}, {"8591", "شهر ناسازگار", "", "تهران", "تبریز", "", ""}})
+	result, err = e.svc.ImportCustomers(e.ctx, e.tn, e.user, bad, false)
+	if err != nil || len(result.Errors) != 1 || result.Errors[0].Field != "city" || result.Created != 0 {
+		t.Fatalf("invalid hierarchy: %+v %v", result, err)
+	}
+	if err := e.db.QueryRow(e.ctx, `SELECT count(*) FROM parties WHERE tenant_id=$1 AND code IN ('8590','8591')`, e.tn).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("invalid batch persisted data: %d %v", count, err)
+	}
+}
+
+func TestCustomerTemplateAddressRoundTrip(t *testing.T) {
+	e := setup(t)
+	e.fy(t)
+	data, err := x.Template(party.CustomersSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheets, err := x.Read(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet, err := x.PickSheet(sheets, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping := x.AutoMap(party.CustomersSpec, sheet.Headers)
+	for _, key := range []string{"country", "province", "city", "address", "postal_code"} {
+		if _, ok := mapping[key]; !ok {
+			t.Fatalf("missing template address mapping: %s", key)
+		}
+	}
+	result, err := e.svc.ImportCustomers(e.ctx, e.tn, e.user, x.Rows(sheet, mapping), false)
+	if err != nil || len(result.Errors) != 0 || result.Created != 1 {
+		t.Fatalf("template import=%+v err=%v", result, err)
+	}
+	var country, province, city string
+	err = e.db.QueryRow(e.ctx, `SELECT co.name,pr.name,ci.name FROM parties p
+ JOIN geo_countries co ON co.id=p.country_id JOIN geo_provinces pr ON pr.id=p.province_id JOIN geo_cities ci ON ci.id=p.city_id
+ WHERE p.tenant_id=$1`, e.tn).Scan(&country, &province, &city)
+	if err != nil || country != "ایران" || province != "تهران" || city != "تهران" {
+		t.Fatalf("template address=%s/%s/%s err=%v", country, province, city, err)
 	}
 }
