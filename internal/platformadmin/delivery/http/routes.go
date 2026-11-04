@@ -42,6 +42,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Post("/platform-admin/billing/quote", h.BillingQuote)
 		r.Put("/platform-admin/billing/modules/{code}", h.UpdateModulePrice)
 		r.Put("/platform-admin/billing/periods/{code}", h.UpdateBillingPeriod)
+		r.Put("/platform-admin/billing/settings", h.UpdateBillingSettings)
 		r.Post("/platform-admin/tenants/{tenantId}/billing/grant", h.GrantModules)
 		r.Delete("/platform-admin/tenants/{tenantId}/billing/{code}", h.RevokeModule)
 		// کنترل سراسری: فعال/غیرفعال‌کردن ماژول و زیرمجموعه برای همه‌ی شرکت‌ها

@@ -476,6 +476,7 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 
 	// قیمت‌گذاری ماژولی — فقط ماژول‌های قابل خرید
 	var pricing []*PublicModulePrice
+	vat := &PublicVAT{RatePercent: "0"}
 	var periods []*PublicPeriod
 	if uc.billing != nil {
 		if mods, pers, perr := uc.billing.Catalog(ctx); perr == nil {
@@ -499,6 +500,10 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 					DiscountPercent: p.DiscountPercent().String(),
 				})
 			}
+			if settings, serr := uc.billing.Settings(ctx); serr == nil {
+				vat.Enabled = settings.VATEnabled
+				vat.RatePercent = settings.VATRatePercent.String()
+			}
 		}
 	}
 	if pricing == nil {
@@ -515,7 +520,7 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 		}
 	}
 
-	return &PublicCatalogResult{Modules: outModules, Plans: activePlans, Pricing: pricing, Periods: periods}, nil
+	return &PublicCatalogResult{Modules: outModules, Plans: activePlans, Pricing: pricing, Periods: periods, VAT: vat}, nil
 }
 
 // PublicCatalogResult — کاتالوگ عمومی: ماژول‌های قابل‌فروشِ فعال + پلن‌های فعال
@@ -526,6 +531,12 @@ type PublicCatalogResult struct {
 	// قیمت را می‌بیند، بدون نیاز به ثبت‌نام.
 	Pricing []*PublicModulePrice `json:"pricing"`
 	Periods []*PublicPeriod      `json:"periods"`
+	VAT     *PublicVAT           `json:"vat"`
+}
+
+type PublicVAT struct {
+	Enabled     bool   `json:"enabled"`
+	RatePercent string `json:"rate_percent"`
 }
 
 type PublicModulePrice struct {

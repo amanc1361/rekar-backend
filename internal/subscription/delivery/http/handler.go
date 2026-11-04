@@ -411,11 +411,15 @@ type quoteRespJSON struct {
 	Total             string          `json:"total"`
 	MonthlyEquivalent string          `json:"monthly_equivalent"`
 	DiscountPercent   string          `json:"discount_percent"`
+	VATEnabled        bool            `json:"vat_enabled"`
+	VATRatePercent    string          `json:"vat_rate_percent"`
+	VATAmount         string          `json:"vat_amount"`
 }
 
 func quoteJSON(q *padomain.Quote) quoteRespJSON {
 	out := quoteRespJSON{Lines: []quoteLineJSON{}, PeriodCode: q.PeriodCode, PeriodName: q.PeriodName, Months: q.Months,
-		Subtotal: q.Subtotal.String(), Total: q.Total.String(), MonthlyEquivalent: q.MonthlyEquivalent.String(), DiscountPercent: q.DiscountPercent.String()}
+		Subtotal: q.Subtotal.String(), Total: q.Total.String(), MonthlyEquivalent: q.MonthlyEquivalent.String(), DiscountPercent: q.DiscountPercent.String(),
+		VATEnabled: q.VATEnabled, VATRatePercent: q.VATRatePercent.String(), VATAmount: q.VATAmount.String()}
 	for _, l := range q.Lines {
 		out.Lines = append(out.Lines, quoteLineJSON{ModuleCode: l.ModuleCode, ModuleName: l.ModuleName, UnitPrice: l.UnitPrice.String(),
 			LineTotal: l.LineTotal.String(), ModuleDiscount: l.ModuleDiscount.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded})
@@ -536,7 +540,12 @@ func (h *Handler) ModuleCatalog(w http.ResponseWriter, r *http.Request) {
 			DiscountPercent: p.DiscountPercent().String(),
 		})
 	}
-	response.OK(w, map[string]any{"modules": out, "periods": pers})
+	settings, err := h.moduleCatalog.Settings(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"modules": out, "periods": pers, "vat": map[string]any{"enabled": settings.VATEnabled, "rate_percent": settings.VATRatePercent.String()}})
 }
 
 // SetModuleCatalog — تزریق کاتالوگ (nil-safe)
@@ -545,6 +554,7 @@ func (h *Handler) SetModuleCatalog(c ModuleCataloger) { h.moduleCatalog = c }
 // ModuleCataloger — رابط کاتالوگ ماژول‌ها
 type ModuleCataloger interface {
 	Catalog(ctx context.Context) ([]*padomain.ModulePrice, []*padomain.BillingPeriod, error)
+	Settings(ctx context.Context) (*padomain.BillingSettings, error)
 }
 
 // SetModulePurchase — تزریق (nil-safe)

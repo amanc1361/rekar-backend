@@ -23,6 +23,8 @@ type BillingUC interface {
 	Quote(ctx context.Context, req domain.QuoteRequest) (*domain.Quote, error)
 	UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error
 	UpsertPeriod(ctx context.Context, p *domain.BillingPeriod) error
+	Settings(ctx context.Context) (*domain.BillingSettings, error)
+	UpdateSettings(ctx context.Context, s *domain.BillingSettings) error
 	GrantFromQuote(ctx context.Context, tenantID uuid.UUID, req domain.QuoteRequest) (*domain.Quote, error)
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
 }
@@ -79,6 +81,9 @@ type quoteResp struct {
 	Total             string `json:"total"`
 	MonthlyEquivalent string `json:"monthly_equivalent"`
 	DiscountPercent   string `json:"discount_percent"`
+	VATEnabled        bool   `json:"vat_enabled"`
+	VATRatePercent    string `json:"vat_rate_percent"`
+	VATAmount         string `json:"vat_amount"`
 }
 
 func toQuoteResp(q *domain.Quote) quoteResp {
@@ -87,6 +92,7 @@ func toQuoteResp(q *domain.Quote) quoteResp {
 		Subtotal: q.Subtotal.String(), Total: q.Total.String(),
 		MonthlyEquivalent: q.MonthlyEquivalent.String(),
 		DiscountPercent:   q.DiscountPercent.String(),
+		VATEnabled:        q.VATEnabled, VATRatePercent: q.VATRatePercent.String(), VATAmount: q.VATAmount.String(),
 	}
 	for _, l := range q.Lines {
 		out.Lines = append(out.Lines, struct {
@@ -133,7 +139,37 @@ func (h *Handler) BillingCatalog(w http.ResponseWriter, r *http.Request) {
 			DiscountPercent: p.DiscountPercent().String(),
 		})
 	}
-	response.OK(w, map[string]any{"modules": mr, "periods": pr})
+	settings, err := h.billing.Settings(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"modules": mr, "periods": pr, "vat": map[string]any{"enabled": settings.VATEnabled, "rate_percent": settings.VATRatePercent.String()}})
+}
+
+func (h *Handler) UpdateBillingSettings(w http.ResponseWriter, r *http.Request) {
+	if h.billing == nil {
+		response.Error(w, apperror.New("NOT_CONFIGURED", "قیمت‌گذاری در دسترس نیست", 503))
+		return
+	}
+	var req struct {
+		VATEnabled     bool   `json:"vat_enabled"`
+		VATRatePercent string `json:"vat_rate_percent"`
+	}
+	if err := decode(r, &req); err != nil {
+		response.Error(w, err)
+		return
+	}
+	rate, err := decimal.NewFromString(strings.TrimSpace(req.VATRatePercent))
+	if err != nil {
+		response.Error(w, apperror.New("INVALID_INPUT", "نرخ مالیات نامعتبر است", 400))
+		return
+	}
+	if err := h.billing.UpdateSettings(r.Context(), &domain.BillingSettings{VATEnabled: req.VATEnabled, VATRatePercent: rate}); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]any{"updated": true})
 }
 
 type quoteReq struct {

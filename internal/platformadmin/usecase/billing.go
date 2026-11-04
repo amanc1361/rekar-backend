@@ -16,6 +16,8 @@ type BillingRepo interface {
 	UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error
 	ListBillingPeriods(ctx context.Context) ([]*domain.BillingPeriod, error)
 	UpsertBillingPeriod(ctx context.Context, p *domain.BillingPeriod) error
+	GetBillingSettings(ctx context.Context) (*domain.BillingSettings, error)
+	UpdateBillingSettings(ctx context.Context, s *domain.BillingSettings) error
 	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, pricePaid decimal.Decimal) error
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
 }
@@ -42,6 +44,17 @@ func (uc *BillingUseCase) Catalog(ctx context.Context) ([]*domain.ModulePrice, [
 		return nil, nil, err
 	}
 	return mods, periods, nil
+}
+
+func (uc *BillingUseCase) Settings(ctx context.Context) (*domain.BillingSettings, error) {
+	return uc.repo.GetBillingSettings(ctx)
+}
+
+func (uc *BillingUseCase) UpdateSettings(ctx context.Context, s *domain.BillingSettings) error {
+	if s == nil || s.VATRatePercent.IsNegative() || s.VATRatePercent.GreaterThan(decimal.NewFromInt(100)) {
+		return apperror.New("INVALID_INPUT", "نرخ مالیات بر ارزش افزوده باید بین ۰ تا ۱۰۰ درصد باشد", 400)
+	}
+	return uc.repo.UpdateBillingSettings(ctx, s)
 }
 
 // Quote — محاسبه‌ی قیمت سبد با افزودن خودکار پیش‌نیازها
@@ -85,7 +98,11 @@ func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*
 		}
 		queue = append(queue, m.Requires...)
 	}
-	q := domain.BuildQuote(req, mods, period)
+	settings, err := uc.repo.GetBillingSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := domain.BuildQuote(req, mods, period, settings)
 	return &q, nil
 }
 

@@ -46,13 +46,13 @@ func TestQuoteMonthlyVsAnnual(t *testing.T) {
 	monthly := &BillingPeriod{Code: "monthly", Months: 1, PriceFactor: decimal.NewFromFloat(1)}
 	annual := &BillingPeriod{Code: "annual", Months: 12, PriceFactor: decimal.NewFromFloat(10.2)}
 
-	qm := BuildQuote(QuoteRequest{ModuleCodes: []string{"INV"}, PeriodCode: "monthly"}, cat, monthly)
+	qm := BuildQuote(QuoteRequest{ModuleCodes: []string{"INV"}, PeriodCode: "monthly"}, cat, monthly, nil)
 	// ACC + TRE (هسته) + INV = 150+80+200 = 430 هزار
 	if !qm.Subtotal.Equal(d(430000)) {
 		t.Errorf("ماهانه: انتظار 430000، دریافت %s", qm.Subtotal)
 	}
 
-	qa := BuildQuote(QuoteRequest{ModuleCodes: []string{"INV"}, PeriodCode: "annual"}, cat, annual)
+	qa := BuildQuote(QuoteRequest{ModuleCodes: []string{"INV"}, PeriodCode: "annual"}, cat, annual, nil)
 	// 430000 × 10.2 = 4,386,000
 	if !qa.Subtotal.Equal(d(4386000)) {
 		t.Errorf("سالانه: انتظار 4386000، دریافت %s", qa.Subtotal)
@@ -69,9 +69,22 @@ func TestQuoteMonthlyVsAnnual(t *testing.T) {
 func TestModuleDiscount(t *testing.T) {
 	cat := []*ModulePrice{{ModuleCode: "ACC", ModuleName: "حسابداری", MonthlyPrice: d(100000), DiscountPercent: d(20), IsPurchasable: true}}
 	annual := &BillingPeriod{Code: "annual", Name: "سالانه", Months: 12, PriceFactor: d(10)}
-	q := BuildQuote(QuoteRequest{ModuleCodes: []string{"ACC"}, PeriodCode: "annual"}, cat, annual)
+	q := BuildQuote(QuoteRequest{ModuleCodes: []string{"ACC"}, PeriodCode: "annual"}, cat, annual, nil)
 	// ۱۰۰٬۰۰۰ × ۱۰ (ضریب سالانه) × ۸۰٪ = ۸۰۰٬۰۰۰
 	if !q.Total.Equal(d(800000)) || !q.Lines[0].ModuleDiscount.Equal(d(20)) {
 		t.Fatalf("تخفیف ماژول: جمع %s، تخفیف خط %s", q.Total, q.Lines[0].ModuleDiscount)
+	}
+}
+
+func TestBuildQuote_AppliesVATAfterDiscounts(t *testing.T) {
+	cat := []*ModulePrice{{ModuleCode: "ACC", ModuleName: "حسابداری", MonthlyPrice: d(1001), IsCore: true, IsPurchasable: true}}
+	period := &BillingPeriod{Code: "monthly", Months: 1, PriceFactor: d(1)}
+	q := BuildQuote(QuoteRequest{PeriodCode: "monthly"}, cat, period, &BillingSettings{VATEnabled: true, VATRatePercent: d(10)})
+	if !q.Subtotal.Equal(d(1001)) || !q.VATAmount.Equal(d(100)) || !q.Total.Equal(d(1101)) {
+		t.Fatalf("مالیات اشتباه: پایه=%s مالیات=%s نهایی=%s", q.Subtotal, q.VATAmount, q.Total)
+	}
+	disabled := BuildQuote(QuoteRequest{PeriodCode: "monthly"}, cat, period, &BillingSettings{VATEnabled: false, VATRatePercent: d(10)})
+	if !disabled.VATAmount.IsZero() || !disabled.Total.Equal(disabled.Subtotal) {
+		t.Fatalf("مالیات غیرفعال مبلغ را تغییر داد: %+v", disabled)
 	}
 }

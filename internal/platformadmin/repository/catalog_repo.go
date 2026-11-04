@@ -258,6 +258,23 @@ func (r *CatalogRepo) UpdateModulePrice(ctx context.Context, p *domain.ModulePri
 	return nil
 }
 
+func (r *CatalogRepo) GetBillingSettings(ctx context.Context) (*domain.BillingSettings, error) {
+	s := &domain.BillingSettings{}
+	err := r.db.QueryRow(ctx, `SELECT vat_enabled, vat_rate_percent FROM platform_billing_settings WHERE id = 1`).Scan(&s.VATEnabled, &s.VATRatePercent)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return s, nil
+}
+
+func (r *CatalogRepo) UpdateBillingSettings(ctx context.Context, s *domain.BillingSettings) error {
+	_, err := r.db.Exec(ctx, `UPDATE platform_billing_settings SET vat_enabled=$1, vat_rate_percent=$2, updated_at=NOW() WHERE id=1`, s.VATEnabled, s.VATRatePercent)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
 // ListBillingPeriods — دوره‌های صورتحساب با ضریب تخفیف
 func (r *CatalogRepo) ListBillingPeriods(ctx context.Context) ([]*domain.BillingPeriod, error) {
 	rows, err := r.db.Query(ctx, `

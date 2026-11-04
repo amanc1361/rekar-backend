@@ -75,7 +75,7 @@ func ResolveDependencies(selected []string, catalog []*ModulePrice) (resolved []
 // BuildQuote — محاسبه‌ی نهایی قیمت سبد.
 //
 // هر خط: قیمت ماهانه × ضریب دوره (ضریب کمتر از تعداد ماه = تخفیف پیش‌پرداخت) × (۱ − تخفیف ماژول٪).
-func BuildQuote(req QuoteRequest, catalog []*ModulePrice, period *BillingPeriod) Quote {
+func BuildQuote(req QuoteRequest, catalog []*ModulePrice, period *BillingPeriod, settings *BillingSettings) Quote {
 	resolved, autoAdded := ResolveDependencies(req.ModuleCodes, catalog)
 	byCode := make(map[string]*ModulePrice, len(catalog))
 	for _, m := range catalog {
@@ -110,9 +110,17 @@ func BuildQuote(req QuoteRequest, catalog []*ModulePrice, period *BillingPeriod)
 		q.Subtotal = q.Subtotal.Add(line.LineTotal)
 	}
 	q.Total = q.Subtotal
+	if settings != nil {
+		q.VATEnabled = settings.VATEnabled
+		q.VATRatePercent = settings.VATRatePercent
+		if settings.VATEnabled && settings.VATRatePercent.IsPositive() {
+			q.VATAmount = q.Subtotal.Mul(settings.VATRatePercent).Div(hundred).Round(0)
+			q.Total = q.Subtotal.Add(q.VATAmount)
+		}
+	}
 	// معادل ماهانه — برای مقایسه‌ی دوره‌ها در UI («ماهی X تومان»)
 	if q.Months > 0 {
-		q.MonthlyEquivalent = q.Subtotal.Div(decimal.NewFromInt(int64(q.Months))).Round(0)
+		q.MonthlyEquivalent = q.Total.Div(decimal.NewFromInt(int64(q.Months))).Round(0)
 	}
 	return q
 }

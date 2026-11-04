@@ -36,6 +36,14 @@ type BillingPeriod struct {
 	SortOrder   int
 }
 
+// BillingSettings is the single, platform-wide tax policy applied to every
+// module quote. RatePercent is kept as a decimal so administrators can use
+// rates such as 9.5 without a deployment.
+type BillingSettings struct {
+	VATEnabled     bool
+	VATRatePercent decimal.Decimal
+}
+
 // DiscountPercent — تخفیف پیش‌پرداخت این دوره نسبت به ماهانه
 func (p BillingPeriod) DiscountPercent() decimal.Decimal {
 	full := decimal.NewFromInt(int64(p.Months))
@@ -70,12 +78,15 @@ type QuoteLine struct {
 }
 
 type Quote struct {
-	Lines      []QuoteLine
-	PeriodCode string
-	PeriodName string
-	Months     int
-	Subtotal   decimal.Decimal // جمع خطوط
-	Total      decimal.Decimal
+	Lines          []QuoteLine
+	PeriodCode     string
+	PeriodName     string
+	Months         int
+	Subtotal       decimal.Decimal // جمع خطوط
+	VATEnabled     bool
+	VATRatePercent decimal.Decimal
+	VATAmount      decimal.Decimal
+	Total          decimal.Decimal
 	// MonthlyEquivalent — برای مقایسه‌ی دوره‌ها در UI
 	MonthlyEquivalent decimal.Decimal
 	DiscountPercent   decimal.Decimal
@@ -100,6 +111,8 @@ type BillingRepository interface {
 	UpdateModulePrice(ctx context.Context, p *ModulePrice) error
 	ListBillingPeriods(ctx context.Context) ([]*BillingPeriod, error)
 	UpsertBillingPeriod(ctx context.Context, p *BillingPeriod) error
+	GetBillingSettings(ctx context.Context) (*BillingSettings, error)
+	UpdateBillingSettings(ctx context.Context, s *BillingSettings) error
 	// ActiveModules — کدهای ماژول فعال یک مستأجر (پایه‌ی کنترل دسترسی)
 	ActiveModules(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 	ListTenantSubscriptions(ctx context.Context, tenantID uuid.UUID) ([]*TenantModuleSubscription, error)
