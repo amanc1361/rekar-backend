@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	paymentUC "github.com/saas-accounting/backend/internal/payment/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 )
 
@@ -58,7 +60,10 @@ func NewPaymentHandler(
 
 func (h *PaymentHandler) PublicRoutes(r chi.Router) {
 	r.Post("/{subdomain}/orders/{order_id}/payment/initiate", h.publicInitiate)
+	r.Get("/{subdomain}/payment/{provider}/callback", h.publicCallback)
+	r.Post("/{subdomain}/payment/{provider}/callback", h.publicCallback)
 	r.Get("/{subdomain}/payment/callback", h.publicCallback)
+	r.Post("/{subdomain}/payment/callback", h.publicCallback)
 }
 
 // ─── POST /public/shop/{subdomain}/orders/{order_id}/payment/initiate ─
@@ -103,12 +108,13 @@ func (h *PaymentHandler) publicInitiate(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// ─── GET /public/shop/{subdomain}/payment/callback ─────────────────
+// ─── GET|POST /public/shop/{subdomain}/payment/callback ────────────
 //
-// gateway کاربر را با query params به این URL برمی‌گرداند.
+// gateway کاربر را با query params یا فرم POST به این URL برمی‌گرداند.
 //
 // Zarinpal: ?Authority=A0000xxx&Status=OK
-// IDPay: ?status=10&track_id=xxx&id=xxx
+// Zibal: ?trackId=xxx&success=1
+// PayPing v3: form(status=1, data={paymentCode,paymentRefId,...})
 //
 // رفتار:
 //
@@ -125,27 +131,15 @@ func (h *PaymentHandler) publicCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// تشخیص provider: Zarinpal "Authority" دارد، IDPay "track_id"
-	// در صورت نیاز در آینده می‌توان explicit در URL گذاشت
-	authority := r.URL.Query().Get("Authority")
-	provider := "zarinpal"
-	if authority == "" {
-		// fallback: IDPay یا دیگر — فعلاً فقط Zarinpal
-		authority = r.URL.Query().Get("authority")
-	}
-
-	if authority == "" {
-		response.Error(w, apperror.New("MISSING_AUTHORITY",
-			"کد پیگیری در callback موجود نیست", 400))
+	params, paramsErr := paymentCallbackParams(r)
+	if paramsErr != nil {
+		response.Error(w, paramsErr)
 		return
 	}
-
-	// همه‌ی query params را جمع کن
-	params := make(map[string]string)
-	for k, v := range r.URL.Query() {
-		if len(v) > 0 {
-			params[k] = v[0]
-		}
+	provider, authority, detectErr := callbackProviderAndAuthority(r, params)
+	if detectErr != nil {
+		response.Error(w, detectErr)
+		return
 	}
 
 	out, err := h.svc.VerifyPayment(r.Context(), &paymentUC.VerifyInput{
@@ -178,6 +172,87 @@ func (h *PaymentHandler) publicCallback(w http.ResponseWriter, r *http.Request) 
 	http.Redirect(w, r, redirectURL, http.StatusFound)
 }
 
+// callbackProviderAndAuthority از route صریح provider استفاده می کند و برای
+// callbackهای قدیمی، provider را از پارامترهای رسمی همان درگاه تشخیص می دهد.
+// این مسیر قدیمی را سازگار نگه می دارد و جلوی verify شدن تراکنش زیبال یا
+// پی پینگ با provider زرین پال را می گیرد.
+func callbackProviderAndAuthority(r *http.Request, params map[string]string) (string, string, error) {
+	provider := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "provider")))
+	if provider == "" {
+		provider = strings.ToLower(strings.TrimSpace(params["provider"]))
+	}
+
+	if provider == "" {
+		switch {
+		case params["Authority"] != "" || params["authority"] != "":
+			provider = "zarinpal"
+		case params["trackId"] != "" || params["trackid"] != "":
+			provider = "zibal"
+		case params["paymentCode"] != "" || params["code"] != "" || params["refid"] != "" || params["refId"] != "":
+			provider = "payping"
+		}
+	}
+
+	var authority string
+	switch provider {
+	case "zarinpal":
+		authority = params["Authority"]
+		if authority == "" {
+			authority = params["authority"]
+		}
+	case "zibal":
+		authority = params["trackId"]
+		if authority == "" {
+			authority = params["trackid"]
+		}
+	case "payping":
+		authority = params["paymentCode"]
+		if authority == "" {
+			authority = params["code"] // سازگاری با callback نسخه ۲
+		}
+	default:
+		return "", "", apperror.New("UNKNOWN_PROVIDER", "درگاه پرداخت callback پشتیبانی نمی شود", 400)
+	}
+	if strings.TrimSpace(authority) == "" {
+		return "", "", apperror.New("MISSING_AUTHORITY", "کد پیگیری در callback موجود نیست", 400)
+	}
+	return provider, strings.TrimSpace(authority), nil
+}
+
+// paymentCallbackParams علاوه بر callbackهای GET، فرم POST پی پینگ v3 را نیز
+// می خواند. فیلد data در آن callback یک JSON تو در تو است که برای استفاده
+// یکسان providerها به map تخت تبدیل می شود.
+func paymentCallbackParams(r *http.Request) (map[string]string, error) {
+	params := make(map[string]string)
+	for k, values := range r.URL.Query() {
+		if len(values) > 0 {
+			params[k] = values[0]
+		}
+	}
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			return nil, apperror.New("INVALID_CALLBACK", "اطلاعات callback نامعتبر است", 400)
+		}
+		for k, values := range r.PostForm {
+			if len(values) > 0 {
+				params[k] = values[0]
+			}
+		}
+	}
+	if raw := strings.TrimSpace(params["data"]); raw != "" {
+		var nested map[string]any
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&nested); err != nil {
+			return nil, apperror.New("INVALID_CALLBACK", "اطلاعات callback درگاه نامعتبر است", 400)
+		}
+		for k, value := range nested {
+			params[k] = fmt.Sprint(value)
+		}
+	}
+	return params, nil
+}
+
 func (h *PaymentHandler) buildRedirectURL(subdomain string, out *paymentUC.VerifyOutput) string {
 	base := h.frontendBaseURL
 	if base == "" {
@@ -197,10 +272,10 @@ func (h *PaymentHandler) buildRedirectURL(subdomain string, out *paymentUC.Verif
 // ════════════════════════════════════════════════════════════════════
 
 func (h *PaymentHandler) AdminRoutes(r chi.Router) {
-	r.Get("/", h.adminListGateways)
-	r.Post("/", h.adminUpsertGateway)
-	r.Delete("/{id}", h.adminDeleteGateway)
-	r.Post("/{id}/default", h.adminSetDefault)
+	r.With(middleware.RequirePermission("store:payment_gateway:read", "store:payment_gateway:manage")).Get("/", h.adminListGateways)
+	r.With(middleware.RequirePermission("store:payment_gateway:manage")).Post("/", h.adminUpsertGateway)
+	r.With(middleware.RequirePermission("store:payment_gateway:manage")).Delete("/{id}", h.adminDeleteGateway)
+	r.With(middleware.RequirePermission("store:payment_gateway:manage")).Post("/{id}/default", h.adminSetDefault)
 }
 
 func (h *PaymentHandler) adminListGateways(w http.ResponseWriter, r *http.Request) {

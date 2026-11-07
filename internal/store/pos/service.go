@@ -770,7 +770,18 @@ func (s *Service) SearchItems(ctx context.Context, tenantID, registerID uuid.UUI
 		limit = 20
 	}
 	wh := reg.WarehouseID
-	return invoicing.SearchGoods(ctx, s.db, tenantID, strings.TrimSpace(q), limit, invoicing.PriceList(reg.PriceListID), &wh)
+	items, err := invoicing.SearchGoods(ctx, s.db, tenantID, strings.TrimSpace(q), limit, invoicing.PriceList(reg.PriceListID), &wh)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]*invoicing.GoodsItem, len(items))
+	for i := range items {
+		refs[i] = &items[i]
+	}
+	if err := s.applyOnlineAvailability(ctx, tenantID, wh, refs...); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 func (s *Service) FindBarcode(ctx context.Context, tenantID, registerID uuid.UUID, code string) (*ScanResult, error) {
@@ -781,11 +792,17 @@ func (s *Service) FindBarcode(ctx context.Context, tenantID, registerID uuid.UUI
 	code = strings.TrimSpace(code)
 	// بارکد ترازو (اگر برای شرکت فعال است و قالب می‌خواند)، وگرنه بارکد/کد معمولی
 	if r, err := s.scaleLookup(ctx, tenantID, reg, code); err != nil || r != nil {
+		if err == nil && r != nil {
+			err = s.applyOnlineAvailability(ctx, tenantID, reg.WarehouseID, r.Item)
+		}
 		return r, err
 	}
 	wh := reg.WarehouseID
 	item, err := invoicing.FindByBarcode(ctx, s.db, tenantID, code, invoicing.PriceList(reg.PriceListID), &wh)
 	if err != nil || item == nil {
+		return nil, err
+	}
+	if err := s.applyOnlineAvailability(ctx, tenantID, wh, item); err != nil {
 		return nil, err
 	}
 	return &ScanResult{Item: item}, nil

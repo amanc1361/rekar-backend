@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/internal/storefront/domain"
 	"github.com/saas-accounting/backend/internal/storefront/usecase/stages"
@@ -19,17 +20,17 @@ func NewStagesHandler(uc *stages.UseCase) *StagesHandler { return &StagesHandler
 
 func (h *StagesHandler) Routes(r chi.Router) {
 	r.Route("/storefront/stages", func(r chi.Router) {
-		r.Get("/", h.list)
-		r.Put("/", h.replace)
-		r.Get("/presets", h.presets)
-		r.Post("/presets/{key}", h.applyPreset)
-		r.Get("/board", h.board)
+		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/", h.list)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/", h.replace)
+		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/presets", h.presets)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/presets/{key}", h.applyPreset)
+		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/board", h.board)
 	})
 	// تغییر مرحله روی سفارش آنلاین یا فاکتور
-	r.Post("/storefront/orders/{id}/stage", h.changeOrderStage)
-	r.Get("/storefront/orders/{id}/stage-history", h.orderHistory)
-	r.Post("/sales/documents/{id}/stage", h.changeDocStage)
-	r.Get("/sales/documents/{id}/stage-history", h.docHistory)
+	r.With(middleware.RequirePermission("store:order:manage")).Post("/storefront/orders/{id}/stage", h.changeOrderStage)
+	r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/storefront/orders/{id}/stage-history", h.orderHistory)
+	r.With(middleware.RequirePermission("store:sale:create", "store:sale:update")).Post("/sales/documents/{id}/stage", h.changeDocStage)
+	r.With(middleware.RequirePermission("store:sale:read", "store:sale:create", "store:sale:update")).Get("/sales/documents/{id}/stage-history", h.docHistory)
 }
 
 type stageResp struct {
@@ -182,7 +183,7 @@ func (h *StagesHandler) change(w http.ResponseWriter, r *http.Request, ref domai
 }
 
 func (h *StagesHandler) changeOrderStage(w http.ResponseWriter, r *http.Request) {
-	h.change(w, r, domain.StageRefCustomerOrder)
+	h.change(w, r, domain.StageRefShopOrder)
 }
 func (h *StagesHandler) changeDocStage(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, domain.StageRefSalesDocument)
@@ -222,7 +223,7 @@ func (h *StagesHandler) history(w http.ResponseWriter, r *http.Request, ref doma
 }
 
 func (h *StagesHandler) orderHistory(w http.ResponseWriter, r *http.Request) {
-	h.history(w, r, domain.StageRefCustomerOrder)
+	h.history(w, r, domain.StageRefShopOrder)
 }
 func (h *StagesHandler) docHistory(w http.ResponseWriter, r *http.Request) {
 	h.history(w, r, domain.StageRefSalesDocument)

@@ -179,43 +179,44 @@ type Container struct {
 	AuthHandler       *authhttp.Handler
 	AccountingHandler *accountinghttp.Handler
 	// PostingEngine — موتور ثبت سند؛ ماژول‌ها در آینده از این استفاده می‌کنند
-	PostingEngine          *posting.Engine
-	InventoryHandler       *inventoryhttp.Handler
-	PartyHandler           *party.Handler         // طرف حساب (Store)
-	ServiceHandler         *storeservices.Handler // تعریف خدمات (Store)
-	PurchaseInvoiceHandler *storepurchase.Handler // فاکتور خرید (Store)
-	SaleInvoiceHandler     *storesale.Handler     // فاکتور فروش (Store)
-	PurchaseReturnHandler  *storereturns.Handler  // برگشت از خرید
-	SaleReturnHandler      *storereturns.Handler  // برگشت از فروش
-	ProformaHandler        *storeproforma.Handler // پیش‌فاکتور (بدون هیچ اثر)
-	StoreReportsHandler    *storereports.Handler  // پیشخوان و گزارش‌های فروشگاه
-	PartyReportsHandler    *partyreports.Handler  // گزارش‌های طرف حساب (مالی از دفتر، تحلیل مشتری از فروش)
-	InvCostReportsHandler  *costreport.Handler    // گزارش‌های حسابداری انبار (میانگین موزون و FIFO)
-	SalesReportsHandler    *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
-	TreasuryV2Handler      *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
-	TaxMoadianHandler      *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
-	TaxBooksHandler        *taxbooks.Handler      // سامانه مالیاتی ← گزارش دفاتر تجاری
-	GeoHandler             *geo.Handler           // کشور/استان/شهر
-	MessagingHandler       *messaging.Handler     // پیامک و ایمیل با provider شرکت
-	PartyActivityNotifier  *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
-	ImportHandler          *imports.Handler       // ورود از اکسل (حسابداری و انبار)
-	SearchHandler          *searchpkg.Handler
-	SalesHandler           *saleshttp.Handler
-	SubscriptionHandler    *subdelivery.Handler
-	BackupHandler          *backupdelivery.Handler
-	PlatformAdminHandler   *platformadminhttp.Handler
-	ManufacturingHandler   *mfghttp.Handler
-	PayrollHandler         *payhttp.Handler
-	FixedAssetsHandler     *fixedassets.Handler
-	PrintTemplateHandler   *printtemplate.Handler
-	CustomFieldsHandler    *customfields.Handler
-	DocShareHandler        *docshare.Handler
-	ShopHandler            *shop.Handler
-	POSHandler             *storepos.Handler
-	RetailDraftHandler     *retaildraft.Handler
-	TicketingHandler       *tickethttp.Handler
-	TenantHandler          *tenanthttp.Handler
-	RBACHandler            *rbachttp.Handler
+	PostingEngine               *posting.Engine
+	InventoryHandler            *inventoryhttp.Handler
+	PartyHandler                *party.Handler         // طرف حساب (Store)
+	ServiceHandler              *storeservices.Handler // تعریف خدمات (Store)
+	PurchaseInvoiceHandler      *storepurchase.Handler // فاکتور خرید (Store)
+	SaleInvoiceHandler          *storesale.Handler     // فاکتور فروش (Store)
+	PurchaseReturnHandler       *storereturns.Handler  // برگشت از خرید
+	SaleReturnHandler           *storereturns.Handler  // برگشت از فروش
+	ProformaHandler             *storeproforma.Handler // پیش‌فاکتور (بدون هیچ اثر)
+	StoreReportsHandler         *storereports.Handler  // پیشخوان و گزارش‌های فروشگاه
+	PartyReportsHandler         *partyreports.Handler  // گزارش‌های طرف حساب (مالی از دفتر، تحلیل مشتری از فروش)
+	InvCostReportsHandler       *costreport.Handler    // گزارش‌های حسابداری انبار (میانگین موزون و FIFO)
+	SalesReportsHandler         *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
+	TreasuryV2Handler           *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
+	TaxMoadianHandler           *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
+	TaxBooksHandler             *taxbooks.Handler      // سامانه مالیاتی ← گزارش دفاتر تجاری
+	GeoHandler                  *geo.Handler           // کشور/استان/شهر
+	MessagingHandler            *messaging.Handler     // پیامک و ایمیل با provider شرکت
+	PartyActivityNotifier       *partynotify.Notifier  // ارسال گردش حساب به طرف حساب‌ها
+	ImportHandler               *imports.Handler       // ورود از اکسل (حسابداری و انبار)
+	SearchHandler               *searchpkg.Handler
+	SalesHandler                *saleshttp.Handler
+	SubscriptionHandler         *subdelivery.Handler
+	BackupHandler               *backupdelivery.Handler
+	PlatformAdminHandler        *platformadminhttp.Handler
+	ManufacturingHandler        *mfghttp.Handler
+	PayrollHandler              *payhttp.Handler
+	FixedAssetsHandler          *fixedassets.Handler
+	PrintTemplateHandler        *printtemplate.Handler
+	CustomFieldsHandler         *customfields.Handler
+	DocShareHandler             *docshare.Handler
+	ShopHandler                 *shop.Handler
+	StorefrontWebhookDispatcher *shop.WebhookDispatcher
+	POSHandler                  *storepos.Handler
+	RetailDraftHandler          *retaildraft.Handler
+	TicketingHandler            *tickethttp.Handler
+	TenantHandler               *tenanthttp.Handler
+	RBACHandler                 *rbachttp.Handler
 
 	NotificationHandler   *notifhttp.Handler
 	NotificationScheduler *notifscheduler.Scheduler
@@ -929,8 +930,15 @@ func Build(cfg *config.Config) (*Container, error) {
 		return v.ID, nil
 	})
 	// فروشگاه آنلاین روی ساختار جدید (فاز ۲)
-	shopSvc := shop.NewService(db)
+	webhookEncryptionKey := os.Getenv("WEBHOOK_ENCRYPTION_KEY")
+	if webhookEncryptionKey == "" {
+		webhookEncryptionKey = cfg.JWT.Secret
+	}
+	shopSvc := shop.NewService(db, webhookEncryptionKey)
+	shopSvc.SetStorage(fileStorage)
 	c.ShopHandler = shop.NewHandler(shopSvc)
+	c.StorefrontWebhookDispatcher = shop.NewWebhookDispatcher(db, webhookEncryptionKey)
+	c.PlatformAdminHandler.AddProtectedRoutes(c.ShopHandler.RegisterPlatformRoutes)
 	c.ShopHandler.SetOTPSender(smsSender) // کد تأیید موبایل برای سفارش پرداخت در محل
 	c.ShopHandler.SetFulfillment(saleMgr,
 		func(ctx context.Context, t, u uuid.UUID, in shop.ReceiptInput) (uuid.UUID, error) {
@@ -1076,6 +1084,9 @@ func MustBuild(cfg *config.Config) *Container {
 func (c *Container) Close() {
 	if c.NotificationScheduler != nil {
 		c.NotificationScheduler.Stop()
+	}
+	if c.StorefrontWebhookDispatcher != nil {
+		c.StorefrontWebhookDispatcher.Wait()
 	}
 	if c.DB != nil {
 		c.DB.Close()

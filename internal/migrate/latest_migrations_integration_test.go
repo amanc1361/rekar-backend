@@ -1,0 +1,73 @@
+package migrate
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// TestLatestMigrationsOnFreshDatabase runs the real embedded migration directory
+// against an isolated PostgreSQL database. It is skipped unless an admin DSN is
+// explicitly supplied, so it never mutates the developer's application database.
+func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
+	admin := os.Getenv("MIGRATE_TEST_ADMIN")
+	if admin == "" {
+		t.Skip("MIGRATE_TEST_ADMIN تنظیم نشده")
+	}
+	ctx := context.Background()
+	adm, err := pgxpool.New(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adm.Close()
+
+	name := "latest_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	if _, err := adm.Exec(ctx, `CREATE DATABASE `+name); err != nil {
+		t.Fatal(err)
+	}
+	dsn := strings.Replace(admin, "/postgres?", "/"+name+"?", 1)
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		db.Close()
+		_, _ = adm.Exec(ctx, `DROP DATABASE `+name+` WITH (FORCE)`)
+	}()
+
+	if err := New(db, os.DirFS("../../migrations/sql")).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var draftColumn, versionsTable, navigationColumn, pagesTable, mediaTable, moduleDraftColumn, moduleVersionsTable, catalogStatusColumn, templateCatalogVersions, moduleCatalogVersions bool
+	if err := db.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_templates' AND column_name='draft_manifest'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_template_versions'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_settings' AND column_name='navigation_items'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_pages'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_media'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_module_packages' AND column_name='draft_manifest'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_module_versions'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_templates' AND column_name='catalog_status'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_template_catalog_versions'),
+		EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_module_catalog_versions')`).Scan(&draftColumn, &versionsTable, &navigationColumn, &pagesTable, &mediaTable, &moduleDraftColumn, &moduleVersionsTable, &catalogStatusColumn, &templateCatalogVersions, &moduleCatalogVersions); err != nil {
+		t.Fatal(err)
+	}
+	if !draftColumn || !versionsTable || !navigationColumn || !pagesTable || !mediaTable || !moduleDraftColumn || !moduleVersionsTable || !catalogStatusColumn || !templateCatalogVersions || !moduleCatalogVersions {
+		t.Fatalf("latest storefront schema missing: draft=%v versions=%v navigation=%v pages=%v media=%v module_draft=%v module_versions=%v catalog_status=%v template_catalog_versions=%v module_catalog_versions=%v", draftColumn, versionsTable, navigationColumn, pagesTable, mediaTable, moduleDraftColumn, moduleVersionsTable, catalogStatusColumn, templateCatalogVersions, moduleCatalogVersions)
+	}
+	var templateCompatibility, moduleCompatibility, templateVersionMetadata, moduleVersionMetadata bool
+	if err := db.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_templates' AND column_name='required_module_keys'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_module_packages' AND column_name='required_module_keys'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_template_catalog_versions' AND column_name='catalog_metadata'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='storefront_module_catalog_versions' AND column_name='catalog_metadata')`).Scan(&templateCompatibility, &moduleCompatibility, &templateVersionMetadata, &moduleVersionMetadata); err != nil {
+		t.Fatal(err)
+	}
+	if !templateCompatibility || !moduleCompatibility || !templateVersionMetadata || !moduleVersionMetadata {
+		t.Fatalf("storefront compatibility schema missing: template=%v module=%v template_versions=%v module_versions=%v", templateCompatibility, moduleCompatibility, templateVersionMetadata, moduleVersionMetadata)
+	}
+}

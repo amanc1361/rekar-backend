@@ -114,7 +114,7 @@ type zarinpalRequestResponse struct {
 func (p *ZarinpalProvider) Initiate(
 	ctx context.Context, gw *domain.PaymentGateway, in *domain.InitiateInput,
 ) (*domain.InitiateResult, error) {
-	// تبدیل به ریال — اگر سفارش به تومان است، ضربدر 10
+	// قرارداد مبلغ در Rekar همیشه IRR است؛ زرین پال نیز مبلغ را به ریال می گیرد.
 	amountRial := toRial(in.Amount)
 	if amountRial < 1000 {
 		return nil, apperror.New("INVALID_AMOUNT",
@@ -289,16 +289,10 @@ func (p *ZarinpalProvider) Verify(
 // helpers
 // ────────────────────────────────────────────────────────────────
 
-// toRial — تبدیل تومان به ریال. اگر سفارش به ریال است، تنظیمات
-// currency_label در tenant.settings چک می‌شود.
-// در این پروژه فروشگاه به تومان است، پس ضرب در 10 می‌کنیم.
-//
-// TODO: این باید بر اساس tenant_settings.base_currency_code تصمیم
-// گرفته شود — اگر "IRR" است، ضرب لازم نیست؛ اگر "IRT" است، ضرب در 10.
-// فعلاً تومان فرض می‌کنیم.
+// toRial مرز صریح قرارداد درگاه است. همه مبالغ دامنه و تراکنش پرداخت در
+// Rekar به IRR ذخیره می شوند؛ بنابراین اینجا هیچ تبدیل واحدی انجام نمی شود.
 func toRial(amount decimal.Decimal) int64 {
-	rial := amount.Mul(decimal.NewFromInt(10))
-	return rial.IntPart()
+	return amount.IntPart()
 }
 
 func truncate(s string, max int) string {

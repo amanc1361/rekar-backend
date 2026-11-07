@@ -506,76 +506,91 @@ func ConvertStorefrontInfo(s *domain.StorefrontSettings, tenantID uuid.UUID) Sto
 
 // ─── Storefront settings (admin) ──────────────────────────────────
 type StorefrontSettingsResponse struct {
-	TenantID           uuid.UUID `json:"tenant_id"`
-	IsEnabled          bool      `json:"is_enabled"`
-	DisplayName        string    `json:"display_name"`
-	Tagline            string    `json:"tagline"`
-	Description        string    `json:"description"`
-	LogoURL            string    `json:"logo_url"`
-	CoverURL           string    `json:"cover_url"`
-	ThemeColor         string    `json:"theme_color"`
-	ContactPhone       string    `json:"contact_phone"`
-	ContactEmail       string    `json:"contact_email"`
-	Address            string    `json:"address"`
-	InstagramHandle    string    `json:"instagram_handle"`
-	TelegramHandle     string    `json:"telegram_handle"`
-	CurrencyLabel      string    `json:"currency_label"`
-	MinOrderAmount     string    `json:"min_order_amount"`
-	AllowGuestCheckout bool      `json:"allow_guest_checkout"`
-	DeliveryNote       string    `json:"delivery_note"`
-	CashOnDelivery     bool      `json:"cash_on_delivery"`
-	OnlinePayment      bool      `json:"online_payment"`
-	MetaTitle          string    `json:"meta_title"`
-	MetaDescription    string    `json:"meta_description"`
+	TenantID            uuid.UUID                         `json:"tenant_id"`
+	IsEnabled           bool                              `json:"is_enabled"`
+	DisplayName         string                            `json:"display_name"`
+	Tagline             string                            `json:"tagline"`
+	Description         string                            `json:"description"`
+	LogoURL             string                            `json:"logo_url"`
+	CoverURL            string                            `json:"cover_url"`
+	ThemeColor          string                            `json:"theme_color"`
+	TemplateKey         string                            `json:"template_key"`
+	ContactPhone        string                            `json:"contact_phone"`
+	ContactEmail        string                            `json:"contact_email"`
+	Address             string                            `json:"address"`
+	InstagramHandle     string                            `json:"instagram_handle"`
+	TelegramHandle      string                            `json:"telegram_handle"`
+	CurrencyLabel       string                            `json:"currency_label"`
+	MinOrderAmount      string                            `json:"min_order_amount"`
+	AllowGuestCheckout  bool                              `json:"allow_guest_checkout"`
+	DeliveryNote        string                            `json:"delivery_note"`
+	CashOnDelivery      bool                              `json:"cash_on_delivery"`
+	OnlinePayment       bool                              `json:"online_payment"`
+	MetaTitle           string                            `json:"meta_title"`
+	MetaDescription     string                            `json:"meta_description"`
+	NavigationItems     []domain.StorefrontNavigationItem `json:"navigation_items"`
+	FooterText          string                            `json:"footer_text"`
+	ShowContactInFooter bool                              `json:"show_contact_in_footer"`
+	SEOIndexable        bool                              `json:"seo_indexable"`
 }
 
 func ConvertStorefrontSettings(s *domain.StorefrontSettings) StorefrontSettingsResponse {
 	return StorefrontSettingsResponse{
-		TenantID:           s.TenantID,
-		IsEnabled:          s.IsEnabled,
-		DisplayName:        s.DisplayName,
-		Tagline:            s.Tagline,
-		Description:        s.Description,
-		LogoURL:            s.LogoURL,
-		CoverURL:           s.CoverURL,
-		ThemeColor:         s.ThemeColor,
-		ContactPhone:       s.ContactPhone,
-		ContactEmail:       s.ContactEmail,
-		Address:            s.Address,
-		InstagramHandle:    s.InstagramHandle,
-		TelegramHandle:     s.TelegramHandle,
-		CurrencyLabel:      s.CurrencyLabel,
-		MinOrderAmount:     s.MinOrderAmount.StringFixed(0),
-		AllowGuestCheckout: s.AllowGuestCheckout,
-		DeliveryNote:       s.DeliveryNote,
-		CashOnDelivery:     s.CashOnDelivery,
-		OnlinePayment:      s.OnlinePayment,
-		MetaTitle:          s.MetaTitle,
-		MetaDescription:    s.MetaDescription,
+		TenantID:            s.TenantID,
+		IsEnabled:           s.IsEnabled,
+		DisplayName:         s.DisplayName,
+		Tagline:             s.Tagline,
+		Description:         s.Description,
+		LogoURL:             s.LogoURL,
+		CoverURL:            s.CoverURL,
+		ThemeColor:          s.ThemeColor,
+		TemplateKey:         s.TemplateKey,
+		ContactPhone:        s.ContactPhone,
+		ContactEmail:        s.ContactEmail,
+		Address:             s.Address,
+		InstagramHandle:     s.InstagramHandle,
+		TelegramHandle:      s.TelegramHandle,
+		CurrencyLabel:       s.CurrencyLabel,
+		MinOrderAmount:      s.MinOrderAmount.StringFixed(0),
+		AllowGuestCheckout:  s.AllowGuestCheckout,
+		DeliveryNote:        s.DeliveryNote,
+		CashOnDelivery:      s.CashOnDelivery,
+		OnlinePayment:       s.OnlinePayment,
+		MetaTitle:           s.MetaTitle,
+		MetaDescription:     s.MetaDescription,
+		NavigationItems:     s.NavigationItems,
+		FooterText:          s.FooterText,
+		ShowContactInFooter: s.ShowContactInFooter,
+		SEOIndexable:        s.SEOIndexable,
 	}
 }
 
 type UpdateStorefrontSettingsRequest struct {
-	IsEnabled          bool   `json:"is_enabled"`
-	DisplayName        string `json:"display_name"`
-	Tagline            string `json:"tagline"`
-	Description        string `json:"description"`
-	LogoURL            string `json:"logo_url"`
-	CoverURL           string `json:"cover_url"`
-	ThemeColor         string `json:"theme_color"`
-	ContactPhone       string `json:"contact_phone"`
-	ContactEmail       string `json:"contact_email"`
-	Address            string `json:"address"`
-	InstagramHandle    string `json:"instagram_handle"`
-	TelegramHandle     string `json:"telegram_handle"`
-	CurrencyLabel      string `json:"currency_label"`
-	MinOrderAmount     string `json:"min_order_amount"`
-	AllowGuestCheckout bool   `json:"allow_guest_checkout"`
-	DeliveryNote       string `json:"delivery_note"`
-	CashOnDelivery     bool   `json:"cash_on_delivery"`
-	OnlinePayment      bool   `json:"online_payment"`
-	MetaTitle          string `json:"meta_title"`
-	MetaDescription    string `json:"meta_description"`
+	IsEnabled           bool                               `json:"is_enabled"`
+	DisplayName         string                             `json:"display_name"`
+	Tagline             string                             `json:"tagline"`
+	Description         string                             `json:"description"`
+	LogoURL             string                             `json:"logo_url"`
+	CoverURL            string                             `json:"cover_url"`
+	ThemeColor          string                             `json:"theme_color"`
+	TemplateKey         *string                            `json:"template_key"`
+	ContactPhone        string                             `json:"contact_phone"`
+	ContactEmail        string                             `json:"contact_email"`
+	Address             string                             `json:"address"`
+	InstagramHandle     string                             `json:"instagram_handle"`
+	TelegramHandle      string                             `json:"telegram_handle"`
+	CurrencyLabel       string                             `json:"currency_label"`
+	MinOrderAmount      string                             `json:"min_order_amount"`
+	AllowGuestCheckout  bool                               `json:"allow_guest_checkout"`
+	DeliveryNote        string                             `json:"delivery_note"`
+	CashOnDelivery      bool                               `json:"cash_on_delivery"`
+	OnlinePayment       bool                               `json:"online_payment"`
+	MetaTitle           string                             `json:"meta_title"`
+	MetaDescription     string                             `json:"meta_description"`
+	NavigationItems     *[]domain.StorefrontNavigationItem `json:"navigation_items"`
+	FooterText          *string                            `json:"footer_text"`
+	ShowContactInFooter *bool                              `json:"show_contact_in_footer"`
+	SEOIndexable        *bool                              `json:"seo_indexable"`
 }
 
 // ─── Public product (catalog) ─────────────────────────────────────

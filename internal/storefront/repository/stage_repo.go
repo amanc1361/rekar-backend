@@ -102,9 +102,13 @@ func (r *stageRepo) Replace(ctx context.Context, tenantID uuid.UUID, in []domain
 }
 
 func (r *stageRepo) SetRefStage(ctx context.Context, tenantID uuid.UUID, ref domain.StageRefType, refID uuid.UUID, stageID *uuid.UUID) error {
-	table := "customer_orders"
-	if ref == domain.StageRefSalesDocument {
+	table := "shop_orders"
+	switch ref {
+	case domain.StageRefShopOrder:
+	case domain.StageRefSalesDocument:
 		table = "sales_documents"
+	default:
+		return apperror.New("INVALID_STAGE_REF", "نوع مرجع مرحله نامعتبر است", 400)
 	}
 	_, err := r.db.Exec(ctx, `UPDATE `+table+` SET stage_id=$1 WHERE tenant_id=$2 AND id=$3`, stageID, tenantID, refID)
 	if err != nil {
@@ -145,9 +149,9 @@ func (r *stageRepo) History(ctx context.Context, tenantID uuid.UUID, ref domain.
 func (r *stageRepo) RefContact(ctx context.Context, tenantID uuid.UUID, ref domain.StageRefType, refID uuid.UUID) (string, string, string, error) {
 	var phone, number, name string
 	var err error
-	if ref == domain.StageRefCustomerOrder {
-		err = r.db.QueryRow(ctx, `SELECT COALESCE(customer_phone,''), COALESCE(order_number,''), COALESCE(customer_name,'')
-			FROM customer_orders WHERE tenant_id=$1 AND id=$2`, tenantID, refID).Scan(&phone, &number, &name)
+	if ref == domain.StageRefShopOrder {
+		err = r.db.QueryRow(ctx, `SELECT COALESCE(mobile,''), order_number::text, COALESCE(customer_name,'')
+			FROM shop_orders WHERE tenant_id=$1 AND id=$2`, tenantID, refID).Scan(&phone, &number, &name)
 	} else {
 		err = r.db.QueryRow(ctx, `SELECT COALESCE(c.phone,''), d.document_number::text, COALESCE(c.name,'')
 			FROM sales_documents d LEFT JOIN customers c ON c.id = d.customer_id
@@ -165,7 +169,7 @@ func (r *stageRepo) RefContact(ctx context.Context, tenantID uuid.UUID, ref doma
 func (r *stageRepo) CountByStage(ctx context.Context, tenantID uuid.UUID) (map[uuid.UUID]int, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT stage_id, COUNT(*) FROM (
-			SELECT stage_id FROM customer_orders WHERE tenant_id=$1 AND stage_id IS NOT NULL AND status NOT IN ('cancelled','refunded','delivered')
+			SELECT stage_id FROM shop_orders WHERE tenant_id=$1 AND stage_id IS NOT NULL AND status NOT IN ('cancelled','expired','delivered')
 			UNION ALL
 			SELECT stage_id FROM sales_documents WHERE tenant_id=$1 AND stage_id IS NOT NULL AND status <> 'voided'
 		) x GROUP BY stage_id`, tenantID)
