@@ -216,6 +216,42 @@ func TestSaleMultiWarehouseAndNegativeStock(t *testing.T) {
 	}
 }
 
+func TestSaleRespectsOpenOnlineOrderReservations(t *testing.T) {
+	e := setup(t)
+	e.buy(e.g1, e.w1, "5", "50000")
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO storefront_settings (tenant_id, warehouse_id, is_enabled) VALUES ($1, $2, TRUE)
+		ON CONFLICT (tenant_id) DO UPDATE SET warehouse_id = EXCLUDED.warehouse_id, is_enabled = TRUE`, e.tn, e.w1); err != nil {
+		t.Fatal(err)
+	}
+	orderID := uuid.New()
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO shop_orders
+		(id, tenant_id, order_number, status, customer_name, mobile, city, address, subtotal, total, payment_method, expires_at)
+		VALUES ($1, $2, 1, 'pending_payment', 'مشتری سایت', '09120000000', 'تهران', 'نشانی', 400000, 400000, 'online', NOW() + INTERVAL '1 hour')`, orderID, e.tn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(e.ctx, `INSERT INTO shop_order_lines (tenant_id, order_id, variant_id, item_name, quantity, unit_price, line_total)
+		VALUES ($1, $2, $3, 'کالای اول', 4, 100000, 400000)`, e.tn, orderID, e.g1); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.s.Create(e.ctx, e.tn, e.user, e.input(false, e.goods(e.g1, e.w1, "2", "100000"))); code(err) != "SALE_STOCK_RESERVED" {
+		t.Fatalf("فروش بیش از موجودی پس از رزرو باید رد شود: %v", code(err))
+	}
+	if _, err := e.s.Create(e.ctx, e.tn, e.user, e.input(false, e.goods(e.g1, e.w1, "1", "100000"))); err != nil {
+		t.Fatalf("یک واحد باقی مانده باید قابل فروش باشد: %v", code(err))
+	}
+
+	shopInvoice := e.input(false, e.goods(e.g1, e.w1, "4", "100000"))
+	shopInvoice.ClientRequestID = &orderID
+	shopInvoice.ReservationOrderID = &orderID
+	if _, err := e.s.Create(e.ctx, e.tn, e.user, shopInvoice); err != nil {
+		t.Fatalf("خود سفارش آنلاین باید بتواند رزرو خودش را فاکتور کند: %v", code(err))
+	}
+	if got := e.stock(e.g1, e.w1); !got.IsZero() {
+		t.Fatalf("موجودی پس از فروش ریکار و تکمیل سفارش سایت = %s، want 0", got)
+	}
+}
+
 func TestSaleTaxQueueAndPreference(t *testing.T) {
 	e := setup(t)
 	qcount := func(status string) int {

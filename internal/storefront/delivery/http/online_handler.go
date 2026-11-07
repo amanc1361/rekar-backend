@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/internal/storefront/delivery/dto"
 	"github.com/saas-accounting/backend/internal/storefront/domain"
@@ -47,14 +48,14 @@ func NewOnlineHandler(settings domain.StorefrontSettingsRepository) *OnlineHandl
 // در router با AuthMW mount می‌شود.
 func (h *OnlineHandler) AdminRoutes(r chi.Router) {
 	r.Route("/storefront/settings", func(r chi.Router) {
-		r.Get("/", h.adminGetSettings)
-		r.Put("/", h.adminUpdateSettings)
+		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/", h.adminGetSettings)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/", h.adminUpdateSettings)
 	})
 	r.Route("/storefront/shipping-methods", func(r chi.Router) {
-		r.Get("/", h.adminListShipping)
-		r.Post("/", h.adminCreateShipping)
-		r.Put("/{id}", h.adminUpdateShipping)
-		r.Delete("/{id}", h.adminDeleteShipping)
+		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/", h.adminListShipping)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/", h.adminCreateShipping)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/{id}", h.adminUpdateShipping)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Delete("/{id}", h.adminDeleteShipping)
 	})
 }
 
@@ -91,6 +92,36 @@ func (h *OnlineHandler) adminUpdateSettings(w http.ResponseWriter, r *http.Reque
 		response.ValidationError(w, errs)
 		return
 	}
+	current, err := h.settings.GetByTenant(r.Context(), tenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	navigation := current.NavigationItems
+	if req.NavigationItems != nil {
+		var ok bool
+		navigation, ok = domain.NormalizeStorefrontNavigation(*req.NavigationItems)
+		if !ok {
+			response.Error(w, apperror.New("INVALID_STOREFRONT_NAVIGATION", "منوی فروشگاه معتبر نیست؛ حداکثر ۸ پیوند داخلی یا HTTPS مجاز است", 400))
+			return
+		}
+	}
+	footerText := current.FooterText
+	if req.FooterText != nil {
+		footerText = *req.FooterText
+	}
+	if len([]rune(footerText)) > 500 {
+		response.Error(w, apperror.New("INVALID_STOREFRONT_FOOTER", "متن فوتر حداکثر ۵۰۰ نویسه است", 400))
+		return
+	}
+	showContactInFooter := current.ShowContactInFooter
+	if req.ShowContactInFooter != nil {
+		showContactInFooter = *req.ShowContactInFooter
+	}
+	seoIndexable := current.SEOIndexable
+	if req.SEOIndexable != nil {
+		seoIndexable = *req.SEOIndexable
+	}
 
 	minAmt := decimal.Zero
 	if req.MinOrderAmount != "" {
@@ -102,29 +133,48 @@ func (h *OnlineHandler) adminUpdateSettings(w http.ResponseWriter, r *http.Reque
 		}
 		minAmt = amt
 	}
+	templateKey := domain.DefaultStorefrontTemplateKey
+	if req.TemplateKey == nil {
+		if current.TemplateKey != "" {
+			templateKey = current.TemplateKey
+		}
+	} else {
+		var ok bool
+		templateKey, ok = domain.NormalizeStorefrontTemplateKey(*req.TemplateKey)
+		if !ok {
+			response.Error(w, apperror.New("INVALID_STOREFRONT_TEMPLATE",
+				"قالب انتخاب‌شده معتبر نیست", 400))
+			return
+		}
+	}
 
 	s := &domain.StorefrontSettings{
-		TenantID:           tenantID,
-		IsEnabled:          req.IsEnabled,
-		DisplayName:        req.DisplayName,
-		Tagline:            req.Tagline,
-		Description:        req.Description,
-		LogoURL:            req.LogoURL,
-		CoverURL:           req.CoverURL,
-		ThemeColor:         req.ThemeColor,
-		ContactPhone:       req.ContactPhone,
-		ContactEmail:       req.ContactEmail,
-		Address:            req.Address,
-		InstagramHandle:    req.InstagramHandle,
-		TelegramHandle:     req.TelegramHandle,
-		CurrencyLabel:      req.CurrencyLabel,
-		MinOrderAmount:     minAmt,
-		AllowGuestCheckout: req.AllowGuestCheckout,
-		DeliveryNote:       req.DeliveryNote,
-		CashOnDelivery:     req.CashOnDelivery,
-		OnlinePayment:      req.OnlinePayment,
-		MetaTitle:          req.MetaTitle,
-		MetaDescription:    req.MetaDescription,
+		TenantID:            tenantID,
+		IsEnabled:           req.IsEnabled,
+		DisplayName:         req.DisplayName,
+		Tagline:             req.Tagline,
+		Description:         req.Description,
+		LogoURL:             req.LogoURL,
+		CoverURL:            req.CoverURL,
+		ThemeColor:          req.ThemeColor,
+		TemplateKey:         templateKey,
+		ContactPhone:        req.ContactPhone,
+		ContactEmail:        req.ContactEmail,
+		Address:             req.Address,
+		InstagramHandle:     req.InstagramHandle,
+		TelegramHandle:      req.TelegramHandle,
+		CurrencyLabel:       req.CurrencyLabel,
+		MinOrderAmount:      minAmt,
+		AllowGuestCheckout:  req.AllowGuestCheckout,
+		DeliveryNote:        req.DeliveryNote,
+		CashOnDelivery:      req.CashOnDelivery,
+		OnlinePayment:       req.OnlinePayment,
+		MetaTitle:           req.MetaTitle,
+		MetaDescription:     req.MetaDescription,
+		NavigationItems:     navigation,
+		FooterText:          footerText,
+		ShowContactInFooter: showContactInFooter,
+		SEOIndexable:        seoIndexable,
 	}
 	if userID != uuid.Nil {
 		s.UpdatedBy = &userID

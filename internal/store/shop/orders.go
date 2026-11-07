@@ -225,9 +225,11 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 		var available decimal.Decimal
 		err := tx.QueryRow(ctx, `SELECT p.name || CASE WHEN COALESCE(v.sku, '') <> '' AND (SELECT COUNT(*) FROM product_variants x WHERE x.product_id = p.id AND x.is_active) > 1
 	            THEN ' — ' || v.sku ELSE '' END, `+price+`, `+avail+`
-	          FROM product_variants v JOIN products p ON p.id = v.product_id AND p.is_active
-	          JOIN product_storefront ps ON ps.product_id = p.id AND ps.is_listed AND ps.tenant_id = $1
-	         WHERE v.tenant_id = $1 AND v.id = $2 AND v.is_active`, tenantID, l.VariantID, st.WarehouseID, st.PriceListID).Scan(&name, &p, &available)
+		  FROM product_variants v JOIN products p ON p.id = v.product_id AND p.is_active
+		  LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
+	         WHERE v.tenant_id = $1 AND v.id = $2 AND v.is_active
+	           AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`,
+			tenantID, l.VariantID, st.WarehouseID, st.PriceListID).Scan(&name, &p, &available)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, rule("ORDER_ITEM", "کالایی از سبد دیگر در فروشگاه موجود نیست")
 		}
@@ -374,7 +376,8 @@ func (s *Service) ensureInvoice(ctx context.Context, tenantID, userID uuid.UUID,
 	}
 	req := o.ID
 	inv, err := s.sales.Create(ctx, tenantID, userID, &sale.Input{ClientRequestID: &req, FiscalYearID: fy, InvoiceDate: today, PartyID: party,
-		SettlementType: settle, DefaultWarehouseID: &wh, Description: fmt.Sprintf("سفارش آنلاین %d", o.OrderNumber), Lines: lines, Charges: charges})
+		SettlementType: settle, DefaultWarehouseID: &wh, ReservationOrderID: &o.ID,
+		Description: fmt.Sprintf("سفارش آنلاین %d", o.OrderNumber), Lines: lines, Charges: charges})
 	if err != nil {
 		return err
 	}

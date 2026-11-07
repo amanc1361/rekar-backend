@@ -3,7 +3,7 @@
 // فروش مالک سند حسابداری است. ثبت آن در یک تراکنش:
 //
 //	فاکتور + حواله‌ی انبار برای ردیف‌های کالا (یکی برای هر انبار؛ فقط اثر موجودی، بدون سند
-//	حسابداری خود؛ کمبود موجودی فقط هشدار) + بهای تمام‌شده از Inventory + یک سند حسابداری
+//	حسابداری خود؛ کمبود موجودی فقط هشدار، جز انبار متصل به فروشگاه آنلاین) + بهای تمام‌شده از Inventory + یک سند حسابداری
 //	(موتور سند، قالب «فاکتور فروش») + (در صورت انتخاب) ثبت در صف سامانه‌ی مالیاتی.
 //
 // ارسال به سامانه‌ی رسمی جزء ثبت فروش نیست و فقط به دست کاربر از صفحه‌ی سامانه‌ی مودیان است.
@@ -96,10 +96,13 @@ type Input struct {
 	VATEnabled           bool                 `json:"vat_enabled"`
 	SendToTaxpayerSystem bool                 `json:"send_to_taxpayer_system"` // ورود به صف، نه ارسال فوری
 	// SourceProformaID — تبدیل از پیش‌فاکتور (فقط هنگام ثبت؛ یکتا: هر پیش‌فاکتور حداکثر یک فاکتور فروش)
-	SourceProformaID *uuid.UUID              `json:"source_proforma_id"`
-	Description      string                  `json:"description"`
-	Lines            []invoicing.LineInput   `json:"lines"`
-	Charges          []invoicing.ChargeInput `json:"charges"`
+	SourceProformaID *uuid.UUID `json:"source_proforma_id"`
+	// ReservationOrderID فقط برای صدور فاکتور همان سفارش آنلاین است؛ رزرو خود
+	// سفارش از موجودی قابل فروش کسر نمی شود ولی رزرو سفارش های دیگر پابرجاست.
+	ReservationOrderID *uuid.UUID              `json:"-"`
+	Description        string                  `json:"description"`
+	Lines              []invoicing.LineInput   `json:"lines"`
+	Charges            []invoicing.ChargeInput `json:"charges"`
 }
 
 func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Input) (*invoicing.Resolved, error) {
@@ -226,6 +229,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 		if err != nil {
 			return err
 		}
+		if err := m.guardOnlineReservations(ctx, tx, tenantID, r, nil, in.ReservationOrderID); err != nil {
+			return err
+		}
 		if in.SourceProformaID != nil { // پیش‌فاکتور همین شرکت؛ تبدیل‌نشده بودن را قید یکتا تضمین می‌کند (حتی هم‌زمان)
 			var ok bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM proforma_invoices WHERE id = $1 AND tenant_id = $2)`, *in.SourceProformaID, tenantID).Scan(&ok); err != nil {
@@ -313,6 +319,9 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		}
 		r, err := m.resolve(ctx, tx, tenantID, in)
 		if err != nil {
+			return err
+		}
+		if err := m.guardOnlineReservations(ctx, tx, tenantID, r, &id, nil); err != nil {
 			return err
 		}
 		t := r.Totals

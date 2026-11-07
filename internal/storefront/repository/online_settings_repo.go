@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -24,30 +25,36 @@ func NewStorefrontSettingsRepo(db *pgxpool.Pool) domain.StorefrontSettingsReposi
 const settingsCols = `
 	tenant_id, is_enabled,
 	COALESCE(display_name, ''), COALESCE(tagline, ''), COALESCE(description, ''),
-	COALESCE(logo_url, ''), COALESCE(cover_url, ''), COALESCE(theme_color, '#15803d'),
+	COALESCE(logo_url, ''), COALESCE(cover_url, ''), COALESCE(theme_color, '#15803d'), COALESCE(template_key, 'classic'),
 	COALESCE(contact_phone, ''), COALESCE(contact_email, ''), COALESCE(address, ''),
 	COALESCE(instagram_handle, ''), COALESCE(telegram_handle, ''),
 	currency_label, min_order_amount, allow_guest_checkout,
 	COALESCE(delivery_note, ''),
 	cash_on_delivery, online_payment,
 	COALESCE(meta_title, ''), COALESCE(meta_description, ''),
+	COALESCE(navigation_items, '[]'::jsonb), COALESCE(footer_text, ''), show_contact_in_footer, seo_indexable,
 	updated_at, updated_by`
 
 func scanSettings(row pgx.Row) (*domain.StorefrontSettings, error) {
 	s := &domain.StorefrontSettings{}
+	var navigationJSON []byte
 	err := row.Scan(
 		&s.TenantID, &s.IsEnabled,
 		&s.DisplayName, &s.Tagline, &s.Description,
-		&s.LogoURL, &s.CoverURL, &s.ThemeColor,
+		&s.LogoURL, &s.CoverURL, &s.ThemeColor, &s.TemplateKey,
 		&s.ContactPhone, &s.ContactEmail, &s.Address,
 		&s.InstagramHandle, &s.TelegramHandle,
 		&s.CurrencyLabel, &s.MinOrderAmount, &s.AllowGuestCheckout,
 		&s.DeliveryNote,
 		&s.CashOnDelivery, &s.OnlinePayment,
 		&s.MetaTitle, &s.MetaDescription,
+		&navigationJSON, &s.FooterText, &s.ShowContactInFooter, &s.SEOIndexable,
 		&s.UpdatedAt, &s.UpdatedBy,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(navigationJSON, &s.NavigationItems); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -66,12 +73,15 @@ func (r *storefrontSettingsRepo) GetByTenant(
 	if errors.Is(err, pgx.ErrNoRows) {
 		// اگر نبود، یک default برمی‌گردانیم — برای راحتی API
 		return &domain.StorefrontSettings{
-			TenantID:           tenantID,
-			IsEnabled:          false,
-			ThemeColor:         "#15803d",
-			CurrencyLabel:      "تومان",
-			AllowGuestCheckout: true,
-			CashOnDelivery:     true,
+			TenantID:            tenantID,
+			IsEnabled:           false,
+			ThemeColor:          "#15803d",
+			TemplateKey:         domain.DefaultStorefrontTemplateKey,
+			CurrencyLabel:       "تومان",
+			AllowGuestCheckout:  true,
+			CashOnDelivery:      true,
+			ShowContactInFooter: true,
+			SEOIndexable:        true,
 		}, nil
 	}
 	if err != nil {
@@ -116,29 +126,38 @@ func (r *storefrontSettingsRepo) GetBySubdomain(
 func (r *storefrontSettingsRepo) Upsert(
 	ctx context.Context, s *domain.StorefrontSettings,
 ) error {
-	_, err := r.db.Exec(ctx, `
+	if s.TemplateKey == "" {
+		s.TemplateKey = domain.DefaultStorefrontTemplateKey
+	}
+	navigationJSON, err := json.Marshal(s.NavigationItems)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	_, err = r.db.Exec(ctx, `
 		INSERT INTO storefront_settings (
 			tenant_id, is_enabled,
 			display_name, tagline, description,
-			logo_url, cover_url, theme_color,
+			logo_url, cover_url, theme_color, template_key,
 			contact_phone, contact_email, address,
 			instagram_handle, telegram_handle,
 			currency_label, min_order_amount, allow_guest_checkout,
 			delivery_note,
 			cash_on_delivery, online_payment,
 			meta_title, meta_description,
+			navigation_items, footer_text, show_contact_in_footer, seo_indexable,
 			updated_by
 		) VALUES (
 			$1, $2,
 			NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''),
-			NULLIF($6, ''), NULLIF($7, ''), $8,
-			NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
-			NULLIF($12, ''), NULLIF($13, ''),
-			$14, $15, $16,
-			NULLIF($17, ''),
-			$18, $19,
-			NULLIF($20, ''), NULLIF($21, ''),
-			$22
+			NULLIF($6, ''), NULLIF($7, ''), $8, $9,
+			NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''),
+			NULLIF($13, ''), NULLIF($14, ''),
+			$15, $16, $17,
+			NULLIF($18, ''),
+			$19, $20,
+			NULLIF($21, ''), NULLIF($22, ''),
+			$23, NULLIF($24, ''), $25, $26,
+			$27
 		)
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			is_enabled = EXCLUDED.is_enabled,
@@ -148,6 +167,7 @@ func (r *storefrontSettingsRepo) Upsert(
 			logo_url = EXCLUDED.logo_url,
 			cover_url = EXCLUDED.cover_url,
 			theme_color = EXCLUDED.theme_color,
+			template_key = EXCLUDED.template_key,
 			contact_phone = EXCLUDED.contact_phone,
 			contact_email = EXCLUDED.contact_email,
 			address = EXCLUDED.address,
@@ -161,17 +181,22 @@ func (r *storefrontSettingsRepo) Upsert(
 			online_payment = EXCLUDED.online_payment,
 			meta_title = EXCLUDED.meta_title,
 			meta_description = EXCLUDED.meta_description,
+			navigation_items = EXCLUDED.navigation_items,
+			footer_text = EXCLUDED.footer_text,
+			show_contact_in_footer = EXCLUDED.show_contact_in_footer,
+			seo_indexable = EXCLUDED.seo_indexable,
 			updated_at = NOW(),
 			updated_by = EXCLUDED.updated_by`,
 		s.TenantID, s.IsEnabled,
 		s.DisplayName, s.Tagline, s.Description,
-		s.LogoURL, s.CoverURL, s.ThemeColor,
+		s.LogoURL, s.CoverURL, s.ThemeColor, s.TemplateKey,
 		s.ContactPhone, s.ContactEmail, s.Address,
 		s.InstagramHandle, s.TelegramHandle,
 		s.CurrencyLabel, s.MinOrderAmount, s.AllowGuestCheckout,
 		s.DeliveryNote,
 		s.CashOnDelivery, s.OnlinePayment,
 		s.MetaTitle, s.MetaDescription,
+		navigationJSON, s.FooterText, s.ShowContactInFooter, s.SEOIndexable,
 		s.UpdatedBy,
 	)
 	if err != nil {

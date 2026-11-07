@@ -4,7 +4,9 @@ package shop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,10 +15,14 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/pkg/storage"
 )
 
 type Service struct {
-	db *pgxpool.Pool
+	db       *pgxpool.Pool
+	resolver txtResolver
+	secrets  *webhookSecretBox
+	files    storage.Storage
 	// انجام سفارش (orders.go): فاکتور فروش، قبض دریافت، طرف حساب
 	sales   SaleCreator
 	receipt ReceiptFunc
@@ -24,7 +30,15 @@ type Service struct {
 	otp     OTPSender // کد تأیید موبایل برای پرداخت در محل (otp.go)
 }
 
-func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
+func (s *Service) SetStorage(files storage.Storage) { s.files = files }
+
+func NewService(db *pgxpool.Pool, masterSecrets ...string) *Service {
+	svc := &Service{db: db, resolver: net.DefaultResolver}
+	if len(masterSecrets) > 0 && masterSecrets[0] != "" {
+		svc.secrets = newWebhookSecretBox(masterSecrets[0])
+	}
+	return svc
+}
 
 func rule(code, msg string) error { return apperror.New(code, msg, 422) }
 
@@ -33,25 +47,60 @@ var errShopNotFound = apperror.New("SHOP_NOT_FOUND", "فروشگاه یافت ن
 // ── تنظیمات تجاری فروشگاه ───────────────────────────────────────────
 
 type Settings struct {
-	Enabled            bool       `json:"enabled"`
-	DisplayName        string     `json:"display_name"`
-	WarehouseID        *uuid.UUID `json:"warehouse_id"`
-	PriceListID        *uuid.UUID `json:"price_list_id"`        // خالی = فهرست قیمت پیش‌فرض
-	BankAccountID      *uuid.UUID `json:"bank_account_id"`      // دریافت پرداخت آنلاین
-	CODCashAccountID   *uuid.UUID `json:"cod_cash_account_id"`  // دریافت پرداخت در محل
-	OrderExpiryMinutes int        `json:"order_expiry_minutes"` // مهلت پرداخت سفارش آنلاین
-	CashOnDelivery     bool       `json:"cash_on_delivery"`
-	OnlinePayment      bool       `json:"online_payment"`
+	Enabled             bool             `json:"enabled"`
+	DisplayName         string           `json:"display_name"`
+	WarehouseID         *uuid.UUID       `json:"warehouse_id"`
+	PriceListID         *uuid.UUID       `json:"price_list_id"`        // خالی = فهرست قیمت پیش‌فرض
+	BankAccountID       *uuid.UUID       `json:"bank_account_id"`      // دریافت پرداخت آنلاین
+	CODCashAccountID    *uuid.UUID       `json:"cod_cash_account_id"`  // دریافت پرداخت در محل
+	OrderExpiryMinutes  int              `json:"order_expiry_minutes"` // مهلت پرداخت سفارش آنلاین
+	CashOnDelivery      bool             `json:"cash_on_delivery"`
+	OnlinePayment       bool             `json:"online_payment"`
+	AutoListProducts    bool             `json:"auto_list_products"`
+	TemplateKey         string           `json:"template_key"`
+	ThemeColor          string           `json:"theme_color"`
+	LogoURL             string           `json:"logo_url"`
+	CoverURL            string           `json:"cover_url"`
+	Tagline             string           `json:"tagline"`
+	Description         string           `json:"description"`
+	ContactPhone        string           `json:"contact_phone"`
+	ContactEmail        string           `json:"contact_email"`
+	Address             string           `json:"address"`
+	InstagramHandle     string           `json:"instagram_handle"`
+	TelegramHandle      string           `json:"telegram_handle"`
+	MetaTitle           string           `json:"meta_title"`
+	MetaDescription     string           `json:"meta_description"`
+	NavigationItems     []NavigationItem `json:"navigation_items"`
+	FooterText          string           `json:"footer_text"`
+	ShowContactInFooter bool             `json:"show_contact_in_footer"`
+	SEOIndexable        bool             `json:"seo_indexable"`
+}
+
+type NavigationItem struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 func (s *Service) Settings(ctx context.Context, tenantID uuid.UUID) (*Settings, error) {
 	x := &Settings{OrderExpiryMinutes: 60}
+	var navigationJSON []byte
 	err := s.db.QueryRow(ctx, `SELECT is_enabled, COALESCE(display_name, ''), warehouse_id, price_list_id, bank_account_id, cod_cash_account_id,
-	        order_expiry_minutes, COALESCE(cash_on_delivery, false), COALESCE(online_payment, false)
+	        order_expiry_minutes, COALESCE(cash_on_delivery, false), COALESCE(online_payment, false), auto_list_products,
+	        COALESCE(template_key, 'classic'), COALESCE(theme_color, '#15803d'), COALESCE(logo_url, ''), COALESCE(cover_url, ''), COALESCE(tagline, ''),
+	        COALESCE(description, ''), COALESCE(contact_phone, ''), COALESCE(contact_email, ''), COALESCE(address, ''),
+	        COALESCE(instagram_handle, ''), COALESCE(telegram_handle, ''), COALESCE(meta_title, ''), COALESCE(meta_description, ''),
+	        COALESCE(navigation_items, '[]'::jsonb), COALESCE(footer_text, ''), show_contact_in_footer, seo_indexable
 	      FROM storefront_settings WHERE tenant_id = $1`, tenantID).
-		Scan(&x.Enabled, &x.DisplayName, &x.WarehouseID, &x.PriceListID, &x.BankAccountID, &x.CODCashAccountID, &x.OrderExpiryMinutes, &x.CashOnDelivery, &x.OnlinePayment)
+		Scan(&x.Enabled, &x.DisplayName, &x.WarehouseID, &x.PriceListID, &x.BankAccountID, &x.CODCashAccountID, &x.OrderExpiryMinutes, &x.CashOnDelivery, &x.OnlinePayment, &x.AutoListProducts,
+			&x.TemplateKey, &x.ThemeColor, &x.LogoURL, &x.CoverURL, &x.Tagline, &x.Description, &x.ContactPhone, &x.ContactEmail, &x.Address,
+			&x.InstagramHandle, &x.TelegramHandle, &x.MetaTitle, &x.MetaDescription, &navigationJSON, &x.FooterText, &x.ShowContactInFooter, &x.SEOIndexable)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if len(navigationJSON) > 0 {
+		if err := json.Unmarshal(navigationJSON, &x.NavigationItems); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
 	}
 	return x, nil
 }
@@ -62,6 +111,7 @@ type SettingsInput struct {
 	BankAccountID      *uuid.UUID `json:"bank_account_id"`
 	CODCashAccountID   *uuid.UUID `json:"cod_cash_account_id"`
 	OrderExpiryMinutes int        `json:"order_expiry_minutes"`
+	AutoListProducts   *bool      `json:"auto_list_products"`
 }
 
 func (s *Service) exists(ctx context.Context, sql string, args ...any) bool {
@@ -90,11 +140,11 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	if in.OrderExpiryMinutes > 7*24*60 {
 		return nil, rule("SHOP_EXPIRY", "مهلت پرداخت سفارش حداکثر ۷ روز است")
 	}
-	if _, err := s.db.Exec(ctx, `INSERT INTO storefront_settings (tenant_id, warehouse_id, price_list_id, bank_account_id, cod_cash_account_id, order_expiry_minutes)
-	      VALUES ($1, $2, $3, $4, $5, $6)
+	if _, err := s.db.Exec(ctx, `INSERT INTO storefront_settings (tenant_id, warehouse_id, price_list_id, bank_account_id, cod_cash_account_id, order_expiry_minutes, auto_list_products)
+	      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, FALSE))
 	      ON CONFLICT (tenant_id) DO UPDATE SET warehouse_id = $2, price_list_id = $3, bank_account_id = $4, cod_cash_account_id = $5,
-	        order_expiry_minutes = $6, updated_at = NOW()`,
-		tenantID, in.WarehouseID, in.PriceListID, in.BankAccountID, in.CODCashAccountID, in.OrderExpiryMinutes); err != nil {
+	        order_expiry_minutes = $6, auto_list_products = COALESCE($7, storefront_settings.auto_list_products), updated_at = NOW()`,
+		tenantID, in.WarehouseID, in.PriceListID, in.BankAccountID, in.CODCashAccountID, in.OrderExpiryMinutes, in.AutoListProducts); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return s.Settings(ctx, tenantID)
@@ -138,9 +188,28 @@ const priceSQL = `(SELECT vp.price FROM product_variant_prices vp JOIN price_lis
 	 ORDER BY vp.start_date DESC NULLS LAST LIMIT 1)`
 
 type ShopInfo struct {
-	Name           string `json:"name"`
-	CashOnDelivery bool   `json:"cash_on_delivery"`
-	OnlinePayment  bool   `json:"online_payment"`
+	Name                string           `json:"name"`
+	CashOnDelivery      bool             `json:"cash_on_delivery"`
+	OnlinePayment       bool             `json:"online_payment"`
+	TemplateKey         string           `json:"template_key"`
+	ThemeColor          string           `json:"theme_color"`
+	LogoURL             string           `json:"logo_url"`
+	CoverURL            string           `json:"cover_url"`
+	Tagline             string           `json:"tagline"`
+	Description         string           `json:"description"`
+	ContactPhone        string           `json:"contact_phone"`
+	ContactEmail        string           `json:"contact_email"`
+	Address             string           `json:"address"`
+	InstagramHandle     string           `json:"instagram_handle"`
+	TelegramHandle      string           `json:"telegram_handle"`
+	MetaTitle           string           `json:"meta_title"`
+	MetaDescription     string           `json:"meta_description"`
+	NavigationItems     []NavigationItem `json:"navigation_items"`
+	FooterText          string           `json:"footer_text"`
+	ShowContactInFooter bool             `json:"show_contact_in_footer"`
+	SEOIndexable        bool             `json:"seo_indexable"`
+	Template            *TemplatePackage `json:"template,omitempty"`
+	Modules             []ModulePackage  `json:"modules"`
 }
 
 type ProductCard struct {
@@ -161,14 +230,68 @@ type CatalogQuery struct {
 	CategoryID *uuid.UUID
 	Page       int
 	Limit      int
+	Featured   bool
 }
 
-func (s *Service) Info(ctx context.Context, subdomain string) (*ShopInfo, error) {
-	_, st, err := s.shopTenant(ctx, subdomain)
+type PublicCategory struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Products int       `json:"products"`
+}
+
+func (s *Service) Categories(ctx context.Context, subdomain string) ([]PublicCategory, error) {
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
 	if err != nil {
 		return nil, err
 	}
-	return &ShopInfo{Name: st.DisplayName, CashOnDelivery: st.CashOnDelivery, OnlinePayment: st.OnlinePayment}, nil
+	rows, err := s.db.Query(ctx, `SELECT c.id, c.name, COUNT(p.id)
+		FROM product_categories c
+		JOIN products p ON p.category_id=c.id AND p.tenant_id=c.tenant_id AND p.is_active
+		LEFT JOIN product_storefront ps ON ps.product_id=p.id AND ps.tenant_id=p.tenant_id
+		WHERE c.tenant_id=$1 AND c.is_active
+		  AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id=$1), FALSE)
+		GROUP BY c.id, c.name
+		ORDER BY c.name`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := make([]PublicCategory, 0)
+	for rows.Next() {
+		var category PublicCategory
+		if err := rows.Scan(&category.ID, &category.Name, &category.Products); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, category)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) Info(ctx context.Context, subdomain string) (*ShopInfo, error) {
+	tenantID, st, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	info := &ShopInfo{
+		Name: st.DisplayName, CashOnDelivery: st.CashOnDelivery, OnlinePayment: st.OnlinePayment,
+		TemplateKey: st.TemplateKey, ThemeColor: st.ThemeColor, LogoURL: st.LogoURL, CoverURL: st.CoverURL, Tagline: st.Tagline,
+		Description: st.Description, ContactPhone: st.ContactPhone, ContactEmail: st.ContactEmail, Address: st.Address,
+		InstagramHandle: st.InstagramHandle, TelegramHandle: st.TelegramHandle, MetaTitle: st.MetaTitle, MetaDescription: st.MetaDescription,
+		NavigationItems: st.NavigationItems, FooterText: st.FooterText, ShowContactInFooter: st.ShowContactInFooter, SEOIndexable: st.SEOIndexable,
+	}
+	template, templateErr := s.templateByKey(ctx, tenantID, st.TemplateKey)
+	if templateErr != nil && st.TemplateKey != "classic" {
+		template, templateErr = s.templateByKey(ctx, tenantID, "classic")
+	}
+	if templateErr == nil {
+		info.Template = &template.Package
+	}
+	if modules, moduleErr := s.publicModules(ctx, tenantID); moduleErr == nil {
+		info.Modules = modules
+	} else {
+		info.Modules = []ModulePackage{}
+	}
+	return info, nil
 }
 
 // Catalog — کالاهای فهرست‌شده: ویژه‌ها اول؛ کمترین قیمت گونه‌ها؛ موجودی قابل فروش جمع گونه‌ها
@@ -185,24 +308,26 @@ func (s *Service) Catalog(ctx context.Context, subdomain string, q CatalogQuery)
 	}
 	avail := strings.ReplaceAll(availableSQL, "%s", "$2")
 	price := strings.ReplaceAll(priceSQL, "%s", "$3")
-	where := ` FROM product_storefront ps JOIN products p ON p.id = ps.product_id AND p.is_active
+	where := ` FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
 	   LEFT JOIN product_categories c ON c.id = p.category_id
-	  WHERE ps.tenant_id = $1 AND ps.is_listed
+	  WHERE p.tenant_id = $1 AND p.is_active
+	    AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)
 	    AND ($4 = '' OR p.name ILIKE '%' || $4 || '%' OR COALESCE(ps.online_title, '') ILIKE '%' || $4 || '%' OR p.code ILIKE $4 || '%')
-	    AND ($5::uuid IS NULL OR p.category_id = $5)`
+	    AND ($5::uuid IS NULL OR p.category_id = $5)
+	    AND (NOT $6::boolean OR COALESCE(ps.is_featured, FALSE))`
 	var total int
 	// شمارش فقط پارامترهای فیلتر را دارد (انبار و فهرست قیمت در آن نیست ← شماره‌گذاری جدا)
-	countWhere := strings.NewReplacer("$4", "$2", "$5", "$3").Replace(where)
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*)`+countWhere, tenantID, strings.TrimSpace(q.Q), q.CategoryID).Scan(&total); err != nil {
+	countWhere := strings.NewReplacer("$4", "$2", "$5", "$3", "$6", "$4").Replace(where)
+	if err := s.db.QueryRow(ctx, `SELECT COUNT(*)`+countWhere, tenantID, strings.TrimSpace(q.Q), q.CategoryID, q.Featured).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	rows, err := s.db.Query(ctx, `SELECT p.id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name), COALESCE(ps.online_short_desc, ''), COALESCE(c.name, ''),
 	        COALESCE((SELECT COALESCE(NULLIF(i.card_url, ''), i.large_url) FROM product_images i WHERE i.product_id = p.id ORDER BY i.is_primary DESC, i.sort_order LIMIT 1), ''),
 	        (SELECT MIN(`+price+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active),
 	        COALESCE((SELECT SUM(`+avail+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active), 0),
-	        ps.is_featured, (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.is_active)`+where+`
-	  ORDER BY ps.is_featured DESC, ps.sort_order, p.name LIMIT $6 OFFSET $7`,
-		tenantID, st.WarehouseID, st.PriceListID, strings.TrimSpace(q.Q), q.CategoryID, q.Limit, (q.Page-1)*q.Limit)
+	        COALESCE(ps.is_featured, FALSE), (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.is_active)`+where+`
+	  ORDER BY COALESCE(ps.is_featured, FALSE) DESC, COALESCE(ps.sort_order, 0), p.name LIMIT $7 OFFSET $8`,
+		tenantID, st.WarehouseID, st.PriceListID, strings.TrimSpace(q.Q), q.CategoryID, q.Featured, q.Limit, (q.Page-1)*q.Limit)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -253,9 +378,10 @@ func (s *Service) Product(ctx context.Context, subdomain string, id uuid.UUID) (
 	d := &ProductDetail{Images: []string{}, Variants: []*Variant{}}
 	err = s.db.QueryRow(ctx, `SELECT p.id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name),
 	        COALESCE(NULLIF(ps.online_description, ''), p.description, ''), COALESCE(c.name, ''), COALESCE(u.name, '')
-	      FROM product_storefront ps JOIN products p ON p.id = ps.product_id AND p.is_active
+	      FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
 	      LEFT JOIN product_categories c ON c.id = p.category_id LEFT JOIN units u ON u.id = p.base_unit_id
-	     WHERE ps.tenant_id = $1 AND ps.is_listed AND p.id = $2`, tenantID, id).Scan(&d.ID, &d.Code, &d.Title, &d.Description, &d.Category, &d.Unit)
+	     WHERE p.tenant_id = $1 AND p.is_active AND p.id = $2
+	       AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`, tenantID, id).Scan(&d.ID, &d.Code, &d.Title, &d.Description, &d.Category, &d.Unit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("NOT_FOUND", "کالا یافت نشد", 404)
 	}

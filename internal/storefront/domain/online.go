@@ -2,6 +2,8 @@ package domain
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,9 +21,10 @@ type StorefrontSettings struct {
 	Tagline     string
 	Description string
 
-	LogoURL    string
-	CoverURL   string
-	ThemeColor string
+	LogoURL     string
+	CoverURL    string
+	ThemeColor  string
+	TemplateKey string
 
 	ContactPhone    string
 	ContactEmail    string
@@ -38,11 +41,63 @@ type StorefrontSettings struct {
 	CashOnDelivery bool
 	OnlinePayment  bool
 
-	MetaTitle       string
-	MetaDescription string
+	MetaTitle           string
+	MetaDescription     string
+	NavigationItems     []StorefrontNavigationItem
+	FooterText          string
+	ShowContactInFooter bool
+	SEOIndexable        bool
 
 	UpdatedAt time.Time
 	UpdatedBy *uuid.UUID
+}
+
+type StorefrontNavigationItem struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+func NormalizeStorefrontNavigation(items []StorefrontNavigationItem) ([]StorefrontNavigationItem, bool) {
+	if len(items) > 8 {
+		return nil, false
+	}
+	out := make([]StorefrontNavigationItem, 0, len(items))
+	for _, item := range items {
+		item.Label = strings.TrimSpace(item.Label)
+		item.URL = strings.TrimSpace(item.URL)
+		if item.Label == "" || len([]rune(item.Label)) > 40 || !safeStorefrontNavigationURL(item.URL) {
+			return nil, false
+		}
+		out = append(out, item)
+	}
+	return out, true
+}
+
+func safeStorefrontNavigationURL(value string) bool {
+	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+		return true
+	}
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil
+}
+
+const DefaultStorefrontTemplateKey = "classic"
+
+var supportedStorefrontTemplateKeys = map[string]struct{}{
+	"classic":  {},
+	"minimal":  {},
+	"showcase": {},
+}
+
+// NormalizeStorefrontTemplateKey keeps template selection data-only and limited
+// to templates shipped with this version of Rekar.
+func NormalizeStorefrontTemplateKey(key string) (string, bool) {
+	key = strings.ToLower(strings.TrimSpace(key))
+	if key == "" {
+		return DefaultStorefrontTemplateKey, true
+	}
+	_, ok := supportedStorefrontTemplateKeys[key]
+	return key, ok
 }
 
 // ════════════════════════════════════════════════════════════════════

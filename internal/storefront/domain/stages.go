@@ -36,7 +36,7 @@ type OrderStageInput struct {
 type StageRefType string
 
 const (
-	StageRefCustomerOrder StageRefType = "customer_order"
+	StageRefShopOrder     StageRefType = "shop_order"
 	StageRefSalesDocument StageRefType = "sales_document"
 )
 

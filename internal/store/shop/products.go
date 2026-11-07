@@ -43,30 +43,31 @@ func (s *Service) AdminProducts(ctx context.Context, tenantID uuid.UUID, q, list
 	if page <= 0 {
 		page = 1
 	}
-	where := ` FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id LEFT JOIN product_categories c ON c.id = p.category_id
+	effectiveListed := `COALESCE(ps.is_listed, $4::boolean)`
+	where := ` FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id LEFT JOIN product_categories c ON c.id = p.category_id
 	  WHERE p.tenant_id = $1 AND p.is_active
 	    AND ($2 = '' OR p.name ILIKE '%' || $2 || '%' OR p.code ILIKE $2 || '%' OR COALESCE(ps.online_title, '') ILIKE '%' || $2 || '%')
-	    AND ($3 = 'all' OR ($3 = 'listed' AND COALESCE(ps.is_listed, false)) OR ($3 = 'unlisted' AND NOT COALESCE(ps.is_listed, false)))`
+	    AND ($3 = 'all' OR ($3 = 'listed' AND ` + effectiveListed + `) OR ($3 = 'unlisted' AND NOT ` + effectiveListed + `))`
 	if listed != "listed" && listed != "unlisted" {
 		listed = "all"
 	}
 	q = strings.TrimSpace(q)
 	var total int
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*)`+where, tenantID, q, listed).Scan(&total); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT COUNT(*)`+where, tenantID, q, listed, st.AutoListProducts).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	// انبار و فهرست قیمت فروشگاه ($4، $5)؛ بدون انبار، موجودی صفر
-	avail := strings.ReplaceAll(availableSQL, "%s", "$4")
-	price := strings.ReplaceAll(priceSQL, "%s", "$5")
+	avail := strings.ReplaceAll(availableSQL, "%s", "$5")
+	price := strings.ReplaceAll(priceSQL, "%s", "$6")
 	rows, err := s.db.Query(ctx, `SELECT p.id, p.code, p.name, COALESCE(c.name, ''),
 	        COALESCE((SELECT COALESCE(NULLIF(i.card_url, ''), i.large_url) FROM product_images i WHERE i.product_id = p.id ORDER BY i.is_primary DESC, i.sort_order LIMIT 1), ''),
 	        (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.is_active),
 	        (SELECT MIN(`+price+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active),
 	        COALESCE((SELECT SUM(`+avail+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active), 0),
-	        COALESCE(ps.is_listed, false), COALESCE(ps.is_featured, false), COALESCE(ps.online_title, ''), COALESCE(ps.online_short_desc, ''),
+	        `+effectiveListed+`, COALESCE(ps.is_featured, false), COALESCE(ps.online_title, ''), COALESCE(ps.online_short_desc, ''),
 	        COALESCE(ps.online_description, ''), COALESCE(ps.sort_order, 0)`+where+`
-	  ORDER BY COALESCE(ps.is_listed, false) DESC, COALESCE(ps.sort_order, 0), p.name LIMIT $6 OFFSET $7`,
-		tenantID, q, listed, st.WarehouseID, st.PriceListID, limit, (page-1)*limit)
+	  ORDER BY `+effectiveListed+` DESC, COALESCE(ps.sort_order, 0), p.name LIMIT $7 OFFSET $8`,
+		tenantID, q, listed, st.AutoListProducts, st.WarehouseID, st.PriceListID, limit, (page-1)*limit)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
