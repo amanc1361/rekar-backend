@@ -176,6 +176,9 @@ func (s *Service) ImportCatalogArchive(ctx context.Context, adminID uuid.UUID, r
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx)
+	if err := lockStorefrontCatalogAdmin(ctx, tx); err != nil {
+		return nil, err
+	}
 	createdKeys := make([]string, 0)
 	committed := false
 	defer func() {
@@ -241,6 +244,18 @@ func (s *Service) ImportCatalogArchive(ctx context.Context, adminID uuid.UUID, r
 		result.Module, err = saveCatalogModule(ctx, tx, adminID, input)
 	}
 	if err != nil {
+		return nil, err
+	}
+	var auditItem catalogAuditItem
+	var itemID uuid.UUID
+	if kind == "templates" {
+		itemID = result.Template.ID
+		auditItem = catalogAuditItem{Key: result.Template.Package.Key, Name: result.Template.Package.Name, Version: result.Template.Package.Version}
+	} else {
+		itemID = result.Module.ID
+		auditItem = catalogAuditItem{Key: result.Module.Package.Key, Name: result.Module.Package.Name, Version: result.Module.Package.Version}
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "archive_imported", kind, itemID, auditItem, map[string]int{"media": createdMedia}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

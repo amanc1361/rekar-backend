@@ -74,8 +74,9 @@ type CatalogModule struct {
 }
 
 type StorefrontCatalog struct {
-	Templates []CatalogTemplate `json:"templates"`
-	Modules   []CatalogModule   `json:"modules"`
+	Templates   []CatalogTemplate   `json:"templates"`
+	Modules     []CatalogModule     `json:"modules"`
+	AuditEvents []CatalogAuditEvent `json:"audit_events"`
 }
 
 type CatalogVersion struct {
@@ -324,11 +325,34 @@ func (s *Service) StorefrontCatalog(ctx context.Context) (*StorefrontCatalog, er
 	if err := modules.Err(); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
+	modules.Close()
+	out.AuditEvents, err = s.ListCatalogAudit(ctx, 50)
+	if err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 func (s *Service) SaveCatalogTemplate(ctx context.Context, adminID uuid.UUID, in CatalogPackageInput) (*CatalogTemplate, error) {
-	return saveCatalogTemplate(ctx, s.db, adminID, in)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := lockStorefrontCatalogAdmin(ctx, tx); err != nil {
+		return nil, err
+	}
+	item, err := saveCatalogTemplate(ctx, tx, adminID, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "draft_saved", "templates", item.ID, catalogAuditItem{Key: item.Package.Key, Name: item.Package.Name, Version: item.Package.Version}, map[string]string{"source": "editor"}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return item, nil
 }
 
 func saveCatalogTemplate(ctx context.Context, q catalogQuerier, adminID uuid.UUID, in CatalogPackageInput) (*CatalogTemplate, error) {
@@ -375,7 +399,25 @@ func saveCatalogTemplate(ctx context.Context, q catalogQuerier, adminID uuid.UUI
 }
 
 func (s *Service) SaveCatalogModule(ctx context.Context, adminID uuid.UUID, in CatalogPackageInput) (*CatalogModule, error) {
-	return saveCatalogModule(ctx, s.db, adminID, in)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := lockStorefrontCatalogAdmin(ctx, tx); err != nil {
+		return nil, err
+	}
+	item, err := saveCatalogModule(ctx, tx, adminID, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "draft_saved", "modules", item.ID, catalogAuditItem{Key: item.Package.Key, Name: item.Package.Name, Version: item.Package.Version}, map[string]string{"source": "editor"}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return item, nil
 }
 
 func saveCatalogModule(ctx context.Context, q catalogQuerier, adminID uuid.UUID, in CatalogPackageInput) (*CatalogModule, error) {
@@ -479,13 +521,20 @@ func (s *Service) PublishCatalogItem(ctx context.Context, adminID, id uuid.UUID,
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
+	auditItem, err := loadCatalogAuditItem(ctx, tx, kind, id)
+	if err != nil {
+		return err
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "published", kind, id, auditItem, map[string]any{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }
 
-func (s *Service) ArchiveCatalogItem(ctx context.Context, id uuid.UUID, kind string) error {
+func (s *Service) ArchiveCatalogItem(ctx context.Context, adminID, id uuid.UUID, kind string) error {
 	table, _, _ := catalogTables(kind)
 	if table == "" {
 		return apperror.ErrInvalidID
@@ -530,13 +579,20 @@ func (s *Service) ArchiveCatalogItem(ctx context.Context, id uuid.UUID, kind str
 	if result.RowsAffected() == 0 {
 		return apperror.New("SHOP_CATALOG_NOT_FOUND", "بسته کتابخانه یافت نشد", 404)
 	}
+	auditItem, err := loadCatalogAuditItem(ctx, tx, kind, id)
+	if err != nil {
+		return err
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "archived", kind, id, auditItem, map[string]any{}); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }
 
-func (s *Service) DiscardCatalogDraft(ctx context.Context, id uuid.UUID, kind string) error {
+func (s *Service) DiscardCatalogDraft(ctx context.Context, adminID, id uuid.UUID, kind string) error {
 	table, versionTable, fk := catalogTables(kind)
 	if table == "" {
 		return apperror.ErrInvalidID
@@ -546,12 +602,19 @@ func (s *Service) DiscardCatalogDraft(ctx context.Context, id uuid.UUID, kind st
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx)
+	if err := lockStorefrontCatalogAdmin(ctx, tx); err != nil {
+		return err
+	}
 	var status string
 	var versions int
 	if err := tx.QueryRow(ctx, `SELECT p.catalog_status,(SELECT COUNT(*) FROM `+versionTable+` v WHERE v.`+fk+`=p.id) FROM `+table+` p WHERE p.id=$1 AND p.tenant_id IS NULL FOR UPDATE`, id).Scan(&status, &versions); errors.Is(err, pgx.ErrNoRows) {
 		return apperror.New("SHOP_CATALOG_NOT_FOUND", "بسته کتابخانه یافت نشد", 404)
 	} else if err != nil {
 		return apperror.ErrInternal.Wrap(err)
+	}
+	auditItem, err := loadCatalogAuditItem(ctx, tx, kind, id)
+	if err != nil {
+		return err
 	}
 	if status == "draft" && versions == 0 {
 		_, err = tx.Exec(ctx, `DELETE FROM `+table+` WHERE id=$1`, id)
@@ -562,7 +625,13 @@ func (s *Service) DiscardCatalogDraft(ctx context.Context, id uuid.UUID, kind st
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
-	return tx.Commit(ctx)
+	if err := recordCatalogAudit(ctx, tx, adminID, "draft_discarded", kind, id, auditItem, map[string]any{}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
 }
 
 func (s *Service) ListCatalogVersions(ctx context.Context, id uuid.UUID, kind string) ([]CatalogVersion, error) {
@@ -721,7 +790,7 @@ func (s *Service) InstallMarketplaceModuleVersion(ctx context.Context, tenantID,
 	return module, nil
 }
 
-func (s *Service) RestoreCatalogVersion(ctx context.Context, itemID, versionID uuid.UUID, kind string) error {
+func (s *Service) RestoreCatalogVersion(ctx context.Context, adminID, itemID, versionID uuid.UUID, kind string) error {
 	table, versionTable, fk := catalogTables(kind)
 	if table == "" {
 		return apperror.ErrInvalidID
@@ -731,10 +800,13 @@ func (s *Service) RestoreCatalogVersion(ctx context.Context, itemID, versionID u
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx)
-	var raw []byte
+	if err := lockStorefrontCatalogAdmin(ctx, tx); err != nil {
+		return err
+	}
+	var raw, metadataRaw []byte
 	var currentVersion int
-	if err := tx.QueryRow(ctx, `SELECT v.manifest,p.package_version FROM `+versionTable+` v JOIN `+table+` p ON p.id=v.`+fk+`
-		WHERE v.id=$1 AND v.`+fk+`=$2 AND p.tenant_id IS NULL FOR UPDATE OF p`, versionID, itemID).Scan(&raw, &currentVersion); errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `SELECT v.manifest,v.catalog_metadata,p.package_version FROM `+versionTable+` v JOIN `+table+` p ON p.id=v.`+fk+`
+		WHERE v.id=$1 AND v.`+fk+`=$2 AND p.tenant_id IS NULL FOR UPDATE OF p`, versionID, itemID).Scan(&raw, &metadataRaw, &currentVersion); errors.Is(err, pgx.ErrNoRows) {
 		return apperror.New("SHOP_CATALOG_VERSION_NOT_FOUND", "نسخه کتابخانه یافت نشد", 404)
 	} else if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -757,8 +829,15 @@ func (s *Service) RestoreCatalogVersion(ctx context.Context, itemID, versionID u
 		name, description = pkg.Name, pkg.Description
 		raw, _ = json.Marshal(pkg)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE `+table+` SET name=$2,description=$3,package_version=$4,draft_manifest=$5,updated_at=NOW() WHERE id=$1`, itemID, name, description, currentVersion+1, raw); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE `+table+` SET name=$2,description=$3,package_version=$4,draft_manifest=$5,draft_catalog_metadata=$6,updated_at=NOW() WHERE id=$1`, itemID, name, description, currentVersion+1, raw, metadataRaw); err != nil {
 		return apperror.ErrInternal.Wrap(err)
+	}
+	auditItem, err := loadCatalogAuditItem(ctx, tx, kind, itemID)
+	if err != nil {
+		return err
+	}
+	if err := recordCatalogAudit(ctx, tx, adminID, "version_restored", kind, itemID, auditItem, map[string]string{"version_id": versionID.String()}); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return apperror.ErrInternal.Wrap(err)
