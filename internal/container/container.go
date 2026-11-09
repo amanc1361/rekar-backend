@@ -720,7 +720,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	if moadianBase == "" {
 		moadianBase = taxofficial.DefaultBaseURL
 	}
-	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.PendingTaxID{})
+	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.TaxID{})
 	taxSettings := taxmoadian.NewSettings(db, taxGateway)
 	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
 	c.TaxBooksHandler = taxbooks.NewHandler(taxbooks.NewService(db)) // گزارش دفاتر تجاری (قالب اداره‌ی مالیات)

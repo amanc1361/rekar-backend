@@ -37,9 +37,19 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
 		r.With(cfgWrite, queue).Put(b+"/unit-codes", h.setUnitCode)
 		r.With(cfgRead, config).Get(b+"/settings", h.getSettings)
+		r.With(cfgRead, config).Get(b+"/settings/audit", h.settingsAudit)
 		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
+}
+
+func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
+	v, err := h.s.Audit(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, v)
 }
 
 func decode(r *http.Request, v any) error {

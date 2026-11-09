@@ -63,7 +63,8 @@ var domainTables = map[string][]purgeTable{
 		{"shipping_methods", false}, {"storefront_settings", false}, {"sales_settings", false},
 	},
 	"moadian": {
-		{"moadian_submissions", false}, {"moadian_config", false},
+		{"tax_submissions", false}, {"tax_item_codes", false}, {"tax_unit_codes", false},
+		{"tax_moadian_settings_audit", false}, {"tax_moadian_settings", false},
 	},
 	"inventory": {
 		{"stock_count_lines", false}, {"stock_counts", false},

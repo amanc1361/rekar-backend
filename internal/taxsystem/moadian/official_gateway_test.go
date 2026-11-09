@@ -16,19 +16,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/taxsystem/moadian"
 	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 )
-
-// testTaxID — فقط آزمون؛ قالب رسمی taxid پیاده‌سازی نشده است
-type testTaxID struct{}
-
-func (testTaxID) Generate(memory string, _ time.Time, serial int64) (string, string, error) {
-	return memory + "TESTTAXID" + strings.Repeat("0", 7), "0000000001", nil
-}
 
 func TestOfficialGatewayEndToEnd(t *testing.T) {
 	ctx, db, tn, user := setup(t)
@@ -74,10 +66,10 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	_, _ = s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "AA56CD", EconomicCode: "14001234567", PrivateKeyPEM: pemOf(priv), IsActive: true})
 	client := official.NewClient(srv.URL+"/req/", srv.Client())
 	// تست ارتباط واقعی (بدون صورتحساب)
-	if r := moadian.NewSettings(db, moadian.NewOfficialGateway(db, client, srv.URL, testTaxID{})).Test(ctx, tn); !r.ConfigurationOK || !strings.Contains(r.Official, "اتصال برقرار شد") {
+	if r := moadian.NewSettings(db, moadian.NewOfficialGateway(db, client, srv.URL, official.TaxID{})).Test(ctx, tn); !r.ConfigurationOK || !r.OfficialOK || !strings.Contains(r.Official, "اتصال برقرار شد") {
 		t.Fatalf("تست ارتباط: %+v", r)
 	}
-	gw := moadian.NewOfficialGateway(db, client, srv.URL, testTaxID{})
+	gw := moadian.NewOfficialGateway(db, client, srv.URL, official.TaxID{})
 	q := moadian.NewQueue(db, gw, moadian.NewSettings(db, gw))
 	id, item := enqueue(t, ctx, db, tn, "12", "0012345678")
 	_ = q.SetItemCode(ctx, tn, "service", item, "2153265989636")
@@ -94,7 +86,7 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 		t.Errorf("ردیف صورتحساب: %v", body)
 	}
 	sub, _ := q.Get(ctx, tn, id)
-	if sub.Status != moadian.StatusSubmitted || sub.OfficialReference != "REF-77" || sub.OfficialTaxID == "" {
+	if sub.Status != moadian.StatusSubmitted || sub.OfficialReference != "REF-77" || len(sub.OfficialTaxID) != 22 {
 		t.Errorf("پس از ارسال: %+v", sub)
 	}
 	if r, _ := q.Inquire(ctx, tn, user, []uuid.UUID{id}); r[0].Status != moadian.StatusAccepted {

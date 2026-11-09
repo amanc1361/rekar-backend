@@ -77,4 +77,11 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if !catalogAudit {
 		t.Fatal("storefront catalog admin audit schema missing")
 	}
+	var moadianAudit bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='tax_moadian_settings_audit')`).Scan(&moadianAudit); err != nil {
+		t.Fatal(err)
+	}
+	if !moadianAudit {
+		t.Fatal("moadian settings audit schema missing")
+	}
 }

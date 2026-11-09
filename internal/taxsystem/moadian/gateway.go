@@ -12,7 +12,7 @@ type Gateway interface {
 	// Status — وضعیت قابل نمایش اتصال رسمی (برای صفحه‌ی تنظیمات)
 	Status() string
 	// Check — بررسی رسمی احراز هویت/امضا بدون ساخت صورتحساب (در صورت پشتیبانی API)
-	Check(ctx context.Context, c *Credentials) string
+	Check(ctx context.Context, c *Credentials) (string, error)
 	// Send — ارسال یک صورتحساب؛ شناسه‌های رسمی فقط از پاسخ سامانه
 	Send(ctx context.Context, c *Credentials, s *Submission) (*SendResult, error)
 	// Inquire — استعلام وضعیت با شناسه‌ی پیگیری رسمی
@@ -43,8 +43,8 @@ type PendingGateway struct{}
 func (PendingGateway) Status() string {
 	return "پیاده‌سازی نشده — نیازمند مستند فنی رسمی فعلی سامانه مودیان"
 }
-func (PendingGateway) Check(context.Context, *Credentials) string {
-	return "تنظیمات محلی کامل و کلید معتبر است؛ بررسی رسمی انجام نشد چون اتصال رسمی هنوز پیاده‌سازی نشده است"
+func (PendingGateway) Check(context.Context, *Credentials) (string, error) {
+	return "", ErrOfficialNotImplemented
 }
 func (PendingGateway) Send(context.Context, *Credentials, *Submission) (*SendResult, error) {
 	return nil, ErrOfficialNotImplemented
