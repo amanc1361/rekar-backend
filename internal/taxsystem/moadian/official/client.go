@@ -130,11 +130,22 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 		body[k] = v
 	}
 	if key != nil {
-		part, err := json.Marshal(map[string]any{bodyKey: payload})
+		// normalJson در SDK رسمی خودِ packet را می‌گیرد؛ فقط اگر ورودی collection
+		// باشد Normalize آن را زیر packets می‌برد. پیچیدن packet تکی داخل {packet: …}
+		// ترتیب کلیدها (مثلاً retry نسبت به requestTraceId) و در نتیجه امضا را عوض می‌کند.
+		part, err := json.Marshal(payload)
 		if err != nil {
 			return nil, err
 		}
-		norm, err := Normalize(part, headers)
+		signHeaders := make(map[string]string, len(headers))
+		for k, v := range headers {
+			signHeaders[k] = v
+		}
+		// مقدار Authorization در رشته‌ی نرمال بدون پیشوند Bearer وارد می‌شود.
+		if authorization := signHeaders["Authorization"]; authorization != "" {
+			signHeaders["Authorization"] = strings.TrimPrefix(authorization, "Bearer ")
+		}
+		norm, err := Normalize(part, signHeaders)
 		if err != nil {
 			return nil, err
 		}
@@ -164,14 +175,23 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 		Errors []struct {
 			ErrorCode   string `json:"errorCode"`
 			ErrorDetail string `json:"errorDetail"`
+			Code        string `json:"code"`
+			Message     string `json:"message"`
 		} `json:"errors"`
 	}
 	_ = json.Unmarshal(out, &env)
 	if len(env.Errors) > 0 {
+		code, detail := env.Errors[0].ErrorCode, env.Errors[0].ErrorDetail
+		if code == "" {
+			code = env.Errors[0].Code
+		}
+		if detail == "" {
+			detail = env.Errors[0].Message
+		}
 		return nil, &Error{
 			HTTPStatus:      res.StatusCode,
-			Code:            env.Errors[0].ErrorCode,
-			Detail:          env.Errors[0].ErrorDetail,
+			Code:            code,
+			Detail:          detail,
 			RemoteResponse:  remoteText(out),
 			WWWAuthenticate: strings.TrimSpace(res.Header.Get("WWW-Authenticate")),
 			RequestTraceID:  headers["requestTraceId"],
