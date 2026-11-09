@@ -33,16 +33,70 @@ type Packet struct {
 
 // Error — خطای لایه‌ی انتقال یا پاسخ رسمی (کد و جزئیات همان‌گونه که سامانه برگردانده)
 type Error struct {
-	HTTPStatus int
-	Code       string
-	Detail     string
+	HTTPStatus      int
+	Code            string
+	Detail          string
+	RemoteResponse  string
+	WWWAuthenticate string
+	RequestTraceID  string
+	RemoteTraceID   string
 }
 
 func (e *Error) Error() string {
-	if e.Code != "" {
-		return fmt.Sprintf("سامانه مودیان: %s — %s", e.Code, e.Detail)
+	parts := []string{"سامانه مودیان"}
+	if e.HTTPStatus != 0 {
+		status := strings.TrimSpace(http.StatusText(e.HTTPStatus))
+		if status == "" {
+			parts = append(parts, fmt.Sprintf("پاسخ HTTP %d", e.HTTPStatus))
+		} else {
+			parts = append(parts, fmt.Sprintf("پاسخ HTTP %d %s", e.HTTPStatus, status))
+		}
 	}
-	return fmt.Sprintf("سامانه مودیان: پاسخ HTTP %d — %s", e.HTTPStatus, e.Detail)
+	if e.Code != "" {
+		parts = append(parts, "کد خطا: "+e.Code)
+	}
+	if e.Detail != "" {
+		parts = append(parts, "متن خطا: "+e.Detail)
+	}
+	if e.RemoteResponse != "" {
+		parts = append(parts, "پاسخ خام: "+e.RemoteResponse)
+	} else if e.HTTPStatus >= 300 && e.Detail == "" {
+		parts = append(parts, "بدنه پاسخ خالی است")
+	}
+	if e.WWWAuthenticate != "" {
+		parts = append(parts, "WWW-Authenticate: "+e.WWWAuthenticate)
+	}
+	if e.RemoteTraceID != "" {
+		parts = append(parts, "شناسه رهگیری سامانه: "+e.RemoteTraceID)
+	}
+	if e.RequestTraceID != "" {
+		parts = append(parts, "requestTraceId: "+e.RequestTraceID)
+	}
+	return strings.Join(parts, " — ")
+}
+
+// remoteText keeps the authority's response useful for diagnosis while bounding what is
+// returned to the UI. Request headers and the private key are never added to this text.
+func remoteText(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" {
+		return ""
+	}
+	const maxRunes = 2000
+	r := []rune(s)
+	if len(r) > maxRunes {
+		s = string(r[:maxRunes]) + "…"
+	}
+	return s
+}
+
+func responseTraceID(h http.Header) string {
+	for _, name := range []string{"requestTraceId", "X-Request-Id", "X-Correlation-Id", "Trace-Id"} {
+		if value := strings.TrimSpace(h.Get(name)); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // Client — فراخوانی متدهای زیرسامانه‌ی جمع‌آوری و پردازش (جدول ۲)؛ آدرس پایه از پیکربندی برنامه
@@ -102,7 +156,7 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, &Error{Detail: "ارتباط با سامانه برقرار نشد: " + err.Error()}
+		return nil, &Error{Detail: "ارتباط با سامانه برقرار نشد: " + err.Error(), RequestTraceID: headers["requestTraceId"]}
 	}
 	defer res.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -114,14 +168,24 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 	}
 	_ = json.Unmarshal(out, &env)
 	if len(env.Errors) > 0 {
-		return nil, &Error{HTTPStatus: res.StatusCode, Code: env.Errors[0].ErrorCode, Detail: env.Errors[0].ErrorDetail}
+		return nil, &Error{
+			HTTPStatus:      res.StatusCode,
+			Code:            env.Errors[0].ErrorCode,
+			Detail:          env.Errors[0].ErrorDetail,
+			RemoteResponse:  remoteText(out),
+			WWWAuthenticate: strings.TrimSpace(res.Header.Get("WWW-Authenticate")),
+			RequestTraceID:  headers["requestTraceId"],
+			RemoteTraceID:   responseTraceID(res.Header),
+		}
 	}
 	if res.StatusCode >= 300 {
-		d := strings.TrimSpace(string(out))
-		if len(d) > 300 {
-			d = d[:300]
+		return nil, &Error{
+			HTTPStatus:      res.StatusCode,
+			RemoteResponse:  remoteText(out),
+			WWWAuthenticate: strings.TrimSpace(res.Header.Get("WWW-Authenticate")),
+			RequestTraceID:  headers["requestTraceId"],
+			RemoteTraceID:   responseTraceID(res.Header),
 		}
-		return nil, &Error{HTTPStatus: res.StatusCode, Detail: d}
 	}
 	return out, nil
 }
