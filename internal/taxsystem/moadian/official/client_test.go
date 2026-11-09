@@ -104,3 +104,46 @@ func TestClientAgainstSignatureCheckingServer(t *testing.T) {
 		t.Errorf("امضای نادرست باید رد شود: %v", err)
 	}
 }
+
+func TestClientExposesOfficialHTTPErrorDetails(t *testing.T) {
+	taxpayer, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		w.Header().Set("X-Correlation-Id", "tax-trace-42")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid.signature","message":"public key does not match fiscal memory"}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL+"/", srv.Client())
+	_, _, err := c.GetToken(context.Background(), "AA56CD", taxpayer)
+	if err == nil {
+		t.Fatal("پاسخ 401 باید خطا برگرداند")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"HTTP 401 Unauthorized",
+		`پاسخ خام: {"error":"invalid.signature","message":"public key does not match fiscal memory"}`,
+		`WWW-Authenticate: Bearer error="invalid_token"`,
+		"شناسه رهگیری سامانه: tax-trace-42",
+		"requestTraceId:",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("پیام خطا باید %q را داشته باشد: %s", want, msg)
+		}
+	}
+}
+
+func TestClientExplainsEmptyOfficialErrorBody(t *testing.T) {
+	taxpayer, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL+"/", srv.Client())
+	_, _, err := c.GetToken(context.Background(), "AA56CD", taxpayer)
+	if err == nil || !strings.Contains(err.Error(), "بدنه پاسخ خالی است") || !strings.Contains(err.Error(), "requestTraceId:") {
+		t.Fatalf("پاسخ خالی باید همراه شناسه رهگیری توضیح داده شود: %v", err)
+	}
+}
