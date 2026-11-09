@@ -24,9 +24,9 @@ func TestNormalizeRules(t *testing.T) {
 			t.Errorf("%s ← %q (انتظار %q) %v", c.body, got, c.want, err)
 		}
 	}
-	// ادغام سرآیندها (شکل ۲): Authorization، requestTraceId، timestamp + packet
-	got, _ := Normalize([]byte(`{"packet":{"uid":null,"packetType":"GET_TOKEN"}}`), map[string]string{"requestTraceId": "R", "timestamp": "9", "Authorization": "Bearer T"})
-	if got != "Bearer T#GET_TOKEN###R#9" {
+	// SDK رسمی خود packet را با سرآیندها ادغام می‌کند، نه {packet: packet} را.
+	got, _ := Normalize([]byte(`{"uid":null,"packetType":"GET_TOKEN","retry":false}`), map[string]string{"requestTraceId": "R", "timestamp": "9", "Authorization": "T"})
+	if got != "T#GET_TOKEN#R#false#9##" {
 		t.Errorf("ادغام سرآیند: %q", got)
 	}
 }

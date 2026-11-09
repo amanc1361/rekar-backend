@@ -25,16 +25,20 @@ func fakeServer(t *testing.T, taxpayer *rsa.PublicKey, org *rsa.PrivateKey) *htt
 		_ = json.Unmarshal(raw, &body)
 		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		if method != "GET_SERVER_INFORMATION" {
-			key, part := "packet", body["packet"]
+			part := body["packet"]
 			if p, ok := body["packets"]; ok {
-				key, part = "packets", p
+				part = p
 			}
 			h := map[string]string{"requestTraceId": r.Header.Get("requestTraceId"), "timestamp": r.Header.Get("timestamp")}
 			if a := r.Header.Get("Authorization"); a != "" {
 				h["Authorization"] = a
 			}
-			wrapped, _ := json.Marshal(map[string]json.RawMessage{key: part})
-			norm, _ := Normalize(wrapped, h)
+			if a := h["Authorization"]; a != "" {
+				h["Authorization"] = strings.TrimPrefix(a, "Bearer ")
+			}
+			// SDK رسمی packet تکی را بدون wrapper نرمال می‌کند؛ collection در خود
+			// Normalize به packets تبدیل می‌شود.
+			norm, _ := Normalize(part, h)
 			var sig string
 			_ = json.Unmarshal(body["signature"], &sig)
 			s, _ := base64.StdEncoding.DecodeString(sig)
@@ -111,7 +115,7 @@ func TestClientExposesOfficialHTTPErrorDetails(t *testing.T) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		w.Header().Set("X-Correlation-Id", "tax-trace-42")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":"invalid.signature","message":"public key does not match fiscal memory"}`))
+		_, _ = w.Write([]byte(`{"timestamp":1,"errors":[{"code":"4011","message":"امضای بسته‌ی ارسال شده صحیح نمی‌باشد."}]}`))
 	}))
 	defer srv.Close()
 
@@ -123,7 +127,9 @@ func TestClientExposesOfficialHTTPErrorDetails(t *testing.T) {
 	msg := err.Error()
 	for _, want := range []string{
 		"HTTP 401 Unauthorized",
-		`پاسخ خام: {"error":"invalid.signature","message":"public key does not match fiscal memory"}`,
+		"کد خطا: 4011",
+		"متن خطا: امضای بسته‌ی ارسال شده صحیح نمی‌باشد.",
+		`پاسخ خام: {"timestamp":1,"errors":[{"code":"4011","message":"امضای بسته‌ی ارسال شده صحیح نمی‌باشد."}]}`,
 		`WWW-Authenticate: Bearer error="invalid_token"`,
 		"شناسه رهگیری سامانه: tax-trace-42",
 		"requestTraceId:",
