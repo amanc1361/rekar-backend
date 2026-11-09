@@ -3,6 +3,9 @@ package official
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -22,6 +25,64 @@ type PendingTaxID struct{}
 
 func (PendingTaxID) Generate(string, time.Time, int64) (string, string, error) {
 	return "", "", ErrTaxIDFormatMissing
+}
+
+// TaxID implements RC_DCPS.SN_V1.3: fiscal memory id (6), UTC days from
+// 1970-01-01 in hexadecimal (5), internal serial in hexadecimal (10), and a
+// Verhoeff check digit (1). The serial returned for inno is the same 10-char
+// hexadecimal value embedded in taxid.
+type TaxID struct{}
+
+func (TaxID) Generate(memoryID string, issued time.Time, serial int64) (string, string, error) {
+	memoryID = strings.ToUpper(strings.TrimSpace(memoryID))
+	if len(memoryID) != 6 {
+		return "", "", errors.New("شناسه‌ی حافظه‌ی مالیاتی باید دقیقاً ۶ کاراکتر باشد")
+	}
+	for _, c := range memoryID {
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return "", "", errors.New("شناسه‌ی حافظه‌ی مالیاتی فقط باید شامل حروف لاتین بزرگ و رقم باشد")
+		}
+	}
+	if serial < 1 || serial > 0xffffffffff {
+		return "", "", errors.New("سریال داخلی صورتحساب خارج از بازه‌ی ۱۰ رقم هگزادسیمال است")
+	}
+	utc := issued.UTC()
+	days := int64(utc.Truncate(24*time.Hour).Sub(time.Unix(0, 0).UTC()) / (24 * time.Hour))
+	if days < 0 || days > 0xfffff {
+		return "", "", errors.New("تاریخ صورتحساب خارج از بازه‌ی قابل تولید شماره مالیاتی است")
+	}
+	hexDays := fmt.Sprintf("%05X", days)
+	hexSerial := fmt.Sprintf("%010X", serial)
+
+	var numeric strings.Builder
+	for _, c := range memoryID {
+		if c >= '0' && c <= '9' {
+			numeric.WriteRune(c)
+		} else {
+			numeric.WriteString(strconv.Itoa(int(c)))
+		}
+	}
+	numeric.WriteString(fmt.Sprintf("%06d%012d", days, serial))
+	check, err := verhoeffDigit(numeric.String())
+	if err != nil {
+		return "", "", err
+	}
+	return memoryID + hexDays + hexSerial + strconv.Itoa(check), hexSerial, nil
+}
+
+func verhoeffDigit(s string) (int, error) {
+	d := [10][10]int{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 2, 3, 4, 0, 6, 7, 8, 9, 5}, {2, 3, 4, 0, 1, 7, 8, 9, 5, 6}, {3, 4, 0, 1, 2, 8, 9, 5, 6, 7}, {4, 0, 1, 2, 3, 9, 5, 6, 7, 8}, {5, 9, 8, 7, 6, 0, 4, 3, 2, 1}, {6, 5, 9, 8, 7, 1, 0, 4, 3, 2}, {7, 6, 5, 9, 8, 2, 1, 0, 4, 3}, {8, 7, 6, 5, 9, 3, 2, 1, 0, 4}, {9, 8, 7, 6, 5, 4, 3, 2, 1, 0}}
+	p := [8][10]int{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 5, 7, 6, 2, 8, 3, 0, 9, 4}, {5, 8, 0, 3, 7, 9, 6, 1, 4, 2}, {8, 9, 1, 6, 0, 4, 3, 5, 2, 7}, {9, 4, 5, 3, 1, 2, 6, 8, 7, 0}, {4, 2, 8, 6, 5, 7, 3, 9, 0, 1}, {2, 7, 9, 3, 8, 0, 6, 4, 1, 5}, {7, 0, 4, 6, 9, 1, 3, 2, 5, 8}}
+	inv := [10]int{0, 4, 3, 2, 1, 5, 6, 7, 8, 9}
+	c := 0
+	for i := 0; i < len(s); i++ {
+		digit := s[len(s)-1-i] - '0'
+		if digit > 9 {
+			return 0, errors.New("ورودی رقم کنترل شماره مالیاتی نامعتبر است")
+		}
+		c = d[c][p[(i+1)%8][digit]]
+	}
+	return inv[c], nil
 }
 
 // InvoiceLine — ردیف آماده‌ی بدنه (شناسه‌ها و واحد از نگاشت ماژول مالیاتی)

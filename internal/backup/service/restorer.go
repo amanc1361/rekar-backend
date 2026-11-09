@@ -114,6 +114,18 @@ func (r *Restorer) RestoreFromJSON(
 		if !ok || len(rows) == 0 {
 			continue
 		}
+		// ممیزی و آخرین ویرایشگر credential به کاربر مالک مقصد اشاره کنند؛
+		// شناسه‌های کاربر محیط مبدأ ممکن است در محیط بازیابی وجود نداشته باشند.
+		if tbl == "tax_moadian_settings" {
+			for _, row := range rows {
+				row["updated_by"] = ownerUserID.String()
+			}
+		}
+		if tbl == "tax_moadian_settings_audit" {
+			for _, row := range rows {
+				row["user_id"] = ownerUserID.String()
+			}
+		}
 		n, err := r.importTable(ctx, tx, tbl, rows, newTenantID, idMap)
 		if err != nil {
 			return nil, fmt.Errorf("وارد کردن %s: %w", tbl, err)
@@ -183,7 +195,7 @@ func (r *Restorer) importTable(
 		}
 
 		q := fmt.Sprintf(
-			"INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+			"INSERT INTO %s (%s) VALUES (%s) ON CONFLICT DO NOTHING",
 			table,
 			strings.Join(cols, ","),
 			strings.Join(placeholders, ","),
@@ -232,7 +244,12 @@ func restoreOrder() []string {
 		"sales_document_lines",
 		"sales_payments",
 		"suppliers",
-		"moadian_submissions",
+		"tax_moadian_settings",
+		"tax_item_codes",
+		"tax_unit_codes",
+		"tax_submissions",
+		"tax_submission_attempts",
+		"tax_moadian_settings_audit",
 		"tenant_settings",
 	}
 }

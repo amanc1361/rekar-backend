@@ -75,6 +75,20 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	}
 	svc.SetStorage(files)
 
+	// ثبت رویداد بخشی از همان تراکنش است؛ اگر هویت مدیر معتبر نباشد، خود
+	// پیش‌نویس نیز نباید بدون ردپای مدیریتی در کتابخانه باقی بماند.
+	auditRollbackTemplate := validTemplatePackage()
+	auditRollbackTemplate.Key = "audit-rollback-" + uuid.NewString()[:8]
+	auditRollbackTemplate.Name = "قالب rollback ممیزی"
+	auditRollbackRaw, _ := json.Marshal(auditRollbackTemplate)
+	if _, err := svc.SaveCatalogTemplate(ctx, uuid.New(), CatalogPackageInput{Package: auditRollbackRaw, CatalogMetadata: CatalogMetadata{Category: "general"}}); err == nil {
+		t.Fatal("catalog draft without a valid audit actor was saved")
+	}
+	var rolledBackDrafts int
+	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM storefront_templates WHERE tenant_id IS NULL AND template_key=$1`, auditRollbackTemplate.Key).Scan(&rolledBackDrafts); err != nil || rolledBackDrafts != 0 {
+		t.Fatalf("audit failure left catalog draft count=%d err=%v", rolledBackDrafts, err)
+	}
+
 	// همان ZIP قابل‌حمل فروشگاه باید بتواند یک قالب و تصاویر وابسته‌اش را
 	// بدون انتشار خودکار، به پیش‌نویس کتابخانه مرکزی تبدیل کند.
 	picture := image.NewRGBA(image.Rect(0, 0, 48, 32))
@@ -107,7 +121,13 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	if err != nil || len(archivePreview.Templates) == 0 {
 		t.Fatalf("catalog archive preview=%+v err=%v", archivePreview, err)
 	}
-	archiveImport, err := svc.ImportCatalogArchive(ctx, adminID, archive, "templates", portableTemplate.Key, CatalogMetadata{Category: "fashion", Tags: []string{"zip"}})
+	var archiveImport *CatalogArchiveImportResult
+	assertCatalogAdminOperationWaits(t, ctx, db, func() error {
+		var importErr error
+		archiveImport, importErr = svc.ImportCatalogArchive(ctx, adminID, archive, "templates", portableTemplate.Key, CatalogMetadata{Category: "fashion", Tags: []string{"zip"}})
+		return importErr
+	})
+	err = nil
 	if err != nil || archiveImport.Template == nil || archiveImport.Media != 1 || !archiveImport.Template.HasDraft || archiveImport.Template.Status != "draft" {
 		t.Fatalf("catalog archive import=%+v err=%v", archiveImport, err)
 	}
@@ -126,10 +146,16 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	template.Key = "catalog-template-" + uuid.NewString()[:8]
 	template.Name = "قالب مرکزی تست"
 	templateRaw, _ := json.Marshal(template)
-	draftTemplate, err := svc.SaveCatalogTemplate(ctx, adminID, CatalogPackageInput{
-		Package:         templateRaw,
-		CatalogMetadata: CatalogMetadata{Category: "fashion", Tags: []string{"پوشاک", "ویژه"}, GalleryImageURLs: []string{"https://cdn.example.test/gallery.jpg"}, ReleaseNotes: "نسخه نخست Marketplace", Featured: true},
+	var draftTemplate *CatalogTemplate
+	assertCatalogAdminOperationWaits(t, ctx, db, func() error {
+		var saveErr error
+		draftTemplate, saveErr = svc.SaveCatalogTemplate(ctx, adminID, CatalogPackageInput{
+			Package:         templateRaw,
+			CatalogMetadata: CatalogMetadata{Category: "fashion", Tags: []string{"پوشاک", "ویژه"}, GalleryImageURLs: []string{"https://cdn.example.test/gallery.jpg"}, ReleaseNotes: "نسخه نخست Marketplace", Featured: true},
+		})
+		return saveErr
 	})
+	err = nil
 	if err != nil || draftTemplate.Status != "draft" || !draftTemplate.HasDraft {
 		t.Fatalf("template draft=%+v err=%v", draftTemplate, err)
 	}
@@ -174,9 +200,9 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 			t.Fatalf("unpublished catalog metadata leaked to tenant: %+v", item.CatalogMetadata)
 		}
 	}
-	if err := svc.DiscardCatalogDraft(ctx, draftTemplate.ID, "templates"); err != nil {
-		t.Fatal(err)
-	}
+	assertCatalogAdminOperationWaits(t, ctx, db, func() error {
+		return svc.DiscardCatalogDraft(ctx, adminID, draftTemplate.ID, "templates")
+	})
 	if _, err := svc.ActivateTemplate(ctx, tenant1, user1, draftTemplate.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +245,7 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	if pinnedTemplate.Package.Version != 1 {
 		t.Fatalf("template rollback was not pinned: %+v", pinnedTemplate.Package)
 	}
-	if err := svc.ArchiveCatalogItem(ctx, draftTemplate.ID, "templates"); err != nil {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, draftTemplate.ID, "templates"); err != nil {
 		t.Fatal(err)
 	}
 	if !containsTemplateKey(t, svc, tenant1, template.Key) {
@@ -235,16 +261,24 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	if err != nil || len(versions) != 2 || versions[1].Revision != 1 || versions[1].ReleaseNotes != "نسخه نخست Marketplace" {
 		t.Fatalf("catalog versions=%+v err=%v", versions, err)
 	}
-	if err := svc.RestoreCatalogVersion(ctx, draftTemplate.ID, versions[1].ID, "templates"); err != nil {
-		t.Fatal(err)
-	}
-	var restoredDraft []byte
-	if err := db.QueryRow(ctx, `SELECT draft_manifest FROM storefront_templates WHERE id=$1`, draftTemplate.ID).Scan(&restoredDraft); err != nil {
+	assertCatalogAdminOperationWaits(t, ctx, db, func() error {
+		return svc.RestoreCatalogVersion(ctx, adminID, draftTemplate.ID, versions[1].ID, "templates")
+	})
+	var restoredDraft, restoredMetadataRaw []byte
+	if err := db.QueryRow(ctx, `SELECT draft_manifest,draft_catalog_metadata FROM storefront_templates WHERE id=$1`, draftTemplate.ID).Scan(&restoredDraft, &restoredMetadataRaw); err != nil {
 		t.Fatal(err)
 	}
 	var restoredTemplate TemplatePackage
 	if json.Unmarshal(restoredDraft, &restoredTemplate) != nil || restoredTemplate.Version != 3 {
 		t.Fatalf("restored catalog template=%+v", restoredTemplate)
+	}
+	var restoredMetadata CatalogMetadata
+	if json.Unmarshal(restoredMetadataRaw, &restoredMetadata) != nil || restoredMetadata.ReleaseNotes != "نسخه نخست Marketplace" || restoredMetadata.Category != "fashion" || len(restoredMetadata.Tags) != 2 {
+		t.Fatalf("restored catalog metadata=%+v", restoredMetadata)
+	}
+	auditEvents, err := svc.ListCatalogAudit(ctx, 50)
+	if err != nil || len(auditEvents) == 0 || auditEvents[0].Action != "version_restored" || auditEvents[0].AdminID != adminID || auditEvents[0].PackageKey != template.Key || auditEvents[0].PackageVersion != 3 {
+		t.Fatalf("catalog audit after restore=%+v err=%v", auditEvents, err)
 	}
 
 	module := ModulePackage{
@@ -253,7 +287,13 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 		Config: json.RawMessage(`{"text":"ارسال رایگان","link":"/","background_color":"#111111","text_color":"#ffffff"}`),
 	}
 	moduleRaw, _ := json.Marshal(module)
-	draftModule, err := svc.SaveCatalogModule(ctx, adminID, CatalogPackageInput{Package: moduleRaw, CatalogMetadata: CatalogMetadata{Category: "marketing"}})
+	var draftModule *CatalogModule
+	assertCatalogAdminOperationWaits(t, ctx, db, func() error {
+		var saveErr error
+		draftModule, saveErr = svc.SaveCatalogModule(ctx, adminID, CatalogPackageInput{Package: moduleRaw, CatalogMetadata: CatalogMetadata{Category: "marketing"}})
+		return saveErr
+	})
+	err = nil
 	if err != nil || draftModule.Status != "draft" || !draftModule.HasDraft {
 		t.Fatalf("module draft=%+v err=%v", draftModule, err)
 	}
@@ -624,19 +664,19 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	if public[0].Version != 1 {
 		t.Fatalf("module rollback was not pinned: %+v", public[0])
 	}
-	if err := svc.ArchiveCatalogItem(ctx, draftModule.ID, "modules"); catalogErrorCode(err) != "SHOP_CATALOG_IN_USE" {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, draftModule.ID, "modules"); catalogErrorCode(err) != "SHOP_CATALOG_IN_USE" {
 		t.Fatalf("required central module archive error=%v", err)
 	}
-	if err := svc.ArchiveCatalogItem(ctx, dependentDraft.ID, "templates"); err != nil {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, dependentDraft.ID, "templates"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ArchiveCatalogItem(ctx, missingDraft.ID, "templates"); err != nil {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, missingDraft.ID, "templates"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ArchiveCatalogItem(ctx, dependentModuleDraft.ID, "modules"); err != nil {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, dependentModuleDraft.ID, "modules"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ArchiveCatalogItem(ctx, draftModule.ID, "modules"); err != nil {
+	if err := svc.ArchiveCatalogItem(ctx, adminID, draftModule.ID, "modules"); err != nil {
 		t.Fatal(err)
 	}
 	if !containsModuleKey(t, svc, tenant1, module.Key) {
@@ -651,6 +691,22 @@ func TestCatalogLibraryDraftPublishArchiveLifecycle(t *testing.T) {
 	}
 	if _, err := svc.SetModuleState(ctx, tenant2, draftModule.ID, true, 1); err == nil {
 		t.Fatal("new tenant installed an archived module")
+	}
+	auditEvents, err = svc.ListCatalogAudit(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]bool{}
+	for _, event := range auditEvents {
+		actions[event.Action] = true
+		if event.AdminName == "" || event.PackageKey == "" || event.PackageVersion < 1 {
+			t.Fatalf("incomplete catalog audit event=%+v", event)
+		}
+	}
+	for _, action := range []string{"draft_saved", "archive_imported", "published", "archived", "draft_discarded", "version_restored"} {
+		if !actions[action] {
+			t.Fatalf("catalog audit action %s is missing: %+v", action, actions)
+		}
 	}
 }
 
@@ -669,6 +725,37 @@ func containsStringFragment(values []string, fragment string) bool {
 		}
 	}
 	return false
+}
+
+func assertCatalogAdminOperationWaits(t *testing.T, ctx context.Context, db *pgxpool.Pool, work func() error) {
+	t.Helper()
+	lockTx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockStorefrontCatalogAdmin(ctx, lockTx); err != nil {
+		_ = lockTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- work() }()
+	select {
+	case operationErr := <-done:
+		_ = lockTx.Rollback(ctx)
+		t.Fatalf("catalog admin operation bypassed global lock: %v", operationErr)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := lockTx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case operationErr := <-done:
+		if operationErr != nil {
+			t.Fatal(operationErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("catalog admin operation timed out after lock release")
+	}
 }
 
 func containsTemplateKey(t *testing.T, svc *Service, tenantID uuid.UUID, key string) bool {

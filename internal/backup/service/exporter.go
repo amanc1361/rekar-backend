@@ -155,7 +155,10 @@ func (e *Exporter) exportTable(
 	ctx context.Context, table string, tenantID uuid.UUID,
 ) ([]map[string]any, error) {
 	col := tenantColumn(table)
-	query := fmt.Sprintf("SELECT * FROM %s WHERE %s = $1 ORDER BY created_at ASC", table, col)
+	query := fmt.Sprintf("SELECT * FROM %s WHERE %s = $1", table, col)
+	if table == "tax_submission_attempts" {
+		query = `SELECT a.* FROM tax_submission_attempts a JOIN tax_submissions s ON s.id=a.submission_id WHERE s.tenant_id=$1`
+	}
 
 	rows, err := e.db.Query(ctx, query, tenantID)
 	if err != nil {
@@ -269,7 +272,12 @@ func tenantTables() []string {
 		"sales_payments",
 		"suppliers",
 		// moadian
-		"moadian_submissions",
+		"tax_moadian_settings",
+		"tax_item_codes",
+		"tax_unit_codes",
+		"tax_submissions",
+		"tax_submission_attempts",
+		"tax_moadian_settings_audit",
 		// tenant settings (آخر تا FK مشکل نشه در restore)
 		"tenant_settings",
 	}

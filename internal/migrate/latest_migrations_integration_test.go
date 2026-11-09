@@ -70,4 +70,18 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if !templateCompatibility || !moduleCompatibility || !templateVersionMetadata || !moduleVersionMetadata {
 		t.Fatalf("storefront compatibility schema missing: template=%v module=%v template_versions=%v module_versions=%v", templateCompatibility, moduleCompatibility, templateVersionMetadata, moduleVersionMetadata)
 	}
+	var catalogAudit bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='storefront_catalog_admin_events')`).Scan(&catalogAudit); err != nil {
+		t.Fatal(err)
+	}
+	if !catalogAudit {
+		t.Fatal("storefront catalog admin audit schema missing")
+	}
+	var moadianAudit bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='tax_moadian_settings_audit')`).Scan(&moadianAudit); err != nil {
+		t.Fatal(err)
+	}
+	if !moadianAudit {
+		t.Fatal("moadian settings audit schema missing")
+	}
 }

@@ -303,7 +303,7 @@ func (h *Handler) archivePlatformCatalogItem(w http.ResponseWriter, r *http.Requ
 		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	err = h.svc.ArchiveCatalogItem(r.Context(), id, chi.URLParam(r, "kind"))
+	err = h.svc.ArchiveCatalogItem(r.Context(), contextkey.UserID(r.Context()), id, chi.URLParam(r, "kind"))
 	reply(w, map[string]bool{"archived": err == nil}, err)
 }
 
@@ -313,7 +313,7 @@ func (h *Handler) discardPlatformCatalogDraft(w http.ResponseWriter, r *http.Req
 		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	err = h.svc.DiscardCatalogDraft(r.Context(), id, chi.URLParam(r, "kind"))
+	err = h.svc.DiscardCatalogDraft(r.Context(), contextkey.UserID(r.Context()), id, chi.URLParam(r, "kind"))
 	reply(w, map[string]bool{"discarded": err == nil}, err)
 }
 
@@ -338,7 +338,7 @@ func (h *Handler) restorePlatformCatalogVersion(w http.ResponseWriter, r *http.R
 		response.Error(w, apperror.ErrInvalidID)
 		return
 	}
-	err = h.svc.RestoreCatalogVersion(r.Context(), id, versionID, chi.URLParam(r, "kind"))
+	err = h.svc.RestoreCatalogVersion(r.Context(), contextkey.UserID(r.Context()), id, versionID, chi.URLParam(r, "kind"))
 	reply(w, map[string]bool{"restored": err == nil}, err)
 }
 func (h *Handler) platformDomainSettings(w http.ResponseWriter, r *http.Request) {

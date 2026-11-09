@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,8 +30,8 @@ type fakeGateway struct {
 	fail  bool
 }
 
-func (*fakeGateway) Status() string                                     { return "آزمون" }
-func (*fakeGateway) Check(context.Context, *moadian.Credentials) string { return "ok" }
+func (*fakeGateway) Status() string                                              { return "آزمون" }
+func (*fakeGateway) Check(context.Context, *moadian.Credentials) (string, error) { return "ok", nil }
 func (g *fakeGateway) Send(_ context.Context, c *moadian.Credentials, s *moadian.Submission) (*moadian.SendResult, error) {
 	g.sends.Add(1)
 	if c == nil || c.PrivateKey == nil {
@@ -69,7 +70,14 @@ func setup(t *testing.T) (context.Context, *pgxpool.Pool, uuid.UUID, uuid.UUID) 
 	}
 	t.Cleanup(db.Close)
 	var user, tn uuid.UUID
-	_ = db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&user)
+	if err := db.QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&user); errors.Is(err, pgx.ErrNoRows) {
+		phone := "09" + strings.ReplaceAll(uuid.NewString(), "-", "")[:9]
+		if err := db.QueryRow(ctx, `INSERT INTO users(phone,password_hash,full_name) VALUES($1,'test-only','کاربر آزمون') RETURNING id`, phone).Scan(&user); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(ctx, `INSERT INTO tenants (name, subdomain, owner_id) VALUES ('مالیات', $1, $2) RETURNING id`, "tx"+uuid.NewString()[:8], user).Scan(&tn); err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +130,20 @@ func TestSettingsSecurity(t *testing.T) {
 	if stored == "" || strings.Contains(stored, body) || strings.Contains(stored, "PRIVATE KEY") {
 		t.Error("کلید خصوصی نباید متن ساده در دیتابیس باشد")
 	}
+	// rotation: کلید قبلی فقط برای decrypt، ذخیره‌ی بعدی با شناسه کلید جاری بازرمزنگاری می‌کند.
+	t.Setenv("REKAR_ENCRYPTION_KEY", "rotated-test-encryption-key-0123456789abcdef")
+	t.Setenv("REKAR_ENCRYPTION_KEY_ID", "moadian-next")
+	t.Setenv("REKAR_ENCRYPTION_KEY_PREVIOUS", "current=test-encryption-key-0123456789abcdef0123456789")
 	// ذخیره‌ی بعدی بدون کلید ← کلید قبلی می‌ماند
 	if v2, _ := s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "A1B2C3", EconomicCode: "14001234567", IsActive: true}); !v2.KeyConfigured || v2.KeyFingerprint != v.KeyFingerprint {
 		t.Error("کلید قبلی باید بماند")
 	}
+	_ = db.QueryRow(ctx, `SELECT private_key_enc FROM tax_moadian_settings WHERE tenant_id = $1`, tn).Scan(&stored)
+	if !strings.HasPrefix(stored, "v2:moadian-next:") {
+		t.Fatalf("کلید با نسخه جاری بازرمزنگاری نشد: %q", stored)
+	}
 	// تست ارتباط: پیکربندی محلی سالم؛ بخش رسمی صادقانه «انجام نشد»
-	if r := s.Test(ctx, tn); !r.ConfigurationOK || !strings.Contains(r.Official, "انجام نشد") {
+	if r := s.Test(ctx, tn); !r.ConfigurationOK || r.OfficialOK || !strings.Contains(r.Official, "پیاده‌سازی") {
 		t.Errorf("تست ارتباط: %+v", r)
 	}
 	// درگاه رسمی پیاده‌نشده: ارسال جعلی نیست
@@ -138,6 +154,15 @@ func TestSettingsSecurity(t *testing.T) {
 	res, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
 	if err != nil || res[0].Outcome != "failed" || res[0].Status != moadian.StatusSendError {
 		t.Errorf("درگاه پیاده‌نشده باید خطای صریح بدهد: %v %+v", err, res)
+	}
+	// حذف صریح credential اتصال را غیرفعال می‌کند و رویداد ممیزی بدون secret ثبت می‌شود.
+	v3, err := s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "A1B2C3", EconomicCode: "14001234567", RemovePrivateKey: true})
+	if err != nil || v3.KeyConfigured || v3.IsActive {
+		t.Fatalf("حذف کلید: %v %+v", err, v3)
+	}
+	audit, err := s.Audit(ctx, tn)
+	if err != nil || len(audit) < 3 || !slices.Contains(audit[0].ChangedFields, "private_key_removed") {
+		t.Fatalf("ممیزی تنظیمات: %v %+v", err, audit)
 	}
 }
 

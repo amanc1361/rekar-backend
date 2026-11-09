@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,22 @@ type OfficialGateway struct {
 type token struct {
 	value string
 	exp   time.Time
+}
+
+func tokenKey(c *Credentials) string {
+	return c.TenantID.String() + ":" + c.MemoryID + ":" + c.KeyFingerprint
+}
+
+// InvalidateCredentials drops cached authentication after credentials change.
+func (g *OfficialGateway) InvalidateCredentials(tenantID uuid.UUID) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	prefix := tenantID.String() + ":"
+	for k := range g.tokens {
+		if strings.HasPrefix(k, prefix) {
+			delete(g.tokens, k)
+		}
+	}
 }
 
 func NewOfficialGateway(db *pgxpool.Pool, c *official.Client, base string, taxid official.TaxIDGenerator) *OfficialGateway {
@@ -68,7 +85,8 @@ func (g *OfficialGateway) serverKey(ctx context.Context) (*official.ServerKey, e
 // tokenFor — توکن JWT حافظه، تا یک دقیقه پیش از انقضا
 func (g *OfficialGateway) tokenFor(ctx context.Context, c *Credentials) (string, error) {
 	g.mu.Lock()
-	if t, ok := g.tokens[c.MemoryID]; ok && time.Until(t.exp) > time.Minute {
+	k := tokenKey(c)
+	if t, ok := g.tokens[k]; ok && time.Until(t.exp) > time.Minute {
 		g.mu.Unlock()
 		return t.value, nil
 	}
@@ -78,29 +96,29 @@ func (g *OfficialGateway) tokenFor(ctx context.Context, c *Credentials) (string,
 		return "", err
 	}
 	g.mu.Lock()
-	g.tokens[c.MemoryID] = token{v, exp}
+	g.tokens[k] = token{v, exp}
 	g.mu.Unlock()
 	return v, nil
 }
 
 // Check — تست ارتباط واقعی: اطلاعات سرور، توکن، اطلاعات حافظه (بدون ساخت صورتحساب)
-func (g *OfficialGateway) Check(ctx context.Context, c *Credentials) string {
+func (g *OfficialGateway) Check(ctx context.Context, c *Credentials) (string, error) {
 	if _, err := g.serverKey(ctx); err != nil {
-		return "دریافت اطلاعات سرور ناموفق: " + err.Error()
+		return "", fmt.Errorf("دریافت اطلاعات سرور ناموفق: %w", err)
 	}
 	tok, err := g.tokenFor(ctx, c)
 	if err != nil {
-		return "دریافت توکن ناموفق (شناسه‌ی حافظه یا کلید): " + err.Error()
+		return "", fmt.Errorf("دریافت توکن ناموفق (شناسه‌ی حافظه یا کلید): %w", err)
 	}
 	fi, err := g.c.FiscalInformation(ctx, c.MemoryID, tok, c.PrivateKey)
 	if err != nil {
-		return "استعلام حافظه‌ی مالیاتی ناموفق: " + err.Error()
+		return "", fmt.Errorf("استعلام حافظه‌ی مالیاتی ناموفق: %w", err)
 	}
 	msg := fmt.Sprintf("اتصال برقرار شد — حافظه «%s»، وضعیت %s، شماره اقتصادی %s، حد مجاز فروش %.0f٪", fi.NameTrade, fi.FiscalStatus, fi.EconomicCode, fi.SaleThreshold)
 	if fi.EconomicCode != "" && fi.EconomicCode != c.EconomicCode {
 		msg += " — هشدار: با کد اقتصادی تنظیمات یکی نیست"
 	}
-	return msg
+	return msg, nil
 }
 
 // lineCodes — شناسه‌ی کالا/خدمت و کد واحد اندازه‌گیری هر ردیف از نگاشت‌های ماژول مالیاتی
