@@ -190,6 +190,35 @@ func TestSettingsSecurity(t *testing.T) {
 	}
 }
 
+func TestPersianCodeMappingsPersistAndUnblockSend(t *testing.T) {
+	ctx, db, tn, user := setup(t)
+	gw := &fakeGateway{}
+	s := moadian.NewSettings(db, gw)
+	if _, err := s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "A1B2C3", EconomicCode: "14001234567", PrivateKeyPEM: keyPEM(t), IsActive: true}); err != nil {
+		t.Fatal(err)
+	}
+	q := moadian.NewQueue(db, gw, s)
+	id, item := enqueue(t, ctx, db, tn, "persian-mapping", "0012345678")
+	if err := q.SetItemCode(ctx, tn, "service", item, "۲۸۰۰۰۱۷۲۳۷۳۴۸"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetUnitCode(ctx, tn, "مورد", "۱۶۱۲"); err != nil {
+		t.Fatal(err)
+	}
+	items, err := q.ItemCodes(ctx, tn)
+	if err != nil || items["service:"+item.String()] != "2800017237348" {
+		t.Fatalf("item mapping was not persisted canonically: %v %#v", err, items)
+	}
+	units, err := q.UnitCodes(ctx, tn)
+	if err != nil || units["مورد"] != "1612" {
+		t.Fatalf("unit mapping was not persisted canonically: %v %#v", err, units)
+	}
+	result, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
+	if err != nil || len(result) != 1 || result[0].Outcome != "sent" || gw.sends.Load() != 1 {
+		t.Fatalf("persisted mappings must unblock send: err=%v result=%+v sends=%d", err, result, gw.sends.Load())
+	}
+}
+
 func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	ctx, db, tn, user := setup(t)
 	s := moadian.NewSettings(db, &fakeGateway{})

@@ -429,17 +429,34 @@ func (q *Queue) Inquire(ctx context.Context, tenantID, userID uuid.UUID, ids []u
 
 var taxCodeRe = regexp.MustCompile(`^[0-9]{13}$`)
 
+// normalizeTaxDigits accepts values copied or typed with Persian/Arabic
+// keyboards, while storing the canonical ASCII representation required by the
+// authority and the database constraints.
+func normalizeTaxDigits(value string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= '۰' && r <= '۹':
+			return '0' + (r - '۰')
+		case r >= '٠' && r <= '٩':
+			return '0' + (r - '٠')
+		default:
+			return r
+		}
+	}, strings.TrimSpace(value))
+}
+
 // SetItemCode — شناسه‌ی مالیاتی ۱۳ رقمی کالا/خدمت (نگاشت در همین ماژول)
 func (q *Queue) SetItemCode(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, code string) error {
+	code = normalizeTaxDigits(code)
 	if itemType != "goods" && itemType != "service" {
 		return bad("TAX_ITEM_TYPE_INVALID", "نوع قلم باید کالا یا خدمت باشد")
 	}
-	if !taxCodeRe.MatchString(strings.TrimSpace(code)) {
+	if !taxCodeRe.MatchString(code) {
 		return bad("TAX_ITEM_CODE_INVALID", "شناسه‌ی مالیاتی کالا/خدمت باید ۱۳ رقم باشد")
 	}
 	_, err := q.db.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id, item_type, item_id, tax_item_code) VALUES ($1, $2, $3, $4)
 	                         ON CONFLICT (tenant_id, item_type, item_id) DO UPDATE SET tax_item_code = EXCLUDED.tax_item_code, updated_at = NOW()`,
-		tenantID, itemType, itemID, strings.TrimSpace(code))
+		tenantID, itemType, itemID, code)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -466,9 +483,9 @@ func (q *Queue) ItemCodes(ctx context.Context, tenantID uuid.UUID) (map[string]s
 
 // SetUnitCode — کد واحد اندازه‌گیری سامانه (mu) برای نام واحد (جدول پیوست ۸ دستورالعمل صدور صورتحساب الکترونیکی)
 func (q *Queue) SetUnitCode(ctx context.Context, tenantID uuid.UUID, unitName, code string) error {
-	unitName, code = strings.TrimSpace(unitName), strings.TrimSpace(code)
-	if unitName == "" || !regexp.MustCompile(`^[0-9]{1,5}$`).MatchString(code) {
-		return bad("TAX_UNIT_CODE_INVALID", "کد واحد اندازه‌گیری باید عدد (حداکثر ۵ رقم) باشد")
+	unitName, code = strings.TrimSpace(unitName), normalizeTaxDigits(code)
+	if unitName == "" || !regexp.MustCompile(`^[0-9]{1,8}$`).MatchString(code) {
+		return bad("TAX_UNIT_CODE_INVALID", "کد واحد اندازه‌گیری باید عدد (حداکثر ۸ رقم) باشد")
 	}
 	_, err := q.db.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id, unit_name, unit_code) VALUES ($1, $2, $3)
 	                         ON CONFLICT (tenant_id, unit_name) DO UPDATE SET unit_code = EXCLUDED.unit_code, updated_at = NOW()`, tenantID, unitName, code)

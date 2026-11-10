@@ -105,4 +105,11 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if !settingsVersion || !submissionVersion {
 		t.Fatalf("moadian api version schema missing: settings=%v submissions=%v", settingsVersion, submissionVersion)
 	}
+	var unitCodeLength int
+	if err := db.QueryRow(ctx, `SELECT character_maximum_length FROM information_schema.columns WHERE table_name='tax_unit_codes' AND column_name='unit_code'`).Scan(&unitCodeLength); err != nil {
+		t.Fatal(err)
+	}
+	if unitCodeLength != 8 {
+		t.Fatalf("moadian unit code length=%d want 8", unitCodeLength)
+	}
 }
