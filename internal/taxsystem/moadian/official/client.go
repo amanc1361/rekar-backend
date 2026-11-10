@@ -299,13 +299,25 @@ type InquiryItem struct {
 		ConfirmationReferenceID string `json:"confirmationReferenceId"`
 		TaxResult               string `json:"taxResult"`
 	} `json:"data"`
-	PacketType string `json:"packetType"`
+	PacketType  string `json:"packetType"`
+	RawResponse string `json:"-"`
 }
 
 func (c *Client) InquiryByReference(ctx context.Context, memoryID, token string, key crypto.Signer, refs []string) ([]InquiryItem, error) {
-	var items []InquiryItem
-	err := c.sync(ctx, "INQUIRY_BY_REFERENCE_NUMBER", map[string]any{"referenceNumber": refs}, memoryID, token, key, &items)
-	return items, err
+	var rawItems []json.RawMessage
+	if err := c.sync(ctx, "INQUIRY_BY_REFERENCE_NUMBER", map[string]any{"referenceNumber": refs}, memoryID, token, key, &rawItems); err != nil {
+		return nil, err
+	}
+	items := make([]InquiryItem, 0, len(rawItems))
+	for _, raw := range rawItems {
+		var item InquiryItem
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return nil, err
+		}
+		item.RawResponse = remoteText(raw)
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 // SendInvoice — بند ۷-۳-۱: بسته‌ی INVOICE.V01 رمز شده و امضا شده؛ خروجی رسید یکتای دریافت (referenceNumber)

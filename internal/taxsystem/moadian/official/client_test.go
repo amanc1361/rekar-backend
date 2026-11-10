@@ -140,6 +140,18 @@ func TestClientExposesOfficialHTTPErrorDetails(t *testing.T) {
 	}
 }
 
+func TestInquiryPreservesUnknownOfficialFailureDetails(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"data":[{"referenceNumber":"r-1","status":"FAILED","packetType":"RECEIVE_INVOICE_CONFIRM","data":{"errors":[{"code":"E42","message":"invalid buyer"}]}}]}}`))
+	}))
+	defer srv.Close()
+	items, err := NewClient(srv.URL+"/", srv.Client()).InquiryByReference(context.Background(), "A1B2C3", "token", key, []string{"r-1"})
+	if err != nil || len(items) != 1 || !strings.Contains(items[0].RawResponse, "E42") || !strings.Contains(items[0].RawResponse, "invalid buyer") {
+		t.Fatalf("official failure detail was lost: err=%v items=%+v", err, items)
+	}
+}
+
 func TestClientExplainsEmptyOfficialErrorBody(t *testing.T) {
 	taxpayer, _ := rsa.GenerateKey(rand.Reader, 2048)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

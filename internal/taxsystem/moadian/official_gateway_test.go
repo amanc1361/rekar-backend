@@ -27,6 +27,8 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	org, _ := rsa.GenerateKey(rand.Reader, 2048)
 	der, _ := x509.MarshalPKIXPublicKey(&org.PublicKey)
 	var invoice map[string]any
+	var retryFlags []bool
+	var sentTaxIDs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
@@ -55,6 +57,10 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 				x[i] ^= key[i%len(key)]
 			}
 			_ = json.Unmarshal(x, &invoice)
+			retryFlags = append(retryFlags, p.Retry)
+			if header, ok := invoice["header"].(map[string]any); ok {
+				sentTaxIDs = append(sentTaxIDs, header["taxid"].(string))
+			}
 			_, _ = w.Write([]byte(`{"result":[{"uid":"` + *p.UID + `","referenceNumber":"REF-77"}]}`))
 		case "INQUIRY_BY_REFERENCE_NUMBER":
 			_, _ = w.Write([]byte(`{"result":{"data":[{"referenceNumber":"REF-77","status":"SUCCESS","data":{"taxResult":"SUCCESS"},"packetType":"RECEIVE_INVOICE_CONFIRM"}]}}`))
@@ -85,12 +91,34 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	if body["sstid"] != 2153265989636.0 || body["mu"] != 1627.0 || body["prdis"] != 1000.0 || body["vam"] != 100.0 || body["tsstam"] != 1100.0 || body["vra"] != 0.1 {
 		t.Errorf("ردیف صورتحساب: %v", body)
 	}
+	firstTaxID := h["taxid"].(string)
+	_, _ = db.Exec(ctx, `UPDATE tax_submissions SET status='rejected' WHERE id=$1`, id)
+	retryResult, retryErr := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
+	if retryErr != nil || retryResult[0].Outcome != "sent" || len(retryFlags) < 2 || !retryFlags[len(retryFlags)-1] || sentTaxIDs[len(sentTaxIDs)-1] != firstTaxID {
+		t.Fatalf("ارسال مجدد باید با retry و همان شماره مالیاتی باشد: err=%v result=%+v flags=%v taxids=%v", retryErr, retryResult, retryFlags, sentTaxIDs)
+	}
 	sub, _ := q.Get(ctx, tn, id)
 	if sub.Status != moadian.StatusSubmitted || sub.OfficialReference != "REF-77" || len(sub.OfficialTaxID) != 22 {
 		t.Errorf("پس از ارسال: %+v", sub)
 	}
 	if r, _ := q.Inquire(ctx, tn, user, []uuid.UUID{id}); r[0].Status != moadian.StatusAccepted {
 		t.Errorf("استعلام: %+v", r)
+	}
+	// خریدار نهایی بدون شناسه، در payload و رکورد داخلی باید نوع دوم باشد.
+	idConsumer, consumerItem := enqueue(t, ctx, db, tn, "12-consumer", "")
+	_ = q.SetLineCodes(ctx, tn, "service", consumerItem, "2153265989636", "مورد", "1627")
+	invoice = nil
+	consumerResult, consumerErr := q.SendSelected(ctx, tn, user, []uuid.UUID{idConsumer})
+	if consumerErr != nil || consumerResult[0].Outcome != "sent" {
+		t.Fatalf("ارسال نوع دوم: %v %+v", consumerErr, consumerResult)
+	}
+	consumerHeader := invoice["header"].(map[string]any)
+	if consumerHeader["inty"] != 2.0 || consumerHeader["tob"] != 5.0 || consumerHeader["bid"] != nil || consumerHeader["tinb"] != nil {
+		t.Fatalf("payload نوع دوم نادرست است: %v", consumerHeader)
+	}
+	consumerSub, _ := q.Get(ctx, tn, idConsumer)
+	if consumerSub.InvoiceType != 2 || consumerSub.InvoicePattern != 1 || consumerSub.InvoiceSubject != 1 {
+		t.Fatalf("طبقه‌بندی ذخیره‌شده نوع دوم نادرست است: %+v", consumerSub)
 	}
 	// بدون قالب رسمی taxid: ارسال با خطای صریح، بدون ارسال به سامانه
 	gp := moadian.NewOfficialGateway(db, client, srv.URL, official.PendingTaxID{})

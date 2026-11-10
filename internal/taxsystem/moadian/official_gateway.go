@@ -169,6 +169,10 @@ func originalTaxID(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, d 
 
 func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submission) (*SendResult, error) {
 	d := s.Document
+	adapter, identity, err := DefaultInvoiceAdapterRegistry().ResolveAdapter(d)
+	if err != nil {
+		return nil, err
+	}
 	items, units, err := lineCodes(ctx, g.db, c.TenantID)
 	if err != nil {
 		return nil, err
@@ -189,7 +193,7 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	if err != nil {
 		return nil, err
 	}
-	in := &official.InvoiceInput{TaxID: taxID, Serial: inno, Issued: d.SourceDate.Add(12 * time.Hour), Created: time.Now(), Subject: 1,
+	in := &official.InvoiceInput{TaxID: taxID, Serial: inno, Issued: d.SourceDate.Add(12 * time.Hour), Created: time.Now(), InvoiceType: identity.Type, Pattern: identity.Pattern, Subject: identity.Subject,
 		SellerEconomicCode: c.EconomicCode, BuyerNationalID: d.Party.NationalID, BuyerEconomicCode: d.Party.EconomicCode, BuyerPostalCode: d.Party.PostalCode,
 		Settlement: map[string]int{"cash": 1, "credit": 2, "mixed": 3}[d.SettlementType]}
 	switch {
@@ -200,8 +204,7 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	default:
 		in.BuyerType = 5 // مصرف‌کننده‌ی نهایی
 	}
-	if d.SourceType == contract.SourceSaleReturn {
-		in.Subject = 4
+	if identity.Subject == 4 {
 		if in.ReferenceTaxID, err = originalTaxID(ctx, g.db, c.TenantID, d); err != nil {
 			return nil, err
 		}
@@ -212,6 +215,10 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	}
 	payload, err := official.BuildInvoice(in)
 	if err != nil {
+		return nil, err
+	}
+	if _, err = g.db.Exec(ctx, `UPDATE tax_submissions SET invoice_type=$2,invoice_pattern=$3,invoice_subject=$4,invoice_adapter=$5,invoice_schema_version=$6 WHERE id=$1`,
+		s.ID, identity.Type, identity.Pattern, identity.Subject, adapter.Key(), adapter.SchemaVersion()); err != nil {
 		return nil, err
 	}
 	sk, err := g.serverKey(ctx)
@@ -243,7 +250,11 @@ func (g *OfficialGateway) Inquire(ctx context.Context, c *Credentials, reference
 		if it.ReferenceNumber != reference && len(items) > 1 {
 			continue
 		}
-		r := &InquiryResult{OfficialStatus: it.Status, Message: it.Data.TaxResult, ResponseCode: it.PacketType}
+		message := strings.TrimSpace(it.Data.TaxResult)
+		if message == "" && it.Status == "FAILED" {
+			message = "پاسخ خام استعلام سامانه: " + it.RawResponse
+		}
+		r := &InquiryResult{OfficialStatus: it.Status, Message: message, ResponseCode: it.PacketType}
 		switch it.Status {
 		case "SUCCESS":
 			r.Status = StatusAccepted
