@@ -7,6 +7,7 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"time"
 
@@ -70,6 +71,10 @@ type Candidate struct {
 	Deductions           decimal.Decimal `json:"deductions"`
 	VAT                  decimal.Decimal `json:"vat"`
 	Final                decimal.Decimal `json:"final"`
+	// TaxData is produced only by the owning business module. The Moadian UI
+	// never accepts arbitrary JSON for it; the registered pattern adapter owns
+	// its schema and validation.
+	TaxData json.RawMessage `json:"tax_data,omitempty"`
 }
 
 // Registry — ثبت/به‌روزرسانی/خروج نامزد صف، در تراکنش ماژول مبدأ

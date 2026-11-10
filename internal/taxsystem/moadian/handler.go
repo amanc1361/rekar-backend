@@ -3,6 +3,9 @@ package moadian
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -11,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/shopspring/decimal"
 )
 
 // Handler — API «سامانه مالیاتی ← سامانه مودیان مالیاتی» (صف، ارسال گروهی، استعلام، تنظیمات)
@@ -32,6 +36,13 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/submissions/{id}", h.get)
 		r.With(send, queue).Post(b+"/submissions/send", h.send)
 		r.With(read, queue).Post(b+"/submissions/inquire", h.inquire)
+		r.With(read, queue).Post(b+"/submissions/workbench-status", h.workbenchStatus)
+		r.With(send, queue).Post(b+"/submissions/{id}/payments", h.payment)
+		r.With(read, queue).Get(b+"/submissions/{id}/payments", h.payments)
+		r.With(read, queue).Get(b+"/reports/summary", h.report)
+		r.With(read, queue).Get(b+"/invoice-catalog", h.invoiceCatalog)
+		r.With(read, queue).Get(b+"/official-inquiries", h.officialInquiries)
+		r.With(read, queue).Get(b+"/taxpayer", h.taxpayer)
 		r.With(read, queue).Get(b+"/item-codes", h.itemCodes)
 		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
 		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
@@ -41,6 +52,124 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
+}
+
+func (h *Handler) invoiceCatalog(w http.ResponseWriter, r *http.Request) {
+	response.OK(w, h.q.InvoiceCatalog())
+}
+
+func (h *Handler) officialInquiries(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	size, _ := strconv.Atoi(q.Get("size"))
+	filter := InquiryFilter{UIDs: q["uid"], Start: parseDateParam(q.Get("from"), false), End: parseDateParam(q.Get("to"), true), Page: page, Size: size, Status: strings.ToUpper(q.Get("status"))}
+	out, err := h.q.SearchInquiries(r.Context(), contextkey.TenantID(r.Context()), filter)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func parseDateParam(value string, end bool) time.Time {
+	if value == "" {
+		return time.Time{}
+	}
+	loc, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		loc = time.FixedZone("Asia/Tehran", 3*60*60+30*60)
+	}
+	t, err := time.ParseInLocation("2006-01-02", value, loc)
+	if err != nil {
+		return time.Time{}
+	}
+	if end {
+		return t.Add(24*time.Hour - time.Nanosecond)
+	}
+	return t
+}
+
+func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
+	out, err := h.q.Report(r.Context(), contextkey.TenantID(r.Context()), parseDateParam(r.URL.Query().Get("from"), false), parseDateParam(r.URL.Query().Get("to"), true))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) taxpayer(w http.ResponseWriter, r *http.Request) {
+	economicCode := strings.TrimSpace(r.URL.Query().Get("economic_code"))
+	if economicCode == "" {
+		response.Error(w, apperror.New("TAX_ECONOMIC_CODE_REQUIRED", "کد اقتصادی برای استعلام الزامی است", 400))
+		return
+	}
+	out, err := h.q.Taxpayer(r.Context(), contextkey.TenantID(r.Context()), economicCode)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) workbenchStatus(w http.ResponseWriter, r *http.Request) {
+	var in idsReq
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.q.RefreshInvoiceStatuses(r.Context(), contextkey.TenantID(r.Context()), in.IDs)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) payment(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		Amount, Method, PaymentDate, TerminalNumber, ReferenceNumber string
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	amount, err := decimal.NewFromString(in.Amount)
+	if err != nil {
+		response.Error(w, apperror.New("TAX_PAYMENT_INVALID", "مبلغ پرداخت معتبر نیست", 400))
+		return
+	}
+	date, err := time.Parse(time.RFC3339, in.PaymentDate)
+	if err != nil {
+		response.Error(w, apperror.New("TAX_PAYMENT_DATE_INVALID", "تاریخ پرداخت باید معتبر باشد", 400))
+		return
+	}
+	out, err := h.q.Pay(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, &PaymentInput{
+		Amount: amount, Method: in.Method, Date: date, TerminalNumber: in.TerminalNumber, ReferenceNumber: in.ReferenceNumber})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) payments(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	out, err := h.q.Payments(r.Context(), contextkey.TenantID(r.Context()), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
 }
 
 func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {

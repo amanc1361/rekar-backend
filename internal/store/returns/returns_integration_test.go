@@ -243,7 +243,11 @@ func TestPurchaseReturn(t *testing.T) {
 func TestSaleReturn(t *testing.T) {
 	e := setup(t)
 	e.buy(goods(e.g1, e.w1, "10", "800"))
-	orig := e.sell(goods(e.g1, e.w1, "10", "1200"), e.service())
+	orig, err := e.s.Create(e.ctx, e.tn, e.user, &sale.Input{FiscalYearID: e.fy, InvoiceDate: "2026-06-10", PartyID: e.party,
+		SettlementType: invoicing.SettleCredit, SendToTaxpayerSystem: true, Lines: []invoicing.LineInput{goods(e.g1, e.w1, "10", "1200"), e.service()}})
+	if err != nil {
+		t.Fatalf("فروش مبدأ مودیان: %v", code(err))
+	}
 	e.buy(goods(e.g1, e.w1, "5", "950")) // بهای روز کالا ۹۵۰؛ برگشت باید بهای فروش اصلی (۸۰۰) را بازگرداند
 	journals := e.count(`SELECT count(*) FROM journal_entries WHERE tenant_id = $1`, e.tn)
 	in := e.ret(e.sr, orig.ID, map[int][2]string{1: {"2", "1200"}})
@@ -309,9 +313,12 @@ func TestSaleReturn(t *testing.T) {
 	_ = e.db.QueryRow(e.ctx, `SELECT status, document FROM tax_submissions WHERE source_type = 'SALE_RETURN' AND source_id = $1`, d.ID).Scan(&status, &doc)
 	var cand struct {
 		OriginalSourceID string `json:"original_source_id"`
+		Lines            []struct {
+			Quantity decimal.Decimal `json:"quantity"`
+		} `json:"lines"`
 	}
 	_ = json.Unmarshal(doc, &cand)
-	if status != "ready" || cand.OriginalSourceID != orig.ID.String() || d.TaxStatus != "ready" {
+	if status != "ready" || cand.OriginalSourceID != orig.ID.String() || d.TaxStatus != "ready" || len(cand.Lines) != 2 || !cand.Lines[0].Quantity.Equal(dec("6")) {
 		t.Errorf("صف مالیاتی برگشت از فروش: %s %s", status, cand.OriginalSourceID)
 	}
 	_, _ = e.db.Exec(e.ctx, `UPDATE tax_submissions SET status = 'submitted' WHERE source_id = $1`, d.ID)

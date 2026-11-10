@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/listquery"
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
+	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 	"github.com/shopspring/decimal"
 )
 
@@ -33,25 +34,34 @@ const (
 var sendable = map[string]bool{StatusReady: true, StatusSendError: true, StatusRejected: true}
 
 type Submission struct {
-	ID                  uuid.UUID           `json:"id"`
-	SourceType          string              `json:"source_type"`
-	SourceID            uuid.UUID           `json:"source_id"`
-	SourceNumber        string              `json:"source_number"`
-	SourceDate          time.Time           `json:"source_date"`
-	PartyName           string              `json:"party_name"`
-	TotalAmount         decimal.Decimal     `json:"total_amount"`
-	TaxAmount           decimal.Decimal     `json:"tax_amount"`
-	Status              string              `json:"status"`
-	OfficialReference   string              `json:"official_reference"`
-	OfficialTaxID       string              `json:"official_tax_id"`
-	OfficialStatus      string              `json:"official_status"`
-	SubmittedAt         *time.Time          `json:"submitted_at"`
-	LastInquiryAt       *time.Time          `json:"last_inquiry_at"`
-	LastResponseCode    string              `json:"last_response_code"`
-	LastResponseMessage string              `json:"last_response_message"`
-	RetryCount          int                 `json:"retry_count"`
-	Document            *contract.Candidate `json:"document,omitempty"`
-	Attempts            []Attempt           `json:"attempts,omitempty"`
+	ID                   uuid.UUID           `json:"id"`
+	SourceType           string              `json:"source_type"`
+	SourceID             uuid.UUID           `json:"source_id"`
+	SourceNumber         string              `json:"source_number"`
+	SourceDate           time.Time           `json:"source_date"`
+	PartyName            string              `json:"party_name"`
+	TotalAmount          decimal.Decimal     `json:"total_amount"`
+	TaxAmount            decimal.Decimal     `json:"tax_amount"`
+	Status               string              `json:"status"`
+	OfficialReference    string              `json:"official_reference"`
+	OfficialUID          string              `json:"official_uid"`
+	OfficialTaxID        string              `json:"official_tax_id"`
+	OfficialStatus       string              `json:"official_status"`
+	SubmittedAt          *time.Time          `json:"submitted_at"`
+	LastInquiryAt        *time.Time          `json:"last_inquiry_at"`
+	LastResponseCode     string              `json:"last_response_code"`
+	LastResponseMessage  string              `json:"last_response_message"`
+	RetryCount           int                 `json:"retry_count"`
+	InvoiceType          int                 `json:"invoice_type"`
+	InvoicePattern       int                 `json:"invoice_pattern"`
+	InvoiceSubject       int                 `json:"invoice_subject"`
+	InvoiceAdapter       string              `json:"invoice_adapter"`
+	InvoiceSchemaVersion int                 `json:"invoice_schema_version"`
+	OfficialErrors       json.RawMessage     `json:"official_errors"`
+	OfficialWarnings     json.RawMessage     `json:"official_warnings"`
+	WorkbenchData        json.RawMessage     `json:"workbench_data"`
+	Document             *contract.Candidate `json:"document,omitempty"`
+	Attempts             []Attempt           `json:"attempts,omitempty"`
 }
 
 type Attempt struct {
@@ -74,13 +84,15 @@ func NewQueue(db *pgxpool.Pool, gw Gateway, settings *Settings) *Queue {
 }
 
 const subCols = `id, source_type, source_id, source_number, source_date, party_name, total_amount, tax_amount, status,
-	COALESCE(official_reference, ''), COALESCE(official_tax_id, ''), COALESCE(official_status, ''), submitted_at, last_inquiry_at,
-	COALESCE(last_response_code, ''), COALESCE(last_response_message, ''), retry_count`
+	COALESCE(official_reference, ''), COALESCE(official_uid::text, ''), COALESCE(official_tax_id, ''), COALESCE(official_status, ''), submitted_at, last_inquiry_at,
+	COALESCE(last_response_code, ''), COALESCE(last_response_message, ''), retry_count,
+	invoice_type, invoice_pattern, invoice_subject, invoice_adapter, invoice_schema_version, official_errors, official_warnings, workbench_data`
 
 func scanSub(row pgx.Row) (*Submission, error) {
 	s := &Submission{}
 	err := row.Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
-		&s.OfficialReference, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount)
+		&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
+		&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData)
 	return s, err
 }
 
@@ -136,7 +148,8 @@ func (q *Queue) Get(ctx context.Context, tenantID, id uuid.UUID) (*Submission, e
 	s := &Submission{}
 	err := q.db.QueryRow(ctx, `SELECT `+subCols+`, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2`, id, tenantID).
 		Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
-			&s.OfficialReference, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount, &doc)
+			&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
+			&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData, &doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TAX_SUBMISSION_NOT_FOUND", "صورتحساب یافت نشد", 404)
 	}
@@ -174,8 +187,18 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 	for _, p := range settingsProblems {
 		out = append(out, p)
 	}
+	if classifier, ok := q.gw.(InvoiceClassifier); ok {
+		if _, err := classifier.ClassifyInvoice(d); err != nil {
+			out = append(out, ref+": "+err.Error())
+		}
+	}
 	p := d.Party
+	if d.SourceDate.After(time.Now().Add(24 * time.Hour)) {
+		out = append(out, ref+": تاریخ صدور صورتحساب نمی‌تواند در آینده باشد")
+	}
 	switch {
+	case p.NationalID == "" && p.EconomicCode == "":
+		// خریدار نهایی: صورتحساب نوع دوم؛ اطلاعات خریدار طبق V7.9 اختیاری است.
 	case p.LegalKind == "legal" && !nationalLegalRe.MatchString(p.NationalID) && p.EconomicCode == "":
 		out = append(out, ref+": شناسه‌ی ملی (۱۱ رقمی) یا کد اقتصادی خریدار حقوقی «"+p.Name+"» ثبت نشده است")
 	case p.LegalKind != "legal" && !nationalIndividualRe.MatchString(p.NationalID):
@@ -190,6 +213,12 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 	}
 	if d.SettlementType == "mixed" {
 		out = append(out, ref+": تسویه‌ی ترکیبی نیازمند سهم نقد و نسیه است که هنوز ثبت نمی‌شود (cap/insp)")
+	}
+	if p.NationalID == "" && p.EconomicCode == "" && d.SettlementType != "cash" {
+		out = append(out, ref+": صورتحساب نوع دوم بدون مشخصات خریدار طبق V7.9 باید تماماً نقدی باشد")
+	}
+	if !d.Additions.IsZero() || !d.Deductions.IsZero() {
+		out = append(out, ref+": اضافات/کسورات سرفاکتور باید با عنوان و ماهیت مالیاتی به ردیف‌های odam/olam نگاشت شوند؛ برای جلوگیری از ارسال مبلغ نادرست، این صورتحساب فعلاً ارسال نمی‌شود")
 	}
 	if d.SourceType == contract.SourceSaleReturn {
 		if t, err := originalTaxID(ctx, q.db, tenantID, d); err != nil || t == "" {
@@ -214,14 +243,14 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 type Result struct {
 	ID       uuid.UUID `json:"id"`
 	Number   string    `json:"number"`
-	Outcome  string    `json:"outcome"` // sent | invalid | failed | skipped | inquired
+	Outcome  string    `json:"outcome"` // sent | pending | invalid | failed | skipped | inquired
 	Status   string    `json:"status"`
 	Messages []string  `json:"messages"`
 }
 
 func (q *Queue) logAttempt(ctx context.Context, id uuid.UUID, kind, result, code, msg, ref string, userID uuid.UUID) {
 	_, _ = q.db.Exec(ctx, `INSERT INTO tax_submission_attempts (submission_id, kind, result, response_code, response_message, tracking_reference, user_id)
-	                      VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), $7)`, id, kind, result, code, msg, ref, userID)
+	                      VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7::text,'00000000-0000-0000-0000-000000000000')::uuid)`, id, kind, result, code, msg, ref, userID)
 }
 
 // SendSelected — فقط موارد انتخاب‌شده؛ نامعتبرها می‌مانند و بقیه ارسال می‌شوند؛ ارسال‌شده یا در حال
@@ -262,9 +291,12 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 					id, strings.Join(problems, "\n"))
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status = 'sending', updated_at = NOW() WHERE id = $1`, id); err != nil {
+			requestUID := uuid.New()
+			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',official_uid=$2,official_reference=NULL,official_status=NULL,
+				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,updated_at=NOW() WHERE id=$1`, id, requestUID); err != nil {
 				return err
 			}
+			s.OfficialUID = requestUID.String()
 			claimed = s
 			return nil
 		})
@@ -280,15 +312,30 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 		}
 		sr, sendErr := q.gw.Send(ctx, creds, claimed)
 		if sendErr != nil {
-			res.Outcome, res.Status, res.Messages = "failed", StatusSendError, []string{sendErr.Error()}
-			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'send_error', retry_count = retry_count + 1, last_response_code = 'SEND_ERROR',
-			                      last_response_message = $2, updated_at = NOW() WHERE id = $1`, id, sendErr.Error())
-			q.logAttempt(ctx, id, "send", "error", "SEND_ERROR", sendErr.Error(), "", userID)
+			var uncertain *official.DeliveryUncertainError
+			if errors.As(sendErr, &uncertain) {
+				res.Outcome, res.Status = "pending", StatusSubmitted
+				res.Messages = []string{"پاسخ ارسال دریافت نشد؛ برای جلوگیری از ارسال تکراری، نتیجه با UID بازیابی خواهد شد"}
+				_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status='submitted',official_status='DELIVERY_UNKNOWN',submitted_at=NOW(),
+					last_response_code='DELIVERY_UNKNOWN',last_response_message=$2,updated_at=NOW() WHERE id=$1`, id, sendErr.Error())
+				q.logAttempt(ctx, id, "send", "unknown", "DELIVERY_UNKNOWN", sendErr.Error(), claimed.OfficialUID, userID)
+			} else {
+				res.Outcome, res.Status, res.Messages = "failed", StatusSendError, []string{sendErr.Error()}
+				_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'send_error', retry_count = retry_count + 1, last_response_code = 'SEND_ERROR',
+					last_response_message = $2, updated_at = NOW() WHERE id = $1`, id, sendErr.Error())
+				q.logAttempt(ctx, id, "send", "error", "SEND_ERROR", sendErr.Error(), "", userID)
+			}
 		} else {
 			res.Outcome, res.Status = "sent", StatusSubmitted
-			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'submitted', official_reference = $2, official_tax_id = NULLIF($3, ''), official_status = NULLIF($4, ''),
-			                      submitted_at = NOW(), last_response_code = NULLIF($5, ''), last_response_message = NULLIF($6, ''), updated_at = NOW() WHERE id = $1`,
-				id, sr.Reference, sr.TaxID, sr.OfficialStatus, sr.ResponseCode, sr.Message)
+			var officialUID *uuid.UUID
+			if parsed, err := uuid.Parse(sr.UID); err == nil {
+				officialUID = &parsed
+			}
+			if _, err := q.db.Exec(ctx, `UPDATE tax_submissions SET status = 'submitted', official_reference = $2, official_tax_id = NULLIF($3, ''), official_status = NULLIF($4, ''),
+			                      official_uid=COALESCE($7,official_uid), submitted_at = NOW(), last_response_code = NULLIF($5, ''), last_response_message = NULLIF($6, ''), updated_at = NOW() WHERE id = $1`,
+				id, sr.Reference, sr.TaxID, sr.OfficialStatus, sr.ResponseCode, sr.Message, officialUID); err != nil {
+				return nil, apperror.ErrInternal.Wrap(err)
+			}
 			q.logAttempt(ctx, id, "send", "submitted", sr.ResponseCode, sr.Message, sr.Reference, userID)
 		}
 		out = append(out, res)
@@ -308,20 +355,35 @@ func (q *Queue) Inquire(ctx context.Context, tenantID, userID uuid.UUID, ids []u
 		}
 		res := Result{ID: id, Number: s.SourceNumber, Status: s.Status}
 		switch {
-		case s.OfficialReference == "":
+		case s.OfficialReference == "" && s.OfficialUID == "":
 			res.Outcome, res.Messages = "skipped", []string{"هنوز به سامانه‌ی رسمی ارسال نشده است"}
 		case len(problems) > 0:
 			res.Outcome, res.Messages = "failed", problems
 		default:
-			ir, err := q.gw.Inquire(ctx, creds, s.OfficialReference)
+			var ir *InquiryResult
+			var err error
+			if s.OfficialReference != "" {
+				ir, err = q.gw.Inquire(ctx, creds, s.OfficialReference)
+			} else if byUID, ok := q.gw.(UIDInquiryGateway); ok {
+				ir, err = byUID.InquireUID(ctx, creds, s.OfficialUID)
+			} else {
+				err = errors.New("درگاه امکان بازیابی صورتحساب با uid را ندارد")
+			}
 			_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET last_inquiry_at = NOW() WHERE id = $1`, id)
 			if err != nil {
 				res.Outcome, res.Messages = "failed", []string{err.Error()}
 				q.logAttempt(ctx, id, "inquiry", "error", "INQUIRY_ERROR", err.Error(), s.OfficialReference, userID)
 			} else {
 				res.Outcome, res.Status = "inquired", ir.Status
-				_, _ = q.db.Exec(ctx, `UPDATE tax_submissions SET status = $2, official_status = $3, last_response_code = NULLIF($4, ''), last_response_message = NULLIF($5, ''),
-				                      updated_at = NOW() WHERE id = $1`, id, ir.Status, ir.OfficialStatus, ir.ResponseCode, ir.Message)
+				errorsJSON, _ := json.Marshal(ir.Errors)
+				warningsJSON, _ := json.Marshal(ir.Warnings)
+				if _, updateErr := q.db.Exec(ctx, `UPDATE tax_submissions SET status=$2::text,official_status=$3::text,last_response_code=NULLIF($4::text,''),last_response_message=NULLIF($5::text,''),
+				                      official_uid=COALESCE(NULLIF($6::text,'')::uuid,official_uid), official_errors=$7::jsonb, official_warnings=$8::jsonb,
+				                      official_reference=COALESCE(NULLIF($9::text,''),official_reference),
+				                      official_received_at=CASE WHEN $3::text='SUCCESS' THEN NOW() ELSE official_received_at END, updated_at = NOW() WHERE id = $1`,
+					id, ir.Status, ir.OfficialStatus, ir.ResponseCode, ir.Message, ir.UID, string(errorsJSON), string(warningsJSON), ir.Reference); updateErr != nil {
+					return nil, apperror.ErrInternal.Wrap(updateErr)
+				}
 				q.logAttempt(ctx, id, "inquiry", ir.Status, ir.ResponseCode, ir.Message, s.OfficialReference, userID)
 			}
 		}

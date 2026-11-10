@@ -43,6 +43,7 @@ func RunServer() {
 			os.Exit(1)
 		}
 	}
+	c.TaxMoadianReconciler.Start(notifCtx)
 
 	server.New(cfg.App, router.New(c, cfg.CORS)).Run()
 }

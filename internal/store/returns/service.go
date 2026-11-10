@@ -127,6 +127,7 @@ type origInvoice struct {
 	Number                   int64
 	Date                     time.Time
 	PartyName, PartyCode     string
+	SettlementType           string
 	FinalAmount              decimal.Decimal
 	VATEnabled, SendToTax    bool
 	Lines                    []origLine
@@ -142,9 +143,9 @@ func (m *Manager) loadOriginal(ctx context.Context, q interface {
 	if m.kind == Sale {
 		sendCol = "i.send_to_taxpayer_system"
 	}
-	err := q.QueryRow(ctx, `SELECT i.party_id, p.accounting_detail_id, i.invoice_number, i.invoice_date, p.name, p.code, i.final_amount, i.vat_enabled, `+sendCol+`
+	err := q.QueryRow(ctx, `SELECT i.party_id, p.accounting_detail_id, i.invoice_number, i.invoice_date, p.name, p.code, i.settlement_type, i.final_amount, i.vat_enabled, `+sendCol+`
 	                        FROM `+id(m.c.origInvoices)+` i JOIN parties p ON p.id = i.party_id WHERE i.id = $1 AND i.tenant_id = $2`, invoiceID, tenantID).
-		Scan(&o.PartyID, &o.PartyDetail, &o.Number, &o.Date, &o.PartyName, &o.PartyCode, &o.FinalAmount, &o.VATEnabled, &o.SendToTax)
+		Scan(&o.PartyID, &o.PartyDetail, &o.Number, &o.Date, &o.PartyName, &o.PartyCode, &o.SettlementType, &o.FinalAmount, &o.VATEnabled, &o.SendToTax)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, bad("RETURN_ORIGINAL_INVALID", "فاکتور اصلی یافت نشد")
 	}

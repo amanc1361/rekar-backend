@@ -21,6 +21,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
 	"github.com/saas-accounting/backend/internal/taxsystem/moadian"
+	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,6 +29,23 @@ import (
 type fakeGateway struct {
 	sends atomic.Int32
 	fail  bool
+}
+
+type uncertainGateway struct{ sends atomic.Int32 }
+
+func (*uncertainGateway) Status() string { return "آزمون نتیجه نامشخص" }
+func (*uncertainGateway) Check(context.Context, *moadian.Credentials) (string, error) {
+	return "ok", nil
+}
+func (g *uncertainGateway) Send(context.Context, *moadian.Credentials, *moadian.Submission) (*moadian.SendResult, error) {
+	g.sends.Add(1)
+	return nil, &official.DeliveryUncertainError{Err: errors.New("connection reset")}
+}
+func (*uncertainGateway) Inquire(context.Context, *moadian.Credentials, string) (*moadian.InquiryResult, error) {
+	return nil, errors.New("reference not available")
+}
+func (*uncertainGateway) InquireUID(_ context.Context, _ *moadian.Credentials, uid string) (*moadian.InquiryResult, error) {
+	return &moadian.InquiryResult{Reference: "RECOVERED-REF", UID: uid, Status: moadian.StatusAccepted, OfficialStatus: "SUCCESS"}, nil
 }
 
 func (*fakeGateway) Status() string                                              { return "آزمون" }
@@ -176,21 +194,21 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	q := moadian.NewQueue(db, gw, s)
 	_ = q.SetUnitCode(ctx, tn, "مورد", "1627")
 	var ids []uuid.UUID
-	for i, nid := range []string{"0012345678", "0012345679", "", "0012345671", "123"} { // ۳ و ۵: کد ملی نامعتبر
+	for i, nid := range []string{"0012345678", "0012345679", "", "0012345671", "123"} { // ۳: مصرف‌کننده نهایی نوع دوم؛ ۵: کد ملی نامعتبر
 		id, item := enqueue(t, ctx, db, tn, string(rune('1'+i)), nid)
 		_ = q.SetItemCode(ctx, tn, "service", item, "1234567890123")
 		ids = append(ids, id)
 	}
-	// فقط ۱، ۳ و ۵ انتخاب: ۱ ارسال؛ ۳ و ۵ نامعتبر و باقی؛ ۲ و ۴ دست‌نخورده
+	// فقط ۱، ۳ و ۵ انتخاب: ۱ و ۳ ارسال؛ ۵ نامعتبر؛ ۲ و ۴ دست‌نخورده
 	res, err := q.SendSelected(ctx, tn, user, []uuid.UUID{ids[0], ids[2], ids[4]})
 	if err != nil {
 		t.Fatal(code(err))
 	}
-	if res[0].Outcome != "sent" || res[1].Outcome != "invalid" || res[2].Outcome != "invalid" || gw.sends.Load() != 1 {
+	if res[0].Outcome != "sent" || res[1].Outcome != "sent" || res[2].Outcome != "invalid" || gw.sends.Load() != 2 {
 		t.Fatalf("انتخاب و اعتبار: %+v sends=%d", res, gw.sends.Load())
 	}
-	if !strings.Contains(strings.Join(res[1].Messages, " "), "صورتحساب 3") {
-		t.Errorf("خطا باید صورتحساب را مشخص کند: %v", res[1].Messages)
+	if !strings.Contains(strings.Join(res[2].Messages, " "), "صورتحساب 5") {
+		t.Errorf("خطا باید صورتحساب را مشخص کند: %v", res[2].Messages)
 	}
 	var st2 string
 	_ = db.QueryRow(ctx, `SELECT status FROM tax_submissions WHERE id = $1`, ids[1]).Scan(&st2)
@@ -199,7 +217,7 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	}
 	// ارسال دوباره‌ی موفق ← نادیده (بدون صورتحساب رسمی دوم)؛ ارسال هم‌زمان (دوبار کلیک)
 	res, _ = q.SendSelected(ctx, tn, user, []uuid.UUID{ids[0], ids[0]})
-	if res[0].Outcome != "skipped" || gw.sends.Load() != 1 {
+	if res[0].Outcome != "skipped" || gw.sends.Load() != 2 {
 		t.Errorf("ارسال تکراری: %+v sends=%d", res, gw.sends.Load())
 	}
 	done := make(chan struct{}, 2)
@@ -208,7 +226,7 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	}
 	<-done
 	<-done
-	if gw.sends.Load() != 2 {
+	if gw.sends.Load() != 3 {
 		t.Errorf("دوبار کلیک هم‌زمان باید فقط یک ارسال داشته باشد: %d", gw.sends.Load())
 	}
 	// خطای سامانه ← فقط وضعیت همین رکورد خطا؛ تلاش مجدد ممکن
@@ -217,16 +235,52 @@ func TestBatchSendSelectionValidityDuplicates(t *testing.T) {
 	if res[0].Outcome != "failed" || res[0].Status != moadian.StatusSendError {
 		t.Errorf("خطای ارسال: %+v", res)
 	}
+	var failedUID uuid.UUID
+	_ = db.QueryRow(ctx, `SELECT official_uid FROM tax_submissions WHERE id=$1`, ids[3]).Scan(&failedUID)
 	gw.fail = false
 	if res, _ = q.SendSelected(ctx, tn, user, []uuid.UUID{ids[3]}); res[0].Outcome != "sent" {
 		t.Errorf("تلاش مجدد: %+v", res)
 	}
+	var retryUID uuid.UUID
+	_ = db.QueryRow(ctx, `SELECT official_uid FROM tax_submissions WHERE id=$1`, ids[3]).Scan(&retryUID)
+	if failedUID == uuid.Nil || retryUID == uuid.Nil || failedUID == retryUID {
+		t.Errorf("هر تلاش قطعی باید requestTraceId تازه داشته باشد: failed=%s retry=%s", failedUID, retryUID)
+	}
 	// استعلام: وضعیت از پاسخ رسمی
-	if res, _ = q.Inquire(ctx, tn, user, []uuid.UUID{ids[0]}); res[0].Status != moadian.StatusAccepted {
+	if res, err = q.Inquire(ctx, tn, user, []uuid.UUID{ids[0]}); err != nil || len(res) != 1 || res[0].Status != moadian.StatusAccepted {
 		t.Errorf("استعلام: %+v", res)
 	}
 	if sub, _ := q.Get(ctx, tn, ids[3]); len(sub.Attempts) < 2 || sub.RetryCount != 1 || sub.OfficialReference == "" {
 		t.Errorf("گزارش تلاش‌ها: %+v", sub)
+	}
+}
+
+func TestAmbiguousDeliveryIsRecoveredByUIDWithoutResend(t *testing.T) {
+	ctx, db, tn, user := setup(t)
+	gw := &uncertainGateway{}
+	s := moadian.NewSettings(db, gw)
+	if _, err := s.Save(ctx, tn, user, &moadian.SettingsInput{MemoryID: "A1B2C3", EconomicCode: "14001234567", PrivateKeyPEM: keyPEM(t), IsActive: true}); err != nil {
+		t.Fatal(code(err))
+	}
+	q := moadian.NewQueue(db, gw, s)
+	id, item := enqueue(t, ctx, db, tn, "ambiguous", "0012345678")
+	_ = q.SetItemCode(ctx, tn, "service", item, "1234567890123")
+	_ = q.SetUnitCode(ctx, tn, "مورد", "1627")
+	res, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
+	if err != nil || res[0].Outcome != "pending" || res[0].Status != moadian.StatusSubmitted {
+		t.Fatalf("ambiguous send: err=%v result=%+v", err, res)
+	}
+	sub, err := q.Get(ctx, tn, id)
+	if err != nil || sub.OfficialUID == "" || sub.OfficialReference != "" || gw.sends.Load() != 1 {
+		t.Fatalf("ambiguous state: sub=%+v err=%v sends=%d", sub, err, gw.sends.Load())
+	}
+	res, err = q.Inquire(ctx, tn, user, []uuid.UUID{id})
+	if err != nil || res[0].Status != moadian.StatusAccepted || gw.sends.Load() != 1 {
+		t.Fatalf("uid recovery: err=%v cause=%v result=%+v sends=%d", err, errors.Unwrap(err), res, gw.sends.Load())
+	}
+	sub, _ = q.Get(ctx, tn, id)
+	if sub.OfficialReference != "RECOVERED-REF" {
+		t.Fatalf("recovered reference=%q", sub.OfficialReference)
 	}
 }
 

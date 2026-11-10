@@ -91,6 +91,7 @@ type InvoiceLine struct {
 	UnitCode  string // mu، از جدول پیوست ۸ دستورالعمل صدور صورتحساب الکترونیکی
 	Name      string
 	Quantity  decimal.Decimal
+	UnitPrice decimal.Decimal
 	Gross     decimal.Decimal // مقدار × فی
 	Discount  decimal.Decimal
 	Allocated decimal.Decimal // سهم اضافات منهای کسورات فاکتور
@@ -101,6 +102,8 @@ type InvoiceLine struct {
 type InvoiceInput struct {
 	TaxID, Serial      string
 	Issued, Created    time.Time
+	InvoiceType        int    // inty
+	Pattern            int    // inp
 	Subject            int    // ins: ۱ اصلی، ۴ برگشت از فروش
 	ReferenceTaxID     string // irtaxid (برگشت)
 	SellerEconomicCode string // tins
@@ -123,27 +126,47 @@ func opt(s string) any {
 // BuildInvoice — بسته‌ی صورتحساب طبق جدول ۷ (فیلدهای بی‌مقدار null). مبالغ ریال صحیح؛ اضافات/کسورات
 // سرشکن‌شده‌ی هر ردیف در مبلغ ردیف (adis = prdis − dis؛ tsstam = adis + vam)؛ نرخ مالیات مانند نمونه‌ی بند ۶-۲-۲ (۰٫۰۹).
 func BuildInvoice(in *InvoiceInput) ([]byte, error) {
+	return buildInvoice(in, false)
+}
+
+// BuildInvoiceV79 emits the invoice JSON required by RC_IITP.IS v7.9. In this
+// revision vra is the percentage itself (for example 10), not its decimal
+// fraction. The registration timestamp is reserved for article 9 invoices and
+// therefore omitted for ordinary invoices.
+func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
+	return buildInvoice(in, true)
+}
+
+func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 	var tprdis, tdis, tadis, tvam, tbill decimal.Decimal
 	body := make([]map[string]any, 0, len(in.Lines))
-	for _, l := range in.Lines {
-		prdis, dis := l.Gross.Round(0), l.Discount.Round(0)
-		if l.Allocated.IsPositive() {
-			prdis = prdis.Add(l.Allocated.Round(0))
-		} else {
-			dis = dis.Add(l.Allocated.Neg().Round(0))
+	money := func(v decimal.Decimal) decimal.Decimal {
+		if v79 {
+			return v.Truncate(0)
 		}
+		return v.Round(0)
+	}
+	for _, l := range in.Lines {
+		prdis, dis := money(l.Gross), money(l.Discount)
 		adis := prdis.Sub(dis)
-		vam := l.VATAmount.Round(0)
-		fee := prdis
-		if !l.Quantity.IsZero() {
-			fee = prdis.DivRound(l.Quantity, 4)
+		vam := money(l.VATAmount)
+		fee := l.UnitPrice
+		if fee.IsZero() && !l.Quantity.IsZero() {
+			fee = l.Gross.DivRound(l.Quantity, 8)
+		}
+		if v79 {
+			fee = fee.Truncate(8)
 		}
 		tsstam := adis.Add(vam)
 		tprdis, tdis, tadis, tvam, tbill = tprdis.Add(prdis), tdis.Add(dis), tadis.Add(adis), tvam.Add(vam), tbill.Add(tsstam)
+		vatRate := l.VATRate.Div(decimal.NewFromInt(100))
+		if v79 {
+			vatRate = l.VATRate.Truncate(2)
+		}
 		body = append(body, map[string]any{
 			"sstid": json.Number(l.ItemCode), "sstt": l.Name, "mu": json.Number(l.UnitCode), "am": num(l.Quantity), "fee": num(fee),
 			"cfee": nil, "cut": nil, "exr": nil, "prdis": num(prdis), "dis": num(dis), "adis": num(adis),
-			"vra": num(l.VATRate.Div(decimal.NewFromInt(100))), "vam": num(vam), "odt": nil, "odr": nil, "odam": nil, "olt": nil, "olr": nil, "olam": nil,
+			"vra": num(vatRate), "vam": num(vam), "odt": nil, "odr": nil, "odam": nil, "olt": nil, "olr": nil, "olam": nil,
 			"consfee": nil, "spro": nil, "bros": nil, "tcpbs": nil, "cop": nil, "vop": nil, "bsrn": nil, "tsstam": num(tsstam),
 		})
 	}
@@ -158,13 +181,24 @@ func BuildInvoice(in *InvoiceInput) ([]byte, error) {
 	if in.BuyerNationalID == "" && in.BuyerEconomicCode == "" {
 		inty = 2
 	}
+	if in.InvoiceType != 0 {
+		inty = in.InvoiceType
+	}
+	pattern := in.Pattern
+	if pattern == 0 {
+		pattern = 1
+	}
+	registrationTime := any(in.Created.UnixMilli())
+	if v79 && in.Created.IsZero() {
+		registrationTime = nil
+	}
 	header := map[string]any{
-		"taxid": in.TaxID, "indatim": in.Issued.UnixMilli(), "indati2m": in.Created.UnixMilli(), "inty": inty, "inno": in.Serial,
-		"irtaxid": opt(in.ReferenceTaxID), "inp": 1, "ins": in.Subject, "tins": in.SellerEconomicCode, "tob": in.BuyerType,
+		"taxid": in.TaxID, "indatim": in.Issued.UnixMilli(), "indati2m": registrationTime, "inty": inty, "inno": in.Serial,
+		"irtaxid": opt(in.ReferenceTaxID), "inp": pattern, "ins": in.Subject, "tins": in.SellerEconomicCode, "tob": in.BuyerType,
 		"bid": opt(in.BuyerNationalID), "tinb": opt(in.BuyerEconomicCode), "sbc": nil, "bpc": opt(in.BuyerPostalCode), "bbc": nil, "ft": nil,
 		"bpn": nil, "scln": nil, "scc": nil, "crn": nil, "billid": nil, "tprdis": num(tprdis), "tdis": num(tdis), "tadis": num(tadis),
 		"tvam": num(tvam), "todam": json.Number("0"), "tbill": num(tbill), "setm": in.Settlement, "cap": cap, "insp": insp,
 		"tvop": nil, "dpvb": nil, "tax17": nil,
 	}
-	return json.Marshal(map[string]any{"header": header, "body": body})
+	return json.Marshal(map[string]any{"header": header, "body": body, "payments": []any{}})
 }
