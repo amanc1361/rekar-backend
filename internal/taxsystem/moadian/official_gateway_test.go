@@ -92,6 +92,22 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	if r, _ := q.Inquire(ctx, tn, user, []uuid.UUID{id}); r[0].Status != moadian.StatusAccepted {
 		t.Errorf("استعلام: %+v", r)
 	}
+	// خریدار نهایی بدون شناسه، در payload و رکورد داخلی باید نوع دوم باشد.
+	idConsumer, consumerItem := enqueue(t, ctx, db, tn, "12-consumer", "")
+	_ = q.SetLineCodes(ctx, tn, "service", consumerItem, "2153265989636", "مورد", "1627")
+	invoice = nil
+	consumerResult, consumerErr := q.SendSelected(ctx, tn, user, []uuid.UUID{idConsumer})
+	if consumerErr != nil || consumerResult[0].Outcome != "sent" {
+		t.Fatalf("ارسال نوع دوم: %v %+v", consumerErr, consumerResult)
+	}
+	consumerHeader := invoice["header"].(map[string]any)
+	if consumerHeader["inty"] != 2.0 || consumerHeader["tob"] != 5.0 || consumerHeader["bid"] != nil || consumerHeader["tinb"] != nil {
+		t.Fatalf("payload نوع دوم نادرست است: %v", consumerHeader)
+	}
+	consumerSub, _ := q.Get(ctx, tn, idConsumer)
+	if consumerSub.InvoiceType != 2 || consumerSub.InvoicePattern != 1 || consumerSub.InvoiceSubject != 1 {
+		t.Fatalf("طبقه‌بندی ذخیره‌شده نوع دوم نادرست است: %+v", consumerSub)
+	}
 	// بدون قالب رسمی taxid: ارسال با خطای صریح، بدون ارسال به سامانه
 	gp := moadian.NewOfficialGateway(db, client, srv.URL, official.PendingTaxID{})
 	qp := moadian.NewQueue(db, gp, moadian.NewSettings(db, gp))
