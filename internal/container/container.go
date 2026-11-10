@@ -715,13 +715,19 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
 
 	// ── سامانه مالیاتی ──────────────────────────────────────────
-	// سامانه مالیاتی: اتصال گواهی محور API v2 طبق RC_TICS.IS v1.6. هر درخواست
-	// nonce/JWT یک بارمصرف دارد و صورتحساب طبق RC_IITP.IS v7.9 امضا و رمز می شود.
-	moadianBase := os.Getenv("MOADIAN_V2_BASE_URL")
-	if moadianBase == "" {
-		moadianBase = taxofficial.DefaultV2BaseURL
+	// هر شرکت می‌تواند بین self-tsp API v1 و API v2 گواهی‌محور انتخاب کند؛
+	// پیش‌فرض تنظیمات v1 است و نسخه‌ی هر ارسال برای استعلام‌های بعدی ثبت می‌شود.
+	moadianV1Base := os.Getenv("MOADIAN_V1_BASE_URL")
+	if moadianV1Base == "" {
+		moadianV1Base = taxofficial.DefaultBaseURL
 	}
-	taxGateway := taxmoadian.NewV2Gateway(db, taxofficial.NewV2Client(moadianBase, nil), moadianBase, taxofficial.TaxID{})
+	moadianV2Base := os.Getenv("MOADIAN_V2_BASE_URL")
+	if moadianV2Base == "" {
+		moadianV2Base = taxofficial.DefaultV2BaseURL
+	}
+	v1Gateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianV1Base, nil), moadianV1Base, taxofficial.TaxID{})
+	v2Gateway := taxmoadian.NewV2Gateway(db, taxofficial.NewV2Client(moadianV2Base, nil), moadianV2Base, taxofficial.TaxID{})
+	taxGateway := taxmoadian.NewVersionedGateway(v1Gateway, v2Gateway)
 	taxSettings := taxmoadian.NewSettings(db, taxGateway)
 	taxQueue := taxmoadian.NewQueue(db, taxGateway, taxSettings)
 	c.TaxMoadianHandler = taxmoadian.NewHandler(taxQueue, taxSettings)

@@ -35,6 +35,7 @@ var sendable = map[string]bool{StatusReady: true, StatusSendError: true, StatusR
 
 type Submission struct {
 	ID                   uuid.UUID           `json:"id"`
+	APIVersion           string              `json:"api_version"`
 	SourceType           string              `json:"source_type"`
 	SourceID             uuid.UUID           `json:"source_id"`
 	SourceNumber         string              `json:"source_number"`
@@ -83,14 +84,14 @@ func NewQueue(db *pgxpool.Pool, gw Gateway, settings *Settings) *Queue {
 	return &Queue{db: db, gw: gw, settings: settings}
 }
 
-const subCols = `id, source_type, source_id, source_number, source_date, party_name, total_amount, tax_amount, status,
+const subCols = `id, api_version, source_type, source_id, source_number, source_date, party_name, total_amount, tax_amount, status,
 	COALESCE(official_reference, ''), COALESCE(official_uid::text, ''), COALESCE(official_tax_id, ''), COALESCE(official_status, ''), submitted_at, last_inquiry_at,
 	COALESCE(last_response_code, ''), COALESCE(last_response_message, ''), retry_count,
 	invoice_type, invoice_pattern, invoice_subject, invoice_adapter, invoice_schema_version, official_errors, official_warnings, workbench_data`
 
 func scanSub(row pgx.Row) (*Submission, error) {
 	s := &Submission{}
-	err := row.Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
+	err := row.Scan(&s.ID, &s.APIVersion, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
 		&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
 		&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData)
 	return s, err
@@ -147,7 +148,7 @@ func (q *Queue) Get(ctx context.Context, tenantID, id uuid.UUID) (*Submission, e
 	var doc []byte
 	s := &Submission{}
 	err := q.db.QueryRow(ctx, `SELECT `+subCols+`, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2`, id, tenantID).
-		Scan(&s.ID, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
+		Scan(&s.ID, &s.APIVersion, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
 			&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
 			&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData, &doc)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -291,12 +292,19 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 					id, strings.Join(problems, "\n"))
 				return err
 			}
-			requestUID := uuid.New()
-			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',official_uid=$2,official_reference=NULL,official_status=NULL,
-				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,updated_at=NOW() WHERE id=$1`, id, requestUID); err != nil {
+			s.APIVersion = creds.APIVersion
+			var requestUID *uuid.UUID
+			if creds.APIVersion == APIVersionV2 {
+				u := uuid.New()
+				requestUID = &u
+			}
+			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',api_version=$2,official_uid=$3,official_reference=NULL,official_status=NULL,
+				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID); err != nil {
 				return err
 			}
-			s.OfficialUID = requestUID.String()
+			if requestUID != nil {
+				s.OfficialUID = requestUID.String()
+			}
 			claimed = s
 			return nil
 		})
@@ -354,18 +362,45 @@ func (q *Queue) Inquire(ctx context.Context, tenantID, userID uuid.UUID, ids []u
 			continue
 		}
 		res := Result{ID: id, Number: s.SourceNumber, Status: s.Status}
+		rowCreds := creds
+		rowProblems := append([]string(nil), problems...)
+		if creds != nil {
+			copy := *creds
+			copy.APIVersion = s.APIVersion
+			rowCreds = &copy
+			const certProblem = "گواهی امضای X.509 برای اتصال API نسخه ۲ تنظیم نشده است"
+			if s.APIVersion == APIVersionV1 {
+				filtered := rowProblems[:0]
+				for _, p := range rowProblems {
+					if p != certProblem {
+						filtered = append(filtered, p)
+					}
+				}
+				rowProblems = filtered
+			} else if strings.TrimSpace(copy.Certificate) == "" {
+				found := false
+				for _, p := range rowProblems {
+					if p == certProblem {
+						found = true
+					}
+				}
+				if !found {
+					rowProblems = append(rowProblems, certProblem)
+				}
+			}
+		}
 		switch {
 		case s.OfficialReference == "" && s.OfficialUID == "":
 			res.Outcome, res.Messages = "skipped", []string{"هنوز به سامانه‌ی رسمی ارسال نشده است"}
-		case len(problems) > 0:
-			res.Outcome, res.Messages = "failed", problems
+		case len(rowProblems) > 0:
+			res.Outcome, res.Messages = "failed", rowProblems
 		default:
 			var ir *InquiryResult
 			var err error
 			if s.OfficialReference != "" {
-				ir, err = q.gw.Inquire(ctx, creds, s.OfficialReference)
+				ir, err = q.gw.Inquire(ctx, rowCreds, s.OfficialReference)
 			} else if byUID, ok := q.gw.(UIDInquiryGateway); ok {
-				ir, err = byUID.InquireUID(ctx, creds, s.OfficialUID)
+				ir, err = byUID.InquireUID(ctx, rowCreds, s.OfficialUID)
 			} else {
 				err = errors.New("درگاه امکان بازیابی صورتحساب با uid را ندارد")
 			}
