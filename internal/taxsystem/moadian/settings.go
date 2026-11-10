@@ -183,6 +183,9 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 		if in.MemoryID == "" || in.EconomicCode == "" || enc == nil {
 			return nil, bad("TAX_SETTINGS_INCOMPLETE", "برای فعال‌سازی اتصال، شناسه حافظه، کد اقتصادی و کلید خصوصی الزامی است")
 		}
+		if required, ok := s.gw.(interface{ RequiresCertificate() bool }); ok && required.RequiresCertificate() && cert == nil {
+			return nil, bad("TAX_CERT_REQUIRED", "برای فعال‌سازی اتصال API نسخه ۲، گواهی امضای X.509 الزامی است")
+		}
 	}
 	if enc != nil && cert != nil {
 		plain, err := utils.Decrypt(*enc)
@@ -209,6 +212,9 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 		now := time.Now()
 		if now.Before(parsed.NotBefore) || now.After(parsed.NotAfter) {
 			return nil, bad("TAX_CERT_EXPIRED", "گواهی در بازه اعتبار خود نیست")
+		}
+		if parsed.KeyUsage != 0 && parsed.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
+			return nil, bad("TAX_CERT_USAGE_INVALID", "گواهی اجازه امضای دیجیتال ندارد (Digital Signature در Key Usage لازم است)")
 		}
 	}
 	tx, err := s.db.Begin(ctx)
@@ -302,6 +308,9 @@ func (s *Settings) credentials(ctx context.Context, tenantID uuid.UUID) (*Creden
 	}
 	if cert != nil {
 		c.Certificate = *cert
+	}
+	if required, ok := s.gw.(interface{ RequiresCertificate() bool }); ok && required.RequiresCertificate() && strings.TrimSpace(c.Certificate) == "" {
+		problems = append(problems, "گواهی امضای X.509 برای اتصال API نسخه ۲ تنظیم نشده است")
 	}
 	return &c, problems
 }

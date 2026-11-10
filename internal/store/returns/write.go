@@ -2,6 +2,7 @@ package returns
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -95,22 +96,65 @@ func (m *Manager) effects(ctx context.Context, tx pgx.Tx, tenantID, userID, rid 
 }
 
 func (m *Manager) candidate(ctx context.Context, tx pgx.Tx, tenantID, rid uuid.UUID, number int64, res *resolved) (*contract.Candidate, error) {
-	t := res.r.Totals
 	orig := res.orig.ID
-	c := &contract.Candidate{SourceType: contract.SourceSaleReturn, SourceID: rid, SourceNumber: fmt.Sprint(number), SourceDate: res.r.Date,
-		OriginalSourceType: contract.SourceSaleInvoice, OriginalSourceID: &orig, OriginalSourceNumber: fmt.Sprint(res.orig.Number),
-		Gross: t.Gross, Discount: t.Discount, Additions: t.Additions, Deductions: t.Deductions, VAT: t.VAT, Final: t.Final}
-	p := &c.Party
-	if err := tx.QueryRow(ctx, `SELECT code, name, legal_kind, COALESCE(national_id, ''), COALESCE(economic_code, ''), COALESCE(postal_code, ''), COALESCE(mobile, '')
-	                            FROM parties WHERE id = $1 AND tenant_id = $2`, res.orig.PartyID, tenantID).
-		Scan(&p.Code, &p.Name, &p.LegalKind, &p.NationalID, &p.EconomicCode, &p.PostalCode, &p.Mobile); err != nil {
+	var originalDocument []byte
+	if err := tx.QueryRow(ctx, `SELECT document FROM tax_submissions WHERE tenant_id=$1 AND source_type=$2 AND source_id=$3`,
+		tenantID, contract.SourceSaleInvoice, orig).Scan(&originalDocument); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("RETURN_TAX_ORIGINAL_REQUIRED", "برای صدور برگشت رسمی، فاکتور فروش مرجع باید ابتدا وارد صف سامانه مودیان شده باشد", 409)
+		}
 		return nil, err
 	}
-	for i, l := range res.r.Lines {
-		lr := t.Lines[i]
-		c.Lines = append(c.Lines, contract.Line{LineType: "goods", ItemID: *l.In.VariantID, Code: l.Code, Name: l.Name, Unit: l.Unit,
-			Quantity: l.In.Quantity, UnitPrice: l.In.UnitPrice, Gross: lr.Gross, Discount: lr.DiscountAmount, Net: lr.Net,
-			Allocated: lr.Allocated, VATRate: l.VATRate, VATAmount: lr.VAT})
+	var original contract.Candidate
+	if err := json.Unmarshal(originalDocument, &original); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	c := &contract.Candidate{SourceType: contract.SourceSaleReturn, SourceID: rid, SourceNumber: fmt.Sprint(number), SourceDate: res.r.Date,
+		OriginalSourceType: contract.SourceSaleInvoice, OriginalSourceID: &orig, OriginalSourceNumber: fmt.Sprint(res.orig.Number),
+		SettlementType: original.SettlementType, Party: original.Party}
+	// هر TaxID فقط می‌تواند یک صورتحساب اصلاحی/برگشت فعال داشته باشد. برگشت‌های
+	// متوالی به آخرین برگشت پذیرفته‌شده زنجیر می‌شوند، نه همگی به فاکتور اصلی.
+	var priorID uuid.UUID
+	var priorNumber, priorStatus string
+	err := tx.QueryRow(ctx, `SELECT ts.source_id,ts.source_number,ts.status
+		FROM tax_submissions ts JOIN sale_returns sr ON sr.id=ts.source_id
+		WHERE ts.tenant_id=$1 AND ts.source_type=$2 AND sr.original_invoice_id=$3 AND ts.source_id<>$4 AND ts.status<>'withdrawn'
+		ORDER BY ts.created_at DESC LIMIT 1`, tenantID, contract.SourceSaleReturn, orig, rid).Scan(&priorID, &priorNumber, &priorStatus)
+	if err == nil {
+		if priorStatus != "accepted" {
+			return nil, apperror.New("RETURN_TAX_PREVIOUS_PENDING", "برگشت رسمی قبلی هنوز پذیرفته نشده است؛ ابتدا وضعیت آن را از سامانه مودیان پیگیری کنید", 409)
+		}
+		c.OriginalSourceType, c.OriginalSourceID, c.OriginalSourceNumber = contract.SourceSaleReturn, &priorID, priorNumber
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	returned := map[int]decimal.Decimal{}
+	for _, line := range res.orig.Lines {
+		returned[line.LineNo] = line.Returned
+	}
+	for i, line := range res.used {
+		returned[line.LineNo] = returned[line.LineNo].Add(res.r.Lines[i].In.Quantity)
+	}
+	for i, line := range original.Lines {
+		remaining := line.Quantity.Sub(returned[i+1])
+		if !remaining.IsPositive() {
+			continue
+		}
+		ratio := remaining.Div(line.Quantity)
+		line.Quantity = remaining
+		line.Gross = line.Gross.Mul(ratio)
+		line.Discount = line.Discount.Mul(ratio)
+		line.Net = line.Net.Mul(ratio)
+		line.Allocated = line.Allocated.Mul(ratio)
+		line.VATAmount = line.VATAmount.Mul(ratio)
+		c.Lines = append(c.Lines, line)
+		c.Gross = c.Gross.Add(line.Gross)
+		c.Discount = c.Discount.Add(line.Discount)
+		c.VAT = c.VAT.Add(line.VATAmount)
+		c.Final = c.Final.Add(line.Net).Add(line.Allocated).Add(line.VATAmount)
+	}
+	if len(c.Lines) == 0 {
+		return nil, apperror.New("RETURN_TAX_FULL_CANCELLATION_REQUIRED", "بازگشت کامل اقلام باید به‌صورت صورتحساب ابطالی صادر شود، نه برگشت از فروش", 409)
 	}
 	return c, nil
 }

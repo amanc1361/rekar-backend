@@ -32,7 +32,9 @@ func (Registry) Register(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c *
 		ON CONFLICT (tenant_id, source_type, source_id) DO UPDATE
 		   SET source_number = EXCLUDED.source_number, source_date = EXCLUDED.source_date, party_name = EXCLUDED.party_name,
 		       total_amount = EXCLUDED.total_amount, tax_amount = EXCLUDED.tax_amount, document = EXCLUDED.document,
-		       status = 'ready', last_response_code = NULL, last_response_message = NULL, updated_at = NOW()
+		       status='ready',official_reference=NULL,official_uid=NULL,official_tax_id=NULL,official_status=NULL,submitted_at=NULL,last_inquiry_at=NULL,
+		       official_errors='[]'::jsonb,official_warnings='[]'::jsonb,official_received_at=NULL,workbench_data='{}'::jsonb,
+		       last_response_code=NULL,last_response_message=NULL,updated_at=NOW()
 		 WHERE tax_submissions.status NOT IN `+lockedStatuses,
 		tenantID, c.SourceType, c.SourceID, c.SourceNumber, c.SourceDate, c.Party.Name, c.Final, c.VAT, doc)
 	return err

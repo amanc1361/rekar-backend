@@ -194,6 +194,7 @@ type Container struct {
 	SalesReportsHandler         *storesales.Handler    // گزارش‌های فروش، خرید، خدمات و سود/زیان فروشگاه
 	TreasuryV2Handler           *treasury.Handler      // خزانه‌داری (موتور سند مرکزی)
 	TaxMoadianHandler           *taxmoadian.Handler    // سامانه مالیاتی ← سامانه مودیان
+	TaxMoadianReconciler        *taxmoadian.Reconciler // پیگیری خودکار پاسخ های غیرهمگام سامانه
 	TaxBooksHandler             *taxbooks.Handler      // سامانه مالیاتی ← گزارش دفاتر تجاری
 	GeoHandler                  *geo.Handler           // کشور/استان/شهر
 	MessagingHandler            *messaging.Handler     // پیامک و ایمیل با provider شرکت
@@ -714,15 +715,17 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.TenantHandler.SetOnboardingUseCase(onboardingUC)
 
 	// ── سامانه مالیاتی ──────────────────────────────────────────
-	// سامانه مالیاتی: اتصال مستقیم طبق دستورالعمل RC_TICS.IS_V01؛ آدرس از پیکربندی سرور (نه ورودی کاربر)؛
-	// شماره‌ی منحصربه‌فرد مالیاتی تا دریافت سند قالب رسمی آن خطای صریح می‌دهد
-	moadianBase := os.Getenv("MOADIAN_BASE_URL")
+	// سامانه مالیاتی: اتصال گواهی محور API v2 طبق RC_TICS.IS v1.6. هر درخواست
+	// nonce/JWT یک بارمصرف دارد و صورتحساب طبق RC_IITP.IS v7.9 امضا و رمز می شود.
+	moadianBase := os.Getenv("MOADIAN_V2_BASE_URL")
 	if moadianBase == "" {
-		moadianBase = taxofficial.DefaultBaseURL
+		moadianBase = taxofficial.DefaultV2BaseURL
 	}
-	taxGateway := taxmoadian.NewOfficialGateway(db, taxofficial.NewClient(moadianBase, nil), moadianBase, taxofficial.TaxID{})
+	taxGateway := taxmoadian.NewV2Gateway(db, taxofficial.NewV2Client(moadianBase, nil), moadianBase, taxofficial.TaxID{})
 	taxSettings := taxmoadian.NewSettings(db, taxGateway)
-	c.TaxMoadianHandler = taxmoadian.NewHandler(taxmoadian.NewQueue(db, taxGateway, taxSettings), taxSettings)
+	taxQueue := taxmoadian.NewQueue(db, taxGateway, taxSettings)
+	c.TaxMoadianHandler = taxmoadian.NewHandler(taxQueue, taxSettings)
+	c.TaxMoadianReconciler = taxmoadian.NewReconciler(taxQueue, 5*time.Minute)
 	c.TaxBooksHandler = taxbooks.NewHandler(taxbooks.NewService(db)) // گزارش دفاتر تجاری (قالب اداره‌ی مالیات)
 
 	// ── Subscription (پلن، اشتراک، خرید) ─────────────────

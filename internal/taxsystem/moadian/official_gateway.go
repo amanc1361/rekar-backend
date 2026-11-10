@@ -208,7 +208,7 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	}
 	for _, l := range d.Lines {
 		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: items[l.LineType+":"+l.ItemID.String()], UnitCode: units[l.Unit], Name: l.Name,
-			Quantity: l.Quantity, Gross: l.Gross, Discount: l.Discount, Allocated: l.Allocated, VATRate: l.VATRate, VATAmount: l.VATAmount})
+			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Gross: l.Gross, Discount: l.Discount, Allocated: l.Allocated, VATRate: l.VATRate, VATAmount: l.VATAmount})
 	}
 	payload, err := official.BuildInvoice(in)
 	if err != nil {

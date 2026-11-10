@@ -84,6 +84,8 @@ Migration ها لازم نیست دستی اجرا شوند: `cmd/server/main.go
 - `FRONTEND_URL` و `CORS_ALLOWED_ORIGINS` — دامنه‌ی rekar
 - `STORAGE_S3_*` — اطلاعات باکت
 - `SMS_API_KEY` / `SMS_TEMPLATE_ID` / `SMS_LINE_NUMBER` — از پنل sms.ir
+- `REKAR_ENCRYPTION_KEY` — کلید رمزگذاری کلید خصوصی سامانه مودیان در دیتابیس
+- `MOADIAN_V2_BASE_URL` — آدرس API v2؛ مقدار رسمی `https://tp.tax.gov.ir/requestsmanager/`
 
 `DB_PASSWORD`، `JWT_SECRET` و `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` خودکار
 تولید شده‌اند.
