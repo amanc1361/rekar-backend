@@ -428,6 +428,7 @@ func (q *Queue) Inquire(ctx context.Context, tenantID, userID uuid.UUID, ids []u
 }
 
 var taxCodeRe = regexp.MustCompile(`^[0-9]{13}$`)
+var unitCodeRe = regexp.MustCompile(`^[0-9]{1,8}$`)
 
 // normalizeTaxDigits accepts values copied or typed with Persian/Arabic
 // keyboards, while storing the canonical ASCII representation required by the
@@ -448,11 +449,8 @@ func normalizeTaxDigits(value string) string {
 // SetItemCode — شناسه‌ی مالیاتی ۱۳ رقمی کالا/خدمت (نگاشت در همین ماژول)
 func (q *Queue) SetItemCode(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, code string) error {
 	code = normalizeTaxDigits(code)
-	if itemType != "goods" && itemType != "service" {
-		return bad("TAX_ITEM_TYPE_INVALID", "نوع قلم باید کالا یا خدمت باشد")
-	}
-	if !taxCodeRe.MatchString(code) {
-		return bad("TAX_ITEM_CODE_INVALID", "شناسه‌ی مالیاتی کالا/خدمت باید ۱۳ رقم باشد")
+	if err := validateItemCode(itemType, code); err != nil {
+		return err
 	}
 	_, err := q.db.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id, item_type, item_id, tax_item_code) VALUES ($1, $2, $3, $4)
 	                         ON CONFLICT (tenant_id, item_type, item_id) DO UPDATE SET tax_item_code = EXCLUDED.tax_item_code, updated_at = NOW()`,
@@ -484,12 +482,54 @@ func (q *Queue) ItemCodes(ctx context.Context, tenantID uuid.UUID) (map[string]s
 // SetUnitCode — کد واحد اندازه‌گیری سامانه (mu) برای نام واحد (جدول پیوست ۸ دستورالعمل صدور صورتحساب الکترونیکی)
 func (q *Queue) SetUnitCode(ctx context.Context, tenantID uuid.UUID, unitName, code string) error {
 	unitName, code = strings.TrimSpace(unitName), normalizeTaxDigits(code)
-	if unitName == "" || !regexp.MustCompile(`^[0-9]{1,8}$`).MatchString(code) {
-		return bad("TAX_UNIT_CODE_INVALID", "کد واحد اندازه‌گیری باید عدد (حداکثر ۸ رقم) باشد")
+	if err := validateUnitCode(unitName, code); err != nil {
+		return err
 	}
 	_, err := q.db.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id, unit_name, unit_code) VALUES ($1, $2, $3)
 	                         ON CONFLICT (tenant_id, unit_name) DO UPDATE SET unit_code = EXCLUDED.unit_code, updated_at = NOW()`, tenantID, unitName, code)
 	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+func validateItemCode(itemType, code string) error {
+	if itemType != "goods" && itemType != "service" {
+		return bad("TAX_ITEM_TYPE_INVALID", "نوع قلم باید کالا یا خدمت باشد")
+	}
+	if !taxCodeRe.MatchString(code) {
+		return bad("TAX_ITEM_CODE_INVALID", "شناسه‌ی مالیاتی کالا/خدمت باید ۱۳ رقم باشد")
+	}
+	return nil
+}
+
+func validateUnitCode(unitName, code string) error {
+	if strings.TrimSpace(unitName) == "" || !unitCodeRe.MatchString(code) {
+		return bad("TAX_UNIT_CODE_INVALID", "کد واحد اندازه‌گیری باید عدد (حداکثر ۸ رقم) باشد")
+	}
+	return nil
+}
+
+// SetLineCodes persists both mappings in one transaction. A line can never be
+// left half-configured because one of two independent UI submissions failed.
+func (q *Queue) SetLineCodes(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, itemCode, unitName, unitCode string) error {
+	itemCode = normalizeTaxDigits(itemCode)
+	unitName, unitCode = strings.TrimSpace(unitName), normalizeTaxDigits(unitCode)
+	if err := validateItemCode(itemType, itemCode); err != nil {
+		return err
+	}
+	if err := validateUnitCode(unitName, unitCode); err != nil {
+		return err
+	}
+	if err := pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id,item_type,item_id,tax_item_code) VALUES ($1,$2,$3,$4)
+			ON CONFLICT (tenant_id,item_type,item_id) DO UPDATE SET tax_item_code=EXCLUDED.tax_item_code,updated_at=NOW()`, tenantID, itemType, itemID, itemCode); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id,unit_name,unit_code) VALUES ($1,$2,$3)
+			ON CONFLICT (tenant_id,unit_name) DO UPDATE SET unit_code=EXCLUDED.unit_code,updated_at=NOW()`, tenantID, unitName, unitCode)
+		return err
+	}); err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil

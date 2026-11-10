@@ -47,6 +47,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
 		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
 		r.With(cfgWrite, queue).Put(b+"/unit-codes", h.setUnitCode)
+		r.With(cfgWrite, queue).Put(b+"/line-codes", h.setLineCodes)
 		r.With(cfgRead, config).Get(b+"/settings", h.getSettings)
 		r.With(cfgRead, config).Get(b+"/settings/audit", h.settingsAudit)
 		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
@@ -320,6 +321,25 @@ func (h *Handler) setUnitCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.q.SetUnitCode(r.Context(), contextkey.TenantID(r.Context()), in.UnitName, in.Code); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"saved": true})
+}
+
+func (h *Handler) setLineCodes(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ItemType string    `json:"item_type"`
+		ItemID   uuid.UUID `json:"item_id"`
+		ItemCode string    `json:"item_code"`
+		UnitName string    `json:"unit_name"`
+		UnitCode string    `json:"unit_code"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.q.SetLineCodes(r.Context(), contextkey.TenantID(r.Context()), in.ItemType, in.ItemID, in.ItemCode, in.UnitName, in.UnitCode); err != nil {
 		response.Error(w, err)
 		return
 	}

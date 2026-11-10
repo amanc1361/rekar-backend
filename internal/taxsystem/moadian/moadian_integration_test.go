@@ -199,10 +199,7 @@ func TestPersianCodeMappingsPersistAndUnblockSend(t *testing.T) {
 	}
 	q := moadian.NewQueue(db, gw, s)
 	id, item := enqueue(t, ctx, db, tn, "persian-mapping", "0012345678")
-	if err := q.SetItemCode(ctx, tn, "service", item, "۲۸۰۰۰۱۷۲۳۷۳۴۸"); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.SetUnitCode(ctx, tn, "مورد", "۱۶۱۲"); err != nil {
+	if err := q.SetLineCodes(ctx, tn, "service", item, "۲۸۰۰۰۱۷۲۳۷۳۴۸", "مورد", "۱۶۱۲"); err != nil {
 		t.Fatal(err)
 	}
 	items, err := q.ItemCodes(ctx, tn)
