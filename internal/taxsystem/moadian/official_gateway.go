@@ -250,7 +250,11 @@ func (g *OfficialGateway) Inquire(ctx context.Context, c *Credentials, reference
 		if it.ReferenceNumber != reference && len(items) > 1 {
 			continue
 		}
-		r := &InquiryResult{OfficialStatus: it.Status, Message: it.Data.TaxResult, ResponseCode: it.PacketType}
+		message := strings.TrimSpace(it.Data.TaxResult)
+		if message == "" && it.Status == "FAILED" {
+			message = "پاسخ خام استعلام سامانه: " + it.RawResponse
+		}
+		r := &InquiryResult{OfficialStatus: it.Status, Message: message, ResponseCode: it.PacketType}
 		switch it.Status {
 		case "SUCCESS":
 			r.Status = StatusAccepted

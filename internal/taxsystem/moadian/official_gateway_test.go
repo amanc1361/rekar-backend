@@ -27,6 +27,8 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	org, _ := rsa.GenerateKey(rand.Reader, 2048)
 	der, _ := x509.MarshalPKIXPublicKey(&org.PublicKey)
 	var invoice map[string]any
+	var retryFlags []bool
+	var sentTaxIDs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
@@ -55,6 +57,10 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 				x[i] ^= key[i%len(key)]
 			}
 			_ = json.Unmarshal(x, &invoice)
+			retryFlags = append(retryFlags, p.Retry)
+			if header, ok := invoice["header"].(map[string]any); ok {
+				sentTaxIDs = append(sentTaxIDs, header["taxid"].(string))
+			}
 			_, _ = w.Write([]byte(`{"result":[{"uid":"` + *p.UID + `","referenceNumber":"REF-77"}]}`))
 		case "INQUIRY_BY_REFERENCE_NUMBER":
 			_, _ = w.Write([]byte(`{"result":{"data":[{"referenceNumber":"REF-77","status":"SUCCESS","data":{"taxResult":"SUCCESS"},"packetType":"RECEIVE_INVOICE_CONFIRM"}]}}`))
@@ -84,6 +90,12 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 	}
 	if body["sstid"] != 2153265989636.0 || body["mu"] != 1627.0 || body["prdis"] != 1000.0 || body["vam"] != 100.0 || body["tsstam"] != 1100.0 || body["vra"] != 0.1 {
 		t.Errorf("ردیف صورتحساب: %v", body)
+	}
+	firstTaxID := h["taxid"].(string)
+	_, _ = db.Exec(ctx, `UPDATE tax_submissions SET status='rejected' WHERE id=$1`, id)
+	retryResult, retryErr := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
+	if retryErr != nil || retryResult[0].Outcome != "sent" || len(retryFlags) < 2 || !retryFlags[len(retryFlags)-1] || sentTaxIDs[len(sentTaxIDs)-1] != firstTaxID {
+		t.Fatalf("ارسال مجدد باید با retry و همان شماره مالیاتی باشد: err=%v result=%+v flags=%v taxids=%v", retryErr, retryResult, retryFlags, sentTaxIDs)
 	}
 	sub, _ := q.Get(ctx, tn, id)
 	if sub.Status != moadian.StatusSubmitted || sub.OfficialReference != "REF-77" || len(sub.OfficialTaxID) != 22 {
