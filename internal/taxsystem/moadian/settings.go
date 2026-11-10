@@ -22,6 +22,7 @@ import (
 
 // SettingsView — تنظیمات قابل نمایش (کلید خصوصی هرگز برنمی‌گردد؛ فقط اثرانگشت کلید عمومی)
 type SettingsView struct {
+	APIVersion            string     `json:"api_version"`
 	MemoryID              string     `json:"memory_id"`
 	EconomicCode          string     `json:"economic_code"`
 	KeyConfigured         bool       `json:"key_configured"`
@@ -35,6 +36,7 @@ type SettingsView struct {
 
 // SettingsInput — PrivateKeyPEM خالی = کلید قبلی بماند
 type SettingsInput struct {
+	APIVersion        string `json:"api_version"`
 	MemoryID          string `json:"memory_id"`
 	EconomicCode      string `json:"economic_code"`
 	PrivateKeyPEM     string `json:"private_key_pem"`
@@ -47,6 +49,7 @@ type SettingsInput struct {
 // Credentials — اعتبارنامه‌ی رمزگشایی‌شده فقط برای درگاه رسمی (هرگز لاگ یا پاسخ نمی‌شود)
 type Credentials struct {
 	TenantID       uuid.UUID
+	APIVersion     string
 	MemoryID       string
 	EconomicCode   string
 	PrivateKey     crypto.Signer
@@ -98,10 +101,10 @@ type Settings struct {
 func NewSettings(db *pgxpool.Pool, gw Gateway) *Settings { return &Settings{db: db, gw: gw} }
 
 func (s *Settings) Get(ctx context.Context, tenantID uuid.UUID) (*SettingsView, error) {
-	v := &SettingsView{OfficialConnection: s.gw.Status()}
+	v := &SettingsView{APIVersion: APIVersionV1, OfficialConnection: s.gw.Status()}
 	var fp, cert *string
-	err := s.db.QueryRow(ctx, `SELECT memory_id, economic_code, private_key_enc IS NOT NULL, key_fingerprint, certificate_pem, is_active, updated_by, updated_at
-	                           FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).Scan(&v.MemoryID, &v.EconomicCode, &v.KeyConfigured, &fp, &cert, &v.IsActive, &v.UpdatedBy, &v.UpdatedAt)
+	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc IS NOT NULL, key_fingerprint, certificate_pem, is_active, updated_by, updated_at
+	                           FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).Scan(&v.APIVersion, &v.MemoryID, &v.EconomicCode, &v.KeyConfigured, &fp, &cert, &v.IsActive, &v.UpdatedBy, &v.UpdatedAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -113,6 +116,13 @@ func (s *Settings) Get(ctx context.Context, tenantID uuid.UUID) (*SettingsView, 
 }
 
 func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *SettingsInput) (*SettingsView, error) {
+	in.APIVersion = strings.ToLower(strings.TrimSpace(in.APIVersion))
+	if in.APIVersion == "" {
+		in.APIVersion = APIVersionV1
+	}
+	if in.APIVersion != APIVersionV1 && in.APIVersion != APIVersionV2 {
+		return nil, bad("TAX_API_VERSION_INVALID", "نسخه اتصال باید v1 یا v2 باشد")
+	}
 	in.MemoryID, in.EconomicCode = strings.ToUpper(strings.TrimSpace(in.MemoryID)), strings.TrimSpace(in.EconomicCode)
 	if in.MemoryID != "" && !memoryRe.MatchString(in.MemoryID) {
 		return nil, bad("TAX_MEMORY_ID_INVALID", "شناسه‌ی یکتای حافظه‌ی مالیاتی باید دقیقاً ۶ کاراکتر شامل حروف لاتین و رقم باشد")
@@ -151,11 +161,11 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 		return nil, bad("TAX_CERT_ACTION_CONFLICT", "جایگزینی و حذف گواهی را هم‌زمان انتخاب نکنید")
 	}
 
-	var oldMemory, oldEconomic string
+	var oldVersion, oldMemory, oldEconomic string
 	var oldEnc, oldFP, oldCert *string
 	var oldActive, oldExists bool
-	err := s.db.QueryRow(ctx, `SELECT memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).
-		Scan(&oldMemory, &oldEconomic, &oldEnc, &oldFP, &oldCert, &oldActive)
+	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).
+		Scan(&oldVersion, &oldMemory, &oldEconomic, &oldEnc, &oldFP, &oldCert, &oldActive)
 	if err == nil {
 		oldExists = true
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -183,11 +193,11 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 		if in.MemoryID == "" || in.EconomicCode == "" || enc == nil {
 			return nil, bad("TAX_SETTINGS_INCOMPLETE", "برای فعال‌سازی اتصال، شناسه حافظه، کد اقتصادی و کلید خصوصی الزامی است")
 		}
-		if required, ok := s.gw.(interface{ RequiresCertificate() bool }); ok && required.RequiresCertificate() && cert == nil {
+		if in.APIVersion == APIVersionV2 && cert == nil {
 			return nil, bad("TAX_CERT_REQUIRED", "برای فعال‌سازی اتصال API نسخه ۲، گواهی امضای X.509 الزامی است")
 		}
 	}
-	if enc != nil && cert != nil {
+	if in.APIVersion == APIVersionV2 && enc != nil && cert != nil {
 		plain, err := utils.Decrypt(*enc)
 		if err != nil {
 			return nil, apperror.New("TAX_KEY_DECRYPT_FAILED", "کلید خصوصی ذخیره‌شده قابل رمزگشایی نیست", 409)
@@ -223,13 +233,13 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	_, err = tx.Exec(ctx, `
-		INSERT INTO tax_moadian_settings (tenant_id, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (tenant_id) DO UPDATE SET memory_id = EXCLUDED.memory_id, economic_code = EXCLUDED.economic_code,
+		INSERT INTO tax_moadian_settings (tenant_id, api_version, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (tenant_id) DO UPDATE SET api_version = EXCLUDED.api_version, memory_id = EXCLUDED.memory_id, economic_code = EXCLUDED.economic_code,
 		       private_key_enc = EXCLUDED.private_key_enc, key_fingerprint = EXCLUDED.key_fingerprint,
 		       certificate_pem = EXCLUDED.certificate_pem,
 		       is_active = EXCLUDED.is_active, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-		tenantID, in.MemoryID, in.EconomicCode, enc, fp, cert, in.IsActive, userID)
+		tenantID, in.APIVersion, in.MemoryID, in.EconomicCode, enc, fp, cert, in.IsActive, userID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -238,6 +248,9 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 		action = "created"
 	}
 	changed := []string{}
+	if !oldExists || oldVersion != in.APIVersion {
+		changed = append(changed, "api_version")
+	}
 	if !oldExists || oldMemory != in.MemoryID {
 		changed = append(changed, "memory_id")
 	}
@@ -276,11 +289,11 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 
 // credentials — رمزگشایی برای درگاه رسمی؛ ایرادها به‌صورت فهرست خطای قابل نمایش
 func (s *Settings) credentials(ctx context.Context, tenantID uuid.UUID) (*Credentials, []string) {
-	c := Credentials{TenantID: tenantID}
+	c := Credentials{TenantID: tenantID, APIVersion: APIVersionV1}
 	var enc, cert, fp *string
 	var active bool
-	err := s.db.QueryRow(ctx, `SELECT memory_id, economic_code, private_key_enc, certificate_pem, key_fingerprint, is_active FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).
-		Scan(&c.MemoryID, &c.EconomicCode, &enc, &cert, &fp, &active)
+	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc, certificate_pem, key_fingerprint, is_active FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).
+		Scan(&c.APIVersion, &c.MemoryID, &c.EconomicCode, &enc, &cert, &fp, &active)
 	if err != nil {
 		return nil, []string{"تنظیمات سامانه مودیان ثبت نشده است"}
 	}
@@ -309,7 +322,7 @@ func (s *Settings) credentials(ctx context.Context, tenantID uuid.UUID) (*Creden
 	if cert != nil {
 		c.Certificate = *cert
 	}
-	if required, ok := s.gw.(interface{ RequiresCertificate() bool }); ok && required.RequiresCertificate() && strings.TrimSpace(c.Certificate) == "" {
+	if c.APIVersion == APIVersionV2 && strings.TrimSpace(c.Certificate) == "" {
 		problems = append(problems, "گواهی امضای X.509 برای اتصال API نسخه ۲ تنظیم نشده است")
 	}
 	return &c, problems

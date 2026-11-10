@@ -95,4 +95,14 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if !moadianV2 || !moadianPayments || !moadianAdapters {
 		t.Fatalf("moadian v2 schema missing: tracking=%v payments=%v adapters=%v", moadianV2, moadianPayments, moadianAdapters)
 	}
+	var settingsVersion, submissionVersion bool
+	if err := db.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tax_moadian_settings' AND column_name='api_version'),
+		EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tax_submissions' AND column_name='api_version')`).
+		Scan(&settingsVersion, &submissionVersion); err != nil {
+		t.Fatal(err)
+	}
+	if !settingsVersion || !submissionVersion {
+		t.Fatalf("moadian api version schema missing: settings=%v submissions=%v", settingsVersion, submissionVersion)
+	}
 }

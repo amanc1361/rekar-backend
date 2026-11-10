@@ -137,6 +137,12 @@ func TestSettingsSecurity(t *testing.T) {
 	if err != nil || !v.KeyConfigured || len(v.KeyFingerprint) != 64 {
 		t.Fatalf("ذخیره: %v %+v", code(err), v)
 	}
+	if v.APIVersion != moadian.APIVersionV1 {
+		t.Fatalf("نسخه پیش‌فرض باید v1 باشد: %q", v.APIVersion)
+	}
+	if _, err := s.Save(ctx, tn, user, &moadian.SettingsInput{APIVersion: moadian.APIVersionV2, MemoryID: "A1B2C3", EconomicCode: "14001234567", IsActive: true}); code(err) != "TAX_CERT_REQUIRED" {
+		t.Fatalf("فعال‌سازی v2 بدون گواهی باید رد شود: %v", err)
+	}
 	// کلید در پاسخ نیست و در دیتابیس متن ساده نیست
 	out, _ := json.Marshal(v)
 	body := strings.Split(strings.TrimSpace(key), "\n")[1]
