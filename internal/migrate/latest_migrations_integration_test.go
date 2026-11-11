@@ -119,4 +119,13 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if !vatCalled {
 		t.Fatal("moadian VAT call status schema missing")
 	}
+	var officialCatalog, officialUnits int
+	if err := db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM information_schema.tables WHERE table_name='tax_official_items'),
+		(SELECT count(*) FROM tax_official_units)`).Scan(&officialCatalog, &officialUnits); err != nil {
+		t.Fatal(err)
+	}
+	if officialCatalog != 1 || officialUnits != 100 {
+		t.Fatalf("official tax references missing: catalog=%d units=%d", officialCatalog, officialUnits)
+	}
 }
