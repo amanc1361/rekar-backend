@@ -1,9 +1,13 @@
 package moadian
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
+	"github.com/shopspring/decimal"
 )
 
 func TestV79PatternCatalogMatchesAllowedTypesAndSubjects(t *testing.T) {
@@ -24,6 +28,43 @@ func TestV79PatternCatalogMatchesAllowedTypesAndSubjects(t *testing.T) {
 		if ValidateInvoiceIdentity(invalid) == nil {
 			t.Fatalf("invalid identity accepted: %+v", invalid)
 		}
+	}
+}
+
+func TestStoreAdapterAddsSendRuleOnlyAfterOrdinaryWindow(t *testing.T) {
+	itemID := uuid.New()
+	candidate := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SettlementType: "cash",
+		Lines: []contract.Line{{LineType: "goods", ItemID: itemID, Name: "کالا", Unit: "عدد", Quantity: decimal.NewFromInt(1),
+			UnitPrice: decimal.NewFromInt(1000), Gross: decimal.NewFromInt(1000), Net: decimal.NewFromInt(1000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(100)}}}
+	identity := InvoiceIdentity{Type: 2, Pattern: 1, Subject: 1}
+	issued := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	base := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567", Issued: issued,
+		ItemCodes: map[string]string{"goods:" + itemID.String(): "2902437800063"}, UnitCodes: map[string]string{"عدد": "1627"}}
+
+	readHeader := func(registered time.Time) map[string]any {
+		ctx := base
+		ctx.Registered = registered
+		ctx.SendingAt = registered
+		raw, err := (storeSaleAdapter{}).Build(ctx, candidate, identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload struct {
+			Header map[string]any `json:"header"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload.Header
+	}
+	ordinary := readHeader(issued.Add(ordinarySubmissionWindow))
+	if _, exists := ordinary["insr"]; exists {
+		t.Fatalf("ordinary invoice contains insr: %v", ordinary)
+	}
+	lateAt := issued.Add(ordinarySubmissionWindow + time.Millisecond)
+	late := readHeader(lateAt)
+	if late["insr"] != float64(1) || late["indati2m"] != float64(lateAt.UnixMilli()) {
+		t.Fatalf("late invoice fields: %v", late)
 	}
 }
 

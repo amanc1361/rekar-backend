@@ -53,13 +53,22 @@ func (g *V2Gateway) identity(c *Credentials) (*official.V2Certificate, error) {
 	return official.ParseV2Certificate(c.PrivateKey, c.Certificate)
 }
 
-func issuedAt(source time.Time) time.Time {
+func issuedAt(source, registered time.Time) time.Time {
 	loc, err := time.LoadLocation("Asia/Tehran")
 	if err != nil {
 		loc = time.FixedZone("Asia/Tehran", 3*60*60+30*60)
 	}
 	y, m, d := source.Date()
 	issued := time.Date(y, m, d, 12, 0, 0, 0, loc)
+	if !registered.IsZero() {
+		ry, rm, rd := registered.In(loc).Date()
+		if y == ry && m == rm && d == rd {
+			// Source documents currently retain a date, not an explicit issue
+			// time. Their immutable registration timestamp is the best exact
+			// issue time when both belong to the same calendar day.
+			issued = registered
+		}
+	}
 	now := time.Now()
 	ny, nm, nd := now.In(loc).Date()
 	if y == ny && m == nm && d == nd && issued.After(now) {
@@ -123,13 +132,14 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		return nil, "", err
 	}
 	var serial int64
+	var registered time.Time
 	if err := pgx.BeginFunc(ctx, g.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('tax_serial:' || $1::text))`, c.TenantID); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = COALESCE(invoice_serial,
 			(SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1))
-			WHERE id = $2 RETURNING invoice_serial`, c.TenantID, s.ID).Scan(&serial)
+			WHERE id = $2 RETURNING invoice_serial, created_at`, c.TenantID, s.ID).Scan(&serial, &registered)
 	}); err != nil {
 		return nil, "", err
 	}
@@ -144,7 +154,7 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		}
 	}
 	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID,
-		Issued: issuedAt(d.SourceDate), ItemCodes: items, UnitCodes: units}, d, identity)
+		Issued: issuedAt(d.SourceDate, registered), Registered: registered, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
 	if err == nil {
 		_, err = g.db.Exec(ctx, `UPDATE tax_submissions SET invoice_type=$2,invoice_pattern=$3,invoice_subject=$4,invoice_adapter=$5,invoice_schema_version=$6 WHERE id=$1`,
 			s.ID, identity.Type, identity.Pattern, identity.Subject, adapter.Key(), adapter.SchemaVersion())

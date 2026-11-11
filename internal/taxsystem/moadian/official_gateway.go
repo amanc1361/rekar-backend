@@ -179,13 +179,14 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	}
 	// سریال صورتحساب: یک بار برای هر رکورد (تلاش مجدد همان taxid را می‌فرستد)
 	var serial int64
+	var registered time.Time
 	if err := pgx.BeginFunc(ctx, g.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('tax_serial:' || $1::text))`, c.TenantID); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = COALESCE(invoice_serial,
-		        (SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)) WHERE id = $2 RETURNING invoice_serial`,
-			c.TenantID, s.ID).Scan(&serial)
+		        (SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)) WHERE id = $2 RETURNING invoice_serial, created_at`,
+			c.TenantID, s.ID).Scan(&serial, &registered)
 	}); err != nil {
 		return nil, err
 	}
@@ -193,27 +194,14 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 	if err != nil {
 		return nil, err
 	}
-	in := &official.InvoiceInput{TaxID: taxID, Serial: inno, Issued: d.SourceDate.Add(12 * time.Hour), Created: time.Now(), InvoiceType: identity.Type, Pattern: identity.Pattern, Subject: identity.Subject,
-		SellerEconomicCode: c.EconomicCode, BuyerNationalID: d.Party.NationalID, BuyerEconomicCode: d.Party.EconomicCode, BuyerPostalCode: d.Party.PostalCode,
-		Settlement: map[string]int{"cash": 1, "credit": 2, "mixed": 3}[d.SettlementType]}
-	switch {
-	case d.Party.LegalKind == "legal":
-		in.BuyerType = 2
-	case d.Party.NationalID != "":
-		in.BuyerType = 1
-	default:
-		in.BuyerType = 5 // مصرف‌کننده‌ی نهایی
-	}
+	referenceTaxID := ""
 	if identity.Subject == 4 {
-		if in.ReferenceTaxID, err = originalTaxID(ctx, g.db, c.TenantID, d); err != nil {
+		if referenceTaxID, err = originalTaxID(ctx, g.db, c.TenantID, d); err != nil {
 			return nil, err
 		}
 	}
-	for _, l := range d.Lines {
-		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: items[l.LineType+":"+l.ItemID.String()], UnitCode: units[l.Unit], Name: l.Name,
-			Quantity: l.Quantity, UnitPrice: l.UnitPrice, Gross: l.Gross, Discount: l.Discount, Allocated: l.Allocated, VATRate: l.VATRate, VATAmount: l.VATAmount})
-	}
-	payload, err := official.BuildInvoice(in)
+	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID,
+		Issued: issuedAt(d.SourceDate, registered), Registered: registered, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
 	if err != nil {
 		return nil, err
 	}

@@ -101,7 +101,8 @@ type InvoiceLine struct {
 
 type InvoiceInput struct {
 	TaxID, Serial      string
-	Issued, Created    time.Time
+	Issued, Registered time.Time
+	SendRule           int    // insr: 1 only when sending after the ordinary submission deadline
 	InvoiceType        int    // inty
 	Pattern            int    // inp
 	Subject            int    // ins: ۱ اصلی، ۴ برگشت از فروش
@@ -123,29 +124,21 @@ func opt(s string) any {
 	return s
 }
 
-// BuildInvoice — بسته‌ی صورتحساب طبق جدول ۷ (فیلدهای بی‌مقدار null). مبالغ ریال صحیح؛ اضافات/کسورات
-// سرشکن‌شده‌ی هر ردیف در مبلغ ردیف (adis = prdis − dis؛ tsstam = adis + vam)؛ نرخ مالیات مانند نمونه‌ی بند ۶-۲-۲ (۰٫۰۹).
+// BuildInvoice is kept as a compatibility alias. All transports must emit the
+// current V7.9 content schema; the transport API version does not change vra or
+// any invoice field semantics.
 func BuildInvoice(in *InvoiceInput) ([]byte, error) {
-	return buildInvoice(in, false)
+	return BuildInvoiceV79(in)
 }
 
 // BuildInvoiceV79 emits the invoice JSON required by RC_IITP.IS v7.9. In this
 // revision vra is the percentage itself (for example 10), not its decimal
-// fraction. The registration timestamp is reserved for article 9 invoices and
-// therefore omitted for ordinary invoices.
+// fraction. The registration timestamp and send rule are reserved for article
+// 9 invoices and therefore omitted for ordinary invoices.
 func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
-	return buildInvoice(in, true)
-}
-
-func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 	var tprdis, tdis, tadis, tvam, tbill decimal.Decimal
 	body := make([]map[string]any, 0, len(in.Lines))
-	money := func(v decimal.Decimal) decimal.Decimal {
-		if v79 {
-			return v.Truncate(0)
-		}
-		return v.Round(0)
-	}
+	money := func(v decimal.Decimal) decimal.Decimal { return v.Truncate(0) }
 	for _, l := range in.Lines {
 		prdis, dis := money(l.Gross), money(l.Discount)
 		adis := prdis.Sub(dis)
@@ -154,28 +147,16 @@ func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 		if fee.IsZero() && !l.Quantity.IsZero() {
 			fee = l.Gross.DivRound(l.Quantity, 8)
 		}
-		if v79 {
-			fee = fee.Truncate(8)
-		}
+		fee = fee.Truncate(8)
 		tsstam := adis.Add(vam)
 		tprdis, tdis, tadis, tvam, tbill = tprdis.Add(prdis), tdis.Add(dis), tadis.Add(adis), tvam.Add(vam), tbill.Add(tsstam)
-		vatRate := l.VATRate.Div(decimal.NewFromInt(100))
-		if v79 {
-			vatRate = l.VATRate.Truncate(2)
-		}
+		vatRate := l.VATRate.Truncate(2)
 		body = append(body, map[string]any{
 			"sstid": l.ItemCode, "sstt": l.Name, "mu": l.UnitCode, "am": num(l.Quantity), "fee": num(fee),
 			"cfee": nil, "cut": nil, "exr": nil, "prdis": num(prdis), "dis": num(dis), "adis": num(adis),
 			"vra": num(vatRate), "vam": num(vam), "odt": nil, "odr": nil, "odam": nil, "olt": nil, "olr": nil, "olam": nil,
 			"consfee": nil, "spro": nil, "bros": nil, "tcpbs": nil, "cop": nil, "vop": nil, "bsrn": nil, "tsstam": num(tsstam),
 		})
-	}
-	var cap, insp any
-	switch in.Settlement {
-	case 1:
-		cap = num(tbill)
-	case 2:
-		insp = num(tbill)
 	}
 	inty := 1 // نوع اول: با مشخصات خریدار
 	if in.BuyerNationalID == "" && in.BuyerEconomicCode == "" {
@@ -188,17 +169,26 @@ func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 	if pattern == 0 {
 		pattern = 1
 	}
-	registrationTime := any(in.Created.UnixMilli())
-	if v79 && in.Created.IsZero() {
-		registrationTime = nil
-	}
 	header := map[string]any{
-		"taxid": in.TaxID, "indatim": in.Issued.UnixMilli(), "indati2m": registrationTime, "inty": inty, "inno": in.Serial,
+		"taxid": in.TaxID, "indatim": in.Issued.UnixMilli(), "inty": inty, "inno": in.Serial,
 		"irtaxid": opt(in.ReferenceTaxID), "inp": pattern, "ins": in.Subject, "tins": in.SellerEconomicCode, "tob": in.BuyerType,
 		"bid": opt(in.BuyerNationalID), "tinb": opt(in.BuyerEconomicCode), "sbc": nil, "bpc": opt(in.BuyerPostalCode), "bbc": nil, "ft": nil,
 		"bpn": nil, "scln": nil, "scc": nil, "crn": nil, "billid": nil, "tprdis": num(tprdis), "tdis": num(tdis), "tadis": num(tadis),
-		"tvam": num(tvam), "todam": json.Number("0"), "tbill": num(tbill), "setm": in.Settlement, "cap": cap, "insp": insp,
+		"tvam": num(tvam), "todam": json.Number("0"), "tbill": num(tbill),
 		"tvop": nil, "tax17": nil,
+	}
+	if in.SendRule != 0 {
+		if in.SendRule != 1 || in.Registered.IsZero() || in.Registered.Before(in.Issued) {
+			return nil, errors.New("قاعده ارسال و تاریخ ثبت صورتحساب دیرهنگام نامعتبر است")
+		}
+		header["insr"] = in.SendRule
+		header["indati2m"] = in.Registered.UnixMilli()
+	}
+	// In the sale pattern these fields are outside the type-2 invoice pattern.
+	// For type 1, cap/insp are only meaningful for mixed payment; mixed payment
+	// is rejected earlier until both shares are captured.
+	if inty == 1 {
+		header["setm"] = in.Settlement
 	}
 	return json.Marshal(map[string]any{"header": header, "body": body, "payments": []any{}})
 }
