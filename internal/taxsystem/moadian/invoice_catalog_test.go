@@ -38,7 +38,7 @@ func TestStoreAdapterAddsSendRuleOnlyAfterOrdinaryWindow(t *testing.T) {
 			UnitPrice: decimal.NewFromInt(1000), Gross: decimal.NewFromInt(1000), Net: decimal.NewFromInt(1000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(100)}}}
 	identity := InvoiceIdentity{Type: 2, Pattern: 1, Subject: 1}
 	issued := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	base := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567", Issued: issued,
+	base := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567", VATCalled: true, Issued: issued,
 		ItemCodes: map[string]string{"goods:" + itemID.String(): "2902437800063"}, UnitCodes: map[string]string{"عدد": "1627"}}
 
 	readHeader := func(registered time.Time) map[string]any {
@@ -65,6 +65,33 @@ func TestStoreAdapterAddsSendRuleOnlyAfterOrdinaryWindow(t *testing.T) {
 	late := readHeader(lateAt)
 	if late["insr"] != float64(1) || late["indati2m"] != float64(lateAt.UnixMilli()) {
 		t.Fatalf("late invoice fields: %v", late)
+	}
+}
+
+func TestStoreAdapterForcesZeroVATForTaxpayerNotCalledForVAT(t *testing.T) {
+	itemID := uuid.New()
+	candidate := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SettlementType: "cash",
+		Lines: []contract.Line{{LineType: "goods", ItemID: itemID, Name: "کالا", Unit: "عدد", Quantity: decimal.NewFromInt(1),
+			UnitPrice: decimal.NewFromInt(2376000), Gross: decimal.NewFromInt(2376000), Net: decimal.NewFromInt(2376000),
+			VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(237600)}}}
+	ctx := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567",
+		VATCalled: false, Issued: time.Now(), ItemCodes: map[string]string{"goods:" + itemID.String(): "2902437800063"}, UnitCodes: map[string]string{"عدد": "1613"}}
+	raw, err := (storeSaleAdapter{}).Build(ctx, candidate, InvoiceIdentity{Type: 2, Pattern: 1, Subject: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Header map[string]any   `json:"header"`
+		Body   []map[string]any `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Body[0]["vra"] != float64(0) || payload.Body[0]["vam"] != float64(0) || payload.Header["tvam"] != float64(0) {
+		t.Fatalf("not-called VAT fields must all be zero: header=%v body=%v", payload.Header, payload.Body[0])
+	}
+	if payload.Body[0]["tsstam"] != float64(2376000) || payload.Header["tbill"] != float64(2376000) {
+		t.Fatalf("not-called totals must exclude VAT: header=%v body=%v", payload.Header, payload.Body[0])
 	}
 }
 

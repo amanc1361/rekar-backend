@@ -112,4 +112,11 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if unitCodeLength != 8 {
 		t.Fatalf("moadian unit code length=%d want 8", unitCodeLength)
 	}
+	var vatCalled bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tax_moadian_settings' AND column_name='vat_called')`).Scan(&vatCalled); err != nil {
+		t.Fatal(err)
+	}
+	if !vatCalled {
+		t.Fatal("moadian VAT call status schema missing")
+	}
 }
