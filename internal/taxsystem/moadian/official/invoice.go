@@ -142,7 +142,12 @@ func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
 	for _, l := range in.Lines {
 		prdis, dis := money(l.Gross), money(l.Discount)
 		adis := prdis.Sub(dis)
-		vam := money(l.VATAmount)
+		vatRate := l.VATRate.Truncate(2)
+		// RC_IITP.IS v7.9, table 44: Ks = Is * J / 100. The outgoing
+		// tax amount must be derived from the same taxable amount and rate sent
+		// in this payload; an invoice snapshot with VAT disabled must not produce
+		// the invalid combination vra=10 and vam=0.
+		vam := adis.Mul(vatRate).Div(decimal.NewFromInt(100)).Round(0)
 		fee := l.UnitPrice
 		if fee.IsZero() && !l.Quantity.IsZero() {
 			fee = l.Gross.DivRound(l.Quantity, 8)
@@ -150,7 +155,6 @@ func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
 		fee = fee.Truncate(8)
 		tsstam := adis.Add(vam)
 		tprdis, tdis, tadis, tvam, tbill = tprdis.Add(prdis), tdis.Add(dis), tadis.Add(adis), tvam.Add(vam), tbill.Add(tsstam)
-		vatRate := l.VATRate.Truncate(2)
 		body = append(body, map[string]any{
 			"sstid": l.ItemCode, "sstt": l.Name, "mu": l.UnitCode, "am": num(l.Quantity), "fee": num(fee),
 			"cfee": nil, "cut": nil, "exr": nil, "prdis": num(prdis), "dis": num(dis), "adis": num(adis),

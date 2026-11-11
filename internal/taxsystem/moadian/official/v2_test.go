@@ -232,7 +232,7 @@ func TestBuildInvoiceV79LateType2UsesArticle9FieldsAndOmitsSettlementFields(t *t
 	registered := time.Date(2026, 11, 11, 10, 36, 57, 596099000, time.UTC)
 	in := &InvoiceInput{TaxID: "A48WWG0000100000000001", Serial: "0000000001", Issued: issued, Registered: registered, SendRule: 1,
 		InvoiceType: 2, Pattern: 1, Subject: 1, SellerEconomicCode: "14001234567", BuyerType: 5, Settlement: 1,
-		Lines: []InvoiceLine{{ItemCode: "2902437800063", UnitCode: "1613", Name: "x", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(2160000), Gross: decimal.NewFromInt(2160000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(216000)}}}
+		Lines: []InvoiceLine{{ItemCode: "2902437800063", UnitCode: "1613", Name: "x", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(2376000), Gross: decimal.NewFromInt(2376000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.Zero}}}
 	raw, err := BuildInvoiceV79(in)
 	if err != nil {
 		t.Fatal(err)
@@ -254,5 +254,8 @@ func TestBuildInvoiceV79LateType2UsesArticle9FieldsAndOmitsSettlementFields(t *t
 	}
 	if out.Body[0]["vra"] != float64(10) {
 		t.Fatalf("vra=%v", out.Body[0]["vra"])
+	}
+	if out.Body[0]["vam"] != float64(237600) || out.Body[0]["tsstam"] != float64(2613600) || out.Header["tvam"] != float64(237600) || out.Header["tbill"] != float64(2613600) {
+		t.Fatalf("calculated VAT totals: header=%v body=%v", out.Header, out.Body[0])
 	}
 }
