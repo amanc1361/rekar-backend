@@ -51,6 +51,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgRead, config).Get(b+"/settings", h.getSettings)
 		r.With(cfgRead, config).Get(b+"/settings/audit", h.settingsAudit)
 		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
+		r.With(cfgWrite, config).Post(b+"/settings/key-material", h.generateKeyMaterial)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
 }
@@ -295,6 +296,22 @@ func (h *Handler) saveSettings(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	response.OK(w, v)
+}
+
+func (h *Handler) generateKeyMaterial(w http.ResponseWriter, r *http.Request) {
+	var in KeyMaterialInput
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	v, err := h.s.GenerateAndOptionallySave(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), in)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	response.OK(w, v)
 }
 

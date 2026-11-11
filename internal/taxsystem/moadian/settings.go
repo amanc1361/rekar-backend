@@ -22,16 +22,23 @@ import (
 
 // SettingsView — تنظیمات قابل نمایش (کلید خصوصی هرگز برنمی‌گردد؛ فقط اثرانگشت کلید عمومی)
 type SettingsView struct {
-	APIVersion            string     `json:"api_version"`
-	MemoryID              string     `json:"memory_id"`
-	EconomicCode          string     `json:"economic_code"`
-	KeyConfigured         bool       `json:"key_configured"`
-	KeyFingerprint        string     `json:"key_fingerprint"`
-	CertificateConfigured bool       `json:"certificate_configured"`
-	IsActive              bool       `json:"is_active"`
-	OfficialConnection    string     `json:"official_connection"` // وضعیت اتصال رسمی (از پیکربندی سرور)
-	UpdatedBy             *uuid.UUID `json:"updated_by"`
-	UpdatedAt             *time.Time `json:"updated_at"`
+	APIVersion            string      `json:"api_version"`
+	MemoryID              string      `json:"memory_id"`
+	EconomicCode          string      `json:"economic_code"`
+	KeyConfigured         bool        `json:"key_configured"`
+	KeyFingerprint        string      `json:"key_fingerprint"`
+	CertificateConfigured bool        `json:"certificate_configured"`
+	IsActive              bool        `json:"is_active"`
+	OfficialConnection    string      `json:"official_connection"` // وضعیت اتصال رسمی (از پیکربندی سرور)
+	UpdatedBy             *uuid.UUID  `json:"updated_by"`
+	UpdatedAt             *time.Time  `json:"updated_at"`
+	CSRDefaults           CSRDefaults `json:"csr_defaults"`
+}
+
+// CSRDefaults — مشخصات ثبتی قابل استفاده برای پیش‌پرکردن فرم درخواست مهر سازمانی.
+type CSRDefaults struct {
+	Organization string `json:"organization"`
+	NationalID   string `json:"national_id"`
 }
 
 // SettingsInput — PrivateKeyPEM خالی = کلید قبلی بماند
@@ -112,6 +119,10 @@ func (s *Settings) Get(ctx context.Context, tenantID uuid.UUID) (*SettingsView, 
 		v.KeyFingerprint = *fp
 	}
 	v.CertificateConfigured = cert != nil && *cert != ""
+	if err := s.db.QueryRow(ctx, `SELECT COALESCE(NULLIF(legal_name,''), name), COALESCE(national_id,'') FROM tenants WHERE id=$1`, tenantID).
+		Scan(&v.CSRDefaults.Organization, &v.CSRDefaults.NationalID); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	return v, nil
 }
 
