@@ -137,9 +137,10 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('tax_serial:' || $1::text))`, c.TenantID); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = COALESCE(invoice_serial,
-			(SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1))
-			WHERE id = $2 RETURNING invoice_serial, created_at`, c.TenantID, s.ID).Scan(&serial, &registered)
+		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = CASE WHEN $3 THEN
+			(SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)
+			ELSE COALESCE(invoice_serial, (SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)) END
+			WHERE id = $2 RETURNING invoice_serial, created_at`, c.TenantID, s.ID, s.Status == StatusRejected).Scan(&serial, &registered)
 	}); err != nil {
 		return nil, "", err
 	}
