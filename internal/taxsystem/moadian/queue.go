@@ -290,18 +290,16 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 				return err
 			}
 			s.APIVersion = creds.APIVersion
-			var requestUID *uuid.UUID
-			if creds.APIVersion == APIVersionV2 {
-				u := uuid.New()
-				requestUID = &u
-			}
+			// The official SDK creates a fresh requestTraceId/UID for every
+			// deliberate submission. Reusing the submission row ID makes the Tax
+			// Administration treat a corrected rejected payload as the old request.
+			u := uuid.New()
+			requestUID := &u
 			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',api_version=$2,official_uid=$3,official_reference=NULL,official_status=NULL,
 				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID); err != nil {
 				return err
 			}
-			if requestUID != nil {
-				s.OfficialUID = requestUID.String()
-			}
+			s.OfficialUID = requestUID.String()
 			claimed = s
 			return nil
 		})
