@@ -78,9 +78,14 @@ type InvoiceAdapter interface {
 
 type AdapterBuildContext struct {
 	TaxID, Serial, SellerEconomicCode, ReferenceTaxID string
-	Issued                                            time.Time
+	Issued, Registered, SendingAt                     time.Time
 	ItemCodes, UnitCodes                              map[string]string
 }
+
+// The Tax Administration's current ordinary submission window is 12 days.
+// RC_IITP.IS v7.9 requires insr=1 and indati2m after that window and forbids
+// both fields inside it.
+const ordinarySubmissionWindow = 12 * 24 * time.Hour
 
 type InvoiceAdapterRegistry struct {
 	mu       sync.RWMutex
@@ -254,10 +259,17 @@ func (storeSaleAdapter) Classify(candidate *contract.Candidate) (InvoiceIdentity
 }
 
 func (storeSaleAdapter) Build(b AdapterBuildContext, candidate *contract.Candidate, identity InvoiceIdentity) ([]byte, error) {
-	in := &official.InvoiceInput{TaxID: b.TaxID, Serial: b.Serial, Issued: b.Issued, InvoiceType: identity.Type, Pattern: identity.Pattern, Subject: identity.Subject,
+	in := &official.InvoiceInput{TaxID: b.TaxID, Serial: b.Serial, Issued: b.Issued, Registered: b.Registered, InvoiceType: identity.Type, Pattern: identity.Pattern, Subject: identity.Subject,
 		SellerEconomicCode: b.SellerEconomicCode, BuyerNationalID: candidate.Party.NationalID, BuyerEconomicCode: candidate.Party.EconomicCode,
 		BuyerPostalCode: candidate.Party.PostalCode, ReferenceTaxID: b.ReferenceTaxID,
 		Settlement: map[string]int{"cash": 1, "credit": 2, "mixed": 3}[candidate.SettlementType]}
+	sendingAt := b.SendingAt
+	if sendingAt.IsZero() {
+		sendingAt = b.Registered
+	}
+	if !b.Registered.IsZero() && sendingAt.Sub(b.Issued) > ordinarySubmissionWindow {
+		in.SendRule = 1
+	}
 	switch {
 	case candidate.Party.LegalKind == "legal":
 		in.BuyerType = 2

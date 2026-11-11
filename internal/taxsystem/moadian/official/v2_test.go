@@ -207,8 +207,11 @@ func TestBuildInvoiceV79UsesPercentAndOmitsOrdinaryRegistrationTime(t *testing.T
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Header["indati2m"] != nil {
-		t.Fatalf("ordinary indati2m=%v", out.Header["indati2m"])
+	if _, exists := out.Header["indati2m"]; exists {
+		t.Fatalf("ordinary invoice contains indati2m=%v", out.Header["indati2m"])
+	}
+	if _, exists := out.Header["insr"]; exists {
+		t.Fatalf("ordinary invoice contains insr=%v", out.Header["insr"])
 	}
 	if _, exists := out.Header["dpvb"]; exists {
 		t.Fatalf("ordinary invoice contains unsupported dpvb=%v", out.Header["dpvb"])
@@ -221,5 +224,35 @@ func TestBuildInvoiceV79UsesPercentAndOmitsOrdinaryRegistrationTime(t *testing.T
 	}
 	if out.Payments == nil || len(out.Payments) != 0 {
 		t.Fatalf("payments=%v", out.Payments)
+	}
+}
+
+func TestBuildInvoiceV79LateType2UsesArticle9FieldsAndOmitsSettlementFields(t *testing.T) {
+	issued := time.Date(2026, 10, 24, 12, 0, 0, 0, time.FixedZone("Asia/Tehran", 3*60*60+30*60))
+	registered := time.Date(2026, 11, 11, 10, 36, 57, 596099000, time.UTC)
+	in := &InvoiceInput{TaxID: "A48WWG0000100000000001", Serial: "0000000001", Issued: issued, Registered: registered, SendRule: 1,
+		InvoiceType: 2, Pattern: 1, Subject: 1, SellerEconomicCode: "14001234567", BuyerType: 5, Settlement: 1,
+		Lines: []InvoiceLine{{ItemCode: "2902437800063", UnitCode: "1613", Name: "x", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(2160000), Gross: decimal.NewFromInt(2160000), VATRate: decimal.NewFromInt(10), VATAmount: decimal.NewFromInt(216000)}}}
+	raw, err := BuildInvoiceV79(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Header map[string]any   `json:"header"`
+		Body   []map[string]any `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Header["insr"] != float64(1) || out.Header["indati2m"] != float64(registered.UnixMilli()) {
+		t.Fatalf("article 9 fields=%v", out.Header)
+	}
+	for _, field := range []string{"setm", "cap", "insp", "dpvb"} {
+		if value, exists := out.Header[field]; exists {
+			t.Fatalf("type-2 invoice contains %s=%v", field, value)
+		}
+	}
+	if out.Body[0]["vra"] != float64(10) {
+		t.Fatalf("vra=%v", out.Body[0]["vra"])
 	}
 }

@@ -85,10 +85,10 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 		t.Fatalf("ارسال: %v %+v", err, res)
 	}
 	h, body := invoice["header"].(map[string]any), invoice["body"].([]any)[0].(map[string]any)
-	if h["ins"] != 1.0 || h["tins"] != "14001234567" || h["tob"] != 1.0 || h["setm"] != 1.0 || h["bid"] != "0012345678" || h["tbill"] != 1100.0 || h["cap"] != 1100.0 {
+	if h["ins"] != 1.0 || h["tins"] != "14001234567" || h["tob"] != 1.0 || h["setm"] != 1.0 || h["bid"] != "0012345678" || h["tbill"] != 1100.0 || h["cap"] != nil || h["insp"] != nil {
 		t.Errorf("سرآمد صورتحساب: %v", h)
 	}
-	if body["sstid"] != "2153265989636" || body["mu"] != "1627" || body["prdis"] != 1000.0 || body["vam"] != 100.0 || body["tsstam"] != 1100.0 || body["vra"] != 0.1 {
+	if body["sstid"] != "2153265989636" || body["mu"] != "1627" || body["prdis"] != 1000.0 || body["vam"] != 100.0 || body["tsstam"] != 1100.0 || body["vra"] != 10.0 {
 		t.Errorf("ردیف صورتحساب: %v", body)
 	}
 	firstTaxID := h["taxid"].(string)
@@ -113,7 +113,7 @@ func TestOfficialGatewayEndToEnd(t *testing.T) {
 		t.Fatalf("ارسال نوع دوم: %v %+v", consumerErr, consumerResult)
 	}
 	consumerHeader := invoice["header"].(map[string]any)
-	if consumerHeader["inty"] != 2.0 || consumerHeader["tob"] != 5.0 || consumerHeader["bid"] != nil || consumerHeader["tinb"] != nil {
+	if consumerHeader["inty"] != 2.0 || consumerHeader["tob"] != 5.0 || consumerHeader["bid"] != nil || consumerHeader["tinb"] != nil || consumerHeader["setm"] != nil || consumerHeader["cap"] != nil || consumerHeader["insp"] != nil {
 		t.Fatalf("payload نوع دوم نادرست است: %v", consumerHeader)
 	}
 	consumerSub, _ := q.Get(ctx, tn, idConsumer)
