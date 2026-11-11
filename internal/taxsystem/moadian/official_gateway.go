@@ -202,7 +202,7 @@ func (g *OfficialGateway) Send(ctx context.Context, c *Credentials, s *Submissio
 			return nil, err
 		}
 	}
-	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID,
+	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID, VATCalled: c.VATCalled,
 		Issued: issuedAt(d.SourceDate, registered), Registered: registered, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
 	if err != nil {
 		return nil, err

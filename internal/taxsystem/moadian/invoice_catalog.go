@@ -9,6 +9,7 @@ import (
 
 	"github.com/saas-accounting/backend/internal/taxsystem/contract"
 	"github.com/saas-accounting/backend/internal/taxsystem/moadian/official"
+	"github.com/shopspring/decimal"
 )
 
 // InvoiceIdentity is the routing key prescribed by RC_IITP.IS v7.9. Business
@@ -78,6 +79,7 @@ type InvoiceAdapter interface {
 
 type AdapterBuildContext struct {
 	TaxID, Serial, SellerEconomicCode, ReferenceTaxID string
+	VATCalled                                         bool
 	Issued, Registered, SendingAt                     time.Time
 	ItemCodes, UnitCodes                              map[string]string
 }
@@ -279,8 +281,12 @@ func (storeSaleAdapter) Build(b AdapterBuildContext, candidate *contract.Candida
 		in.BuyerType = 5
 	}
 	for _, line := range candidate.Lines {
+		vatRate, vatAmount := line.VATRate, line.VATAmount
+		if !b.VATCalled {
+			vatRate, vatAmount = decimal.Zero, decimal.Zero
+		}
 		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: b.ItemCodes[line.LineType+":"+line.ItemID.String()], UnitCode: b.UnitCodes[line.Unit], Name: line.Name,
-			Quantity: line.Quantity, UnitPrice: line.UnitPrice, Gross: line.Gross, Discount: line.Discount, Allocated: line.Allocated, VATRate: line.VATRate, VATAmount: line.VATAmount})
+			Quantity: line.Quantity, UnitPrice: line.UnitPrice, Gross: line.Gross, Discount: line.Discount, Allocated: line.Allocated, VATRate: vatRate, VATAmount: vatAmount})
 	}
 	return official.BuildInvoiceV79(in)
 }

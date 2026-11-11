@@ -23,6 +23,7 @@ import (
 // SettingsView — تنظیمات قابل نمایش (کلید خصوصی هرگز برنمی‌گردد؛ فقط اثرانگشت کلید عمومی)
 type SettingsView struct {
 	APIVersion            string      `json:"api_version"`
+	VATCalled             bool        `json:"vat_called"`
 	MemoryID              string      `json:"memory_id"`
 	EconomicCode          string      `json:"economic_code"`
 	KeyConfigured         bool        `json:"key_configured"`
@@ -44,6 +45,7 @@ type CSRDefaults struct {
 // SettingsInput — PrivateKeyPEM خالی = کلید قبلی بماند
 type SettingsInput struct {
 	APIVersion        string `json:"api_version"`
+	VATCalled         *bool  `json:"vat_called"`
 	MemoryID          string `json:"memory_id"`
 	EconomicCode      string `json:"economic_code"`
 	PrivateKeyPEM     string `json:"private_key_pem"`
@@ -59,6 +61,7 @@ type Credentials struct {
 	APIVersion     string
 	MemoryID       string
 	EconomicCode   string
+	VATCalled      bool
 	PrivateKey     crypto.Signer
 	KeyFingerprint string
 	Certificate    string
@@ -108,10 +111,10 @@ type Settings struct {
 func NewSettings(db *pgxpool.Pool, gw Gateway) *Settings { return &Settings{db: db, gw: gw} }
 
 func (s *Settings) Get(ctx context.Context, tenantID uuid.UUID) (*SettingsView, error) {
-	v := &SettingsView{APIVersion: APIVersionV1, OfficialConnection: s.gw.Status()}
+	v := &SettingsView{APIVersion: APIVersionV1, VATCalled: true, OfficialConnection: s.gw.Status()}
 	var fp, cert *string
-	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc IS NOT NULL, key_fingerprint, certificate_pem, is_active, updated_by, updated_at
-	                           FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).Scan(&v.APIVersion, &v.MemoryID, &v.EconomicCode, &v.KeyConfigured, &fp, &cert, &v.IsActive, &v.UpdatedBy, &v.UpdatedAt)
+	err := s.db.QueryRow(ctx, `SELECT api_version, vat_called, memory_id, economic_code, private_key_enc IS NOT NULL, key_fingerprint, certificate_pem, is_active, updated_by, updated_at
+	                           FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).Scan(&v.APIVersion, &v.VATCalled, &v.MemoryID, &v.EconomicCode, &v.KeyConfigured, &fp, &cert, &v.IsActive, &v.UpdatedBy, &v.UpdatedAt)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -174,9 +177,9 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 
 	var oldVersion, oldMemory, oldEconomic string
 	var oldEnc, oldFP, oldCert *string
-	var oldActive, oldExists bool
-	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).
-		Scan(&oldVersion, &oldMemory, &oldEconomic, &oldEnc, &oldFP, &oldCert, &oldActive)
+	var oldActive, oldVATCalled, oldExists bool
+	err := s.db.QueryRow(ctx, `SELECT api_version, vat_called, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).
+		Scan(&oldVersion, &oldVATCalled, &oldMemory, &oldEconomic, &oldEnc, &oldFP, &oldCert, &oldActive)
 	if err == nil {
 		oldExists = true
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -199,6 +202,13 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 	}
 	if cert == nil && !in.RemoveCertificate {
 		cert = oldCert
+	}
+	vatCalled := true
+	if oldExists {
+		vatCalled = oldVATCalled
+	}
+	if in.VATCalled != nil {
+		vatCalled = *in.VATCalled
 	}
 	if in.IsActive {
 		if in.MemoryID == "" || in.EconomicCode == "" || enc == nil {
@@ -244,13 +254,13 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	_, err = tx.Exec(ctx, `
-		INSERT INTO tax_moadian_settings (tenant_id, api_version, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (tenant_id) DO UPDATE SET api_version = EXCLUDED.api_version, memory_id = EXCLUDED.memory_id, economic_code = EXCLUDED.economic_code,
+		INSERT INTO tax_moadian_settings (tenant_id, api_version, vat_called, memory_id, economic_code, private_key_enc, key_fingerprint, certificate_pem, is_active, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (tenant_id) DO UPDATE SET api_version = EXCLUDED.api_version, vat_called = EXCLUDED.vat_called, memory_id = EXCLUDED.memory_id, economic_code = EXCLUDED.economic_code,
 		       private_key_enc = EXCLUDED.private_key_enc, key_fingerprint = EXCLUDED.key_fingerprint,
 		       certificate_pem = EXCLUDED.certificate_pem,
 		       is_active = EXCLUDED.is_active, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-		tenantID, in.APIVersion, in.MemoryID, in.EconomicCode, enc, fp, cert, in.IsActive, userID)
+		tenantID, in.APIVersion, vatCalled, in.MemoryID, in.EconomicCode, enc, fp, cert, in.IsActive, userID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -261,6 +271,9 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 	changed := []string{}
 	if !oldExists || oldVersion != in.APIVersion {
 		changed = append(changed, "api_version")
+	}
+	if !oldExists || oldVATCalled != vatCalled {
+		changed = append(changed, "vat_called")
 	}
 	if !oldExists || oldMemory != in.MemoryID {
 		changed = append(changed, "memory_id")
@@ -300,11 +313,11 @@ func (s *Settings) Save(ctx context.Context, tenantID, userID uuid.UUID, in *Set
 
 // credentials — رمزگشایی برای درگاه رسمی؛ ایرادها به‌صورت فهرست خطای قابل نمایش
 func (s *Settings) credentials(ctx context.Context, tenantID uuid.UUID) (*Credentials, []string) {
-	c := Credentials{TenantID: tenantID, APIVersion: APIVersionV1}
+	c := Credentials{TenantID: tenantID, APIVersion: APIVersionV1, VATCalled: true}
 	var enc, cert, fp *string
 	var active bool
-	err := s.db.QueryRow(ctx, `SELECT api_version, memory_id, economic_code, private_key_enc, certificate_pem, key_fingerprint, is_active FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).
-		Scan(&c.APIVersion, &c.MemoryID, &c.EconomicCode, &enc, &cert, &fp, &active)
+	err := s.db.QueryRow(ctx, `SELECT api_version, vat_called, memory_id, economic_code, private_key_enc, certificate_pem, key_fingerprint, is_active FROM tax_moadian_settings WHERE tenant_id = $1`, tenantID).
+		Scan(&c.APIVersion, &c.VATCalled, &c.MemoryID, &c.EconomicCode, &enc, &cert, &fp, &active)
 	if err != nil {
 		return nil, []string{"تنظیمات سامانه مودیان ثبت نشده است"}
 	}

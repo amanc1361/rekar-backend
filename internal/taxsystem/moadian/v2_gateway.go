@@ -154,7 +154,7 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 			return nil, "", err
 		}
 	}
-	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID,
+	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID, VATCalled: c.VATCalled,
 		Issued: issuedAt(d.SourceDate, registered), Registered: registered, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
 	if err == nil {
 		_, err = g.db.Exec(ctx, `UPDATE tax_submissions SET invoice_type=$2,invoice_pattern=$3,invoice_subject=$4,invoice_adapter=$5,invoice_schema_version=$6 WHERE id=$1`,
