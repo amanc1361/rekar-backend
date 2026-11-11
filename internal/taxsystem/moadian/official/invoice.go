@@ -164,7 +164,7 @@ func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 			vatRate = l.VATRate.Truncate(2)
 		}
 		body = append(body, map[string]any{
-			"sstid": json.Number(l.ItemCode), "sstt": l.Name, "mu": json.Number(l.UnitCode), "am": num(l.Quantity), "fee": num(fee),
+			"sstid": l.ItemCode, "sstt": l.Name, "mu": l.UnitCode, "am": num(l.Quantity), "fee": num(fee),
 			"cfee": nil, "cut": nil, "exr": nil, "prdis": num(prdis), "dis": num(dis), "adis": num(adis),
 			"vra": num(vatRate), "vam": num(vam), "odt": nil, "odr": nil, "odam": nil, "olt": nil, "olr": nil, "olam": nil,
 			"consfee": nil, "spro": nil, "bros": nil, "tcpbs": nil, "cop": nil, "vop": nil, "bsrn": nil, "tsstam": num(tsstam),
