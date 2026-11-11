@@ -198,7 +198,7 @@ func buildInvoice(in *InvoiceInput, v79 bool) ([]byte, error) {
 		"bid": opt(in.BuyerNationalID), "tinb": opt(in.BuyerEconomicCode), "sbc": nil, "bpc": opt(in.BuyerPostalCode), "bbc": nil, "ft": nil,
 		"bpn": nil, "scln": nil, "scc": nil, "crn": nil, "billid": nil, "tprdis": num(tprdis), "tdis": num(tdis), "tadis": num(tadis),
 		"tvam": num(tvam), "todam": json.Number("0"), "tbill": num(tbill), "setm": in.Settlement, "cap": cap, "insp": insp,
-		"tvop": nil, "dpvb": nil, "tax17": nil,
+		"tvop": nil, "tax17": nil,
 	}
 	return json.Marshal(map[string]any{"header": header, "body": body, "payments": []any{}})
 }
