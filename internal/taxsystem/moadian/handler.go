@@ -2,7 +2,9 @@ package moadian
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -43,8 +45,13 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/invoice-catalog", h.invoiceCatalog)
 		r.With(read, queue).Get(b+"/official-inquiries", h.officialInquiries)
 		r.With(read, queue).Get(b+"/taxpayer", h.taxpayer)
+		r.With(read, queue).Get(b+"/catalog/search", h.catalogSearch)
+		r.With(cfgRead, config).Get(b+"/catalog/status", h.catalogStatus)
+		r.With(cfgWrite, config).Post(b+"/catalog/import", h.catalogImport)
+		r.With(read, queue).Get(b+"/official-units", h.officialUnits)
 		r.With(read, queue).Get(b+"/item-codes", h.itemCodes)
 		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
+		r.With(cfgWrite, queue).Put(b+"/item-codes/bulk", h.setItemCodesBulk)
 		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
 		r.With(cfgWrite, queue).Put(b+"/unit-codes", h.setUnitCode)
 		r.With(cfgWrite, queue).Put(b+"/line-codes", h.setLineCodes)
@@ -54,6 +61,92 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgWrite, config).Post(b+"/settings/key-material", h.generateKeyMaterial)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
+}
+
+func (h *Handler) catalogSearch(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	var at int
+	if raw := r.URL.Query().Get("at"); raw != "" {
+		parsed, err := parseJalaliInt(raw, true)
+		if err != nil {
+			response.Error(w, bad("TAX_CATALOG_DATE_INVALID", err.Error()))
+			return
+		}
+		at = *parsed
+	}
+	out, err := NewOfficialCatalog(h.q.db).Search(r.Context(), r.URL.Query().Get("q"), at, limit)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) catalogStatus(w http.ResponseWriter, r *http.Request) {
+	out, err := NewOfficialCatalog(h.q.db).Status(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) officialUnits(w http.ResponseWriter, r *http.Request) {
+	out, err := NewOfficialCatalog(h.q.db).Units(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
+}
+
+func (h *Handler) catalogImport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxOfficialCatalogZIP+(1<<20))
+	mr, err := r.MultipartReader()
+	if err != nil {
+		response.Error(w, bad("TAX_CATALOG_UPLOAD_INVALID", "فایل ZIP با فیلد file ارسال نشده است"))
+		return
+	}
+	var tmp *os.File
+	var sourceName string
+	for {
+		part, nextErr := mr.NextPart()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			response.Error(w, bad("TAX_CATALOG_UPLOAD_INVALID", "خواندن فایل بارگذاری‌شده ناموفق بود"))
+			return
+		}
+		if part.FormName() != "file" {
+			part.Close()
+			continue
+		}
+		tmp, err = os.CreateTemp("", "rekar-tax-catalog-*.zip")
+		if err == nil {
+			sourceName = part.FileName()
+			_, err = io.Copy(tmp, part)
+		}
+		part.Close()
+		if tmp != nil {
+			tmp.Close()
+		}
+		break
+	}
+	if tmp == nil || err != nil {
+		if tmp != nil {
+			os.Remove(tmp.Name())
+		}
+		response.Error(w, bad("TAX_CATALOG_UPLOAD_INVALID", "ذخیره موقت فایل ZIP ناموفق بود"))
+		return
+	}
+	defer os.Remove(tmp.Name())
+	out, err := NewOfficialCatalog(h.q.db).ImportZIP(r.Context(), tmp.Name(), sourceName)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, out)
 }
 
 func (h *Handler) invoiceCatalog(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +367,25 @@ func (h *Handler) setItemCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]bool{"saved": true})
+}
+
+func (h *Handler) setItemCodesBulk(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ItemType string      `json:"item_type"`
+		ItemIDs  []uuid.UUID `json:"item_ids"`
+		ItemCode string      `json:"item_code"`
+		UnitName string      `json:"unit_name"`
+		UnitCode string      `json:"unit_code"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := h.q.SetLineCodesBulk(r.Context(), contextkey.TenantID(r.Context()), in.ItemType, in.ItemIDs, in.ItemCode, in.UnitName, in.UnitCode); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]int{"saved": len(in.ItemIDs)})
 }
 
 func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {

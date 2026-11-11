@@ -441,15 +441,59 @@ func normalizeTaxDigits(value string) string {
 	}, strings.TrimSpace(value))
 }
 
+type itemCodeVerification struct {
+	description string
+	vatRate     decimal.Decimal
+	runDate     int
+}
+
+func (q *Queue) verifyOfficialItemCode(ctx context.Context, code string) (*itemCodeVerification, error) {
+	y, m, d := jalaliToday()
+	today := y*10000 + m*100 + d
+	var v itemCodeVerification
+	err := q.db.QueryRow(ctx, `SELECT description,vat_rate,run_date FROM tax_official_items
+		WHERE code=$1 AND present_in_latest AND run_date<=$2 AND (expiration_date IS NULL OR expiration_date>=$2)
+		ORDER BY run_date DESC LIMIT 1`, code, today).Scan(&v.description, &v.vatRate, &v.runDate)
+	if err == nil {
+		return &v, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	var loaded bool
+	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_official_items LIMIT 1)`).Scan(&loaded); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if loaded {
+		return nil, bad("TAX_ITEM_CODE_NOT_ACTIVE", "این شناسه در کاتالوگ رسمی برای تاریخ جاری فعال نیست")
+	}
+	return nil, nil
+}
+
 // SetItemCode — شناسه‌ی مالیاتی ۱۳ رقمی کالا/خدمت (نگاشت در همین ماژول)
 func (q *Queue) SetItemCode(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, code string) error {
 	code = normalizeTaxDigits(code)
 	if err := validateItemCode(itemType, code); err != nil {
 		return err
 	}
-	_, err := q.db.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id, item_type, item_id, tax_item_code) VALUES ($1, $2, $3, $4)
-	                         ON CONFLICT (tenant_id, item_type, item_id) DO UPDATE SET tax_item_code = EXCLUDED.tax_item_code, updated_at = NOW()`,
-		tenantID, itemType, itemID, code)
+	v, err := q.verifyOfficialItemCode(ctx, code)
+	if err != nil {
+		return err
+	}
+	var description any
+	var vatRate any
+	var runDate any
+	var verifiedAt any
+	var source any
+	if v != nil {
+		description, vatRate, runDate, verifiedAt, source = v.description, v.vatRate, v.runDate, time.Now(), "official_catalog"
+	}
+	_, err = q.db.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id,item_type,item_id,tax_item_code,official_description,official_vat_rate,official_run_date,verified_at,verification_source)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		ON CONFLICT (tenant_id,item_type,item_id) DO UPDATE SET tax_item_code=EXCLUDED.tax_item_code,official_description=EXCLUDED.official_description,
+			official_vat_rate=EXCLUDED.official_vat_rate,official_run_date=EXCLUDED.official_run_date,verified_at=EXCLUDED.verified_at,
+			verification_source=EXCLUDED.verification_source,updated_at=NOW()`,
+		tenantID, itemType, itemID, code, description, vatRate, runDate, verifiedAt, source)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
@@ -508,17 +552,51 @@ func validateUnitCode(unitName, code string) error {
 // SetLineCodes persists both mappings in one transaction. A line can never be
 // left half-configured because one of two independent UI submissions failed.
 func (q *Queue) SetLineCodes(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID, itemCode, unitName, unitCode string) error {
+	return q.SetLineCodesBulk(ctx, tenantID, itemType, []uuid.UUID{itemID}, itemCode, unitName, unitCode)
+}
+
+// SetLineCodesBulk applies one confirmed official identifier to all variants
+// of a product and persists its unit mapping in the same transaction.
+func (q *Queue) SetLineCodesBulk(ctx context.Context, tenantID uuid.UUID, itemType string, itemIDs []uuid.UUID, itemCode, unitName, unitCode string) error {
 	itemCode = normalizeTaxDigits(itemCode)
 	unitName, unitCode = strings.TrimSpace(unitName), normalizeTaxDigits(unitCode)
+	if len(itemIDs) == 0 || len(itemIDs) > 500 {
+		return bad("TAX_ITEM_IDS_INVALID", "حداقل یک و حداکثر ۵۰۰ قلم برای نگاشت گروهی مجاز است")
+	}
+	seen := make(map[uuid.UUID]struct{}, len(itemIDs))
+	for _, id := range itemIDs {
+		if id == uuid.Nil {
+			return bad("TAX_ITEM_IDS_INVALID", "شناسه قلم نامعتبر است")
+		}
+		if _, ok := seen[id]; ok {
+			return bad("TAX_ITEM_IDS_INVALID", "شناسه‌های اقلام نگاشت گروهی نباید تکراری باشند")
+		}
+		seen[id] = struct{}{}
+	}
 	if err := validateItemCode(itemType, itemCode); err != nil {
 		return err
 	}
 	if err := validateUnitCode(unitName, unitCode); err != nil {
 		return err
 	}
+	v, err := q.verifyOfficialItemCode(ctx, itemCode)
+	if err != nil {
+		return err
+	}
+	var description any
+	var vatRate any
+	var runDate any
+	var verifiedAt any
+	var source any
+	if v != nil {
+		description, vatRate, runDate, verifiedAt, source = v.description, v.vatRate, v.runDate, time.Now(), "official_catalog"
+	}
 	if err := pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id,item_type,item_id,tax_item_code) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (tenant_id,item_type,item_id) DO UPDATE SET tax_item_code=EXCLUDED.tax_item_code,updated_at=NOW()`, tenantID, itemType, itemID, itemCode); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO tax_item_codes (tenant_id,item_type,item_id,tax_item_code,official_description,official_vat_rate,official_run_date,verified_at,verification_source)
+			SELECT $1,$2,id,$4,$5,$6,$7,$8,$9 FROM unnest($3::uuid[]) AS x(id)
+			ON CONFLICT (tenant_id,item_type,item_id) DO UPDATE SET tax_item_code=EXCLUDED.tax_item_code,official_description=EXCLUDED.official_description,
+				official_vat_rate=EXCLUDED.official_vat_rate,official_run_date=EXCLUDED.official_run_date,verified_at=EXCLUDED.verified_at,
+				verification_source=EXCLUDED.verification_source,updated_at=NOW()`, tenantID, itemType, itemIDs, itemCode, description, vatRate, runDate, verifiedAt, source); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id,unit_name,unit_code) VALUES ($1,$2,$3)
