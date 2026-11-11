@@ -252,10 +252,10 @@ func TestBuildInvoiceV79LateType2UsesArticle9FieldsAndOmitsSettlementFields(t *t
 			t.Fatalf("type-2 invoice contains %s=%v", field, value)
 		}
 	}
-	if out.Body[0]["vra"] != float64(10) {
-		t.Fatalf("vra=%v", out.Body[0]["vra"])
+	if out.Body[0]["vra"] != float64(0) {
+		t.Fatalf("VAT-disabled vra=%v", out.Body[0]["vra"])
 	}
-	if out.Body[0]["vam"] != float64(237600) || out.Body[0]["tsstam"] != float64(2613600) || out.Header["tvam"] != float64(237600) || out.Header["tbill"] != float64(2613600) {
-		t.Fatalf("calculated VAT totals: header=%v body=%v", out.Header, out.Body[0])
+	if out.Body[0]["vam"] != float64(0) || out.Body[0]["tsstam"] != float64(2376000) || out.Header["tvam"] != float64(0) || out.Header["tbill"] != float64(2376000) {
+		t.Fatalf("VAT-disabled totals: header=%v body=%v", out.Header, out.Body[0])
 	}
 }

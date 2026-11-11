@@ -143,11 +143,14 @@ func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
 		prdis, dis := money(l.Gross), money(l.Discount)
 		adis := prdis.Sub(dis)
 		vatRate := l.VATRate.Truncate(2)
-		// RC_IITP.IS v7.9, table 44: Ks = Is * J / 100. The outgoing
-		// tax amount must be derived from the same taxable amount and rate sent
-		// in this payload; an invoice snapshot with VAT disabled must not produce
-		// the invalid combination vra=10 and vam=0.
-		vam := adis.Mul(vatRate).Div(decimal.NewFromInt(100)).Round(0)
+		vam := money(l.VATAmount)
+		// RC_IITP.IS v7.9, table 43 rule 7: an invoice issued by a
+		// taxpayer who has not been called for VAT accepts only rate zero. A
+		// VAT-disabled source invoice is represented by a zero VAT amount; keep
+		// vra and vam consistent instead of emitting the invalid pair 10/0.
+		if vam.IsZero() {
+			vatRate = decimal.Zero
+		}
 		fee := l.UnitPrice
 		if fee.IsZero() && !l.Quantity.IsZero() {
 			fee = l.Gross.DivRound(l.Quantity, 8)
