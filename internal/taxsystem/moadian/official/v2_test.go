@@ -210,6 +210,9 @@ func TestBuildInvoiceV79UsesPercentAndOmitsOrdinaryRegistrationTime(t *testing.T
 	if out.Header["indati2m"] != nil {
 		t.Fatalf("ordinary indati2m=%v", out.Header["indati2m"])
 	}
+	if _, exists := out.Header["dpvb"]; exists {
+		t.Fatalf("ordinary invoice contains unsupported dpvb=%v", out.Header["dpvb"])
+	}
 	if out.Body[0]["sstid"] != "1234567890123" || out.Body[0]["mu"] != "1627" {
 		t.Fatalf("string identifiers missing from body=%v", out.Body[0])
 	}
