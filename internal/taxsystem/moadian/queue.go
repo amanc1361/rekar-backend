@@ -181,20 +181,6 @@ var (
 	postalRe             = regexp.MustCompile(`^[0-9]{10}$`)
 )
 
-func vatAmountProblem(line contract.Line) string {
-	if line.VATAmount.IsPositive() && !line.VATRate.IsPositive() {
-		return "نرخ مالیات ردیف ناقص است"
-	}
-	base := line.Net.Add(line.Allocated)
-	if line.VATRate.IsPositive() && base.IsPositive() {
-		expected := base.Mul(line.VATRate).Div(decimal.NewFromInt(100)).Round(0)
-		if !line.VATAmount.Equal(expected) {
-			return fmt.Sprintf("نرخ مالیات %s درصد است اما مبلغ مالیات %s ثبت شده؛ مبلغ متناظر با این نرخ %s است. وضعیت مشمولیت مالیات یا شناسه کالا/خدمت را اصلاح کنید", line.VATRate.String(), line.VATAmount.String(), expected.String())
-		}
-	}
-	return ""
-}
-
 // validate — کامل بودن داده‌های لازم صورتحساب؛ هر ایراد با نشانی صورتحساب/ردیف
 func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Candidate, settingsProblems []string) []string {
 	ref := "صورتحساب " + d.SourceNumber
@@ -246,9 +232,6 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 		}
 		if units[l.Unit] == "" {
 			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): کد واحد اندازه‌گیری سامانه برای واحد «%s» تعریف نشده است", ref, i+1, l.Name, l.Unit))
-		}
-		if problem := vatAmountProblem(l); problem != "" {
-			out = append(out, fmt.Sprintf("%s، ردیف %d: %s", ref, i+1, problem))
 		}
 	}
 	return out
