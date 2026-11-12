@@ -193,7 +193,13 @@ func (r *reportRepo) GeneralLedgerLines(
 		i++
 	}
 
-	query := fmt.Sprintf(`
+	query := fmt.Sprintf(`WITH RECURSIVE selected_accounts AS (
+		SELECT id FROM ledger_accounts WHERE id=$3 AND tenant_id=$1
+		UNION ALL
+		SELECT a.id FROM ledger_accounts a
+		JOIN selected_accounts p ON a.parent_id=p.id
+		WHERE a.tenant_id=$1
+	)
 		SELECT
 			je.id, je.document_number, je.journal_number,
 			je.entry_date, je.description,
@@ -201,7 +207,7 @@ func (r *reportRepo) GeneralLedgerLines(
 			jl.debit, jl.credit
 		FROM journal_lines jl
 		JOIN journal_entries je ON je.id = jl.entry_id
-		WHERE jl.account_id = $3
+		WHERE jl.account_id IN (SELECT id FROM selected_accounts)
 		  AND je.tenant_id = $1
 		  AND je.fiscal_year_id = $2
 		  AND %s
@@ -458,11 +464,17 @@ func (r *reportRepo) OpeningBalance(
 ) (decimal.Decimal, decimal.Decimal, error) {
 	// همه ردیف‌های final قبل از beforeDate
 	var debit, credit decimal.Decimal
-	err := r.db.QueryRow(ctx, `
+	err := r.db.QueryRow(ctx, `WITH RECURSIVE selected_accounts AS (
+			SELECT id FROM ledger_accounts WHERE id=$1 AND tenant_id=$2
+			UNION ALL
+			SELECT a.id FROM ledger_accounts a
+			JOIN selected_accounts p ON a.parent_id=p.id
+			WHERE a.tenant_id=$2
+		)
 		SELECT COALESCE(SUM(jl.debit), 0), COALESCE(SUM(jl.credit), 0)
 		FROM journal_lines jl
 		JOIN journal_entries je ON je.id = jl.entry_id
-		WHERE jl.account_id = $1
+		WHERE jl.account_id IN (SELECT id FROM selected_accounts)
 		  AND je.tenant_id = $2
 		  AND je.fiscal_year_id = $3
 		  AND je.status = 'final'

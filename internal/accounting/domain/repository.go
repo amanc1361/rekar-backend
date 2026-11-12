@@ -23,7 +23,7 @@ type AccountRepository interface {
 	Delete(ctx context.Context, tenantID, id uuid.UUID) error
 	List(ctx context.Context, tenantID uuid.UUID, filter AccountFilter) ([]*LedgerAccount, error)
 	GetTree(ctx context.Context, tenantID uuid.UUID) ([]*LedgerAccount, error)
-	Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*LedgerAccount, error)
+	Search(ctx context.Context, tenantID uuid.UUID, query string, level *int, limit int) ([]*LedgerAccount, error)
 	HasChildren(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 	HasJournalLines(ctx context.Context, tenantID, id uuid.UUID) (bool, error)
 	// NextChildCode — یک کد یکتا و sequential برای فرزند بعدی parent برمی‌گرداند

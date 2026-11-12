@@ -249,12 +249,13 @@ func (r *accountRepo) GetTree(ctx context.Context, tenantID uuid.UUID) ([]*domai
 	return results, nil
 }
 
-func (r *accountRepo) Search(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]*domain.LedgerAccount, error) {
+func (r *accountRepo) Search(ctx context.Context, tenantID uuid.UUID, query string, level *int, limit int) ([]*domain.LedgerAccount, error) {
 	q := strings.TrimSpace(query)
 	rows, err := r.db.Query(ctx,
 		`SELECT `+accountSelectCols+` FROM ledger_accounts
 		 WHERE tenant_id=$1 AND is_active=true
 		   AND ($2 = '' OR code ILIKE $2 || '%' OR name ILIKE '%' || $2 || '%')
+		   AND ($4::int IS NULL OR level=$4)
 		 ORDER BY
 		   CASE WHEN code = $2 THEN 0
 		        WHEN code ILIKE $2 || '%' THEN 1
@@ -262,7 +263,7 @@ func (r *accountRepo) Search(ctx context.Context, tenantID uuid.UUID, query stri
 		        ELSE 3 END,
 		   code
 		 LIMIT $3`,
-		tenantID, q, limit)
+		tenantID, q, limit, level)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}

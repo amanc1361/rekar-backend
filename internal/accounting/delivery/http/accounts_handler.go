@@ -181,8 +181,17 @@ func (h *Handler) SearchAccounts(w http.ResponseWriter, r *http.Request) {
 	query := q.Get("q")
 	postableOnly := q.Get("postable_only") == "true"
 	limit, _ := strconv.Atoi(q.Get("limit"))
+	var level *int
+	if raw := q.Get("level"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 || parsed > 20 {
+			response.Error(w, apperror.New("ACCOUNT_LEVEL_INVALID", "سطح حساب معتبر نیست", http.StatusBadRequest))
+			return
+		}
+		level = &parsed
+	}
 
-	results, err := h.searchAcc.Execute(r.Context(), tenantID, query, postableOnly, limit)
+	results, err := h.searchAcc.Execute(r.Context(), tenantID, query, postableOnly, level, limit)
 	if err != nil {
 		response.Error(w, err)
 		return

@@ -26,13 +26,14 @@ func (uc *SearchUseCase) Execute(
 	tenantID uuid.UUID,
 	query string,
 	onlyPostable bool,
+	level *int,
 	limit int,
 ) ([]*domain.LedgerAccount, error) {
 	query = strings.TrimSpace(query)
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	results, err := uc.accounts.Search(ctx, tenantID, query, limit)
+	results, err := uc.accounts.Search(ctx, tenantID, query, level, limit)
 	if err != nil {
 		return nil, err
 	}

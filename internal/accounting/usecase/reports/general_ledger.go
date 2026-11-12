@@ -2,9 +2,11 @@ package reports
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/accounting/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/shopspring/decimal"
 )
 
@@ -29,6 +31,9 @@ func (uc *GeneralLedgerUseCase) Execute(
 	acc, err := uc.accounts.GetByID(ctx, filter.TenantID, accountID)
 	if err != nil {
 		return nil, err
+	}
+	if acc.Level != 1 {
+		return nil, apperror.New("GENERAL_LEDGER_REQUIRES_KOL", "در دفتر کل فقط حساب سطح کل قابل انتخاب است", http.StatusBadRequest)
 	}
 
 	openingBalance := decimal.Zero
