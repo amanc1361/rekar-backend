@@ -9,6 +9,7 @@ import (
 	"github.com/saas-accounting/backend/internal/taxsystem/moadian"
 	"github.com/saas-accounting/backend/pkg/config"
 	"github.com/saas-accounting/backend/pkg/database"
+	"github.com/saas-accounting/backend/pkg/logger"
 )
 
 func main() {
@@ -24,6 +25,8 @@ func main() {
 		fatal(err)
 	}
 	cfg := config.MustLoad()
+	logger.MustInit(cfg.Log.Level, cfg.Log.Format)
+	defer logger.Sync()
 	db, err := database.NewPostgresPool(cfg.DB)
 	if err != nil {
 		fatal(err)
