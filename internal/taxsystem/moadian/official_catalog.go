@@ -43,6 +43,12 @@ type OfficialCatalogItem struct {
 	PricingDescription string          `json:"pricing_description"`
 }
 
+type OfficialCatalogSearchResult struct {
+	Items      []OfficialCatalogItem `json:"items"`
+	HasMore    bool                  `json:"has_more"`
+	NextOffset int                   `json:"next_offset"`
+}
+
 type OfficialUnit struct {
 	Code            string `json:"code"`
 	Name            string `json:"name"`
@@ -79,7 +85,7 @@ func normalizeOfficialText(value string) string {
 			return 'ی'
 		case 'ك':
 			return 'ک'
-		case '\u200c', '-', '_', '/', '\\', '(', ')', '[', ']', '{', '}', '،', ',', '.', ':', ';':
+		case '\u200c', '-', '_', '/', '\\', '(', ')', '[', ']', '{', '}', '،', ',', '.', ':', ';', '%':
 			return ' '
 		}
 		if unicode.IsSpace(r) {
@@ -429,32 +435,74 @@ func (c *OfficialCatalog) Status(ctx context.Context) (*CatalogStatus, error) {
 	return &out, nil
 }
 
-func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, limit int) ([]OfficialCatalogItem, error) {
+func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, limit, offset int) (*OfficialCatalogSearchResult, error) {
 	query = normalizeOfficialText(normalizeTaxDigits(query))
 	if len([]rune(query)) < 2 {
 		return nil, bad("TAX_CATALOG_QUERY_SHORT", "برای جست‌وجو حداقل دو حرف یا رقم وارد کنید")
+	}
+	if len([]rune(query)) > 120 {
+		return nil, bad("TAX_CATALOG_QUERY_LONG", "عبارت جست‌وجو حداکثر ۱۲۰ نویسه است")
 	}
 	if atJalali == 0 {
 		y, m, d := jalaliToday()
 		atJalali = y*10000 + m*100 + d
 	}
-	if limit < 1 || limit > 50 {
-		limit = 20
+	if limit < 1 || limit > 100 {
+		limit = 50
 	}
-	pattern := "%" + strings.Join(strings.Fields(query), "%") + "%"
-	rows, err := c.db.Query(ctx, `WITH effective AS (
+	if offset < 0 || offset > 10_000 {
+		return nil, bad("TAX_CATALOG_OFFSET_INVALID", "موقعیت صفحه جست‌وجو معتبر نیست")
+	}
+
+	args := []any{query, atJalali}
+	match := ""
+	allDigits := true
+	for _, r := range query {
+		if r < '0' || r > '9' {
+			allDigits = false
+			break
+		}
+	}
+	rank := "CASE WHEN i.code=$1 THEN 0 ELSE 1 END, i.code"
+	if allDigits {
+		match = "(code=$1 OR code LIKE $1||'%')"
+	} else {
+		terms := strings.Fields(query)
+		if len(terms) > 8 {
+			terms = terms[:8]
+		}
+		conditions := make([]string, 0, len(terms))
+		boundaryScore := make([]string, 0, len(terms))
+		for _, term := range terms {
+			args = append(args, term)
+			placeholder := fmt.Sprintf("$%d", len(args))
+			conditions = append(conditions, "search_text ILIKE '%'||"+placeholder+"||'%'")
+			boundaryScore = append(boundaryScore, "CASE WHEN ' '||i.search_text||' ' ILIKE '% '||"+placeholder+"||' %' THEN 1 ELSE 0 END")
+		}
+		match = strings.Join(conditions, " AND ")
+		rank = `CASE WHEN i.search_text=$1 THEN 0
+			WHEN i.search_text LIKE $1||' %' THEN 1
+			WHEN ' '||i.search_text||' ' LIKE '% '||$1||' %' THEN 2 ELSE 3 END,
+			(` + strings.Join(boundaryScore, "+") + `) DESC,
+			position($1 in i.search_text),length(i.description),i.code`
+	}
+	args = append(args, limit+1, offset)
+	limitArg, offsetArg := len(args)-1, len(args)
+	sql := `WITH effective AS (
 		SELECT DISTINCT ON(code) code,description,vat_rate,taxable,taxable_label,run_date,expiration_date,identifier_type,pricing_description,search_text
-		FROM tax_official_items WHERE present_in_latest AND run_date <= $2 AND (expiration_date IS NULL OR expiration_date >= $2)
-			AND (code=$1 OR code LIKE $1||'%' OR search_text ILIKE $3)
+		FROM tax_official_items
+		WHERE present_in_latest AND run_date <= $2 AND (expiration_date IS NULL OR expiration_date >= $2)
+			AND ` + match + `
 		ORDER BY code,run_date DESC)
-		SELECT code,description,vat_rate,taxable,taxable_label,run_date,expiration_date,identifier_type,pricing_description
-		FROM effective
-		ORDER BY CASE WHEN code=$1 THEN 0 WHEN code LIKE $1||'%' THEN 1 WHEN search_text=$1 THEN 2 ELSE 3 END, length(description),code LIMIT $4`, query, atJalali, pattern, limit)
+		SELECT i.code,i.description,i.vat_rate,i.taxable,i.taxable_label,i.run_date,i.expiration_date,i.identifier_type,i.pricing_description
+		FROM effective i
+		ORDER BY ` + rank + fmt.Sprintf(" LIMIT $%d OFFSET $%d", limitArg, offsetArg)
+	rows, err := c.db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
-	out := []OfficialCatalogItem{}
+	out := make([]OfficialCatalogItem, 0, limit+1)
 	for rows.Next() {
 		var x OfficialCatalogItem
 		if err := rows.Scan(&x.Code, &x.Description, &x.VATRate, &x.Taxable, &x.TaxableLabel, &x.RunDate, &x.ExpirationDate, &x.IdentifierType, &x.PricingDescription); err != nil {
@@ -462,7 +510,14 @@ func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, li
 		}
 		out = append(out, x)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return &OfficialCatalogSearchResult{Items: out, HasMore: hasMore, NextOffset: offset + len(out)}, nil
 }
 
 func jalaliToday() (int, int, int) {

@@ -65,6 +65,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 
 func (h *Handler) catalogSearch(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	var at int
 	if raw := r.URL.Query().Get("at"); raw != "" {
 		parsed, err := parseJalaliInt(raw, true)
@@ -74,9 +75,13 @@ func (h *Handler) catalogSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		at = *parsed
 	}
-	out, err := NewOfficialCatalog(h.q.db).Search(r.Context(), r.URL.Query().Get("q"), at, limit)
+	out, err := NewOfficialCatalog(h.q.db).Search(r.Context(), r.URL.Query().Get("q"), at, limit, offset)
 	if err != nil {
 		response.Error(w, err)
+		return
+	}
+	if r.URL.Query().Get("paged") != "true" {
+		response.OK(w, out.Items)
 		return
 	}
 	response.OK(w, out)
