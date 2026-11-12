@@ -128,4 +128,11 @@ func TestLatestMigrationsOnFreshDatabase(t *testing.T) {
 	if officialCatalog != 1 || officialUnits != 100 {
 		t.Fatalf("official tax references missing: catalog=%d units=%d", officialCatalog, officialUnits)
 	}
+	var catalogCodePatternIndex bool
+	if err := db.QueryRow(ctx, `SELECT to_regclass('tax_official_items_code_pattern_idx') IS NOT NULL`).Scan(&catalogCodePatternIndex); err != nil {
+		t.Fatal(err)
+	}
+	if !catalogCodePatternIndex {
+		t.Fatal("official tax catalog code search index missing")
+	}
 }

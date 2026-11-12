@@ -86,9 +86,9 @@ func TestOfficialCatalogImportsSmallSnapshot(t *testing.T) {
 	if result.RowCount != 2 || result.RejectedCount != 1 || result.Status != "completed" {
 		t.Fatalf("import result=%+v", result)
 	}
-	items, err := catalog.Search(ctx, "۲۹۰۲۴۳۷۸۰۰۰۶۳", 14050820, 5)
-	if err != nil || len(items) != 1 || !items[0].VATRate.Equal(decimal.NewFromInt(10)) {
-		t.Fatalf("search items=%+v err=%v", items, err)
+	search, err := catalog.Search(ctx, "۲۹۰۲۴۳۷۸۰۰۰۶۳", 14050820, 5, 0)
+	if err != nil || len(search.Items) != 1 || !search.Items[0].VATRate.Equal(decimal.NewFromInt(10)) {
+		t.Fatalf("search result=%+v err=%v", search, err)
 	}
 	status, err := catalog.Status(ctx)
 	if err != nil || status.CurrentRows != 2 || status.Codes != 1 || status.LastImport == nil || status.LastImport.ID != result.ID {
@@ -104,6 +104,46 @@ func TestOfficialCatalogImportsSmallSnapshot(t *testing.T) {
 	retried, err := catalog.ImportZIP(ctx, zipPath, "retried-file.zip")
 	if err != nil || retried.ID != result.ID || retried.Status != "completed" || retried.RowCount != 2 || retried.RejectedCount != 1 {
 		t.Fatalf("retry import=%+v err=%v", retried, err)
+	}
+}
+
+func TestOfficialCatalogSearchRanksWholeWordsAndPaginates(t *testing.T) {
+	ctx, db := isolatedCatalogDB(t)
+	catalog := moadian.NewOfficialCatalog(db)
+	result, err := catalog.ImportZIP(ctx, smallCatalogZIP(t), "search-ranking.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		code, description, searchText string
+	}{
+		{"2900000000001", "شیر پرچرب یک لیتری", "شیر پرچرب یک لیتری"},
+		{"2900000000002", "شیر کم چرب یک لیتری", "شیر کم چرب یک لیتری"},
+		{"2900000000003", "دستگاه آب شیرین کن", "دستگاه آب شیرین کن"},
+		{"2900000000004", "شیرینی خشک", "شیرینی خشک"},
+	} {
+		if _, err := db.Exec(ctx, `INSERT INTO tax_official_items
+			(code,run_date,description,search_text,vat_rate,taxable,taxable_label,last_seen_import_id)
+			VALUES($1,14030101,$2,$3,10,TRUE,'مشمول',$4)`, row.code, row.description, row.searchText, result.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := catalog.Search(ctx, "شیر", 14050820, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Items) != 2 || !first.HasMore || first.NextOffset != 2 {
+		t.Fatalf("first page=%+v", first)
+	}
+	for _, item := range first.Items {
+		if !strings.HasPrefix(item.Description, "شیر ") {
+			t.Fatalf("substring result outranked whole word: %+v", first.Items)
+		}
+	}
+	second, err := catalog.Search(ctx, "شیر", 14050820, 2, first.NextOffset)
+	if err != nil || len(second.Items) != 2 || second.HasMore || second.NextOffset != 4 {
+		t.Fatalf("second page=%+v err=%v", second, err)
 	}
 }
 
@@ -129,9 +169,9 @@ func TestOfficialCatalogImportsRealSnapshot(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT raw_code FROM tax_official_catalog_rejections WHERE import_id=$1 AND row_number=921256`, result.ID).Scan(&rejectedCode); err != nil || rejectedCode != "23300032442921" {
 		t.Fatalf("quarantined official row code=%q err=%v", rejectedCode, err)
 	}
-	items, err := catalog.Search(ctx, "2900790403150", 14050820, 5)
-	if err != nil || len(items) != 1 || !items[0].VATRate.Equal(decimal.NewFromInt(10)) {
-		t.Fatalf("search items=%+v err=%v", items, err)
+	search, err := catalog.Search(ctx, "2900790403150", 14050820, 5, 0)
+	if err != nil || len(search.Items) != 1 || !search.Items[0].VATRate.Equal(decimal.NewFromInt(10)) {
+		t.Fatalf("search result=%+v err=%v", search, err)
 	}
 	again, err := catalog.ImportZIP(ctx, zipPath, "same-file.zip")
 	if err != nil || again.ID != result.ID {
