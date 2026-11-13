@@ -803,6 +803,8 @@ func Build(cfg *config.Config) (*Container, error) {
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
 	paCatalogUC.SetBilling(billingUC) // قیمت در لندینگ
 	c.PlatformAdminHandler = platformadminhttp.NewHandler(paUC, paCatalogUC, jwtSvc)
+	// کاتالوگ رسمی شناسه کالا/خدمت سراسری است و فقط مدیر پلتفرم حق جایگزینی آن را دارد.
+	c.PlatformAdminHandler.AddProtectedRoutes(c.TaxMoadianHandler.RegisterPlatformRoutes)
 	// مدیریت کاربران و شرکت‌ها برای بازاریابی، حذف، و منبع پیامک (زیر احراز هویت ادمین)
 	c.PlatformAdminHandler.AddProtectedRoutes(admincrm.NewHandler(admincrm.NewService(db, deleteTenantUC)).Register)
 	// درگاه پرداخت خرید اشتراک (زرین‌پال): تنظیم از پنل مدیریت پلتفرم، پشت محافظ ورود مدیر

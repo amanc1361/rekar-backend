@@ -46,8 +46,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/official-inquiries", h.officialInquiries)
 		r.With(read, queue).Get(b+"/taxpayer", h.taxpayer)
 		r.With(read, queue).Get(b+"/catalog/search", h.catalogSearch)
-		r.With(cfgRead, config).Get(b+"/catalog/status", h.catalogStatus)
-		r.With(cfgWrite, config).Post(b+"/catalog/import", h.catalogImport)
 		r.With(read, queue).Get(b+"/official-units", h.officialUnits)
 		r.With(read, queue).Get(b+"/item-codes", h.itemCodes)
 		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
@@ -63,6 +61,16 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgWrite, config).Post(b+"/settings/key-material/download", h.downloadKeyMaterial)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
+}
+
+// RegisterPlatformRoutes exposes management of the global official tax catalog
+// only inside the platform-admin router. The caller registers these routes behind
+// PlatformAdminHandler.AdminMW; tenant users must never be able to replace this
+// shared dataset.
+func (h *Handler) RegisterPlatformRoutes(r chi.Router) {
+	const b = "/platform-admin/tax-catalog"
+	r.Get(b+"/status", h.catalogStatus)
+	r.Post(b+"/import", h.catalogImport)
 }
 
 func (h *Handler) catalogSearch(w http.ResponseWriter, r *http.Request) {
