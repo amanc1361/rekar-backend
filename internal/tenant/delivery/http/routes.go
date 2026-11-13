@@ -51,6 +51,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, verifiedMW, tenantMW func(http.Ha
 				r.With(middleware.RequirePermission("tenant:member:read")).Get("/members/seats", h.Seats)
 				r.With(middleware.RequirePermission("tenant:member:remove")).Delete("/members/{memberID}", h.RemoveMember)
 				r.With(middleware.RequirePermission("tenant:member:remove")).Put("/members/{memberID}/status", h.SetMemberStatus)
+				r.With(middleware.RequirePermission("tenant:member:read")).Get("/members/{memberID}/company-access", h.MemberCompanyAccess)
+				r.With(middleware.RequirePermission("tenant:member:update")).Put("/members/{memberID}/company-access", h.UpdateMemberCompanyAccess)
 				r.With(middleware.RequirePermission("tenant:member:read")).Get("/invitations", h.ListInvitations)
 				r.With(middleware.RequirePermission("tenant:member:invite")).Delete("/invitations/{invitationID}", h.RevokeInvitation)
 				r.With(middleware.RequirePermission("tenant:member:invite")).Post("/invitations/{invitationID}/resend", h.ResendInvitation)

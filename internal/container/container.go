@@ -415,6 +415,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.TenantHandler.SetCreateMember(tenantusecase.NewCreateMemberUseCase(memberRepo, userLookup, &userCreatorAdapter{users: userRepo}, roleInitializer))
 	c.TenantHandler.SetMemberRepo(memberRepo)
 	c.TenantHandler.SetRoleGuard(grantGuard) // نقش اجباری و ضد افزایش دسترسی در ساخت/دعوت کاربر
+	c.TenantHandler.SetCompanyAccess(tenantrepo.NewCompanyAccessRepository(db))
 
 	c.AccountingHandler = accountinghttp.NewHandler(
 		accountingcoa.NewCreateUseCase(accountRepo, tafsiliRepo, auditRepo),

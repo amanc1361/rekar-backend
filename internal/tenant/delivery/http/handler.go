@@ -18,6 +18,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/internal/tenant/delivery/dto"
 	"github.com/saas-accounting/backend/internal/tenant/domain"
+	tenantrepo "github.com/saas-accounting/backend/internal/tenant/repository"
 	"github.com/saas-accounting/backend/internal/tenant/usecase"
 	"github.com/saas-accounting/backend/pkg/validator"
 )
@@ -45,7 +46,55 @@ type Handler struct {
 	roleGuard    RoleGuard
 
 	// ── حفظ‌شده از مخزن ──
-	memberRepo domain.MemberRepository // برای گزارش سقف کاربران (seats)
+	memberRepo    domain.MemberRepository // برای گزارش سقف کاربران (seats)
+	companyAccess *tenantrepo.CompanyAccessRepository
+}
+
+func (h *Handler) SetCompanyAccess(repo *tenantrepo.CompanyAccessRepository) { h.companyAccess = repo }
+
+func (h *Handler) MemberCompanyAccess(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	memberID, err := uuidParam(r, "memberID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	items, err := h.companyAccess.List(r.Context(), contextkey.UserID(r.Context()), tenantID, memberID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, items)
+}
+
+func (h *Handler) UpdateMemberCompanyAccess(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuidParam(r, "tenantID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	memberID, err := uuidParam(r, "memberID")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var in struct {
+		TenantIDs []uuid.UUID `json:"tenant_ids"`
+	}
+	if err := decode(r, &in); err != nil {
+		response.Error(w, err)
+		return
+	}
+	items, err := h.companyAccess.Update(r.Context(), contextkey.UserID(r.Context()), tenantID, memberID, in.TenantIDs)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, items)
 }
 
 func NewHandler(
