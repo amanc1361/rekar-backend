@@ -317,7 +317,8 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 type idsReq struct {
-	IDs []uuid.UUID `json:"ids"`
+	IDs      []uuid.UUID `json:"ids"`
+	SendRule string      `json:"send_rule"`
 }
 
 func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +327,10 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	res, err := h.q.SendSelected(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), in.IDs)
+	if in.SendRule == "" {
+		in.SendRule = "ordinary"
+	}
+	res, err := h.q.SendSelectedWithRule(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), in.IDs, in.SendRule)
 	if err != nil {
 		response.Error(w, err)
 		return

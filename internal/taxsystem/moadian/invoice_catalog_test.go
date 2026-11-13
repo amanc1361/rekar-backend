@@ -41,10 +41,11 @@ func TestStoreAdapterAddsSendRuleOnlyAfterOrdinaryWindow(t *testing.T) {
 	base := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567", VATCalled: true, Issued: issued,
 		ItemCodes: map[string]string{"goods:" + itemID.String(): "2902437800063"}, UnitCodes: map[string]string{"عدد": "1627"}}
 
-	readHeader := func(registered time.Time) map[string]any {
+	readHeader := func(registered time.Time, sendRule int) map[string]any {
 		ctx := base
 		ctx.Registered = registered
 		ctx.SendingAt = registered
+		ctx.SendRule = sendRule
 		raw, err := (storeSaleAdapter{}).Build(ctx, candidate, identity)
 		if err != nil {
 			t.Fatal(err)
@@ -57,12 +58,12 @@ func TestStoreAdapterAddsSendRuleOnlyAfterOrdinaryWindow(t *testing.T) {
 		}
 		return payload.Header
 	}
-	ordinary := readHeader(issued.Add(ordinarySubmissionWindow))
+	ordinary := readHeader(issued.Add(ordinarySubmissionWindow), 0)
 	if _, exists := ordinary["insr"]; exists {
 		t.Fatalf("ordinary invoice contains insr: %v", ordinary)
 	}
 	lateAt := issued.Add(ordinarySubmissionWindow + time.Millisecond)
-	late := readHeader(lateAt)
+	late := readHeader(lateAt, 1)
 	if late["insr"] != float64(1) || late["indati2m"] != float64(lateAt.UnixMilli()) {
 		t.Fatalf("late invoice fields: %v", late)
 	}

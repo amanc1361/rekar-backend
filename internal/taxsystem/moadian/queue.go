@@ -33,6 +33,10 @@ const (
 // sendable — فقط این وضعیت‌ها ارسال/تلاش مجدد می‌شوند (ارسال‌شده دوباره ارسال نمی‌شود)
 var sendable = map[string]bool{StatusReady: true, StatusSendError: true, StatusRejected: true}
 
+func pastOrdinarySubmissionWindow(sourceDate, now time.Time) bool {
+	return now.Sub(issuedAt(sourceDate, time.Time{})) > ordinarySubmissionWindow
+}
+
 type Submission struct {
 	ID                   uuid.UUID           `json:"id"`
 	APIVersion           string              `json:"api_version"`
@@ -61,6 +65,10 @@ type Submission struct {
 	OfficialErrors       json.RawMessage     `json:"official_errors"`
 	OfficialWarnings     json.RawMessage     `json:"official_warnings"`
 	WorkbenchData        json.RawMessage     `json:"workbench_data"`
+	SendRule             string              `json:"send_rule"`
+	RegisteredAt         *time.Time          `json:"registered_at"`
+	Article9ConfirmedBy  *uuid.UUID          `json:"article9_confirmed_by"`
+	Article9ConfirmedAt  *time.Time          `json:"article9_confirmed_at"`
 	Document             *contract.Candidate `json:"document,omitempty"`
 	Attempts             []Attempt           `json:"attempts,omitempty"`
 }
@@ -87,13 +95,15 @@ func NewQueue(db *pgxpool.Pool, gw Gateway, settings *Settings) *Queue {
 const subCols = `id, api_version, source_type, source_id, source_number, source_date, party_name, total_amount, tax_amount, status,
 	COALESCE(official_reference, ''), COALESCE(official_uid::text, ''), COALESCE(official_tax_id, ''), COALESCE(official_status, ''), submitted_at, last_inquiry_at,
 	COALESCE(last_response_code, ''), COALESCE(last_response_message, ''), retry_count,
-	invoice_type, invoice_pattern, invoice_subject, invoice_adapter, invoice_schema_version, official_errors, official_warnings, workbench_data`
+	invoice_type, invoice_pattern, invoice_subject, invoice_adapter, invoice_schema_version, official_errors, official_warnings, workbench_data,
+	send_rule, registered_at, article9_confirmed_by, article9_confirmed_at`
 
 func scanSub(row pgx.Row) (*Submission, error) {
 	s := &Submission{}
 	err := row.Scan(&s.ID, &s.APIVersion, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
 		&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
-		&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData)
+		&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData,
+		&s.SendRule, &s.RegisteredAt, &s.Article9ConfirmedBy, &s.Article9ConfirmedAt)
 	return s, err
 }
 
@@ -150,7 +160,8 @@ func (q *Queue) Get(ctx context.Context, tenantID, id uuid.UUID) (*Submission, e
 	err := q.db.QueryRow(ctx, `SELECT `+subCols+`, document FROM tax_submissions WHERE id = $1 AND tenant_id = $2`, id, tenantID).
 		Scan(&s.ID, &s.APIVersion, &s.SourceType, &s.SourceID, &s.SourceNumber, &s.SourceDate, &s.PartyName, &s.TotalAmount, &s.TaxAmount, &s.Status,
 			&s.OfficialReference, &s.OfficialUID, &s.OfficialTaxID, &s.OfficialStatus, &s.SubmittedAt, &s.LastInquiryAt, &s.LastResponseCode, &s.LastResponseMessage, &s.RetryCount,
-			&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData, &doc)
+			&s.InvoiceType, &s.InvoicePattern, &s.InvoiceSubject, &s.InvoiceAdapter, &s.InvoiceSchemaVersion, &s.OfficialErrors, &s.OfficialWarnings, &s.WorkbenchData,
+			&s.SendRule, &s.RegisteredAt, &s.Article9ConfirmedBy, &s.Article9ConfirmedAt, &doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TAX_SUBMISSION_NOT_FOUND", "صورتحساب یافت نشد", 404)
 	}
@@ -255,8 +266,16 @@ func (q *Queue) logAttempt(ctx context.Context, id uuid.UUID, kind, result, code
 // ارسال دوباره ارسال نمی‌شود (قفل ردیف + وضعیت sending ← کلیک دوباره یا تکرار شبکه بی‌اثر).
 // خطای ارسال فقط وضعیت همین رکورد را خطا می‌کند؛ فروش، انبار و حسابداری دست نمی‌خورند.
 func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID) ([]Result, error) {
+	// Compatibility for internal callers. HTTP clients always choose a rule.
+	return q.SendSelectedWithRule(ctx, tenantID, userID, ids, "auto")
+}
+
+func (q *Queue) SendSelectedWithRule(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID, sendRule string) ([]Result, error) {
 	if len(ids) == 0 {
 		return nil, apperror.New("TAX_NOTHING_SELECTED", "صورتحسابی انتخاب نشده است", 400)
+	}
+	if sendRule != "ordinary" && sendRule != "article9" && sendRule != "auto" {
+		return nil, apperror.New("TAX_SEND_RULE_INVALID", "قاعده ارسال صورتحساب معتبر نیست", 400)
 	}
 	creds, settingsProblems := q.settings.credentials(ctx, tenantID)
 	out := make([]Result, 0, len(ids))
@@ -283,6 +302,23 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 			}
 			s.Document = &contract.Candidate{}
 			_ = json.Unmarshal(doc, s.Document)
+			overdue := pastOrdinarySubmissionWindow(s.SourceDate, time.Now())
+			effectiveRule := sendRule
+			if effectiveRule == "auto" {
+				if overdue {
+					effectiveRule = "article9"
+				} else {
+					effectiveRule = "ordinary"
+				}
+			}
+			if effectiveRule == "ordinary" && overdue {
+				res.Outcome, res.Messages = "invalid", []string{"مهلت ارسال عادی این صورتحساب گذشته است؛ پس از بررسی آثار قانونی، آن را با قاعده ماده ۹ ارسال کنید"}
+				return nil
+			}
+			if effectiveRule == "article9" && !overdue {
+				res.Outcome, res.Messages = "invalid", []string{"این صورتحساب هنوز داخل مهلت ارسال عادی است و نباید با قاعده ماده ۹ ارسال شود"}
+				return nil
+			}
 			if problems := q.validate(ctx, tenantID, s.Document, settingsProblems); len(problems) > 0 {
 				res.Outcome, res.Messages = "invalid", problems
 				_, err := tx.Exec(ctx, `UPDATE tax_submissions SET last_response_code = 'VALIDATION', last_response_message = $2, updated_at = NOW() WHERE id = $1`,
@@ -296,7 +332,10 @@ func (q *Queue) SendSelected(ctx context.Context, tenantID, userID uuid.UUID, id
 			u := uuid.New()
 			requestUID := &u
 			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',api_version=$2,official_uid=$3,official_reference=NULL,official_status=NULL,
-				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID); err != nil {
+				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,send_rule=$4,
+				registered_at=CASE WHEN $4='article9' THEN COALESCE(registered_at,NOW()) ELSE NULL END,
+				article9_confirmed_by=CASE WHEN $4='article9' THEN COALESCE(article9_confirmed_by,$5) ELSE NULL END,
+				article9_confirmed_at=CASE WHEN $4='article9' THEN COALESCE(article9_confirmed_at,NOW()) ELSE NULL END,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID, effectiveRule, userID); err != nil {
 				return err
 			}
 			s.OfficialUID = requestUID.String()

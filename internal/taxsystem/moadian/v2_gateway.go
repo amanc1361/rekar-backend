@@ -132,7 +132,9 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		return nil, "", err
 	}
 	var serial int64
-	var registered time.Time
+	var created time.Time
+	var registered *time.Time
+	var sendRule string
 	if err := pgx.BeginFunc(ctx, g.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('tax_serial:' || $1::text))`, c.TenantID); err != nil {
 			return err
@@ -140,7 +142,7 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		return tx.QueryRow(ctx, `UPDATE tax_submissions SET invoice_serial = CASE WHEN $3 THEN
 			(SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)
 			ELSE COALESCE(invoice_serial, (SELECT COALESCE(MAX(invoice_serial), 0) + 1 FROM tax_submissions WHERE tenant_id = $1)) END
-			WHERE id = $2 RETURNING invoice_serial, created_at`, c.TenantID, s.ID, s.Status == StatusRejected).Scan(&serial, &registered)
+			WHERE id = $2 RETURNING invoice_serial, created_at, registered_at, send_rule`, c.TenantID, s.ID, s.Status == StatusRejected).Scan(&serial, &created, &registered, &sendRule)
 	}); err != nil {
 		return nil, "", err
 	}
@@ -154,8 +156,12 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 			return nil, "", err
 		}
 	}
-	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID, VATCalled: c.VATCalled,
-		Issued: issuedAt(d.SourceDate, registered), Registered: registered, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
+	registeredAt, rule := time.Time{}, 0
+	if registered != nil && sendRule == "article9" {
+		registeredAt, rule = *registered, 1
+	}
+	payload, err := adapter.Build(AdapterBuildContext{TaxID: taxID, Serial: inno, SellerEconomicCode: c.EconomicCode, ReferenceTaxID: referenceTaxID, VATCalled: c.VATCalled, SendRule: rule,
+		Issued: issuedAt(d.SourceDate, created), Registered: registeredAt, SendingAt: time.Now(), ItemCodes: items, UnitCodes: units}, d, identity)
 	if err == nil {
 		_, err = g.db.Exec(ctx, `UPDATE tax_submissions SET invoice_type=$2,invoice_pattern=$3,invoice_subject=$4,invoice_adapter=$5,invoice_schema_version=$6 WHERE id=$1`,
 			s.ID, identity.Type, identity.Pattern, identity.Subject, adapter.Key(), adapter.SchemaVersion())

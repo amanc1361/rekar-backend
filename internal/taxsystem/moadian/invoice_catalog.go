@@ -80,13 +80,14 @@ type InvoiceAdapter interface {
 type AdapterBuildContext struct {
 	TaxID, Serial, SellerEconomicCode, ReferenceTaxID string
 	VATCalled                                         bool
+	SendRule                                          int
 	Issued, Registered, SendingAt                     time.Time
 	ItemCodes, UnitCodes                              map[string]string
 }
 
 // The Tax Administration's current ordinary submission window is 12 days.
-// RC_IITP.IS v7.9 requires insr=1 and indati2m after that window and forbids
-// both fields inside it.
+// After that window the user must explicitly confirm the article 9 route;
+// RC_IITP.IS v7.9 then requires insr=1 and indati2m.
 const ordinarySubmissionWindow = 12 * 24 * time.Hour
 
 type InvoiceAdapterRegistry struct {
@@ -265,13 +266,7 @@ func (storeSaleAdapter) Build(b AdapterBuildContext, candidate *contract.Candida
 		SellerEconomicCode: b.SellerEconomicCode, BuyerNationalID: candidate.Party.NationalID, BuyerEconomicCode: candidate.Party.EconomicCode,
 		BuyerPostalCode: candidate.Party.PostalCode, ReferenceTaxID: b.ReferenceTaxID,
 		Settlement: map[string]int{"cash": 1, "credit": 2, "mixed": 3}[candidate.SettlementType]}
-	sendingAt := b.SendingAt
-	if sendingAt.IsZero() {
-		sendingAt = b.Registered
-	}
-	if !b.Registered.IsZero() && sendingAt.Sub(b.Issued) > ordinarySubmissionWindow {
-		in.SendRule = 1
-	}
+	in.SendRule = b.SendRule
 	switch {
 	case candidate.Party.LegalKind == "legal":
 		in.BuyerType = 2
