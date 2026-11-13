@@ -10,12 +10,15 @@ import (
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/pkg/utils"
 )
 
 var (
@@ -37,7 +40,8 @@ type KeyMaterialInput struct {
 	SavePrivateKey     bool   `json:"save_private_key"`
 }
 
-// GeneratedKeyMaterial is returned exactly once. It must never be logged or persisted as a response.
+// GeneratedKeyMaterial is never logged. The private key is stored encrypted and
+// returned only by explicit authorized generation/download endpoints.
 type GeneratedKeyMaterial struct {
 	PrivateKeyPEM   string        `json:"private_key_pem"`
 	PublicKeyPEM    string        `json:"public_key_pem"`
@@ -145,6 +149,9 @@ func optionalSubject(value string) []string {
 // GenerateAndOptionallySave binds storage to the authenticated tenant and reuses the existing
 // encrypted settings path and security audit. The secret is still returned only in this response.
 func (s *Settings) GenerateAndOptionallySave(ctx context.Context, tenantID, userID uuid.UUID, in KeyMaterialInput) (*GeneratedKeyMaterial, error) {
+	if err := normalizeKeyMaterialInput(&in); err != nil {
+		return nil, err
+	}
 	material, err := GenerateKeyMaterial(in)
 	if err != nil {
 		return nil, err
@@ -166,5 +173,33 @@ func (s *Settings) GenerateAndOptionallySave(ctx context.Context, tenantID, user
 	}
 	material.PrivateKeySaved = true
 	material.Settings = view
+	if _, err := s.db.Exec(ctx, `UPDATE tax_moadian_settings SET public_key_pem=$2,csr_pem=$3,csr_common_name=$4,csr_organization=$5,
+		csr_organizational_unit=NULLIF($6,''),csr_province=$7,csr_locality=$8,csr_national_id=$9,csr_email=$10 WHERE tenant_id=$1`,
+		tenantID, material.PublicKeyPEM, material.CSRPEM, in.CommonName, in.Organization, in.OrganizationalUnit, in.Province, in.Locality, in.NationalID, in.Email); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	material.Settings, err = s.Get(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	return material, nil
+}
+
+// SavedKeyMaterial decrypts the private key only for an explicit download
+// request made through the configuration-write permission boundary.
+func (s *Settings) SavedKeyMaterial(ctx context.Context, tenantID uuid.UUID) (*GeneratedKeyMaterial, error) {
+	var encrypted, publicKey, csr, fp string
+	err := s.db.QueryRow(ctx, `SELECT COALESCE(private_key_enc,''),COALESCE(public_key_pem,''),COALESCE(csr_pem,''),COALESCE(key_fingerprint,'')
+		FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).Scan(&encrypted, &publicKey, &csr, &fp)
+	if errors.Is(err, pgx.ErrNoRows) || encrypted == "" || publicKey == "" || csr == "" {
+		return nil, apperror.New("TAX_KEY_MATERIAL_NOT_FOUND", "فایل‌های کلید و CSR ذخیره‌شده‌ای برای این شرکت وجود ندارد", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	privateKey, err := utils.Decrypt(encrypted)
+	if err != nil {
+		return nil, apperror.New("TAX_KEY_DECRYPT_FAILED", "کلید خصوصی ذخیره‌شده قابل رمزگشایی نیست", 409)
+	}
+	return &GeneratedKeyMaterial{PrivateKeyPEM: privateKey, PublicKeyPEM: publicKey, CSRPEM: csr, Fingerprint: fp, PrivateKeySaved: true}, nil
 }

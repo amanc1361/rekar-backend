@@ -190,6 +190,24 @@ func TestSettingsSecurity(t *testing.T) {
 	}
 }
 
+func TestGeneratedKeyMaterialCanBeRestoredSecurely(t *testing.T) {
+	ctx, db, tn, user := setup(t)
+	s := moadian.NewSettings(db, moadian.PendingGateway{})
+	generated, err := s.GenerateAndOptionallySave(ctx, tn, user, moadian.KeyMaterialInput{CommonName: "SavedCompany", Organization: "شرکت ذخیره",
+		OrganizationalUnit: "مالی", Province: "تهران", Locality: "تهران", NationalID: "14001234567", Email: "saved@example.ir", SavePrivateKey: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.Get(ctx, tn)
+	if err != nil || !view.KeyMaterialAvailable || view.KeyMaterialProfile == nil || view.KeyMaterialProfile.CommonName != "SavedCompany" {
+		t.Fatalf("saved profile unavailable: err=%v view=%+v", err, view)
+	}
+	restored, err := s.SavedKeyMaterial(ctx, tn)
+	if err != nil || restored.PrivateKeyPEM != generated.PrivateKeyPEM || restored.PublicKeyPEM != generated.PublicKeyPEM || restored.CSRPEM != generated.CSRPEM {
+		t.Fatalf("saved key material mismatch: %v", err)
+	}
+}
+
 func TestPersianCodeMappingsPersistAndUnblockSend(t *testing.T) {
 	ctx, db, tn, user := setup(t)
 	gw := &fakeGateway{}
@@ -213,6 +231,13 @@ func TestPersianCodeMappingsPersistAndUnblockSend(t *testing.T) {
 	result, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
 	if err != nil || len(result) != 1 || result[0].Outcome != "sent" || gw.sends.Load() != 1 {
 		t.Fatalf("persisted mappings must unblock send: err=%v result=%+v sends=%d", err, result, gw.sends.Load())
+	}
+	if err := q.DeleteItemCode(ctx, tn, "service", item); err != nil {
+		t.Fatalf("delete item mapping: %v", err)
+	}
+	items, err = q.ItemCodes(ctx, tn)
+	if err != nil || items["service:"+item.String()] != "" {
+		t.Fatalf("item mapping was not deleted: %v %#v", err, items)
 	}
 }
 

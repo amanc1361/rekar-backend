@@ -22,18 +22,20 @@ import (
 
 // SettingsView — تنظیمات قابل نمایش (کلید خصوصی هرگز برنمی‌گردد؛ فقط اثرانگشت کلید عمومی)
 type SettingsView struct {
-	APIVersion            string      `json:"api_version"`
-	VATCalled             bool        `json:"vat_called"`
-	MemoryID              string      `json:"memory_id"`
-	EconomicCode          string      `json:"economic_code"`
-	KeyConfigured         bool        `json:"key_configured"`
-	KeyFingerprint        string      `json:"key_fingerprint"`
-	CertificateConfigured bool        `json:"certificate_configured"`
-	IsActive              bool        `json:"is_active"`
-	OfficialConnection    string      `json:"official_connection"` // وضعیت اتصال رسمی (از پیکربندی سرور)
-	UpdatedBy             *uuid.UUID  `json:"updated_by"`
-	UpdatedAt             *time.Time  `json:"updated_at"`
-	CSRDefaults           CSRDefaults `json:"csr_defaults"`
+	APIVersion            string            `json:"api_version"`
+	VATCalled             bool              `json:"vat_called"`
+	MemoryID              string            `json:"memory_id"`
+	EconomicCode          string            `json:"economic_code"`
+	KeyConfigured         bool              `json:"key_configured"`
+	KeyFingerprint        string            `json:"key_fingerprint"`
+	CertificateConfigured bool              `json:"certificate_configured"`
+	IsActive              bool              `json:"is_active"`
+	OfficialConnection    string            `json:"official_connection"` // وضعیت اتصال رسمی (از پیکربندی سرور)
+	UpdatedBy             *uuid.UUID        `json:"updated_by"`
+	UpdatedAt             *time.Time        `json:"updated_at"`
+	CSRDefaults           CSRDefaults       `json:"csr_defaults"`
+	KeyMaterialAvailable  bool              `json:"key_material_available"`
+	KeyMaterialProfile    *KeyMaterialInput `json:"key_material_profile,omitempty"`
 }
 
 // CSRDefaults — مشخصات ثبتی قابل استفاده برای پیش‌پرکردن فرم درخواست مهر سازمانی.
@@ -122,6 +124,19 @@ func (s *Settings) Get(ctx context.Context, tenantID uuid.UUID) (*SettingsView, 
 		v.KeyFingerprint = *fp
 	}
 	v.CertificateConfigured = cert != nil && *cert != ""
+	profile := &KeyMaterialInput{}
+	var publicKey, csr *string
+	err = s.db.QueryRow(ctx, `SELECT public_key_pem,csr_pem,COALESCE(csr_common_name,''),COALESCE(csr_organization,''),
+		COALESCE(csr_organizational_unit,''),COALESCE(csr_province,''),COALESCE(csr_locality,''),COALESCE(csr_national_id,''),COALESCE(csr_email,'')
+		FROM tax_moadian_settings WHERE tenant_id=$1`, tenantID).Scan(&publicKey, &csr, &profile.CommonName, &profile.Organization,
+		&profile.OrganizationalUnit, &profile.Province, &profile.Locality, &profile.NationalID, &profile.Email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	v.KeyMaterialAvailable = v.KeyConfigured && publicKey != nil && csr != nil
+	if profile.CommonName != "" {
+		v.KeyMaterialProfile = profile
+	}
 	if err := s.db.QueryRow(ctx, `SELECT COALESCE(NULLIF(legal_name,''), name), COALESCE(national_id,'') FROM tenants WHERE id=$1`, tenantID).
 		Scan(&v.CSRDefaults.Organization, &v.CSRDefaults.NationalID); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)

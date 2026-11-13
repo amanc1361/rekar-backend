@@ -51,6 +51,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/official-units", h.officialUnits)
 		r.With(read, queue).Get(b+"/item-codes", h.itemCodes)
 		r.With(cfgWrite, queue).Put(b+"/item-codes", h.setItemCode)
+		r.With(cfgWrite, queue).Delete(b+"/item-codes/{itemType}/{itemId}", h.deleteItemCode)
 		r.With(cfgWrite, queue).Put(b+"/item-codes/bulk", h.setItemCodesBulk)
 		r.With(read, queue).Get(b+"/unit-codes", h.unitCodes)
 		r.With(cfgWrite, queue).Put(b+"/unit-codes", h.setUnitCode)
@@ -59,6 +60,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(cfgRead, config).Get(b+"/settings/audit", h.settingsAudit)
 		r.With(cfgWrite, config).Put(b+"/settings", h.saveSettings)
 		r.With(cfgWrite, config).Post(b+"/settings/key-material", h.generateKeyMaterial)
+		r.With(cfgWrite, config).Post(b+"/settings/key-material/download", h.downloadKeyMaterial)
 		r.With(cfgRead, config).Post(b+"/settings/test", h.test)
 	})
 }
@@ -378,6 +380,19 @@ func (h *Handler) setItemCode(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]bool{"saved": true})
 }
 
+func (h *Handler) deleteItemCode(w http.ResponseWriter, r *http.Request) {
+	itemID, err := uuid.Parse(chi.URLParam(r, "itemId"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	if err := h.q.DeleteItemCode(r.Context(), contextkey.TenantID(r.Context()), chi.URLParam(r, "itemType"), itemID); err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, map[string]bool{"deleted": true})
+}
+
 func (h *Handler) setItemCodesBulk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ItemType string      `json:"item_type"`
@@ -434,6 +449,17 @@ func (h *Handler) generateKeyMaterial(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	response.OK(w, v)
+}
+
+func (h *Handler) downloadKeyMaterial(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	w.Header().Set("Pragma", "no-cache")
+	material, err := h.s.SavedKeyMaterial(r.Context(), contextkey.TenantID(r.Context()))
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, material)
 }
 
 func (h *Handler) test(w http.ResponseWriter, r *http.Request) {

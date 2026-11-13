@@ -539,6 +539,23 @@ func (q *Queue) SetItemCode(ctx context.Context, tenantID uuid.UUID, itemType st
 	return nil
 }
 
+func (q *Queue) DeleteItemCode(ctx context.Context, tenantID uuid.UUID, itemType string, itemID uuid.UUID) error {
+	if itemType != "goods" && itemType != "service" {
+		return bad("TAX_ITEM_TYPE_INVALID", "نوع قلم باید کالا یا خدمت باشد")
+	}
+	if itemID == uuid.Nil {
+		return apperror.ErrInvalidID
+	}
+	result, err := q.db.Exec(ctx, `DELETE FROM tax_item_codes WHERE tenant_id=$1 AND item_type=$2 AND item_id=$3`, tenantID, itemType, itemID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if result.RowsAffected() == 0 {
+		return apperror.New("TAX_ITEM_CODE_NOT_FOUND", "نگاشت شناسه مالیاتی برای این قلم وجود ندارد", 404)
+	}
+	return nil
+}
+
 // ItemCodes — شناسه‌های تعریف‌شده برای اقلام یک صورتحساب
 func (q *Queue) ItemCodes(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
 	rows, err := q.db.Query(ctx, `SELECT item_type || ':' || item_id, tax_item_code FROM tax_item_codes WHERE tenant_id = $1`, tenantID)
