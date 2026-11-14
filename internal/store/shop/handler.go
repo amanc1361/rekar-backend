@@ -99,7 +99,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(browse).Get("/shipping-methods", h.shipping)
 		r.With(middleware.RateLimit("shop-otp", 3, 10*time.Minute)).Post("/otp", h.requestOTP)
 		r.With(middleware.RateLimit("shop-order", 5, 10*time.Minute)).Post("/orders", h.placeOrder)
-		r.With(middleware.RateLimit("shop-track", 30, 10*time.Minute)).Get("/orders/{number}", h.track)
+		r.With(middleware.RateLimit("shop-track", 30, 10*time.Minute)).Post("/orders/{number}/track", h.track)
 		r.With(middleware.RateLimit("shop-account-session", 10, 10*time.Minute)).Post("/account/session", h.createCustomerSession)
 		r.With(middleware.RateLimit("shop-account", 120, 10*time.Minute)).Get("/account/orders", h.customerOrders)
 		r.With(middleware.RateLimit("shop-account", 120, 10*time.Minute)).Get("/account/profile", h.customerProfile)
@@ -465,14 +465,27 @@ func (h *Handler) placeOrder(w http.ResponseWriter, r *http.Request) {
 	reply(w, out, err)
 }
 
-// track — ?mobile=
 func (h *Handler) track(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.ParseInt(chi.URLParam(r, "number"), 10, 64)
 	if err != nil {
 		response.Error(w, apperror.New("NOT_FOUND", "سفارش یافت نشد", 404))
 		return
 	}
-	out, err := h.svc.Track(r.Context(), chi.URLParam(r, "subdomain"), n, r.URL.Query().Get("mobile"))
+	var in struct {
+		Mobile string `json:"mobile"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	if secret := r.Header.Get(customerSessionHeader); secret != "" {
+		in.Mobile, err = h.svc.customerSession(r.Context(), chi.URLParam(r, "subdomain"), secret)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+	}
+	out, err := h.svc.Track(r.Context(), chi.URLParam(r, "subdomain"), n, in.Mobile)
 	reply(w, out, err)
 }
 
