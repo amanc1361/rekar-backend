@@ -68,8 +68,52 @@ func (r *Reconciler) RunOnce(ctx context.Context, limit int) error {
 	if err := r.reconcileReturns(ctx, limit); err != nil {
 		all = append(all, err)
 	}
+	if err := r.reconcileReturnRequests(ctx, limit); err != nil {
+		all = append(all, err)
+	}
 	if err := r.reconcileRefunds(ctx, limit); err != nil {
 		all = append(all, err)
+	}
+	return errors.Join(all...)
+}
+
+func (r *Reconciler) reconcileReturnRequests(ctx context.Context, limit int) error {
+	rows, err := r.svc.db.Query(ctx, `SELECT id,tenant_id,order_id,reviewed_by,reason
+		FROM storefront_return_requests
+		WHERE status='processing' AND reviewed_by IS NOT NULL
+		ORDER BY updated_at LIMIT $1`, limit)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		id, tenant, order, reviewer uuid.UUID
+		reason                      string
+	}
+	var items []item
+	for rows.Next() {
+		var x item
+		if err := rows.Scan(&x.id, &x.tenant, &x.order, &x.reviewer, &x.reason); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, x)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	var all []error
+	for _, x := range items {
+		if _, err := r.svc.ReturnOrder(ctx, x.tenant, x.reviewer, x.order, x.id, x.reason); err != nil {
+			all = append(all, err)
+			continue
+		}
+		if _, err := r.svc.db.Exec(ctx, `UPDATE storefront_return_requests SET status='approved',reviewed_at=NOW(),updated_at=NOW()
+			WHERE id=$1 AND tenant_id=$2 AND status='processing'`, x.id, x.tenant); err != nil {
+			all = append(all, err)
+		}
 	}
 	return errors.Join(all...)
 }

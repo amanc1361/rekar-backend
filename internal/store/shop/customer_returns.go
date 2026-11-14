@@ -132,24 +132,42 @@ func (s *Service) ReviewReturnRequest(ctx context.Context, tenantID, userID, id 
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	if item.Status != "pending" {
+	if item.Status == "approved" || item.Status == "rejected" {
 		return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
 	}
-	if approve {
-		if _, err := s.ReturnOrder(ctx, tenantID, userID, item.OrderID, item.ID, item.Reason); err != nil {
-			return nil, err
+	cleanNote := strings.TrimSpace(note)
+	if !approve {
+		if item.Status == "processing" {
+			return nil, rule("RETURN_PROCESSING", "اجرای این درخواست در حال تکمیل است و دیگر قابل رد نیست")
+		}
+		cmd, err := conn.Exec(ctx, `UPDATE storefront_return_requests SET status='rejected',admin_note=$3,reviewed_by=$4,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='pending'`, id, tenantID, cleanNote, userID)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if cmd.RowsAffected() == 0 {
+			return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
+		}
+		return scanCustomerReturn(conn.QueryRow(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.id=$1`, id))
+	}
+
+	if item.Status == "pending" {
+		cmd, err := conn.Exec(ctx, `UPDATE storefront_return_requests SET status='processing',admin_note=$3,reviewed_by=$4,updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='pending'`, id, tenantID, cleanNote, userID)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if cmd.RowsAffected() == 0 {
+			return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
 		}
 	}
-	status := "rejected"
-	if approve {
-		status = "approved"
+	if _, err := s.ReturnOrder(ctx, tenantID, userID, item.OrderID, item.ID, item.Reason); err != nil {
+		_, resetErr := conn.Exec(ctx, `UPDATE storefront_return_requests SET status='pending',reviewed_by=NULL,updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='processing'`, id, tenantID)
+		if resetErr != nil {
+			return nil, errors.Join(err, apperror.ErrInternal.Wrap(resetErr))
+		}
+		return nil, err
 	}
-	cmd, err := conn.Exec(ctx, `UPDATE storefront_return_requests SET status=$3,admin_note=$4,reviewed_by=$5,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='pending'`, id, tenantID, status, strings.TrimSpace(note), userID)
-	if err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE storefront_return_requests SET status='approved',reviewed_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='processing'`, id, tenantID); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
-	}
-	if cmd.RowsAffected() == 0 {
-		return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
 	}
 	return scanCustomerReturn(conn.QueryRow(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.id=$1`, id))
 }

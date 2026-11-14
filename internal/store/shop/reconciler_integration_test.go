@@ -72,6 +72,19 @@ func TestOrderReconcilerLinksCompletedReturnAndRefund(t *testing.T) {
 		t.Fatalf("return reconciliation mismatch: return=%s status=%s refund=%s amount=%d", linkedReturn, status, refundStatus, amount)
 	}
 
+	var returnRequest uuid.UUID
+	mustScan(db.QueryRow(ctx, `INSERT INTO storefront_return_requests(tenant_id,order_id,reason,status,reviewed_by)
+		VALUES($1,$2,'درخواست مرجوعی بازیابی‌شونده','processing',$3) RETURNING id`, tenant, order, user), &returnRequest)
+	if err := r.RunOnce(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	var requestStatus string
+	var reviewedAt *time.Time
+	mustScan(db.QueryRow(ctx, `SELECT status,reviewed_at FROM storefront_return_requests WHERE id=$1`, returnRequest), &requestStatus, &reviewedAt)
+	if requestStatus != "approved" || reviewedAt == nil {
+		t.Fatalf("return request reconciliation mismatch: status=%s reviewed_at=%v", requestStatus, reviewedAt)
+	}
+
 	var cash, refund uuid.UUID
 	mustScan(db.QueryRow(ctx, `INSERT INTO tafsili_accounts(tenant_id,type_id,code,name) VALUES($1,12,'1199002','bank') RETURNING id`, tenant), &detail)
 	mustScan(db.QueryRow(ctx, `INSERT INTO cash_accounts(tenant_id,kind,code,title,accounting_detail_id) VALUES($1,'bank','B1','bank',$2) RETURNING id`, tenant, detail), &cash)
