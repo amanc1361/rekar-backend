@@ -100,6 +100,12 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RateLimit("shop-otp", 3, 10*time.Minute)).Post("/otp", h.requestOTP)
 		r.With(middleware.RateLimit("shop-order", 5, 10*time.Minute)).Post("/orders", h.placeOrder)
 		r.With(middleware.RateLimit("shop-track", 30, 10*time.Minute)).Get("/orders/{number}", h.track)
+		r.With(middleware.RateLimit("shop-account-session", 10, 10*time.Minute)).Post("/account/session", h.createCustomerSession)
+		r.With(middleware.RateLimit("shop-account", 120, 10*time.Minute)).Get("/account/orders", h.customerOrders)
+		r.With(middleware.RateLimit("shop-account", 120, 10*time.Minute)).Get("/account/profile", h.customerProfile)
+		r.With(middleware.RateLimit("shop-account", 120, 10*time.Minute)).Get("/account/return-requests", h.customerReturnRequests)
+		r.With(middleware.RateLimit("shop-account-return", 10, 10*time.Minute)).Post("/account/return-requests", h.createCustomerReturnRequest)
+		r.With(middleware.RateLimit("shop-account-session", 20, 10*time.Minute)).Delete("/account/session", h.revokeCustomerSession)
 	})
 	r.Route("/storefront-connector/v1", func(r chi.Router) {
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/store", h.connectorInfo)
@@ -460,6 +466,54 @@ func (h *Handler) track(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.svc.Track(r.Context(), chi.URLParam(r, "subdomain"), n, r.URL.Query().Get("mobile"))
 	reply(w, out, err)
+}
+
+const customerSessionHeader = "X-Rekar-Customer-Session"
+
+func (h *Handler) createCustomerSession(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mobile string `json:"mobile"`
+		Code   string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	secret, expires, err := h.svc.CreateCustomerSession(r.Context(), chi.URLParam(r, "subdomain"), in.Mobile, in.Code)
+	reply(w, map[string]any{"session_token": secret, "expires_at": expires}, err)
+}
+
+func (h *Handler) customerOrders(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerOrders(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader))
+	reply(w, out, err)
+}
+
+func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerProfile(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader))
+	reply(w, out, err)
+}
+
+func (h *Handler) customerReturnRequests(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerReturnRequests(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader))
+	reply(w, out, err)
+}
+
+func (h *Handler) createCustomerReturnRequest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OrderID uuid.UUID `json:"order_id"`
+		Reason  string    `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader), in.OrderID, in.Reason)
+	reply(w, out, err)
+}
+
+func (h *Handler) revokeCustomerSession(w http.ResponseWriter, r *http.Request) {
+	err := h.svc.RevokeCustomerSession(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader))
+	reply(w, map[string]bool{"revoked": err == nil}, err)
 }
 
 func (h *Handler) orders(w http.ResponseWriter, r *http.Request) {
