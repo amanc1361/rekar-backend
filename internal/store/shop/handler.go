@@ -33,6 +33,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/mark-paid", h.markPaid)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/return", h.returnOrder)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/confirm-refund", h.confirmRefund)
+		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/return-requests", h.returnRequests)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/return-requests/{id}/review", h.reviewReturnRequest)
 		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/products", h.adminProducts)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/products/{id}", h.saveListing)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/products/bulk", h.bulkList)
@@ -103,12 +105,21 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/store", h.connectorInfo)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/products", h.connectorCatalog)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/categories", h.connectorCategories)
+		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/sitemap", h.connectorSitemap)
+		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/pages", h.connectorPages)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/pages/{slug}", h.connectorPage)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/products/{id}", h.connectorProduct)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/shipping-methods", h.connectorShipping)
 		r.With(middleware.RateLimit("shop-connector-otp", 20, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersWrite)).Post("/otp", h.connectorRequestOTP)
+		r.With(middleware.RateLimit("shop-connector-account", 20, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Post("/account/session", h.connectorCreateCustomerSession)
+		r.With(middleware.RateLimit("shop-connector-account", 120, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Get("/account/orders", h.connectorCustomerOrders)
+		r.With(middleware.RateLimit("shop-connector-account", 120, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Get("/account/profile", h.connectorCustomerProfile)
+		r.With(middleware.RateLimit("shop-connector-account", 120, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Get("/account/return-requests", h.connectorCustomerReturnRequests)
+		r.With(middleware.RateLimit("shop-connector-account", 20, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Post("/account/return-requests", h.connectorCreateCustomerReturnRequest)
+		r.With(middleware.RateLimit("shop-connector-account", 20, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Delete("/account/session", h.connectorRevokeCustomerSession)
 		r.With(middleware.RateLimit("shop-connector-order", 30, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersWrite)).Post("/orders", h.connectorPlaceOrder)
 		r.With(middleware.RateLimit("shop-connector-track", 120, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Get("/orders/{number}", h.connectorTrack)
+		r.With(middleware.RateLimit("shop-connector-track", 120, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersRead)).Post("/orders/track", h.connectorTrackPrivate)
 		r.With(middleware.RateLimit("shop-connector-events", 600, time.Minute), h.connectorAuth(ConnectorScopeEventsRead)).Get("/changes/cursor", h.connectorChangeCursor)
 		r.With(middleware.RateLimit("shop-connector-events", 600, time.Minute), h.connectorAuth(ConnectorScopeEventsRead)).Get("/changes", h.connectorChanges)
 	})
@@ -523,6 +534,29 @@ func (h *Handler) returnOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.ReturnOrder(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in.ClientRequestID, in.Description)
+	reply(w, out, err)
+}
+
+func (h *Handler) returnRequests(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.ReturnRequests(r.Context(), contextkey.TenantID(r.Context()), r.URL.Query().Get("status"))
+	reply(w, out, err)
+}
+
+func (h *Handler) reviewReturnRequest(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		Approve bool   `json:"approve"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.ReviewReturnRequest(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in.Approve, in.Note)
 	reply(w, out, err)
 }
 

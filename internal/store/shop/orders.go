@@ -96,6 +96,7 @@ type OrderInput struct {
 	PaymentMethod    string           `json:"payment_method"` // online | cod
 	OTPCode          string           `json:"otp_code"`       // کد تأیید پیامکی (الزامی برای پرداخت در محل)
 	Lines            []OrderLineInput `json:"lines"`
+	VerifiedMobile   string           `json:"-"`
 }
 
 type OrderLine struct {
@@ -184,6 +185,7 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 		return nil, err
 	}
 	in.CustomerName, in.Mobile = strings.TrimSpace(in.CustomerName), normMobile(in.Mobile)
+	in.VerifiedMobile = normMobile(in.VerifiedMobile)
 	if in.ClientRequestID == uuid.Nil {
 		return nil, rule("ORDER_REQUEST", "شناسه‌ی درخواست الزامی است")
 	}
@@ -192,6 +194,9 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 	}
 	if !mobileRe.MatchString(in.Mobile) {
 		return nil, rule("ORDER_MOBILE", "شماره‌ی موبایل معتبر نیست (مثل ۰۹۱۲۳۴۵۶۷۸۹)")
+	}
+	if in.VerifiedMobile != "" && in.VerifiedMobile != in.Mobile {
+		return nil, rule("CUSTOMER_MOBILE_MISMATCH", "شماره موبایل سفارش با حساب واردشده یکسان نیست")
 	}
 	if strings.TrimSpace(in.Address) == "" || strings.TrimSpace(in.City) == "" {
 		return nil, rule("ORDER_ADDRESS", "شهر و نشانی کامل را وارد کنید")
@@ -229,7 +234,7 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 	if err := s.checkOpenOrders(ctx, tx, tenantID, in.Mobile); err != nil {
 		return nil, err
 	}
-	if in.PaymentMethod == "cod" {
+	if in.PaymentMethod == "cod" && in.VerifiedMobile == "" {
 		if err := s.consumeOTP(ctx, tx, tenantID, in.Mobile, in.OTPCode); err != nil {
 			return nil, err
 		}

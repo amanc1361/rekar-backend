@@ -54,6 +54,36 @@ type PageVersion struct {
 	Package     PagePackage `json:"package"`
 }
 
+type PublicPageSummary struct {
+	Slug            string    `json:"slug"`
+	Title           string    `json:"title"`
+	MetaDescription string    `json:"meta_description,omitempty"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+func (s *Service) PublicPages(ctx context.Context, subdomain string) ([]PublicPageSummary, error) {
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT slug, published_manifest->>'title',
+		COALESCE(published_manifest->>'meta_description',''), updated_at
+		FROM storefront_pages WHERE tenant_id=$1 AND is_published ORDER BY published_manifest->>'title'`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	pages := make([]PublicPageSummary, 0)
+	for rows.Next() {
+		var page PublicPageSummary
+		if err := rows.Scan(&page.Slug, &page.Title, &page.MetaDescription, &page.UpdatedAt); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		pages = append(pages, page)
+	}
+	return pages, rows.Err()
+}
+
 func decodePagePackage(raw []byte) (*PagePackage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()

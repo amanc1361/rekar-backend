@@ -117,8 +117,18 @@ func (h *Handler) connectorCategories(w http.ResponseWriter, r *http.Request) {
 	reply(w, out, err)
 }
 
+func (h *Handler) connectorSitemap(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Sitemap(r.Context(), connectorSubdomain(r))
+	reply(w, out, err)
+}
+
 func (h *Handler) connectorPage(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.PublicPage(r.Context(), connectorSubdomain(r), chi.URLParam(r, "slug"))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorPages(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.PublicPages(r.Context(), connectorSubdomain(r))
 	reply(w, out, err)
 }
 
@@ -139,11 +149,64 @@ func (h *Handler) connectorRequestOTP(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"sent": err == nil, "expires_in": ttl}, err)
 }
 
+func (h *Handler) connectorCreateCustomerSession(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mobile string `json:"mobile"`
+		Code   string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	secret, expires, err := h.svc.CreateCustomerSession(r.Context(), connectorSubdomain(r), in.Mobile, in.Code)
+	reply(w, map[string]any{"session_token": secret, "expires_at": expires}, err)
+}
+
+func (h *Handler) connectorCustomerOrders(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerOrders(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorCustomerProfile(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerProfile(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorCustomerReturnRequests(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CustomerReturnRequests(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorCreateCustomerReturnRequest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OrderID uuid.UUID `json:"order_id"`
+		Reason  string    `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"), in.OrderID, in.Reason)
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorRevokeCustomerSession(w http.ResponseWriter, r *http.Request) {
+	reply(w, map[string]bool{"revoked": true}, h.svc.RevokeCustomerSession(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session")))
+}
+
 func (h *Handler) connectorPlaceOrder(w http.ResponseWriter, r *http.Request) {
 	var in OrderInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
+	}
+	if secret := r.Header.Get("X-Rekar-Customer-Session"); secret != "" {
+		mobile, err := h.svc.customerSession(r.Context(), connectorSubdomain(r), secret)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		in.VerifiedMobile = mobile
 	}
 	out, err := h.svc.PlaceOrder(r.Context(), connectorSubdomain(r), in)
 	reply(w, out, err)
@@ -156,6 +219,19 @@ func (h *Handler) connectorTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.Track(r.Context(), connectorSubdomain(r), number, r.URL.Query().Get("mobile"))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorTrackPrivate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Number int64  `json:"number"`
+		Mobile string `json:"mobile"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.Track(r.Context(), connectorSubdomain(r), in.Number, in.Mobile)
 	reply(w, out, err)
 }
 

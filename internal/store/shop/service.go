@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -242,6 +243,46 @@ type PublicCategory struct {
 	Products int       `json:"products"`
 }
 
+type SitemapEntry struct {
+	Kind      string    `json:"kind"`
+	ID        string    `json:"id,omitempty"`
+	Slug      string    `json:"slug,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Sitemap returns only public identifiers and timestamps, avoiding the costly
+// stock and pricing calculations required by the full catalog endpoint.
+func (s *Service) Sitemap(ctx context.Context, subdomain string) ([]SitemapEntry, error) {
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT 'product', p.id::text, '', COALESCE(GREATEST(p.updated_at, ps.updated_at), p.updated_at)
+		FROM products p
+		LEFT JOIN product_storefront ps ON ps.product_id=p.id AND ps.tenant_id=p.tenant_id
+		WHERE p.tenant_id=$1 AND p.is_active
+		  AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id=$1), FALSE)
+		UNION ALL
+		SELECT 'page', '', sp.slug, sp.updated_at
+		FROM storefront_pages sp
+		WHERE sp.tenant_id=$1 AND sp.is_published
+		ORDER BY 1, 2, 3`, tenantID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	entries := make([]SitemapEntry, 0)
+	for rows.Next() {
+		var entry SitemapEntry
+		if err := rows.Scan(&entry.Kind, &entry.ID, &entry.Slug, &entry.UpdatedAt); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+
 func (s *Service) Categories(ctx context.Context, subdomain string) ([]PublicCategory, error) {
 	tenantID, _, err := s.shopTenant(ctx, subdomain)
 	if err != nil {
@@ -363,6 +404,7 @@ type Variant struct {
 
 type ProductDetail struct {
 	ID          uuid.UUID  `json:"id"`
+	CategoryID  *uuid.UUID `json:"category_id,omitempty"`
 	Code        string     `json:"code"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
@@ -379,12 +421,12 @@ func (s *Service) Product(ctx context.Context, subdomain string, id uuid.UUID) (
 		return nil, err
 	}
 	d := &ProductDetail{Images: []string{}, Variants: []*Variant{}}
-	err = s.db.QueryRow(ctx, `SELECT p.id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name),
+	err = s.db.QueryRow(ctx, `SELECT p.id, p.category_id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name),
 	        COALESCE(NULLIF(ps.online_description, ''), p.description, ''), COALESCE(c.name, ''), COALESCE(u.name, '')
 	      FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
 	      LEFT JOIN product_categories c ON c.id = p.category_id LEFT JOIN units u ON u.id = p.base_unit_id
 	     WHERE p.tenant_id = $1 AND p.is_active AND p.id = $2
-	       AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`, tenantID, id).Scan(&d.ID, &d.Code, &d.Title, &d.Description, &d.Category, &d.Unit)
+	       AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`, tenantID, id).Scan(&d.ID, &d.CategoryID, &d.Code, &d.Title, &d.Description, &d.Category, &d.Unit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("NOT_FOUND", "کالا یافت نشد", 404)
 	}

@@ -1,0 +1,155 @@
+package shop
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/saas-accounting/backend/internal/shared/apperror"
+)
+
+type CustomerReturnRequest struct {
+	ID          uuid.UUID  `json:"id"`
+	OrderID     uuid.UUID  `json:"order_id"`
+	OrderNumber int64      `json:"order_number"`
+	Reason      string     `json:"reason"`
+	Status      string     `json:"status"`
+	AdminNote   string     `json:"admin_note"`
+	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+const customerReturnCols = `r.id,r.order_id,o.order_number,r.reason,r.status,r.admin_note,r.reviewed_at,r.created_at`
+
+func scanCustomerReturn(row pgx.Row) (*CustomerReturnRequest, error) {
+	var out CustomerReturnRequest
+	err := row.Scan(&out.ID, &out.OrderID, &out.OrderNumber, &out.Reason, &out.Status, &out.AdminNote, &out.ReviewedAt, &out.CreatedAt)
+	return &out, err
+}
+
+func (s *Service) CreateCustomerReturnRequest(ctx context.Context, subdomain, secret string, orderID uuid.UUID, reason string) (*CustomerReturnRequest, error) {
+	mobile, err := s.customerSession(ctx, subdomain, secret)
+	if err != nil {
+		return nil, err
+	}
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	reason = strings.TrimSpace(reason)
+	if len([]rune(reason)) < 10 || len([]rune(reason)) > 1000 {
+		return nil, rule("RETURN_REASON", "دلیل مرجوعی باید بین ۱۰ تا ۱۰۰۰ نویسه باشد")
+	}
+	var sessionID uuid.UUID
+	if err := s.db.QueryRow(ctx, `SELECT id FROM storefront_customer_sessions WHERE tenant_id=$1 AND token_hash=$2 AND revoked_at IS NULL AND expires_at>NOW()`, tenantID, customerSessionHash(secret)).Scan(&sessionID); err != nil {
+		return nil, apperror.New("CUSTOMER_UNAUTHORIZED", "نشست مشتری معتبر نیست", 401)
+	}
+	var status string
+	var invoiceID *uuid.UUID
+	if err := s.db.QueryRow(ctx, `SELECT status,invoice_id FROM shop_orders WHERE id=$1 AND tenant_id=$2 AND mobile=$3`, orderID, tenantID, mobile).Scan(&status, &invoiceID); errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("NOT_FOUND", "سفارش یافت نشد", 404)
+	} else if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if invoiceID == nil || (status != "shipped" && status != "delivered") {
+		return nil, rule("RETURN_NOT_ELIGIBLE", "این سفارش در حال حاضر قابل درخواست مرجوعی نیست")
+	}
+	var id uuid.UUID
+	if err := s.db.QueryRow(ctx, `INSERT INTO storefront_return_requests (tenant_id,order_id,customer_session_id,reason) VALUES ($1,$2,$3,$4) RETURNING id`, tenantID, orderID, sessionID, reason).Scan(&id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "storefront_return_requests_pending_uq" {
+			return nil, apperror.New("RETURN_PENDING", "برای این سفارش یک درخواست در انتظار بررسی وجود دارد", 409)
+		}
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return scanCustomerReturn(s.db.QueryRow(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.id=$1`, id))
+}
+
+func (s *Service) CustomerReturnRequests(ctx context.Context, subdomain, secret string) ([]CustomerReturnRequest, error) {
+	mobile, err := s.customerSession(ctx, subdomain, secret)
+	if err != nil {
+		return nil, err
+	}
+	tenantID, _, err := s.shopTenant(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.tenant_id=$1 AND o.mobile=$2 ORDER BY r.created_at DESC`, tenantID, mobile)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []CustomerReturnRequest{}
+	for rows.Next() {
+		item, err := scanCustomerReturn(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, *item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) ReturnRequests(ctx context.Context, tenantID uuid.UUID, status string) ([]CustomerReturnRequest, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.tenant_id=$1 AND ($2='' OR r.status=$2) ORDER BY r.created_at DESC LIMIT 200`, tenantID, status)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer rows.Close()
+	out := []CustomerReturnRequest{}
+	for rows.Next() {
+		item, err := scanCustomerReturn(rows)
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		out = append(out, *item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) ReviewReturnRequest(ctx context.Context, tenantID, userID, id uuid.UUID, approve bool, note string) (*CustomerReturnRequest, error) {
+	// Serialize reviews without holding a row lock while the returns engine runs
+	// its own transactions. A row lock here would deadlock with those writes.
+	conn, err := s.db.Acquire(ctx)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, id.String()); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, id.String()) //nolint:errcheck
+
+	item, err := scanCustomerReturn(conn.QueryRow(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.id=$1 AND r.tenant_id=$2`, id, tenantID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperror.New("NOT_FOUND", "درخواست مرجوعی یافت نشد", 404)
+	}
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if item.Status != "pending" {
+		return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
+	}
+	if approve {
+		if _, err := s.ReturnOrder(ctx, tenantID, userID, item.OrderID, item.ID, item.Reason); err != nil {
+			return nil, err
+		}
+	}
+	status := "rejected"
+	if approve {
+		status = "approved"
+	}
+	cmd, err := conn.Exec(ctx, `UPDATE storefront_return_requests SET status=$3,admin_note=$4,reviewed_by=$5,reviewed_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND status='pending'`, id, tenantID, status, strings.TrimSpace(note), userID)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return nil, rule("RETURN_REVIEWED", "این درخواست قبلاً بررسی شده است")
+	}
+	return scanCustomerReturn(conn.QueryRow(ctx, `SELECT `+customerReturnCols+` FROM storefront_return_requests r JOIN shop_orders o ON o.id=r.order_id WHERE r.id=$1`, id))
+}
