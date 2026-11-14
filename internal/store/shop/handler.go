@@ -453,6 +453,14 @@ func (h *Handler) placeOrder(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
 		return
 	}
+	if secret := r.Header.Get(customerSessionHeader); secret != "" {
+		mobile, err := h.svc.customerSession(r.Context(), chi.URLParam(r, "subdomain"), secret)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		in.VerifiedMobile = mobile
+	}
 	out, err := h.svc.PlaceOrder(r.Context(), chi.URLParam(r, "subdomain"), in)
 	reply(w, out, err)
 }
