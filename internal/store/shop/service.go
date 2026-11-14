@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
@@ -27,6 +28,8 @@ type Service struct {
 	sales   SaleCreator
 	receipt ReceiptFunc
 	party   PartyFunc
+	returns *storereturns.Manager
+	refund  RefundFunc
 	otp     OTPSender // کد تأیید موبایل برای پرداخت در محل (otp.go)
 }
 

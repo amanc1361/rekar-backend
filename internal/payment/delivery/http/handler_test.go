@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 func TestCallbackProviderAndAuthorityLegacyCallbacks(t *testing.T) {
@@ -84,5 +85,31 @@ func TestPayPingV3PostCallback(t *testing.T) {
 	}
 	if params["paymentRefId"] != "12345" || params["amount"] != "25000" {
 		t.Fatalf("nested callback data was not flattened: %#v", params)
+	}
+}
+
+func TestValidatedConnectorReturnURL(t *testing.T) {
+	allowed := map[string]bool{"https://shop.example.test": true}
+	got, err := validatedConnectorReturnURL("https://shop.example.test/checkout/../payment/result?source=checkout", allowed)
+	if err != nil || got != "https://shop.example.test/payment/result?source=checkout" {
+		t.Fatalf("got %q err=%v", got, err)
+	}
+	for _, raw := range []string{"https://evil.example/result", "http://shop.example.test/result", "https://user@shop.example.test/result"} {
+		if _, err := validatedConnectorReturnURL(raw, allowed); err == nil {
+			t.Fatalf("unsafe return URL accepted: %s", raw)
+		}
+	}
+}
+
+func TestConnectorPaymentCallbackURL(t *testing.T) {
+	tenantID := uuid.MustParse("dd4be66e-b6f7-4aee-a955-b731319768a3")
+	got, err := connectorPaymentCallbackURL("https://api.example.test/api/v1/storefront-connector/v1/payment/", tenantID)
+	if err != nil || got != "https://api.example.test/api/v1/storefront-connector/v1/payment/dd4be66e-b6f7-4aee-a955-b731319768a3/callback" {
+		t.Fatalf("got %q err=%v", got, err)
+	}
+	for _, raw := range []string{"", "http://api.example.test/payment", "https://user@api.example.test/payment", "https://api.example.test/payment?next=evil"} {
+		if _, err := connectorPaymentCallbackURL(raw, tenantID); err == nil {
+			t.Fatalf("unsafe callback base accepted: %s", raw)
+		}
 	}
 }

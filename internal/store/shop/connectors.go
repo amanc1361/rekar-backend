@@ -18,17 +18,19 @@ import (
 )
 
 const (
-	ConnectorScopeCatalogRead = "catalog:read"
-	ConnectorScopeOrdersWrite = "orders:write"
-	ConnectorScopeOrdersRead  = "orders:read"
-	ConnectorScopeEventsRead  = "events:read"
+	ConnectorScopeCatalogRead   = "catalog:read"
+	ConnectorScopeOrdersWrite   = "orders:write"
+	ConnectorScopeOrdersRead    = "orders:read"
+	ConnectorScopeEventsRead    = "events:read"
+	ConnectorScopePaymentsWrite = "payments:write"
 )
 
 var connectorScopes = map[string]bool{
-	ConnectorScopeCatalogRead: true,
-	ConnectorScopeOrdersWrite: true,
-	ConnectorScopeOrdersRead:  true,
-	ConnectorScopeEventsRead:  true,
+	ConnectorScopeCatalogRead:   true,
+	ConnectorScopeOrdersWrite:   true,
+	ConnectorScopeOrdersRead:    true,
+	ConnectorScopeEventsRead:    true,
+	ConnectorScopePaymentsWrite: true,
 }
 
 type ConnectorKey struct {

@@ -59,6 +59,9 @@ type Candidate struct {
 	SourceNumber   string     `json:"source_number"`
 	SourceDate     time.Time  `json:"source_date"`
 	SettlementType string     `json:"settlement_type"`
+	// InvoiceSubject is normally inferred from SourceType. Sale returns may set
+	// 3 for a full cancellation or 4 for a partial return.
+	InvoiceSubject int `json:"invoice_subject,omitempty"`
 	// مدرک اصلی (برای برگشت از فروش: فاکتور فروش اصلی)؛ شناسه‌های رسمی آن را ماژول مالیاتی از صف خودش می‌یابد
 	OriginalSourceType   SourceType      `json:"original_source_type,omitempty"`
 	OriginalSourceID     *uuid.UUID      `json:"original_source_id,omitempty"`

@@ -213,6 +213,7 @@ type Container struct {
 	DocShareHandler             *docshare.Handler
 	ShopHandler                 *shop.Handler
 	StorefrontWebhookDispatcher *shop.WebhookDispatcher
+	StorefrontOrderReconciler   *shop.Reconciler
 	POSHandler                  *storepos.Handler
 	RetailDraftHandler          *retaildraft.Handler
 	TicketingHandler            *tickethttp.Handler
@@ -950,6 +951,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	shopSvc.SetStorage(fileStorage)
 	c.ShopHandler = shop.NewHandler(shopSvc)
 	c.StorefrontWebhookDispatcher = shop.NewWebhookDispatcher(db, webhookEncryptionKey)
+	c.StorefrontOrderReconciler = shop.NewReconciler(shopSvc, time.Minute)
 	c.PlatformAdminHandler.AddProtectedRoutes(c.ShopHandler.RegisterPlatformRoutes)
 	c.ShopHandler.SetOTPSender(smsSender) // کد تأیید موبایل برای سفارش پرداخت در محل
 	c.ShopHandler.SetFulfillment(saleMgr,
@@ -975,6 +977,21 @@ func Build(cfg *config.Config) (*Container, error) {
 			}
 			return p.ID, nil
 		})
+	c.ShopHandler.SetReturns(saleRetMgr, func(ctx context.Context, t, u uuid.UUID, in shop.RefundInput) (uuid.UUID, error) {
+		req, acc := in.ClientRequestID, in.AccountID
+		method := treasury.MBank
+		var kind string
+		_ = db.QueryRow(ctx, `SELECT kind FROM cash_accounts WHERE tenant_id=$1 AND id=$2`, t, acc).Scan(&kind)
+		if kind == "cash" {
+			method = treasury.MCash
+		}
+		v, err := treasuryVouchers.Create(ctx, t, u, treasury.Payment, &treasury.VoucherInput{ClientRequestID: &req, Date: in.Date, PartyID: in.PartyID,
+			Description: in.Description, Lines: []treasury.LineInput{{Method: method, CashAccountID: &acc, Amount: in.Amount, Reference: in.Reference}}})
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return v.ID, nil
+	})
 	customFieldsSvc := customfields.NewService(db)
 	c.CustomFieldsHandler = customfields.NewHandler(customFieldsSvc)
 	// لینک اشتراک اسناد برای مشتری (صفحه‌ی عمومی با قالب چاپ پیش‌فرض)
@@ -1078,7 +1095,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		gatewayRepo, txRepo, shopPayments{svc: shopSvc}, providers, defaultCallback,
 	)
 	c.PaymentHandler = paymenthttp.NewPaymentHandler(
-		paymentSvc, gatewayRepo, shopSvc, frontendBaseURL,
+		paymentSvc, gatewayRepo, shopSvc, frontendBaseURL, os.Getenv("REKAR_CONNECTOR_PAYMENT_CALLBACK_BASE"),
 	)
 
 	return c, nil
@@ -1099,6 +1116,9 @@ func (c *Container) Close() {
 	}
 	if c.StorefrontWebhookDispatcher != nil {
 		c.StorefrontWebhookDispatcher.Wait()
+	}
+	if c.StorefrontOrderReconciler != nil {
+		c.StorefrontOrderReconciler.Wait()
 	}
 	if c.DB != nil {
 		c.DB.Close()

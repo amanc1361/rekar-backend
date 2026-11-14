@@ -158,3 +158,37 @@ func TestPaymentFailedDoesNotMarkPaid(t *testing.T) {
 		t.Fatalf("پرداخت ناموفق نباید سفارش را پرداخت‌شده کند: %+v %v hits=%d", v, err, orders.markHits)
 	}
 }
+
+func TestConnectorPaymentOverridesCallbackAndPersistsReturnURL(t *testing.T) {
+	ctx := context.Background()
+	svc, orders, provider, tenant := setup(true, nil)
+	txs := svc.txRepo.(*fakeTxs)
+	out, err := svc.InitiatePayment(ctx, &InitiateInput{
+		TenantID: tenant, OrderID: orders.o.ID,
+		CallbackURL:    "https://api.example.test/api/v1/storefront-connector/v1/payment/tenant/callback",
+		ReturnURL:      "https://shop.example.test/payment/result",
+		CustomerMobile: "+989120000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.last.CallbackURL != "https://api.example.test/api/v1/storefront-connector/v1/payment/tenant/callback" {
+		t.Fatalf("callback override not forwarded: %s", provider.last.CallbackURL)
+	}
+	if txs.byID[out.TransactionID].ReturnURL != "https://shop.example.test/payment/result" {
+		t.Fatalf("return URL not persisted: %+v", txs.byID[out.TransactionID])
+	}
+	verified, err := svc.VerifyPayment(ctx, &VerifyInput{TenantID: tenant, Provider: "fake", Authority: "AUTH-1"})
+	if err != nil || verified.ReturnURL != "https://shop.example.test/payment/result" {
+		t.Fatalf("return URL lost during verify: %+v %v", verified, err)
+	}
+}
+
+func TestConnectorPaymentRejectsAnotherCustomersOrder(t *testing.T) {
+	ctx := context.Background()
+	svc, orders, _, tenant := setup(true, nil)
+	_, err := svc.InitiatePayment(ctx, &InitiateInput{TenantID: tenant, OrderID: orders.o.ID, CustomerMobile: "09121111111"})
+	if err == nil {
+		t.Fatal("payment initiation with another mobile must fail")
+	}
+}

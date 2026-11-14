@@ -159,6 +159,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 		// Phase E: payment initiate + callback (هر دو بدون auth)
 		c.PaymentHandler.PublicRoutes(r)
 	})
+	c.PaymentHandler.ConnectorRoutes(r)
 
 	// Phase 4.2: سرو کردن فایل‌های آپلودشده روی /static/uploads/
 	//

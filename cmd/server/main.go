@@ -46,6 +46,7 @@ func main() {
 	}
 	c.TaxMoadianReconciler.Start(notifCtx)
 	c.StorefrontWebhookDispatcher.Start(notifCtx)
+	c.StorefrontOrderReconciler.Start(notifCtx)
 
 	server.New(cfg.App, router.New(c, cfg.CORS)).Run()
 }

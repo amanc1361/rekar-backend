@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/shopspring/decimal"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -80,6 +81,13 @@ type InitiateInput struct {
 	Provider  string // اختیاری؛ اگر خالی، default tenant استفاده می‌شود
 	ClientIP  string
 	UserAgent string
+	// CallbackURL overrides the tenant gateway callback only for a trusted
+	// server-side integration such as the Storefront Connector.
+	CallbackURL string
+	// ReturnURL is persisted with the transaction and is never sent by the
+	// browser during callback verification.
+	ReturnURL      string
+	CustomerMobile string
 }
 
 type InitiateOutput struct {
@@ -109,6 +117,9 @@ func (s *PaymentService) InitiatePayment(
 		return nil, apperror.New("INVALID_AMOUNT",
 			"مبلغ سفارش نامعتبر است", 400)
 	}
+	if in.CustomerMobile != "" && paymentMobile(in.CustomerMobile) != paymentMobile(order.Mobile) {
+		return nil, apperror.New("ORDER_NOT_FOUND", "سفارش یافت نشد", 404)
+	}
 
 	// ─── ۳. gateway را پیدا کن ──────────────────────────────────
 	var gw *domain.PaymentGateway
@@ -133,6 +144,9 @@ func (s *PaymentService) InitiatePayment(
 
 	// ─── ۴. callback URL ─────────────────────────────────────────
 	callbackURL := gw.CallbackURL
+	if in.CallbackURL != "" {
+		callbackURL = in.CallbackURL
+	}
 	if callbackURL == "" {
 		callbackURL = s.defaultCallback
 	}
@@ -151,6 +165,7 @@ func (s *PaymentService) InitiatePayment(
 		Amount:       order.Amount,
 		CurrencyCode: "IRR",
 		CallbackURL:  callbackURL,
+		ReturnURL:    in.ReturnURL,
 		ClientIP:     in.ClientIP,
 		UserAgent:    in.UserAgent,
 	}
@@ -192,6 +207,17 @@ func (s *PaymentService) InitiatePayment(
 	}, nil
 }
 
+func paymentMobile(value string) string {
+	value = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(value), " ", ""), "-", "")
+	if strings.HasPrefix(value, "+98") {
+		value = "0" + strings.TrimPrefix(value, "+98")
+	}
+	if strings.HasPrefix(value, "0098") {
+		value = "0" + strings.TrimPrefix(value, "0098")
+	}
+	return value
+}
+
 // updateTransactionAfterInitiate — به‌روزرسانی صحیح ستون‌های authority + raw_initiate
 func (s *PaymentService) updateTransactionAfterInitiate(
 	ctx context.Context, tx *domain.PaymentTransaction, result *domain.InitiateResult,
@@ -218,6 +244,7 @@ type VerifyOutput struct {
 	RefID         string
 	FailureCode   string
 	FailureReason string
+	ReturnURL     string
 }
 
 func (s *PaymentService) VerifyPayment(
@@ -246,6 +273,7 @@ func (s *PaymentService) VerifyPayment(
 			RefID:         tx.ProviderRefID,
 			FailureCode:   tx.FailureCode,
 			FailureReason: tx.FailureReason,
+			ReturnURL:     tx.ReturnURL,
 		}
 		if order != nil {
 			out.OrderNumber = order.Number
@@ -317,6 +345,7 @@ func (s *PaymentService) VerifyPayment(
 		RefID:         result.RefID,
 		FailureCode:   result.FailureCode,
 		FailureReason: result.FailureReason,
+		ReturnURL:     tx.ReturnURL,
 	}
 	if order != nil {
 		out.OrderNumber = order.Number

@@ -119,6 +119,8 @@ type Transaction struct {
 	TotalQuantity        decimal.Decimal
 	TotalCost            decimal.Decimal
 	VoucherID            *uuid.UUID
+	SourceModule         *string // nil = سند دستی؛ مقدار‌دار = ساخته‌ی ماژول مبدأ
+	IsManual             bool
 	FinalizedAt          *time.Time
 	CancelledAt          *time.Time
 	CancelReason         string
@@ -202,6 +204,8 @@ type AccountingPoster interface {
 	Post(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, req *pc.Request) (*pc.Result, error)
 	// Unpost — لغو ثبت هنگام ابطال مدرک؛ سند قطعی‌شده ← ErrVoucherFinal
 	Unpost(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, module, documentType, documentID, reason string) error
+	// Discard — حذف کامل سند حسابداری غیردائمِ مدرک مبدأ؛ سند دائم حذف نمی‌شود.
+	Discard(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, module, documentType, documentID string) error
 }
 
 // SourceModuleInventory — هویت ماژول در درخواست ثبت

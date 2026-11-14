@@ -105,7 +105,7 @@ type InvoiceInput struct {
 	SendRule           int    // insr: 1 only when sending after the ordinary submission deadline
 	InvoiceType        int    // inty
 	Pattern            int    // inp
-	Subject            int    // ins: ۱ اصلی، ۴ برگشت از فروش
+	Subject            int    // ins: ۱ اصلی، ۳ ابطالی، ۴ برگشت از فروش
 	ReferenceTaxID     string // irtaxid (برگشت)
 	SellerEconomicCode string // tins
 	BuyerType          int    // tob

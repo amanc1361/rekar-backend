@@ -246,7 +246,7 @@ func (storeSaleAdapter) Key() string              { return "store.sale.v79" }
 func (storeSaleAdapter) SchemaVersion() int       { return 1 }
 func (storeSaleAdapter) Pattern() int             { return 1 }
 func (storeSaleAdapter) SupportedTypes() []int    { return []int{1, 2} }
-func (storeSaleAdapter) SupportedSubjects() []int { return []int{1, 4} }
+func (storeSaleAdapter) SupportedSubjects() []int { return []int{1, 3, 4} }
 func (storeSaleAdapter) Classify(candidate *contract.Candidate) (InvoiceIdentity, bool, error) {
 	if candidate.SourceType != contract.SourceSaleInvoice && candidate.SourceType != contract.SourceSaleReturn {
 		return InvoiceIdentity{}, false, nil
@@ -256,7 +256,13 @@ func (storeSaleAdapter) Classify(candidate *contract.Candidate) (InvoiceIdentity
 		identity.Type = 2
 	}
 	if candidate.SourceType == contract.SourceSaleReturn {
-		identity.Subject = 4
+		identity.Subject = candidate.InvoiceSubject
+		if identity.Subject == 0 {
+			identity.Subject = 4
+		}
+		if identity.Subject != 3 && identity.Subject != 4 {
+			return InvoiceIdentity{}, true, fmt.Errorf("موضوع صورتحساب برگشت باید ابطالی یا برگشت از فروش باشد")
+		}
 	}
 	return identity, true, nil
 }

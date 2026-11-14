@@ -109,18 +109,20 @@ func (m *Manager) candidate(ctx context.Context, tx pgx.Tx, tenantID, rid uuid.U
 	if err := json.Unmarshal(originalDocument, &original); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	c := &contract.Candidate{SourceType: contract.SourceSaleReturn, SourceID: rid, SourceNumber: fmt.Sprint(number), SourceDate: res.r.Date,
+	c := &contract.Candidate{SourceType: contract.SourceSaleReturn, SourceID: rid, SourceNumber: fmt.Sprint(number), SourceDate: res.r.Date, InvoiceSubject: 4,
 		OriginalSourceType: contract.SourceSaleInvoice, OriginalSourceID: &orig, OriginalSourceNumber: fmt.Sprint(res.orig.Number),
 		SettlementType: original.SettlementType, Party: original.Party}
 	// هر TaxID فقط می‌تواند یک صورتحساب اصلاحی/برگشت فعال داشته باشد. برگشت‌های
 	// متوالی به آخرین برگشت پذیرفته‌شده زنجیر می‌شوند، نه همگی به فاکتور اصلی.
 	var priorID uuid.UUID
 	var priorNumber, priorStatus string
+	hasPriorReturn := false
 	err := tx.QueryRow(ctx, `SELECT ts.source_id,ts.source_number,ts.status
 		FROM tax_submissions ts JOIN sale_returns sr ON sr.id=ts.source_id
 		WHERE ts.tenant_id=$1 AND ts.source_type=$2 AND sr.original_invoice_id=$3 AND ts.source_id<>$4 AND ts.status<>'withdrawn'
 		ORDER BY ts.created_at DESC LIMIT 1`, tenantID, contract.SourceSaleReturn, orig, rid).Scan(&priorID, &priorNumber, &priorStatus)
 	if err == nil {
+		hasPriorReturn = true
 		if priorStatus != "accepted" {
 			return nil, apperror.New("RETURN_TAX_PREVIOUS_PENDING", "برگشت رسمی قبلی هنوز پذیرفته نشده است؛ ابتدا وضعیت آن را از سامانه مودیان پیگیری کنید", 409)
 		}
@@ -154,7 +156,16 @@ func (m *Manager) candidate(ctx context.Context, tx pgx.Tx, tenantID, rid uuid.U
 		c.Final = c.Final.Add(line.Net).Add(line.Allocated).Add(line.VATAmount)
 	}
 	if len(c.Lines) == 0 {
-		return nil, apperror.New("RETURN_TAX_FULL_CANCELLATION_REQUIRED", "بازگشت کامل اقلام باید به‌صورت صورتحساب ابطالی صادر شود، نه برگشت از فروش", 409)
+		if hasPriorReturn {
+			return nil, apperror.New("RETURN_TAX_FULL_AFTER_PARTIAL", "پس از برگشت رسمی جزئی، برگشت نهایی همه‌ی مانده باید مطابق زنجیره صورتحساب‌های مرجع بررسی شود و خودکار ابطالی ثبت نمی‌شود", 409)
+		}
+		// A complete commercial return is an official cancellation (ins=3),
+		// referencing the accepted original TaxID. The immutable original
+		// snapshot is reused so identity, item mappings and totals stay exact.
+		c.InvoiceSubject = 3
+		c.Lines = append([]contract.Line(nil), original.Lines...)
+		c.Gross, c.Discount, c.Additions, c.Deductions = original.Gross, original.Discount, original.Additions, original.Deductions
+		c.VAT, c.Final, c.TaxData = original.VAT, original.Final, append([]byte(nil), original.TaxData...)
 	}
 	return c, nil
 }
@@ -171,6 +182,11 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 	}
 	var rid uuid.UUID
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		// Serialise all returns of one original invoice. Without this lock two
+		// concurrent requests could both observe the same remaining quantity.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('store-return:' || $1::text))`, in.OriginalInvoiceID); err != nil {
+			return err
+		}
 		res, err := m.resolve(ctx, tx, tenantID, in, nil)
 		if err != nil {
 			return err

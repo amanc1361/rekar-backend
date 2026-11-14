@@ -25,6 +25,9 @@ func (NoopPoster) Post(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, *pc.Reques
 func (NoopPoster) Unpost(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, string, string, string, string) error {
 	return nil
 }
+func (NoopPoster) Discard(context.Context, pgx.Tx, uuid.UUID, string, string, string) error {
+	return nil
+}
 
 // Post — یک رسید (INV_R_OTHER) یا حواله (INV_I_CONSUMPTION) قطعی با یک ردیف
 func Post(t *testing.T, db *pgxpool.Pool, tenantID, userID, warehouseID, variantID uuid.UUID, receipt bool, date time.Time, qty, unitCost int64) uuid.UUID {

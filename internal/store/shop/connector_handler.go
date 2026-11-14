@@ -112,6 +112,16 @@ func (h *Handler) connectorProduct(w http.ResponseWriter, r *http.Request) {
 	reply(w, out, err)
 }
 
+func (h *Handler) connectorCategories(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Categories(r.Context(), connectorSubdomain(r))
+	reply(w, out, err)
+}
+
+func (h *Handler) connectorPage(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.PublicPage(r.Context(), connectorSubdomain(r), chi.URLParam(r, "slug"))
+	reply(w, out, err)
+}
+
 func (h *Handler) connectorShipping(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.ShippingOptions(r.Context(), connectorSubdomain(r))
 	reply(w, out, err)

@@ -566,8 +566,8 @@ func (s *Service) RemoveInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	return wrap(checkFinalStock(ctx, tx, tenantID, old, nil, allowNegative))
 }
 
-// guardForeignSource — سندی که ماژول دیگری (مثل فاکتور خرید فروشگاه) ساخته، فقط از همان‌جا
-// ویرایش یا ابطال می‌شود تا با مدرک مبدأ ناهمخوان نشود
+// guardForeignSource — هر سندی که ماژول دیگری ساخته، فقط از همان مدرک مبدأ
+// ویرایش، ابطال یا حذف می‌شود. nil بودن source_module تعریف سند دستی است.
 func guardForeignSource(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error {
 	var module *string
 	if err := tx.QueryRow(ctx, `SELECT source_module FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID).Scan(&module); err != nil {
@@ -576,11 +576,8 @@ func guardForeignSource(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) 
 		}
 		return err
 	}
-	if module != nil && *module == "STORE" {
-		return apperror.New("SOURCE_OWNED", "این رسید از فاکتور خرید ساخته شده؛ از همان فاکتور ویرایش یا حذف کنید", 409)
-	}
-	if module != nil && *module == "MFG" {
-		return apperror.New("SOURCE_OWNED", "این سند انبار از تولید ساخته شده؛ ابطال آن فقط از همان حواله، برگشت یا رسید تولید ممکن است", 409)
+	if module != nil {
+		return apperror.New("SOURCE_OWNED", "این رسید یا حواله را ماژول دیگری ساخته است؛ ویرایش، ابطال یا حذف آن فقط از همان مدرک مبدأ ممکن است", 409)
 	}
 	return nil
 }
@@ -626,6 +623,7 @@ func checkFinalStock(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, old, cu
 	return nil
 }
 
+// DeleteDraft برای سازگاری فراخوان‌های قدیمی فقط پیش‌نویس را حذف می‌کند.
 func (s *Service) DeleteDraft(ctx context.Context, tenantID, id uuid.UUID) error {
 	return wrap(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		st, _, _, err := lockHeader(ctx, tx, tenantID, id)
@@ -638,6 +636,64 @@ func (s *Service) DeleteDraft(ctx context.Context, tenantID, id uuid.UUID) error
 		_, err = tx.Exec(ctx, `DELETE FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`, id, tenantID)
 		return err
 	}))
+}
+
+// DeleteManual رسید/حواله‌ی دستی را کامل حذف می‌کند. سند قطعی ابتدا با همان
+// منطق ابطال از موجودی برگردانده می‌شود، سپس سند حسابداری غیردائم و خود مدرک
+// حذف می‌شوند. همه‌ی مراحل در یک تراکنش‌اند؛ سند حسابداری دائم کل کار را رد می‌کند.
+func (s *Service) DeleteManual(ctx context.Context, tenantID, userID, id uuid.UUID) error {
+	return wrap(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		h, err := loadHeader(ctx, tx, tenantID, id, true)
+		if err != nil {
+			return err
+		}
+		if h.SourceModule != nil {
+			return apperror.New("SOURCE_OWNED", "این رسید یا حواله از ماژول دیگری آمده و از صفحه انبار حذف نمی‌شود", 409)
+		}
+		var system bool
+		if err := tx.QueryRow(ctx, `SELECT is_system FROM inventory_transaction_types WHERE id = $1`, h.TypeID).Scan(&system); err != nil {
+			return err
+		}
+		if system || (h.Direction == domain.DirectionReceipt && h.PairedTransactionID != nil) {
+			return apperror.New("DELETE_VIA_TRANSFER", "رسید مقصد انتقال را جداگانه نمی‌توان حذف کرد؛ حواله انتقال را حذف کنید", 409)
+		}
+
+		pairedID := h.PairedTransactionID
+		if h.Status == domain.TxFinalized {
+			if err := s.cancelTx(ctx, tx, tenantID, userID, id, "حذف رسید یا حواله دستی", cancelOpts{keepVoucher: true}); err != nil {
+				return err
+			}
+		}
+		if err := s.discardInventoryVoucher(ctx, tx, tenantID, id); err != nil {
+			return err
+		}
+		if pairedID != nil {
+			if err := s.discardInventoryVoucher(ctx, tx, tenantID, *pairedID); err != nil {
+				return err
+			}
+		}
+		ids := []uuid.UUID{id}
+		if pairedID != nil {
+			ids = append(ids, *pairedID)
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM inventory_transactions WHERE tenant_id = $1 AND id = ANY($2)`, tenantID, ids)
+		return err
+	}))
+}
+
+func (s *Service) discardInventoryVoucher(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) error {
+	h, err := loadHeader(ctx, tx, tenantID, id, true)
+	if err != nil {
+		return err
+	}
+	if h.VoucherID == nil {
+		return nil
+	}
+	typ, err := loadType(ctx, tx, h.TypeID)
+	if err != nil {
+		return err
+	}
+	return s.poster.Discard(ctx, tx, tenantID, domain.SourceModuleInventory, typ.Code, id.String())
 }
 
 func lockHeader(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) (domain.TxStatus, domain.Direction, uuid.UUID, error) {
@@ -918,7 +974,7 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 	}
 	// انتقال: اول رسید مقصد (موجودی مقصد را لازم دارد)، بعد همین حواله
 	if h.PairedTransactionID != nil && h.Direction == domain.DirectionIssue {
-		if err := s.cancelTx(ctx, tx, tenantID, userID, *h.PairedTransactionID, reason, cancelOpts{transferIn: true, transient: opt.transient}); err != nil {
+		if err := s.cancelTx(ctx, tx, tenantID, userID, *h.PairedTransactionID, reason, cancelOpts{transferIn: true, keepVoucher: opt.keepVoucher, transient: opt.transient}); err != nil {
 			return err
 		}
 	}
@@ -1287,17 +1343,18 @@ func loadHeader(ctx context.Context, q pgx.Tx, tenantID, id uuid.UUID, lock bool
 	h := &domain.Transaction{}
 	sql := `SELECT id, tenant_id, fiscal_year_id, transaction_type_id, direction, transaction_number, warehouse_id, document_date, status,
 	               description, counterparty_detail_id, project_detail_id, total_quantity, total_cost, voucher_id,
-	               destination_warehouse_id, paired_transaction_id, cost_center_id, revision
+	               destination_warehouse_id, paired_transaction_id, cost_center_id, revision, source_module
 	          FROM inventory_transactions WHERE id = $1 AND tenant_id = $2`
 	if lock {
 		sql += " FOR UPDATE"
 	}
 	err := q.QueryRow(ctx, sql, id, tenantID).Scan(&h.ID, &h.TenantID, &h.FiscalYearID, &h.TypeID, &h.Direction, &h.Number, &h.WarehouseID,
 		&h.DocumentDate, &h.Status, &h.Description, &h.CounterpartyDetailID, &h.ProjectDetailID, &h.TotalQuantity, &h.TotalCost, &h.VoucherID,
-		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID, &h.Revision)
+		&h.DestinationWarehouseID, &h.PairedTransactionID, &h.CostCenterID, &h.Revision, &h.SourceModule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("TRANSACTION_NOT_FOUND", "سند انبار یافت نشد", 404)
 	}
+	h.IsManual = h.SourceModule == nil
 	return h, err
 }
 
@@ -1379,7 +1436,7 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f domain.Transac
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT x.id, x.direction, x.transaction_number, x.document_date, x.status, x.description, x.total_quantity, x.total_cost,
-		       x.voucher_id, t.code, t.title, w.name, x.warehouse_id, count(*) OVER ()
+		       x.voucher_id, t.code, t.title, w.name, x.warehouse_id, x.source_module IS NULL, count(*) OVER ()
 		  FROM inventory_transactions x
 		  JOIN inventory_transaction_types t ON t.id = x.transaction_type_id
 		  JOIN warehouses w ON w.id = x.warehouse_id
@@ -1396,7 +1453,7 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, f domain.Transac
 	for rows.Next() {
 		h := &domain.Transaction{TenantID: tenantID}
 		if err := rows.Scan(&h.ID, &h.Direction, &h.Number, &h.DocumentDate, &h.Status, &h.Description, &h.TotalQuantity, &h.TotalCost,
-			&h.VoucherID, &h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.WarehouseID, &total); err != nil {
+			&h.VoucherID, &h.TypeCode, &h.TypeTitle, &h.WarehouseName, &h.WarehouseID, &h.IsManual, &total); err != nil {
 			return nil, 0, wrap(err)
 		}
 		out = append(out, h)

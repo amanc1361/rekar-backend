@@ -313,6 +313,9 @@ type spyPoster struct{ last *pc.Request }
 func (s *spyPoster) Unpost(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, string, string, string, string) error {
 	return nil
 }
+func (s *spyPoster) Discard(context.Context, pgx.Tx, uuid.UUID, string, string, string) error {
+	return nil
+}
 
 func (s *spyPoster) Post(_ context.Context, _ pgx.Tx, _, _ uuid.UUID, req *pc.Request) (*pc.Result, error) {
 	s.last = req
@@ -442,6 +445,78 @@ func TestCancel(t *testing.T) {
 	}
 }
 
+func TestDeleteManualReceiptAndIssue(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING", "INV_I_CONSUMPTION")
+	v := e.product("701", domain.TrackingNone)
+
+	receipt, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(10), UnitCost: d(300)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, receipt); err != nil {
+		t.Fatal(code(err))
+	}
+	issue, _ := e.draft("INV_I_CONSUMPTION", domain.TransactionLineInput{VariantID: v, Quantity: d(4)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, issue); err != nil {
+		t.Fatal(code(err))
+	}
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, issue); err != nil {
+		t.Fatal(code(err))
+	}
+	if q, _ := e.stock(v); !q.Equal(d(10)) ||
+		e.count(`SELECT count(*) FROM inventory_transactions WHERE id = $1`, issue) != 0 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, issue.String()) != 0 {
+		t.Fatalf("حذف حواله باید موجودی را برگرداند و حواله و سند حسابداری را پاک کند: %s", q)
+	}
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, receipt); err != nil {
+		t.Fatal(code(err))
+	}
+	if q, val := e.stock(v); !q.IsZero() || !val.IsZero() ||
+		e.count(`SELECT count(*) FROM inventory_transactions WHERE id = $1`, receipt) != 0 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, receipt.String()) != 0 {
+		t.Fatalf("حذف رسید باید موجودی و ارزش را برگرداند و رسید و سند حسابداری را پاک کند: %s/%s", q, val)
+	}
+}
+
+func TestDeleteManualGuardsAndCancelledVoucher(t *testing.T) {
+	e := setup(t)
+	e.activate("INV_R_OPENING")
+	v := e.product("702", domain.TrackingNone)
+
+	foreign, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(1), UnitCost: d(100)})
+	_, _ = e.db.Exec(e.ctx, `UPDATE inventory_transactions SET source_module = 'STORE', source_document_id = gen_random_uuid() WHERE id = $1`, foreign)
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, foreign); code(err) != "SOURCE_OWNED" ||
+		e.count(`SELECT count(*) FROM inventory_transactions WHERE id = $1`, foreign) != 1 {
+		t.Fatalf("سند خودکار نباید حذف شود: %v", err)
+	}
+
+	permanent, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(2), UnitCost: d(100)})
+	res, err := e.svc.Finalize(e.ctx, e.tn, e.user, permanent)
+	if err != nil {
+		t.Fatal(code(err))
+	}
+	_, _ = e.db.Exec(e.ctx, `UPDATE journal_entries SET status = 'final', journal_number = 900002 WHERE id = $1`, *res.VoucherID)
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, permanent); code(err) != pc.ErrVoucherFinal {
+		t.Fatalf("سند حسابداری دائم باید حذف را متوقف کند: %v", err)
+	}
+	if q, _ := e.stock(v); !q.Equal(d(2)) || e.count(`SELECT count(*) FROM inventory_transactions WHERE id = $1`, permanent) != 1 {
+		t.Fatalf("رد حذف سند دائم نباید اثر انبار را تغییر دهد: %s", q)
+	}
+
+	cancelled, _ := e.draft("INV_R_OPENING", domain.TransactionLineInput{VariantID: v, Quantity: d(1), UnitCost: d(100)})
+	if _, err := e.svc.Finalize(e.ctx, e.tn, e.user, cancelled); err != nil {
+		t.Fatal(code(err))
+	}
+	if err := e.svc.Cancel(e.ctx, e.tn, e.user, cancelled, "آزمون"); err != nil {
+		t.Fatal(code(err))
+	}
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, cancelled); err != nil {
+		t.Fatal(code(err))
+	}
+	if e.count(`SELECT count(*) FROM inventory_transactions WHERE id = $1`, cancelled) != 0 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id = $1`, cancelled.String()) != 0 {
+		t.Fatal("سند باطل‌شده و سند حسابداری باطل‌شده‌ی مرتبط باید کامل حذف شوند")
+	}
+}
+
 // TestTransfer — انتقال: یک سند برای کاربر، دو سند و یک تراکنش در سیستم
 func TestTransfer(t *testing.T) {
 	e := setup(t)
@@ -515,6 +590,13 @@ func TestTransfer(t *testing.T) {
 	rec, _ = e.svc.Get(e.ctx, e.tn, rec.ID)
 	if !aQ2.Equal(srcQ) || !aV2.Equal(srcV) || !bQ2.IsZero() || st != "available" || !whOK || rec.Status != domain.TxCancelled {
 		t.Errorf("ابطال انتقال هر دو سند را برمی‌گرداند: مبدأ %s/%s مقصد %s سریال %s/%v رسید %s", aQ2, aV2, bQ2, st, whOK, rec.Status)
+	}
+	if err := e.svc.DeleteManual(e.ctx, e.tn, e.user, id); err != nil {
+		t.Fatal(code(err))
+	}
+	if e.count(`SELECT count(*) FROM inventory_transactions WHERE id IN ($1, $2)`, id, rec.ID) != 0 ||
+		e.count(`SELECT count(*) FROM journal_entries WHERE source_document_id IN ($1, $2)`, id.String(), rec.ID.String()) != 0 {
+		t.Fatal("حذف انتقال دستی باید حواله، رسید مقصد و اسناد حسابداری هر دو را حذف کند")
 	}
 }
 

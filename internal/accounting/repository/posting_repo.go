@@ -820,7 +820,7 @@ func (r *postingRepo) DiscardSourceVoucher(ctx context.Context, tx pgx.Tx, tenan
 	var status string
 	err := tx.QueryRow(ctx, `
 		SELECT id, status::text FROM journal_entries
-		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4 AND status <> 'voided'
+		 WHERE tenant_id = $1 AND source_module = $2 AND source_document_type = $3 AND source_document_id = $4
 		   AND deleted_at IS NULL
 		 FOR UPDATE`, tenantID, module, documentType, documentID).Scan(&id, &status)
 	if errors.Is(err, pgx.ErrNoRows) {

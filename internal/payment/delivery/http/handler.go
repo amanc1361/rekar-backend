@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,6 +19,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/internal/store/shop"
 )
 
 // PaymentHandler — endpoint های پرداخت
@@ -37,7 +41,8 @@ type PaymentHandler struct {
 	shops       TenantResolver
 	// frontendBaseURL — برای ساخت redirect URL پس از verify
 	// مثال: https://armita.rekar.shop
-	frontendBaseURL string
+	frontendBaseURL       string
+	connectorCallbackBase string
 }
 
 func NewPaymentHandler(
@@ -45,13 +50,157 @@ func NewPaymentHandler(
 	gatewayRepo domain.GatewayRepository,
 	shops TenantResolver,
 	frontendBaseURL string,
+	connectorCallbackBase string,
 ) *PaymentHandler {
 	return &PaymentHandler{
-		svc:             svc,
-		gatewayRepo:     gatewayRepo,
-		shops:           shops,
-		frontendBaseURL: frontendBaseURL,
+		svc:                   svc,
+		gatewayRepo:           gatewayRepo,
+		shops:                 shops,
+		frontendBaseURL:       frontendBaseURL,
+		connectorCallbackBase: strings.TrimRight(connectorCallbackBase, "/"),
 	}
+}
+
+// ConnectorRoutes exposes payment initiation to authenticated server-side
+// storefronts. Gateway callbacks stay public, but tenant and return URL are
+// bound to the transaction created by the authenticated initiate request.
+func (h *PaymentHandler) ConnectorRoutes(r chi.Router) {
+	r.Route("/storefront-connector/v1", func(r chi.Router) {
+		r.With(middleware.RateLimit("shop-connector-payment", 20, 10*time.Minute), h.connectorAuth(shop.ConnectorScopePaymentsWrite)).Post("/orders/{order_id}/payment/initiate", h.connectorInitiate)
+		r.Get("/payment/{tenant_id}/callback", h.connectorCallback)
+		r.Post("/payment/{tenant_id}/callback", h.connectorCallback)
+	})
+}
+
+func (h *PaymentHandler) connectorAuth(scope string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			auth := strings.Fields(r.Header.Get("Authorization"))
+			if len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
+				response.Error(w, apperror.New("CONNECTOR_UNAUTHORIZED", "کلید اتصال ارسال نشده است", http.StatusUnauthorized))
+				return
+			}
+			principal, err := h.shops.AuthenticateConnectorKey(r.Context(), auth[1])
+			if err != nil {
+				response.Error(w, err)
+				return
+			}
+			if !principal.Scopes[scope] {
+				response.Error(w, apperror.New("CONNECTOR_FORBIDDEN", "این کلید سطح دسترسی لازم را ندارد", http.StatusForbidden))
+				return
+			}
+			ctx := context.WithValue(r.Context(), connectorPaymentPrincipalKey{}, principal)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+type connectorPaymentPrincipalKey struct{}
+
+func (h *PaymentHandler) connectorInitiate(w http.ResponseWriter, r *http.Request) {
+	principal, _ := r.Context().Value(connectorPaymentPrincipalKey{}).(*shop.ConnectorPrincipal)
+	orderID, err := uuid.Parse(chi.URLParam(r, "order_id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var body struct {
+		Provider  string `json:"provider"`
+		ReturnURL string `json:"return_url"`
+		Mobile    string `json:"mobile"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	returnURL, err := validatedConnectorReturnURL(body.ReturnURL, principal.AllowedOrigins)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if strings.TrimSpace(body.Mobile) == "" {
+		response.Error(w, apperror.New("MOBILE_REQUIRED", "شماره موبایل سفارش الزامی است", http.StatusUnprocessableEntity))
+		return
+	}
+	provider := strings.ToLower(strings.TrimSpace(body.Provider))
+	callbackURL, err := connectorPaymentCallbackURL(h.connectorCallbackBase, principal.TenantID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.svc.InitiatePayment(r.Context(), &paymentUC.InitiateInput{TenantID: principal.TenantID, OrderID: orderID, Provider: provider, ClientIP: extractClientIP(r), UserAgent: r.UserAgent(), CallbackURL: callbackURL, ReturnURL: returnURL, CustomerMobile: body.Mobile})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, &dto.InitiatePaymentResponse{TransactionID: out.TransactionID.String(), RedirectURL: out.RedirectURL, Authority: out.Authority})
+}
+
+func connectorPaymentCallbackURL(base string, tenantID uuid.UUID) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", apperror.New("CONNECTOR_PAYMENT_CALLBACK_NOT_CONFIGURED", "آدرس HTTPS callback پرداخت فروشگاه مستقل درست تنظیم نشده است", http.StatusServiceUnavailable)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/" + tenantID.String() + "/callback"
+	return u.String(), nil
+}
+
+func validatedConnectorReturnURL(raw string, allowed map[string]bool) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || u.Fragment != "" {
+		return "", apperror.New("CONNECTOR_RETURN_URL", "آدرس بازگشت پرداخت نامعتبر است", http.StatusUnprocessableEntity)
+	}
+	origin := u.Scheme + "://" + strings.ToLower(u.Host)
+	if !allowed[origin] {
+		return "", apperror.New("CONNECTOR_RETURN_URL_FORBIDDEN", "دامنه بازگشت پرداخت برای این کلید مجاز نیست", http.StatusForbidden)
+	}
+	u.Path = path.Clean("/" + strings.TrimPrefix(u.Path, "/"))
+	u.RawPath = ""
+	return u.String(), nil
+}
+
+func (h *PaymentHandler) connectorCallback(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenant_id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	params, err := paymentCallbackParams(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	provider, authority, err := callbackProviderAndAuthority(r, params)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.svc.VerifyPayment(r.Context(), &paymentUC.VerifyInput{TenantID: tenantID, Provider: provider, Authority: authority, CallbackParams: params})
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if out.ReturnURL == "" {
+		response.Error(w, apperror.New("CONNECTOR_RETURN_URL_MISSING", "آدرس بازگشت تراکنش موجود نیست", http.StatusConflict))
+		return
+	}
+	destination, err := url.Parse(out.ReturnURL)
+	if err != nil {
+		response.Error(w, apperror.ErrInternal)
+		return
+	}
+	q := destination.Query()
+	q.Set("paid", map[bool]string{true: "1", false: "0"}[out.Success])
+	q.Set("number", out.OrderNumber)
+	q.Set("transaction_id", out.TransactionID.String())
+	if out.RefID != "" {
+		q.Set("ref_id", out.RefID)
+	}
+	if out.FailureCode != "" {
+		q.Set("error", out.FailureCode)
+	}
+	destination.RawQuery = q.Encode()
+	http.Redirect(w, r, destination.String(), http.StatusFound)
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -401,4 +550,5 @@ func extractClientIP(r *http.Request) string {
 // TenantResolver — شرکت فروشگاه از زیردامنه (فروشگاه آنلاین)
 type TenantResolver interface {
 	TenantBySubdomain(ctx context.Context, subdomain string) (uuid.UUID, error)
+	AuthenticateConnectorKey(ctx context.Context, secret string) (*shop.ConnectorPrincipal, error)
 }

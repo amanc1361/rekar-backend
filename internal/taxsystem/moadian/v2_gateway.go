@@ -151,7 +151,7 @@ func (g *V2Gateway) buildInvoice(ctx context.Context, c *Credentials, s *Submiss
 		return nil, "", err
 	}
 	referenceTaxID := ""
-	if identity.Subject == 4 {
+	if identity.Subject == 3 || identity.Subject == 4 {
 		if referenceTaxID, err = originalTaxID(ctx, g.db, c.TenantID, d); err != nil {
 			return nil, "", err
 		}

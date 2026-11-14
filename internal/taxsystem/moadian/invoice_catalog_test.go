@@ -113,6 +113,11 @@ func TestStoreAdapterClassifiesRealSourcesOnly(t *testing.T) {
 	if err != nil || id.Subject != 4 {
 		t.Fatalf("return=%+v err=%v", id, err)
 	}
+	void := &contract.Candidate{SourceType: contract.SourceSaleReturn, InvoiceSubject: 3, Party: contract.Party{NationalID: "0012345678"}}
+	id, err = r.Resolve(void)
+	if err != nil || id.Subject != 3 {
+		t.Fatalf("cancellation=%+v err=%v", id, err)
+	}
 	unknown := &contract.Candidate{SourceType: "CURRENCY_SALE"}
 	if _, err = r.Resolve(unknown); err == nil {
 		t.Fatal("source without real module adapter accepted")
@@ -123,7 +128,7 @@ func TestCatalogExposesOnlyActuallyAvailableVariants(t *testing.T) {
 	catalog := DefaultInvoiceAdapterRegistry().FullCatalog()
 	for _, pattern := range catalog.Patterns {
 		if pattern.Pattern == 1 {
-			if !pattern.AdapterAvailable || len(pattern.AvailableTypes) != 2 || len(pattern.AvailableSubjects) != 2 {
+			if !pattern.AdapterAvailable || len(pattern.AvailableTypes) != 2 || len(pattern.AvailableSubjects) != 3 {
 				t.Fatalf("sale capability=%+v", pattern)
 			}
 		} else if pattern.AdapterAvailable || len(pattern.AvailableTypes) != 0 || len(pattern.AvailableSubjects) != 0 {

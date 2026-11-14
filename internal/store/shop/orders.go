@@ -17,6 +17,7 @@ import (
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/store/invoicing"
+	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 	"github.com/saas-accounting/backend/internal/store/sale"
 )
 
@@ -39,12 +40,28 @@ type ReceiptInput struct {
 
 type ReceiptFunc func(ctx context.Context, tenantID, userID uuid.UUID, in ReceiptInput) (uuid.UUID, error)
 
+type RefundInput struct {
+	ClientRequestID uuid.UUID
+	Date            string
+	PartyID         uuid.UUID
+	AccountID       uuid.UUID
+	Amount          decimal.Decimal
+	Reference       string
+	Description     string
+}
+
+type RefundFunc func(ctx context.Context, tenantID, userID uuid.UUID, in RefundInput) (uuid.UUID, error)
+
 // PartyFunc — طرف حساب مشتری (نام و موبایل؛ ساخته می‌شود)
 type PartyFunc func(ctx context.Context, tenantID uuid.UUID, name, mobile string) (uuid.UUID, error)
 
 // SetFulfillment — اتصال فاکتور، قبض و ساخت طرف حساب (container)
 func (s *Service) SetFulfillment(sales SaleCreator, receipt ReceiptFunc, party PartyFunc) {
 	s.sales, s.receipt, s.party = sales, receipt, party
+}
+
+func (s *Service) SetReturns(manager *storereturns.Manager, refund RefundFunc) {
+	s.returns, s.refund = manager, refund
 }
 
 var mobileRe = regexp.MustCompile(`^09\d{9}$`)
@@ -90,38 +107,45 @@ type OrderLine struct {
 }
 
 type Order struct {
-	ID            uuid.UUID       `json:"id"`
-	OrderNumber   int64           `json:"order_number"`
-	Status        string          `json:"status"`
-	PartyID       *uuid.UUID      `json:"party_id"`
-	CustomerName  string          `json:"customer_name"`
-	Mobile        string          `json:"mobile"`
-	Email         string          `json:"email"`
-	Province      string          `json:"province"`
-	City          string          `json:"city"`
-	Address       string          `json:"address"`
-	PostalCode    string          `json:"postal_code"`
-	Note          string          `json:"note"`
-	ShippingName  string          `json:"shipping_name"`
-	ShippingCost  decimal.Decimal `json:"shipping_cost"`
-	Subtotal      decimal.Decimal `json:"subtotal"`
-	Total         decimal.Decimal `json:"total"`
-	PaymentMethod string          `json:"payment_method"`
-	PaidAt        *time.Time      `json:"paid_at"`
-	InvoiceID     *uuid.UUID      `json:"invoice_id"`
-	ReceiptID     *uuid.UUID      `json:"receipt_id"`
-	ExpiresAt     *time.Time      `json:"expires_at"`
-	CreatedAt     time.Time       `json:"created_at"`
-	Lines         []OrderLine     `json:"lines"`
+	ID              uuid.UUID       `json:"id"`
+	OrderNumber     int64           `json:"order_number"`
+	Status          string          `json:"status"`
+	PartyID         *uuid.UUID      `json:"party_id"`
+	CustomerName    string          `json:"customer_name"`
+	Mobile          string          `json:"mobile"`
+	Email           string          `json:"email"`
+	Province        string          `json:"province"`
+	City            string          `json:"city"`
+	Address         string          `json:"address"`
+	PostalCode      string          `json:"postal_code"`
+	Note            string          `json:"note"`
+	ShippingName    string          `json:"shipping_name"`
+	ShippingCost    decimal.Decimal `json:"shipping_cost"`
+	Subtotal        decimal.Decimal `json:"subtotal"`
+	Total           decimal.Decimal `json:"total"`
+	PaymentMethod   string          `json:"payment_method"`
+	PaidAt          *time.Time      `json:"paid_at"`
+	InvoiceID       *uuid.UUID      `json:"invoice_id"`
+	ReceiptID       *uuid.UUID      `json:"receipt_id"`
+	ReturnID        *uuid.UUID      `json:"return_id"`
+	RefundID        *uuid.UUID      `json:"refund_id"`
+	RefundStatus    string          `json:"refund_status"`
+	RefundAmount    decimal.Decimal `json:"refund_amount"`
+	RefundReference string          `json:"refund_reference"`
+	ExpiresAt       *time.Time      `json:"expires_at"`
+	CreatedAt       time.Time       `json:"created_at"`
+	Lines           []OrderLine     `json:"lines"`
 }
 
 const orderCols = `id, order_number, status, party_id, customer_name, mobile, email, province, city, address, postal_code, note,
-	shipping_name, shipping_cost, subtotal, total, payment_method, paid_at, invoice_id, receipt_id, expires_at, created_at`
+	shipping_name, shipping_cost, subtotal, total, payment_method, paid_at, invoice_id, receipt_id,
+	return_id, refund_id, refund_status, refund_amount, refund_reference, expires_at, created_at`
 
 func scanOrder(row pgx.Row) (*Order, error) {
 	o := &Order{Lines: []OrderLine{}}
 	err := row.Scan(&o.ID, &o.OrderNumber, &o.Status, &o.PartyID, &o.CustomerName, &o.Mobile, &o.Email, &o.Province, &o.City, &o.Address, &o.PostalCode, &o.Note,
-		&o.ShippingName, &o.ShippingCost, &o.Subtotal, &o.Total, &o.PaymentMethod, &o.PaidAt, &o.InvoiceID, &o.ReceiptID, &o.ExpiresAt, &o.CreatedAt)
+		&o.ShippingName, &o.ShippingCost, &o.Subtotal, &o.Total, &o.PaymentMethod, &o.PaidAt, &o.InvoiceID, &o.ReceiptID,
+		&o.ReturnID, &o.RefundID, &o.RefundStatus, &o.RefundAmount, &o.RefundReference, &o.ExpiresAt, &o.CreatedAt)
 	return o, err
 }
 
@@ -513,6 +537,133 @@ func (s *Service) SetStatus(ctx context.Context, tenantID, userID, orderID uuid.
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE shop_orders SET status = $2, updated_at = NOW() WHERE id = $1`, orderID, to); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	return s.order(ctx, tenantID, orderID)
+}
+
+// ReturnOrder creates a full sale-return for the invoiced order. The existing
+// returns engine owns stock receipt, COGS reversal, accounting and tax effects.
+// Money is intentionally left pending until an operator confirms the real
+// bank/cash refund through ConfirmRefund.
+func (s *Service) ReturnOrder(ctx context.Context, tenantID, userID, orderID, requestID uuid.UUID, description string) (*Order, error) {
+	o, err := s.order(ctx, tenantID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if o.ReturnID != nil {
+		return o, nil
+	}
+	if requestID == uuid.Nil {
+		return nil, rule("ORDER_RETURN_REQUEST", "شناسه‌ی درخواست برگشت الزامی است")
+	}
+	if o.InvoiceID == nil {
+		return nil, rule("ORDER_RETURN_INVOICE", "برای این سفارش هنوز فاکتور فروش صادر نشده است")
+	}
+	if s.returns == nil {
+		return nil, rule("ORDER_RETURN_DISABLED", "سرویس برگشت از فروش فعال نیست")
+	}
+	returnable, err := s.returns.Returnable(ctx, tenantID, *o.InvoiceID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !returnable.HasReturnableGoods {
+		return nil, rule("ORDER_RETURN_EMPTY", "کالای قابل برگشتی برای این سفارش باقی نمانده است")
+	}
+	var fiscalYearID uuid.UUID
+	if err := s.db.QueryRow(ctx, `SELECT fiscal_year_id FROM sale_invoices WHERE tenant_id=$1 AND id=$2`, tenantID, *o.InvoiceID).Scan(&fiscalYearID); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	lines := make([]storereturns.LineInput, 0, len(returnable.Lines))
+	for _, line := range returnable.Lines {
+		if !line.RemainingReturnable.IsPositive() {
+			continue
+		}
+		lines = append(lines, storereturns.LineInput{
+			OriginalLineID:  line.OriginalLineID,
+			Quantity:        line.RemainingReturnable,
+			UnitPrice:       line.OriginalUnitPrice,
+			DiscountMode:    invoicing.DiscountByPercent,
+			DiscountPercent: line.OriginalDiscountRate,
+		})
+	}
+	ret, err := s.returns.Create(ctx, tenantID, userID, &storereturns.Input{
+		ClientRequestID:      &requestID,
+		FiscalYearID:         fiscalYearID,
+		ReturnDate:           time.Now().In(tehran).Format("2006-01-02"),
+		OriginalInvoiceID:    *o.InvoiceID,
+		VATEnabled:           returnable.VATEnabled,
+		SendToTaxpayerSystem: returnable.SendToTaxpayer,
+		Description:          strings.TrimSpace(description),
+		Lines:                lines,
+	})
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := s.db.Exec(ctx, `UPDATE shop_orders
+		SET return_id=$3, refund_status='pending', refund_amount=$4, status='returned', updated_at=NOW()
+		WHERE id=$1 AND tenant_id=$2 AND return_id IS NULL`, orderID, tenantID, ret.ID, ret.FinalAmount)
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if cmd.RowsAffected() == 0 {
+		return s.order(ctx, tenantID, orderID)
+	}
+	return s.order(ctx, tenantID, orderID)
+}
+
+// ConfirmRefund records a refund only after the operator has actually returned
+// the money. It creates a treasury payment and then marks the gateway
+// transaction refunded for audit; it does not pretend to call a provider API.
+func (s *Service) ConfirmRefund(ctx context.Context, tenantID, userID, orderID uuid.UUID, reference string) (*Order, error) {
+	o, err := s.order(ctx, tenantID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if o.RefundStatus == "completed" && o.RefundID != nil {
+		return o, nil
+	}
+	if o.ReturnID == nil || o.RefundStatus != "pending" || !o.RefundAmount.IsPositive() {
+		return nil, rule("ORDER_REFUND_STATE", "این سفارش بازپرداخت در انتظار تأیید ندارد")
+	}
+	if o.PaymentMethod == "online" && strings.TrimSpace(reference) == "" {
+		return nil, rule("ORDER_REFUND_REFERENCE", "شماره پیگیری بازپرداخت بانکی الزامی است")
+	}
+	if o.PartyID == nil {
+		return nil, rule("ORDER_REFUND_PARTY", "طرف حساب سفارش مشخص نیست")
+	}
+	if s.refund == nil {
+		return nil, rule("ORDER_REFUND_DISABLED", "ثبت قبض بازپرداخت فعال نیست")
+	}
+	settings, err := s.Settings(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	accountID := settings.BankAccountID
+	if o.PaymentMethod == "cod" {
+		accountID = settings.CODCashAccountID
+	}
+	if accountID == nil {
+		return nil, rule("ORDER_REFUND_ACCOUNT", "حساب نقدی یا بانکی بازپرداخت تنظیم نشده است")
+	}
+	refundID, err := s.refund(ctx, tenantID, userID, RefundInput{
+		ClientRequestID: uuid.NewSHA1(o.ID, []byte("shop-refund")),
+		Date:            time.Now().In(tehran).Format("2006-01-02"),
+		PartyID:         *o.PartyID,
+		AccountID:       *accountID,
+		Amount:          o.RefundAmount,
+		Reference:       strings.TrimSpace(reference),
+		Description:     fmt.Sprintf("استرداد وجه سفارش آنلاین %d", o.OrderNumber),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE shop_orders SET refund_id=$3, refund_status='completed', refund_reference=$4,
+		status='refunded', updated_at=NOW() WHERE id=$1 AND tenant_id=$2 AND refund_status='pending'`, orderID, tenantID, refundID, strings.TrimSpace(reference)); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if o.PaymentMethod == "online" {
+		_, _ = s.db.Exec(ctx, `UPDATE payment_transactions SET status='refunded', version=version+1
+			WHERE tenant_id=$1 AND order_id=$2 AND status='succeeded'`, tenantID, orderID)
 	}
 	return s.order(ctx, tenantID, orderID)
 }

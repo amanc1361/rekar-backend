@@ -152,6 +152,7 @@ type txResp struct {
 	TotalQuantity        string       `json:"total_quantity"`
 	TotalCost            string       `json:"total_cost"`
 	VoucherID            *uuid.UUID   `json:"voucher_id"`
+	IsManual             bool         `json:"is_manual"`
 	FinalizedAt          *time.Time   `json:"finalized_at"`
 	CancelledAt          *time.Time   `json:"cancelled_at"`
 	CancelReason         string       `json:"cancel_reason"`
@@ -171,7 +172,7 @@ func toTxResp(t *domain.Transaction, money bool) txResp {
 		WarehouseID: t.WarehouseID, WarehouseName: t.WarehouseName, DestinationID: t.DestinationWarehouseID,
 		DestinationName: t.DestinationWarehouseName, PairedID: t.PairedTransactionID, DocumentDate: t.DocumentDate.Format("2006-01-02"), Status: string(t.Status),
 		Description: t.Description, CounterpartyDetailID: t.CounterpartyDetailID, CounterpartyName: t.CounterpartyName, ProjectDetailID: t.ProjectDetailID,
-		ProjectName: t.ProjectName, CostCenterID: t.CostCenterID, CostCenterName: t.CostCenterName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, FinalizedAt: t.FinalizedAt,
+		ProjectName: t.ProjectName, CostCenterID: t.CostCenterID, CostCenterName: t.CostCenterName, TotalQuantity: t.TotalQuantity.String(), VoucherID: t.VoucherID, IsManual: t.IsManual, FinalizedAt: t.FinalizedAt,
 		CancelledAt: t.CancelledAt, CancelReason: t.CancelReason}
 	if money {
 		r.TotalCost = t.TotalCost.String()
@@ -340,7 +341,7 @@ func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	h.respondTx(w, r, svc, id, false)
 }
 
-// DeleteTransaction DELETE /inventory/transactions/{id} — فقط پیش‌نویس
+// DeleteTransaction DELETE /inventory/transactions/{id} — فقط رسید/حواله‌ی دستی
 func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
 	svc, err := h.txService()
 	if err != nil {
@@ -352,7 +353,7 @@ func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	if err := svc.DeleteDraft(r.Context(), tenantOf(r), id); err != nil {
+	if err := svc.DeleteManual(r.Context(), tenantOf(r), contextkey.UserID(r.Context()), id); err != nil {
 		response.Error(w, err)
 		return
 	}

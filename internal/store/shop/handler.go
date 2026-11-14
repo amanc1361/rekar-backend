@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
+	storereturns "github.com/saas-accounting/backend/internal/store/returns"
 )
 
 type Handler struct{ svc *Service }
@@ -30,6 +31,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders/{id}", h.orderDetail)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/status", h.setStatus)
 		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/mark-paid", h.markPaid)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/return", h.returnOrder)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/orders/{id}/confirm-refund", h.confirmRefund)
 		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/products", h.adminProducts)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/products/{id}", h.saveListing)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/products/bulk", h.bulkList)
@@ -99,6 +102,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 	r.Route("/storefront-connector/v1", func(r chi.Router) {
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/store", h.connectorInfo)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/products", h.connectorCatalog)
+		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/categories", h.connectorCategories)
+		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/pages/{slug}", h.connectorPage)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/products/{id}", h.connectorProduct)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/shipping-methods", h.connectorShipping)
 		r.With(middleware.RateLimit("shop-connector-otp", 20, 10*time.Minute), h.connectorAuth(ConnectorScopeOrdersWrite)).Post("/otp", h.connectorRequestOTP)
@@ -484,6 +489,10 @@ func (h *Handler) SetFulfillment(sales SaleCreator, receipt ReceiptFunc, party P
 	h.svc.SetFulfillment(sales, receipt, party)
 }
 
+func (h *Handler) SetReturns(manager *storereturns.Manager, refund RefundFunc) {
+	h.svc.SetReturns(manager, refund)
+}
+
 // markPaid — ثبت دستی پرداخت سفارش آنلاین (مثلاً کارت‌به‌کارت تأییدشده) با شماره‌ی پیگیری: فاکتور + قبض بانکی
 func (h *Handler) markPaid(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
@@ -496,6 +505,41 @@ func (h *Handler) markPaid(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	out, err := h.svc.MarkPaid(r.Context(), contextkey.TenantID(r.Context()), id, in.Reference)
+	reply(w, out, err)
+}
+
+func (h *Handler) returnOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		ClientRequestID uuid.UUID `json:"client_request_id"`
+		Description     string    `json:"description"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.ReturnOrder(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in.ClientRequestID, in.Description)
+	reply(w, out, err)
+}
+
+func (h *Handler) confirmRefund(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	var in struct {
+		Reference string `json:"reference"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		response.Error(w, apperror.ErrInvalidJSON)
+		return
+	}
+	out, err := h.svc.ConfirmRefund(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in.Reference)
 	reply(w, out, err)
 }
 

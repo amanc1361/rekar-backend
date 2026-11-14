@@ -80,6 +80,7 @@ type PaymentTransaction struct {
 	ProviderRefID     string // bank tracking number
 
 	CallbackURL string
+	ReturnURL   string
 
 	InitiatedAt time.Time
 	CompletedAt *time.Time

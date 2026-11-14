@@ -22,6 +22,7 @@ Authorization: Bearer rks_...
 - `orders:write`: درخواست OTP و ثبت سفارش
 - `orders:read`: رهگیری سفارش با شماره سفارش و موبایل مشتری
 - `events:read`: خواندن change feed برای همگام‌سازی cache یا دیتابیس محلی سایت
+- `payments:write`: شروع پرداخت آنلاین سفارش و دریافت URL درگاه
 
 کلید کامل فقط هنگام ساخت نمایش داده می‌شود. ریکار فقط SHA-256 آن را ذخیره می‌کند؛ کلید را می‌توان از پنل فوراً لغو کرد.
 
@@ -31,10 +32,13 @@ Authorization: Bearer rks_...
 |---|---|---|---|
 | GET | `/store` | `catalog:read` | نام، قالب و روش‌های پرداخت فعال |
 | GET | `/products?q=&category_id=&page=1&limit=24` | `catalog:read` | فهرست کالا با قیمت و موجودی قابل فروش |
+| GET | `/categories` | `catalog:read` | دسته‌بندی‌های دارای کالای قابل نمایش و تعداد کالا |
+| GET | `/pages/{slug}` | `catalog:read` | محتوای منتشرشده یک صفحه سفارشی |
 | GET | `/products/{product_id}` | `catalog:read` | جزئیات کالا، گونه‌ها، قیمت و موجودی |
 | GET | `/shipping-methods` | `catalog:read` | روش‌های ارسال فعال |
 | POST | `/otp` | `orders:write` | بدنه: `{ "mobile": "09123456789" }` |
 | POST | `/orders` | `orders:write` | ثبت idempotent سفارش |
+| POST | `/orders/{order_id}/payment/initiate` | `payments:write` | شروع پرداخت آنلاین سفارش ثبت‌شده |
 | GET | `/orders/{number}?mobile=09123456789` | `orders:read` | رهگیری سفارش |
 | GET | `/changes/cursor` | `events:read` | دریافت cursor پیش از snapshot اولیه |
 | GET | `/changes?after={cursor}&limit=100` | `events:read` | تغییرات تجمیع‌شده بعد از cursor |
@@ -62,6 +66,18 @@ Authorization: Bearer rks_...
 ```
 
 `client_request_id` باید برای هر تلاش منطقی خرید ثابت و یکتا باشد؛ تکرار همان درخواست سفارش تکراری نمی‌سازد. قیمت، هزینه ارسال و موجودی فقط در ریکار محاسبه می‌شود و مقادیر ارسالی مرورگر مبنا قرار نمی‌گیرند. سفارش از همان مسیر اصلی ریکار ثبت می‌شود، بنابراین رزرو موجودی، جلوگیری از فروش هم‌زمان و ایجاد اسناد مالی مطابق چرخه فعلی فروشگاه انجام می‌شود.
+
+برای پرداخت آنلاین، سفارش را با `payment_method: "online"` ثبت و سپس بدنه زیر را به مسیر شروع پرداخت بفرستید:
+
+```json
+{ "return_url": "https://shop.example.com/orders?mobile=09123456789", "mobile": "09123456789" }
+```
+
+`return_url` فقط وقتی پذیرفته می‌شود که origin آن در `allowed_origins` همان Connector key باشد و `mobile` نیز باید با موبایل سفارش یکسان باشد. ریکار مقصد را داخل تراکنش ذخیره می‌کند و callback درگاه مقصد را از query یا مرورگر قبول نمی‌کند. پاسخ شامل `transaction_id`، `authority` و `redirect_url` درگاه است. متغیر production زیر باید مسیر عمومی HTTPS callback باشد:
+
+```text
+REKAR_CONNECTOR_PAYMENT_CALLBACK_BASE=https://api.example.com/api/v1/storefront-connector/v1/payment
+```
 
 ## همگام‌سازی cache سایت مستقل
 
