@@ -94,6 +94,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(browse).Get("/products", h.catalog)
 		r.With(browse).Get("/featured", h.featured)
 		r.With(browse).Get("/categories", h.categories)
+		r.With(browse).Get("/sitemap", h.publicSitemap)
 		r.With(browse).Get("/pages/{slug}", h.publicPage)
 		r.With(browse).Get("/products/{id}", h.product)
 		r.With(browse).Get("/shipping-methods", h.shipping)
@@ -436,6 +437,11 @@ func (h *Handler) product(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.Product(r.Context(), chi.URLParam(r, "subdomain"), id)
+	reply(w, out, err)
+}
+
+func (h *Handler) publicSitemap(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Sitemap(r.Context(), chi.URLParam(r, "subdomain"))
 	reply(w, out, err)
 }
 
