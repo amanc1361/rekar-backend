@@ -247,7 +247,8 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		line := &domain.TransactionLine{LineNo: n, VariantID: l.VariantID, UnitID: unit, ConversionFactor: factor,
 			Quantity: l.Quantity, BaseQuantity: base, Description: strings.TrimSpace(l.Description), TrackingType: m.tracking,
 			BatchNumber: strings.TrimSpace(l.BatchNumber), ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
-			CostSourceLineID: l.CostSourceLineID}
+			CostSourceLineID: l.CostSourceLineID, ReceiptSpecificationValues: l.ReceiptSpecificationValues,
+			ReceiptSpecificationDefinitions: l.ReceiptSpecificationDefinitions}
 		// بها: رسید از ورودی (برای یک واحد ورود)، حواله در قطعی‌سازی از میانگین موزون
 		if receipt {
 			if l.UnitCost.IsNegative() {
@@ -714,10 +715,13 @@ func insertLines(ctx context.Context, tx pgx.Tx, txID uuid.UUID, lines []*domain
 	for _, l := range lines {
 		l.ID = uuid.New()
 		b.Queue(`INSERT INTO inventory_transaction_lines (id, transaction_id, line_no, variant_id, unit_id, conversion_factor, quantity,
-		         base_quantity, unit_cost, total_cost, batch_number, production_date, expiration_date, batch_id, description, cost_source_line_id)
-		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16)`,
+		         base_quantity, unit_cost, total_cost, batch_number, production_date, expiration_date, batch_id, description, cost_source_line_id,
+		         receipt_specification_values, receipt_specification_definitions)
+		         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, $16,
+		         COALESCE($17, '{}'::jsonb), COALESCE($18, '[]'::jsonb))`,
 			l.ID, txID, l.LineNo, l.VariantID, l.UnitID, l.ConversionFactor, l.Quantity, l.BaseQuantity, l.UnitCost, l.TotalCost,
-			l.BatchNumber, l.ProductionDate, l.ExpirationDate, l.BatchID, l.Description, l.CostSourceLineID)
+			l.BatchNumber, l.ProductionDate, l.ExpirationDate, l.BatchID, l.Description, l.CostSourceLineID,
+			l.ReceiptSpecificationValues, l.ReceiptSpecificationDefinitions)
 		for _, sn := range l.Serials {
 			b.Queue(`INSERT INTO inventory_transaction_line_serials (line_id, serial_number) VALUES ($1, $2)`, l.ID, sn)
 		}
@@ -795,7 +799,8 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 		u := l.UnitID
 		in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: &u, Quantity: l.Quantity, UnitCost: l.UnitCost,
 			BatchNumber: l.BatchNumber, ProductionDate: l.ProductionDate, ExpirationDate: l.ExpirationDate, BatchID: l.BatchID,
-			Serials: l.Serials, Description: l.Description, CostSourceLineID: l.CostSourceLineID})
+			Serials: l.Serials, Description: l.Description, CostSourceLineID: l.CostSourceLineID,
+			ReceiptSpecificationValues: l.ReceiptSpecificationValues, ReceiptSpecificationDefinitions: l.ReceiptSpecificationDefinitions})
 	}
 	p, err := s.prepare(ctx, tx, tenantID, in, true)
 	if err != nil {
@@ -1363,6 +1368,7 @@ func loadLines(ctx context.Context, q pgx.Tx, txID uuid.UUID) ([]*domain.Transac
 	rows, err := q.Query(ctx, `
 		SELECT l.id, l.line_no, l.variant_id, l.unit_id, l.conversion_factor, l.quantity, l.base_quantity, l.unit_cost, l.total_cost,
 		       COALESCE(l.batch_number, ''), l.production_date, l.expiration_date, l.batch_id, l.description, l.cost_source_line_id,
+		       l.receipt_specification_values, l.receipt_specification_definitions,
 		       COALESCE(c.code, ''), COALESCE(c.display_name, ''), COALESCE(u.name, ''), COALESCE(c.tracking_type, 'none')
 		  FROM inventory_transaction_lines l
 		  LEFT JOIN variant_catalog c ON c.variant_id = l.variant_id
@@ -1376,7 +1382,9 @@ func loadLines(ctx context.Context, q pgx.Tx, txID uuid.UUID) ([]*domain.Transac
 	for rows.Next() {
 		l := &domain.TransactionLine{}
 		if err := rows.Scan(&l.ID, &l.LineNo, &l.VariantID, &l.UnitID, &l.ConversionFactor, &l.Quantity, &l.BaseQuantity, &l.UnitCost, &l.TotalCost,
-			&l.BatchNumber, &l.ProductionDate, &l.ExpirationDate, &l.BatchID, &l.Description, &l.CostSourceLineID, &l.ProductCode, &l.ProductName, &l.UnitName, &l.TrackingType); err != nil {
+			&l.BatchNumber, &l.ProductionDate, &l.ExpirationDate, &l.BatchID, &l.Description, &l.CostSourceLineID,
+			&l.ReceiptSpecificationValues, &l.ReceiptSpecificationDefinitions,
+			&l.ProductCode, &l.ProductName, &l.UnitName, &l.TrackingType); err != nil {
 			rows.Close()
 			return nil, err
 		}

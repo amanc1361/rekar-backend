@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/jackc/pgx/v5"
 	"sort"
 	"strings"
@@ -58,21 +59,23 @@ type Unit struct {
 
 // Product — هویت کالا
 type Product struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	Code          string
-	Name          string
-	Description   string
-	CategoryID    *uuid.UUID
-	ProductType   ProductType
-	BaseUnitID    uuid.UUID
-	StructureType StructureType
-	TrackingType  TrackingType
-	ReorderPoint  decimal.Decimal
-	TaxProfileID  *uuid.UUID
-	IsActive      bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID                       uuid.UUID
+	TenantID                 uuid.UUID
+	Code                     string
+	Name                     string
+	Description              string
+	CategoryID               *uuid.UUID
+	ProductType              ProductType
+	BaseUnitID               uuid.UUID
+	StructureType            StructureType
+	TrackingType             TrackingType
+	ReorderPoint             decimal.Decimal
+	TaxProfileID             *uuid.UUID
+	IsActive                 bool
+	SpecificationDefinitions json.RawMessage
+	SpecificationValues      json.RawMessage
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
 }
 
 // ProductUnit — واحد کالا؛ واحد اصلی ضریب ۱ و IsBase دارد
@@ -114,13 +117,14 @@ type VariantValue struct {
 }
 
 type ProductVariant struct {
-	ID        uuid.UUID
-	ProductID uuid.UUID
-	SKU       *string
-	IsDefault bool
-	IsActive  bool
-	SortOrder int
-	Values    []VariantValue
+	ID                  uuid.UUID
+	ProductID           uuid.UUID
+	SKU                 *string
+	IsDefault           bool
+	IsActive            bool
+	SortOrder           int
+	SpecificationValues json.RawMessage
+	Values              []VariantValue
 	// Label — برچسب نمایشی («مشکی / M»)؛ برای گونه‌ی پیش‌فرض کالای ساده خالی
 	Label string
 	// HasTransactions — «استفاده‌شده»: در حرکت، سند انبار (حتی پیش‌نویس)، انبارگردانی یا موجودی آمده؛ حذف ممنوع، فقط غیرفعال‌سازی
@@ -255,12 +259,13 @@ type ProductUnitInput struct {
 
 // VariantInput — گونه‌ی متغیر: ID خالی = گونه‌ی تازه
 type VariantInput struct {
-	ID       *uuid.UUID
-	SKU      *string
-	IsActive bool
-	Values   []VariantValue
-	Barcodes []BarcodeInput
-	Prices   []PriceInput
+	ID                  *uuid.UUID
+	SKU                 *string
+	IsActive            bool
+	Values              []VariantValue
+	Barcodes            []BarcodeInput
+	Prices              []PriceInput
+	SpecificationValues json.RawMessage
 }
 
 type BarcodeInput struct {
@@ -280,19 +285,21 @@ type PriceInput struct {
 }
 
 type SaveProductInput struct {
-	Code          string
-	Name          string
-	Description   string
-	CategoryID    *uuid.UUID
-	ProductType   ProductType
-	BaseUnitID    uuid.UUID
-	StructureType StructureType
-	TrackingType  TrackingType
-	ReorderPoint  decimal.Decimal
-	TaxProfileID  *uuid.UUID
-	IsActive      bool
-	Units         []ProductUnitInput // واحدهای فرعی (بدون واحد اصلی)
-	Parametric    *ParametricPricing
+	Code                     string
+	Name                     string
+	Description              string
+	CategoryID               *uuid.UUID
+	ProductType              ProductType
+	BaseUnitID               uuid.UUID
+	StructureType            StructureType
+	TrackingType             TrackingType
+	ReorderPoint             decimal.Decimal
+	TaxProfileID             *uuid.UUID
+	IsActive                 bool
+	Units                    []ProductUnitInput // واحدهای فرعی (بدون واحد اصلی)
+	Parametric               *ParametricPricing
+	SpecificationDefinitions json.RawMessage
+	SpecificationValues      json.RawMessage
 
 	// کالای ساده: گونه‌ی پیش‌فرض
 	SKU      *string

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -23,16 +24,18 @@ import (
 func (h *Handler) SetTransactions(s *transactions.Service) { h.transactions = s }
 
 type txLineReq struct {
-	VariantID      uuid.UUID  `json:"variant_id"`
-	UnitID         *uuid.UUID `json:"unit_id"`
-	Quantity       string     `json:"quantity"`
-	UnitCost       string     `json:"unit_cost"`
-	BatchNumber    string     `json:"batch_number"`
-	ProductionDate *string    `json:"production_date"`
-	ExpirationDate *string    `json:"expiration_date"`
-	BatchID        *uuid.UUID `json:"batch_id"`
-	Serials        []string   `json:"serials"`
-	Description    string     `json:"description"`
+	VariantID                       uuid.UUID       `json:"variant_id"`
+	UnitID                          *uuid.UUID      `json:"unit_id"`
+	Quantity                        string          `json:"quantity"`
+	UnitCost                        string          `json:"unit_cost"`
+	BatchNumber                     string          `json:"batch_number"`
+	ProductionDate                  *string         `json:"production_date"`
+	ExpirationDate                  *string         `json:"expiration_date"`
+	BatchID                         *uuid.UUID      `json:"batch_id"`
+	Serials                         []string        `json:"serials"`
+	Description                     string          `json:"description"`
+	ReceiptSpecificationValues      json.RawMessage `json:"receipt_specification_values"`
+	ReceiptSpecificationDefinitions json.RawMessage `json:"receipt_specification_definitions"`
 }
 
 type txReq struct {
@@ -101,31 +104,34 @@ func (q *txReq) toInput() (*domain.SaveTransactionInput, error) {
 			return nil, err
 		}
 		in.Lines = append(in.Lines, domain.TransactionLineInput{VariantID: l.VariantID, UnitID: l.UnitID, Quantity: qty, UnitCost: cost,
-			BatchNumber: l.BatchNumber, ProductionDate: pd, ExpirationDate: ed, BatchID: l.BatchID, Serials: l.Serials, Description: l.Description})
+			BatchNumber: l.BatchNumber, ProductionDate: pd, ExpirationDate: ed, BatchID: l.BatchID, Serials: l.Serials, Description: l.Description,
+			ReceiptSpecificationValues: l.ReceiptSpecificationValues, ReceiptSpecificationDefinitions: l.ReceiptSpecificationDefinitions})
 	}
 	return in, nil
 }
 
 type txLineResp struct {
-	ID               uuid.UUID  `json:"id"`
-	LineNo           int        `json:"line_no"`
-	VariantID        uuid.UUID  `json:"variant_id"`
-	ProductCode      string     `json:"product_code"`
-	ProductName      string     `json:"product_name"`
-	UnitID           uuid.UUID  `json:"unit_id"`
-	UnitName         string     `json:"unit_name"`
-	ConversionFactor string     `json:"conversion_factor"`
-	Quantity         string     `json:"quantity"`
-	BaseQuantity     string     `json:"base_quantity"`
-	UnitCost         string     `json:"unit_cost"`
-	TotalCost        string     `json:"total_cost"`
-	TrackingType     string     `json:"tracking_type"`
-	BatchNumber      string     `json:"batch_number"`
-	ProductionDate   *string    `json:"production_date"`
-	ExpirationDate   *string    `json:"expiration_date"`
-	BatchID          *uuid.UUID `json:"batch_id"`
-	Serials          []string   `json:"serials"`
-	Description      string     `json:"description"`
+	ID                              uuid.UUID       `json:"id"`
+	LineNo                          int             `json:"line_no"`
+	VariantID                       uuid.UUID       `json:"variant_id"`
+	ProductCode                     string          `json:"product_code"`
+	ProductName                     string          `json:"product_name"`
+	UnitID                          uuid.UUID       `json:"unit_id"`
+	UnitName                        string          `json:"unit_name"`
+	ConversionFactor                string          `json:"conversion_factor"`
+	Quantity                        string          `json:"quantity"`
+	BaseQuantity                    string          `json:"base_quantity"`
+	UnitCost                        string          `json:"unit_cost"`
+	TotalCost                       string          `json:"total_cost"`
+	TrackingType                    string          `json:"tracking_type"`
+	BatchNumber                     string          `json:"batch_number"`
+	ProductionDate                  *string         `json:"production_date"`
+	ExpirationDate                  *string         `json:"expiration_date"`
+	BatchID                         *uuid.UUID      `json:"batch_id"`
+	Serials                         []string        `json:"serials"`
+	Description                     string          `json:"description"`
+	ReceiptSpecificationValues      json.RawMessage `json:"receipt_specification_values"`
+	ReceiptSpecificationDefinitions json.RawMessage `json:"receipt_specification_definitions"`
 }
 
 type txResp struct {
@@ -181,7 +187,8 @@ func toTxResp(t *domain.Transaction, money bool) txResp {
 		lr := txLineResp{ID: l.ID, LineNo: l.LineNo, VariantID: l.VariantID, ProductCode: l.ProductCode, ProductName: l.ProductName, UnitID: l.UnitID,
 			UnitName: l.UnitName, ConversionFactor: l.ConversionFactor.String(), Quantity: l.Quantity.String(), BaseQuantity: l.BaseQuantity.String(),
 			TrackingType: string(l.TrackingType), BatchNumber: l.BatchNumber, ProductionDate: ymdPtr(l.ProductionDate),
-			ExpirationDate: ymdPtr(l.ExpirationDate), BatchID: l.BatchID, Serials: l.Serials, Description: l.Description}
+			ExpirationDate: ymdPtr(l.ExpirationDate), BatchID: l.BatchID, Serials: l.Serials, Description: l.Description,
+			ReceiptSpecificationValues: l.ReceiptSpecificationValues, ReceiptSpecificationDefinitions: l.ReceiptSpecificationDefinitions}
 		if lr.Serials == nil {
 			lr.Serials = []string{}
 		}

@@ -148,10 +148,10 @@ func (r *catalogRepo) createProductTx(ctx context.Context, tx pgx.Tx, tenantID u
 	}
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO products (tenant_id, code, name, description, category_id, product_type, base_unit_id,
-		                      structure_type, tracking_type, reorder_point, tax_profile_id, is_active)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		                      structure_type, tracking_type, reorder_point, tax_profile_id, is_active, specification_definitions, specification_values)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, '[]'::jsonb), COALESCE($14, '{}'::jsonb)) RETURNING id`,
 		tenantID, in.Code, in.Name, in.Description, in.CategoryID, in.ProductType, in.BaseUnitID,
-		in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive).Scan(&id); err != nil {
+		in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive, in.SpecificationDefinitions, in.SpecificationValues).Scan(&id); err != nil {
 		return uuid.Nil, err
 	}
 	unitMap, err := r.syncUnits(ctx, tx, tenantID, id, in, false)
@@ -195,10 +195,11 @@ func (r *catalogRepo) UpdateProduct(ctx context.Context, tenantID, productID uui
 		if _, err := tx.Exec(ctx, `
 			UPDATE products SET code = $3, name = $4, description = $5, category_id = $6, product_type = $7,
 			       base_unit_id = $8, structure_type = $9, tracking_type = $10, reorder_point = $11,
-			       tax_profile_id = $12, is_active = $13, updated_at = NOW()
+			       tax_profile_id = $12, is_active = $13, specification_definitions = COALESCE($14, '[]'::jsonb),
+			       specification_values = COALESCE($15, '{}'::jsonb), updated_at = NOW()
 			 WHERE id = $1 AND tenant_id = $2`,
 			productID, tenantID, in.Code, in.Name, in.Description, in.CategoryID, in.ProductType, in.BaseUnitID,
-			in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive); err != nil {
+			in.StructureType, in.TrackingType, in.ReorderPoint, in.TaxProfileID, in.IsActive, in.SpecificationDefinitions, in.SpecificationValues); err != nil {
 			return err
 		}
 		unitMap, err := r.syncUnits(ctx, tx, tenantID, productID, in, true)
@@ -425,11 +426,12 @@ func (r *catalogRepo) syncVariants(ctx context.Context, tx pgx.Tx, tenantID, pro
 			key = domain.CombinationKey(t.values)
 		}
 		if t.isNew {
-			b.Queue(`INSERT INTO product_variants (id, tenant_id, product_id, sku, combination_key, is_default, is_active, sort_order)
-			         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, t.id, tenantID, productID, nullIfBlank(t.in.SKU), key, isDefault, t.in.IsActive, i)
+			b.Queue(`INSERT INTO product_variants (id, tenant_id, product_id, sku, combination_key, is_default, is_active, sort_order, specification_values)
+			         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, '{}'::jsonb))`, t.id, tenantID, productID, nullIfBlank(t.in.SKU), key, isDefault, t.in.IsActive, i, t.in.SpecificationValues)
 		} else {
-			b.Queue(`UPDATE product_variants SET sku = $2, combination_key = $3, is_default = $4, is_active = $5, sort_order = $6, updated_at = NOW()
-			         WHERE id = $1`, t.id, nullIfBlank(t.in.SKU), key, isDefault, t.in.IsActive, i)
+			b.Queue(`UPDATE product_variants SET sku = $2, combination_key = $3, is_default = $4, is_active = $5, sort_order = $6,
+			         specification_values = COALESCE($7, '{}'::jsonb), updated_at = NOW()
+			         WHERE id = $1`, t.id, nullIfBlank(t.in.SKU), key, isDefault, t.in.IsActive, i, t.in.SpecificationValues)
 			b.Queue(`DELETE FROM product_variant_attribute_values WHERE variant_id = $1`, t.id)
 		}
 		for _, v := range t.values {
@@ -535,7 +537,8 @@ func (r *catalogRepo) DeleteProduct(ctx context.Context, tenantID, productID uui
 func (r *catalogRepo) GetProductDetail(ctx context.Context, tenantID, productID uuid.UUID) (*domain.ProductDetail, error) {
 	b := &pgx.Batch{}
 	b.Queue(`SELECT p.id, p.tenant_id, p.code, p.name, COALESCE(p.description, ''), p.category_id, p.product_type, p.base_unit_id,
-	                p.structure_type, p.tracking_type, p.reorder_point, p.tax_profile_id, p.is_active, p.created_at, p.updated_at, u.name
+	                p.structure_type, p.tracking_type, p.reorder_point, p.tax_profile_id, p.is_active,
+	                p.specification_definitions, p.specification_values, p.created_at, p.updated_at, u.name
 	           FROM products p JOIN units u ON u.id = p.base_unit_id WHERE p.id = $1 AND p.tenant_id = $2`, productID, tenantID)
 	b.Queue(`SELECT pu.id, pu.unit_id, u.name, pu.conversion_factor, pu.is_base, pu.is_active
 	           FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = $1 ORDER BY pu.is_base DESC, pu.conversion_factor`, productID)
@@ -543,7 +546,7 @@ func (r *catalogRepo) GetProductDetail(ctx context.Context, tenantID, productID 
 	          WHERE x.product_id = $1 ORDER BY x.sequence`, productID)
 	b.Queue(`SELECT v.id, v.attribute_id, v.code, v.value, v.sort_order, v.is_active FROM product_attribute_values v
 	          WHERE v.attribute_id IN (SELECT attribute_id FROM product_attribute_assignments WHERE product_id = $1) ORDER BY v.sort_order, v.value`, productID)
-	b.Queue(`SELECT v.id, v.sku, v.is_default, v.is_active, v.sort_order, `+variantInUse+`
+	b.Queue(`SELECT v.id, v.sku, v.is_default, v.is_active, v.sort_order, v.specification_values, `+variantInUse+`
 	           FROM product_variants v WHERE v.product_id = $1 ORDER BY v.sort_order, v.created_at`, productID)
 	b.Queue(`SELECT x.variant_id, x.attribute_id, x.value_id FROM product_variant_attribute_values x WHERE x.product_id = $1`, productID)
 	b.Queue(`SELECT b.id, b.variant_id, b.product_unit_id, b.barcode, b.is_primary, b.is_active
@@ -559,7 +562,8 @@ func (r *catalogRepo) GetProductDetail(ctx context.Context, tenantID, productID 
 	d := &domain.ProductDetail{Product: &domain.Product{}}
 	p := d.Product
 	if err := br.QueryRow().Scan(&p.ID, &p.TenantID, &p.Code, &p.Name, &p.Description, &p.CategoryID, &p.ProductType, &p.BaseUnitID,
-		&p.StructureType, &p.TrackingType, &p.ReorderPoint, &p.TaxProfileID, &p.IsActive, &p.CreatedAt, &p.UpdatedAt, &d.BaseUnitName); err != nil {
+		&p.StructureType, &p.TrackingType, &p.ReorderPoint, &p.TaxProfileID, &p.IsActive,
+		&p.SpecificationDefinitions, &p.SpecificationValues, &p.CreatedAt, &p.UpdatedAt, &d.BaseUnitName); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperror.New("PRODUCT_NOT_FOUND", "کالا یافت نشد", 404)
 		}
@@ -609,7 +613,7 @@ func (r *catalogRepo) GetProductDetail(ctx context.Context, tenantID, productID 
 		},
 		func(rows pgx.Rows) error {
 			v := &domain.ProductVariant{ProductID: productID}
-			if err := rows.Scan(&v.ID, &v.SKU, &v.IsDefault, &v.IsActive, &v.SortOrder, &v.HasTransactions); err != nil {
+			if err := rows.Scan(&v.ID, &v.SKU, &v.IsDefault, &v.IsActive, &v.SortOrder, &v.SpecificationValues, &v.HasTransactions); err != nil {
 				return err
 			}
 			if v.HasTransactions {

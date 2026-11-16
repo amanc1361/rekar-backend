@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -131,22 +132,24 @@ type Transaction struct {
 }
 
 type TransactionLine struct {
-	ID               uuid.UUID
-	LineNo           int
-	VariantID        uuid.UUID
-	UnitID           uuid.UUID
-	ConversionFactor decimal.Decimal
-	Quantity         decimal.Decimal // در واحد ورود
-	BaseQuantity     decimal.Decimal // در واحد اصلی
-	UnitCost         decimal.Decimal // بها برای یک واحد ورود
-	TotalCost        decimal.Decimal
-	BatchNumber      string
-	ProductionDate   *time.Time
-	ExpirationDate   *time.Time
-	BatchID          *uuid.UUID
-	Serials          []string
-	Description      string
-	CostSourceLineID *uuid.UUID
+	ID                              uuid.UUID
+	LineNo                          int
+	VariantID                       uuid.UUID
+	UnitID                          uuid.UUID
+	ConversionFactor                decimal.Decimal
+	Quantity                        decimal.Decimal // در واحد ورود
+	BaseQuantity                    decimal.Decimal // در واحد اصلی
+	UnitCost                        decimal.Decimal // بها برای یک واحد ورود
+	TotalCost                       decimal.Decimal
+	BatchNumber                     string
+	ProductionDate                  *time.Time
+	ExpirationDate                  *time.Time
+	BatchID                         *uuid.UUID
+	Serials                         []string
+	Description                     string
+	ReceiptSpecificationValues      json.RawMessage
+	ReceiptSpecificationDefinitions json.RawMessage
+	CostSourceLineID                *uuid.UUID
 	// خواندنی
 	ProductCode  string
 	ProductName  string
@@ -157,16 +160,18 @@ type TransactionLine struct {
 // ── ورودی ساخت و ویرایش پیش‌نویس ─────────────────────────────────────────
 
 type TransactionLineInput struct {
-	VariantID      uuid.UUID
-	UnitID         *uuid.UUID // nil = واحد اصلی
-	Quantity       decimal.Decimal
-	UnitCost       decimal.Decimal // رسید: بها برای یک واحد ورود؛ حواله: نادیده (از میانگین)
-	BatchNumber    string          // رسید
-	ProductionDate *time.Time
-	ExpirationDate *time.Time
-	BatchID        *uuid.UUID // حواله
-	Serials        []string
-	Description    string
+	VariantID                       uuid.UUID
+	UnitID                          *uuid.UUID // nil = واحد اصلی
+	Quantity                        decimal.Decimal
+	UnitCost                        decimal.Decimal // رسید: بها برای یک واحد ورود؛ حواله: نادیده (از میانگین)
+	BatchNumber                     string          // رسید
+	ProductionDate                  *time.Time
+	ExpirationDate                  *time.Time
+	BatchID                         *uuid.UUID // حواله
+	Serials                         []string
+	Description                     string
+	ReceiptSpecificationValues      json.RawMessage
+	ReceiptSpecificationDefinitions json.RawMessage
 	// CostSourceLineID — مرجع بها: ردیف سند انبار اصلی (برگشت از فروش ← حواله‌ی فروش؛ برگشت از خرید ← رسید خرید)؛
 	// بهای این ردیف از حرکت همان ردیف گرفته می‌شود، نه بهای ورودی یا میانگین روز
 	CostSourceLineID *uuid.UUID

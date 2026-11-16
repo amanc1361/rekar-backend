@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,12 +43,13 @@ type VariantValueReq struct {
 }
 
 type VariantReq struct {
-	ID       *uuid.UUID        `json:"id"`
-	SKU      *string           `json:"sku"`
-	IsActive bool              `json:"is_active"`
-	Values   []VariantValueReq `json:"values"`
-	Barcodes []BarcodeReq      `json:"barcodes"`
-	Prices   []PriceReq        `json:"prices"`
+	ID                  *uuid.UUID        `json:"id"`
+	SKU                 *string           `json:"sku"`
+	IsActive            bool              `json:"is_active"`
+	Values              []VariantValueReq `json:"values"`
+	Barcodes            []BarcodeReq      `json:"barcodes"`
+	Prices              []PriceReq        `json:"prices"`
+	SpecificationValues json.RawMessage   `json:"specification_values"`
 }
 
 type ParametricReq struct {
@@ -57,19 +59,21 @@ type ParametricReq struct {
 
 // SaveProductRequest — یک ساختار برای تعریف و ویرایش کالا
 type SaveProductRequest struct {
-	Code          string           `json:"code"`
-	Name          string           `json:"name"`
-	Description   string           `json:"description"`
-	CategoryID    *uuid.UUID       `json:"category_id"`
-	ProductType   string           `json:"product_type"`
-	BaseUnitID    uuid.UUID        `json:"base_unit_id"`
-	StructureType string           `json:"structure_type"`
-	TrackingType  string           `json:"tracking_type"`
-	ReorderPoint  string           `json:"reorder_point"`
-	TaxProfileID  *uuid.UUID       `json:"tax_profile_id"`
-	IsActive      bool             `json:"is_active"`
-	Units         []ProductUnitReq `json:"units"`
-	Parametric    *ParametricReq   `json:"parametric"`
+	Code                     string           `json:"code"`
+	Name                     string           `json:"name"`
+	Description              string           `json:"description"`
+	CategoryID               *uuid.UUID       `json:"category_id"`
+	ProductType              string           `json:"product_type"`
+	BaseUnitID               uuid.UUID        `json:"base_unit_id"`
+	StructureType            string           `json:"structure_type"`
+	TrackingType             string           `json:"tracking_type"`
+	ReorderPoint             string           `json:"reorder_point"`
+	TaxProfileID             *uuid.UUID       `json:"tax_profile_id"`
+	IsActive                 bool             `json:"is_active"`
+	SpecificationDefinitions json.RawMessage  `json:"specification_definitions"`
+	SpecificationValues      json.RawMessage  `json:"specification_values"`
+	Units                    []ProductUnitReq `json:"units"`
+	Parametric               *ParametricReq   `json:"parametric"`
 	// کالای ساده
 	SKU      *string      `json:"sku"`
 	Barcodes []BarcodeReq `json:"barcodes"`
@@ -138,7 +142,8 @@ func (r *SaveProductRequest) ToInput() (*domain.SaveProductInput, error) {
 	in := &domain.SaveProductInput{Code: r.Code, Name: r.Name, Description: r.Description, CategoryID: r.CategoryID,
 		ProductType: domain.ProductType(r.ProductType), BaseUnitID: r.BaseUnitID, StructureType: domain.StructureType(r.StructureType),
 		TrackingType: domain.TrackingType(r.TrackingType), ReorderPoint: rp, TaxProfileID: r.TaxProfileID, IsActive: r.IsActive,
-		SKU: r.SKU, Barcodes: barcodes(r.Barcodes), AttributeIDs: r.AttributeIDs}
+		SKU: r.SKU, Barcodes: barcodes(r.Barcodes), AttributeIDs: r.AttributeIDs,
+		SpecificationDefinitions: r.SpecificationDefinitions, SpecificationValues: r.SpecificationValues}
 	for _, u := range r.Units {
 		f, err := dec("ضریب تبدیل", u.ConversionFactor)
 		if err != nil {
@@ -153,7 +158,7 @@ func (r *SaveProductRequest) ToInput() (*domain.SaveProductInput, error) {
 		return nil, err
 	}
 	for _, v := range r.Variants {
-		vi := domain.VariantInput{ID: v.ID, SKU: v.SKU, IsActive: v.IsActive, Barcodes: barcodes(v.Barcodes)}
+		vi := domain.VariantInput{ID: v.ID, SKU: v.SKU, IsActive: v.IsActive, Barcodes: barcodes(v.Barcodes), SpecificationValues: v.SpecificationValues}
 		for _, vv := range v.Values {
 			vi.Values = append(vi.Values, domain.VariantValue{AttributeID: vv.AttributeID, ValueID: vv.ValueID})
 		}
@@ -211,15 +216,16 @@ type PriceResp struct {
 }
 
 type VariantResp struct {
-	ID              uuid.UUID         `json:"id"`
-	SKU             *string           `json:"sku"`
-	IsDefault       bool              `json:"is_default"`
-	IsActive        bool              `json:"is_active"`
-	Label           string            `json:"label"`
-	HasTransactions bool              `json:"has_transactions"`
-	Values          []VariantValueReq `json:"values"`
-	Barcodes        []BarcodeResp     `json:"barcodes"`
-	Prices          []PriceResp       `json:"prices"`
+	ID                  uuid.UUID         `json:"id"`
+	SKU                 *string           `json:"sku"`
+	IsDefault           bool              `json:"is_default"`
+	IsActive            bool              `json:"is_active"`
+	Label               string            `json:"label"`
+	HasTransactions     bool              `json:"has_transactions"`
+	Values              []VariantValueReq `json:"values"`
+	Barcodes            []BarcodeResp     `json:"barcodes"`
+	Prices              []PriceResp       `json:"prices"`
+	SpecificationValues json.RawMessage   `json:"specification_values"`
 }
 
 type ImageResp struct {
@@ -234,27 +240,29 @@ type ImageResp struct {
 }
 
 type ProductDetailResp struct {
-	ID              uuid.UUID         `json:"id"`
-	Code            string            `json:"code"`
-	Name            string            `json:"name"`
-	Description     string            `json:"description"`
-	CategoryID      *uuid.UUID        `json:"category_id"`
-	ProductType     string            `json:"product_type"`
-	BaseUnitID      uuid.UUID         `json:"base_unit_id"`
-	BaseUnitName    string            `json:"base_unit_name"`
-	StructureType   string            `json:"structure_type"`
-	TrackingType    string            `json:"tracking_type"`
-	ReorderPoint    string            `json:"reorder_point"`
-	TaxProfileID    *uuid.UUID        `json:"tax_profile_id"`
-	IsActive        bool              `json:"is_active"`
-	HasTransactions bool              `json:"has_transactions"`
-	Units           []ProductUnitResp `json:"units"`
-	Attributes      []AttributeResp   `json:"attributes"`
-	Variants        []VariantResp     `json:"variants"`
-	Images          []ImageResp       `json:"images"`
-	Parametric      *ParametricReq    `json:"parametric"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
+	ID                       uuid.UUID         `json:"id"`
+	Code                     string            `json:"code"`
+	Name                     string            `json:"name"`
+	Description              string            `json:"description"`
+	CategoryID               *uuid.UUID        `json:"category_id"`
+	ProductType              string            `json:"product_type"`
+	BaseUnitID               uuid.UUID         `json:"base_unit_id"`
+	BaseUnitName             string            `json:"base_unit_name"`
+	StructureType            string            `json:"structure_type"`
+	TrackingType             string            `json:"tracking_type"`
+	ReorderPoint             string            `json:"reorder_point"`
+	TaxProfileID             *uuid.UUID        `json:"tax_profile_id"`
+	IsActive                 bool              `json:"is_active"`
+	HasTransactions          bool              `json:"has_transactions"`
+	SpecificationDefinitions json.RawMessage   `json:"specification_definitions"`
+	SpecificationValues      json.RawMessage   `json:"specification_values"`
+	Units                    []ProductUnitResp `json:"units"`
+	Attributes               []AttributeResp   `json:"attributes"`
+	Variants                 []VariantResp     `json:"variants"`
+	Images                   []ImageResp       `json:"images"`
+	Parametric               *ParametricReq    `json:"parametric"`
+	CreatedAt                time.Time         `json:"created_at"`
+	UpdatedAt                time.Time         `json:"updated_at"`
 }
 
 func ymd(t *time.Time) *string {
@@ -279,7 +287,7 @@ func ToProductDetailResp(d *domain.ProductDetail) *ProductDetailResp {
 	r := &ProductDetailResp{ID: p.ID, Code: p.Code, Name: p.Name, Description: p.Description, CategoryID: p.CategoryID,
 		ProductType: string(p.ProductType), BaseUnitID: p.BaseUnitID, BaseUnitName: d.BaseUnitName, StructureType: string(p.StructureType),
 		TrackingType: string(p.TrackingType), ReorderPoint: p.ReorderPoint.String(), TaxProfileID: p.TaxProfileID, IsActive: p.IsActive,
-		HasTransactions: d.HasTransactions, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		HasTransactions: d.HasTransactions, SpecificationDefinitions: p.SpecificationDefinitions, SpecificationValues: p.SpecificationValues, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		Units: []ProductUnitResp{}, Attributes: []AttributeResp{}, Variants: []VariantResp{}, Images: []ImageResp{}}
 	unitOf := map[uuid.UUID]uuid.UUID{}
 	for _, u := range d.Units {
@@ -299,7 +307,7 @@ func ToProductDetailResp(d *domain.ProductDetail) *ProductDetailResp {
 	}
 	byVariant := map[uuid.UUID]*VariantResp{}
 	for _, v := range d.Variants {
-		vr := VariantResp{ID: v.ID, SKU: v.SKU, IsDefault: v.IsDefault, IsActive: v.IsActive, Label: v.Label,
+		vr := VariantResp{ID: v.ID, SKU: v.SKU, IsDefault: v.IsDefault, IsActive: v.IsActive, Label: v.Label, SpecificationValues: v.SpecificationValues,
 			HasTransactions: v.HasTransactions, Values: []VariantValueReq{}, Barcodes: []BarcodeResp{}, Prices: []PriceResp{}}
 		for _, vv := range v.Values {
 			vr.Values = append(vr.Values, VariantValueReq{AttributeID: vv.AttributeID, ValueID: vv.ValueID})
