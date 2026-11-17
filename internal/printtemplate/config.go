@@ -105,7 +105,7 @@ func validConfig(raw json.RawMessage) bool {
 		"version": number(1, 1),
 		"theme":   object(map[string]configRule{"accent": color, "headBg": color, "fontScale": number(.85, 1.25), "grid": choice("full", "rows"), "zebra": boolean}),
 		"header":  object(map[string]configRule{"showLogo": boolean, "showCompanyName": boolean, "title": text}),
-		"parties": object(map[string]configRule{"visible": boolean, "layout": choice("side", "stack"), "fields": object(map[string]configRule{"code": boolean, "nationalId": boolean, "economicCode": boolean, "phone": boolean, "postalCode": boolean, "address": boolean})}),
+		"parties": object(map[string]configRule{"visible": boolean, "showBuyer": boolean, "showSeller": boolean, "layout": choice("side", "stack"), "fields": object(map[string]configRule{"code": boolean, "nationalId": boolean, "economicCode": boolean, "phone": boolean, "postalCode": boolean, "address": boolean})}),
 		"topText": object(map[string]configRule{"visible": boolean, "text": text}),
 		"items": object(map[string]configRule{
 			"columns": array(64, requiredObject(map[string]configRule{"key": str(100), "label": str(100), "visible": boolean, "width": number(2, 60)}, "key", "label", "visible", "width"), "key"),
