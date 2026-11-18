@@ -476,8 +476,11 @@ func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, li
 		for _, term := range terms {
 			args = append(args, term)
 			placeholder := fmt.Sprintf("$%d", len(args))
-			conditions = append(conditions, "search_text ILIKE '%'||"+placeholder+"||'%'")
-			boundaryScore = append(boundaryScore, "CASE WHEN ' '||i.search_text||' ' ILIKE '% '||"+placeholder+"||' %' THEN 1 ELSE 0 END")
+			// search_text and the incoming query are normalized to lower case before
+			// reaching SQL. LIKE therefore has the same matching semantics as ILIKE,
+			// while avoiding PostgreSQL's substantially more expensive case folding.
+			conditions = append(conditions, "search_text LIKE '%'||"+placeholder+"||'%'")
+			boundaryScore = append(boundaryScore, "CASE WHEN ' '||i.search_text||' ' LIKE '% '||"+placeholder+"||' %' THEN 1 ELSE 0 END")
 		}
 		match = strings.Join(conditions, " AND ")
 		rank = `CASE WHEN i.search_text=$1 THEN 0
