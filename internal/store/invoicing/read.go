@@ -127,18 +127,35 @@ func SearchGoods(ctx context.Context, db *pgxpool.Pool, tenantID uuid.UUID, q st
 	args := []any{tenantID, q, warehouseID, limit}
 	where := ""
 	if len(words) > 0 {
-		hay := normSQL(`c.display_name || ' ' || c.code || ' ' || COALESCE(c.sku, '')`)
 		var conds []string
 		for _, w := range words {
 			args = append(args, "%"+w+"%")
-			conds = append(conds, fmt.Sprintf("%s LIKE $%d", hay, len(args)))
+			n := len(args)
+			conds = append(conds, fmt.Sprintf(`(%s LIKE $%d OR %s LIKE $%d OR %s LIKE $%d
+			        OR EXISTS (SELECT 1 FROM product_variant_attribute_values x
+			                     JOIN product_attribute_values av ON av.id = x.value_id
+			                    WHERE x.variant_id = v.id AND %s LIKE $%d))`,
+				normSQL("p.name"), n, normSQL("p.code"), n, normSQL("COALESCE(v.sku, '')"), n, normSQL("av.value"), n))
 		}
 		where = ` AND ((` + strings.Join(conds, " AND ") + `)
-		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.variant_id = c.variant_id AND b.is_active AND b.barcode = $2))`
+		        OR EXISTS (SELECT 1 FROM product_barcodes b WHERE b.tenant_id = $1 AND b.variant_id = v.id AND b.is_active AND b.barcode = $2))`
 	}
-	rows, err := db.Query(ctx, `SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0)`+stockCols+` FROM variant_catalog c
-		 WHERE c.tenant_id = $1 AND c.is_active`+where+`
-		 ORDER BY (c.code = $2) DESC, (`+normSQL("c.display_name")+` LIKE lower($2) || '%') DESC, c.display_name, c.code LIMIT $4`, args...)
+	// ابتدا فقط شناسه‌ی تعداد کمی نتیجه انتخاب می‌شود. این ترتیب مانع ساخت برچسب گونه،
+	// محاسبه‌ی موجودی و قیمت برای کل کاتالوگ در هر بار تایپ کاربر می‌شود.
+	rows, err := db.Query(ctx, `WITH candidates AS MATERIALIZED (
+		SELECT v.id AS variant_id, (p.code = $2 OR v.sku = $2) AS exact_match,
+		       (`+normSQL("p.name")+` LIKE `+normSQL("$2")+` || '%') AS prefix_match,
+		       p.name AS product_name, p.code
+		  FROM product_variants v
+		  JOIN products p ON p.id = v.product_id AND p.tenant_id = $1
+		 WHERE v.tenant_id = $1 AND v.is_active AND p.is_active`+where+`
+		 ORDER BY exact_match DESC, prefix_match DESC, p.name, p.code, v.sort_order
+		 LIMIT $4
+	)
+	SELECT `+goodsCols+`, COALESCE(`+string(price)+`, 0)`+stockCols+`
+	  FROM candidates k
+	  JOIN variant_catalog c ON c.variant_id = k.variant_id
+	 ORDER BY k.exact_match DESC, k.prefix_match DESC, k.product_name, k.code, c.label`, args...)
 	if err != nil {
 		return nil, err
 	}
