@@ -332,10 +332,10 @@ func (q *Queue) SendSelectedWithRule(ctx context.Context, tenantID, userID uuid.
 			u := uuid.New()
 			requestUID := &u
 			if _, err := tx.Exec(ctx, `UPDATE tax_submissions SET status='sending',api_version=$2,official_uid=$3,official_reference=NULL,official_status=NULL,
-				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,send_rule=$4,
-				registered_at=CASE WHEN $4='article9' THEN COALESCE(registered_at,NOW()) ELSE NULL END,
-				article9_confirmed_by=CASE WHEN $4='article9' THEN COALESCE(article9_confirmed_by,$5) ELSE NULL END,
-				article9_confirmed_at=CASE WHEN $4='article9' THEN COALESCE(article9_confirmed_at,NOW()) ELSE NULL END,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID, effectiveRule, userID); err != nil {
+				official_errors='[]'::jsonb,official_warnings='[]'::jsonb,send_rule=$4::text,
+				registered_at=CASE WHEN $4::text='article9' THEN COALESCE(registered_at,NOW()) ELSE NULL END,
+				article9_confirmed_by=CASE WHEN $4::text='article9' THEN COALESCE(article9_confirmed_by,$5) ELSE NULL END,
+				article9_confirmed_at=CASE WHEN $4::text='article9' THEN COALESCE(article9_confirmed_at,NOW()) ELSE NULL END,updated_at=NOW() WHERE id=$1`, id, creds.APIVersion, requestUID, effectiveRule, userID); err != nil {
 				return err
 			}
 			s.OfficialUID = requestUID.String()
