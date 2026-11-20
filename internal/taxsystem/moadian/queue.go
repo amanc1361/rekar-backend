@@ -111,14 +111,15 @@ var ListSpec = listquery.Spec{
 	Columns: map[string]listquery.Column{
 		"source_date":   {SQL: "source_date", Kind: listquery.Date},
 		"source_type":   {SQL: "source_type", Kind: listquery.Enum},
-		"source_number": {SQL: "source_number", Kind: listquery.Text},
+		"source_number": {SQL: "source_number", Kind: listquery.Text, SortSQL: `substring(translate(source_number,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789') from '[0-9]+$')::numeric`},
 		"party_name":    {SQL: "party_name", Kind: listquery.Text},
 		"total_amount":  {SQL: "total_amount", Kind: listquery.Number},
 		"tax_amount":    {SQL: "tax_amount", Kind: listquery.Number},
 		"status":        {SQL: "status", Kind: listquery.Enum},
 	},
-	DefaultSort: "source_date",
-	TieBreaker:  "id",
+	DefaultSort: "source_number",
+	DefaultDesc: true,
+	TieBreaker:  "source_number, id",
 }
 
 // List — صف (پیش‌فرض بدون خارج‌شده‌ها)

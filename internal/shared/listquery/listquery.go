@@ -36,6 +36,7 @@ const (
 // Column — ستون مجاز یک لیست
 type Column struct {
 	SQL      string // عبارت SQL ستون (در سطح کوئری بیرونی)
+	SortSQL  string // Optional sort expression, independent of text filters.
 	Kind     Kind
 	NoSort   bool
 	NoFilter bool
@@ -45,6 +46,7 @@ type Column struct {
 type Spec struct {
 	Columns     map[string]Column
 	DefaultSort string
+	DefaultDesc bool
 	// TieBreaker — عبارت SQL برای ترتیب پایدار بین ردیف‌های هم‌مقدار
 	TieBreaker string
 }
@@ -93,7 +95,7 @@ func Parse(v url.Values, spec Spec) (*Query, error) {
 	if !ok || col.NoSort {
 		return nil, apperror.New("INVALID_SORT", "ستون مرتب‌سازی نامعتبر است", 400)
 	}
-	q.sortCol, q.sortDesc = col, v.Get("dir") == "desc"
+	q.sortCol, q.sortDesc = col, v.Get("dir") == "desc" || (v.Get("dir") == "" && sortKey == spec.DefaultSort && spec.DefaultDesc)
 
 	for raw, vals := range v {
 		if !strings.HasPrefix(raw, "f.") || len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
@@ -162,7 +164,11 @@ func (q *Query) OrderBy() string {
 	if q.sortDesc {
 		dir = "DESC"
 	}
-	o := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", q.sortCol.SQL, dir)
+	expr := q.sortCol.SortSQL
+	if expr == "" {
+		expr = q.sortCol.SQL
+	}
+	o := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", expr, dir)
 	if q.spec.TieBreaker != "" {
 		o += ", " + q.spec.TieBreaker
 	}

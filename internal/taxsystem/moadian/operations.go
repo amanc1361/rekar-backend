@@ -19,10 +19,13 @@ type ReportBucket struct {
 	TaxAmount decimal.Decimal `json:"tax_amount"`
 }
 type MoadianReport struct {
-	Total, NeedsAction, PendingOver24Hours int64           `json:"total"`
-	Amount, TaxAmount                      decimal.Decimal `json:"amount"`
-	ByStatus                               []ReportBucket  `json:"by_status"`
-	LastSuccessfulInquiry                  *time.Time      `json:"last_successful_inquiry"`
+	Total                 int64           `json:"total"`
+	NeedsAction           int64           `json:"needs_action"`
+	PendingOver24Hours    int64           `json:"pending_over_24_hours"`
+	Amount                decimal.Decimal `json:"amount"`
+	TaxAmount             decimal.Decimal `json:"tax_amount"`
+	ByStatus              []ReportBucket  `json:"by_status"`
+	LastSuccessfulInquiry *time.Time      `json:"last_successful_inquiry"`
 }
 
 func (q *Queue) InvoiceCatalog() InvoiceCatalog {
@@ -60,7 +63,7 @@ func (q *Queue) Report(ctx context.Context, tenantID uuid.UUID, from, to time.Ti
 			r.NeedsAction += b.Count
 		}
 	}
-	if err := q.db.QueryRow(ctx, `SELECT count(*) FROM tax_submissions WHERE tenant_id=$1 AND status='submitted' AND submitted_at < NOW()-INTERVAL '24 hours'`, tenantID).Scan(&r.PendingOver24Hours); err != nil {
+	if err := q.db.QueryRow(ctx, `SELECT count(*) FROM tax_submissions WHERE tenant_id=$1 AND status='submitted' AND submitted_at < NOW()-INTERVAL '24 hours' AND source_date >= $2 AND source_date <= $3`, tenantID, from, to).Scan(&r.PendingOver24Hours); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	_ = q.db.QueryRow(ctx, `SELECT max(last_inquiry_at) FROM tax_submissions WHERE tenant_id=$1 AND last_inquiry_at IS NOT NULL`, tenantID).Scan(&r.LastSuccessfulInquiry)
