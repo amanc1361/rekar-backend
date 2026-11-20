@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -575,34 +576,45 @@ func (h *Handler) ModuleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.statusProvider == nil {
-		response.OK(w, map[string]any{"active_modules": 0, "expires_at": nil, "is_trial": false})
+		response.Error(w, apperror.New("STATUS_UNAVAILABLE", "وضعیت اشتراک در دسترس نیست", http.StatusServiceUnavailable))
 		return
 	}
-	count, expiry, isTrial, err := h.statusProvider.TenantSubscriptionStatus(r.Context(), tenantID)
+	modules, err := h.statusProvider.ModuleExpiries(r.Context(), tenantID)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	var daysLeft *int
-	var expStr *string
-	if expiry != nil {
-		d := int(time.Until(*expiry).Hours() / 24)
-		daysLeft = &d
-		s := expiry.Format(time.RFC3339)
-		expStr = &s
-	}
-	modules := []ModuleExpiry{}
-	if mp, ok := h.statusProvider.(ModuleExpiryProvider); ok {
-		if m, err := mp.ModuleExpiries(r.Context(), tenantID); err == nil {
-			modules = m
+	var nearest, last *time.Time
+	unlimited := false
+	isTrial := len(modules) > 0
+	for _, m := range modules {
+		isTrial = isTrial && m.IsTrial
+		if m.ExpiresAt == nil {
+			unlimited = true
+			continue
+		}
+		if nearest == nil || m.ExpiresAt.Before(*nearest) {
+			nearest = m.ExpiresAt
+		}
+		if last == nil || m.ExpiresAt.After(*last) {
+			last = m.ExpiresAt
 		}
 	}
+	if unlimited {
+		last = nil
+	}
+	now := time.Now()
+	daysUntil := func(end *time.Time) *int {
+		if end == nil {
+			return nil
+		}
+		days := max(0, int(math.Ceil(end.Sub(now).Hours()/24)))
+		return &days
+	}
 	response.OK(w, map[string]any{
-		"active_modules": count,
-		"expires_at":     expStr,
-		"days_left":      daysLeft,
-		"is_trial":       isTrial,
-		"modules":        modules,
+		"active_modules": len(modules), "is_trial": isTrial, "modules": modules,
+		"expires_at": nearest, "days_left": daysUntil(nearest),
+		"subscription_ends_at": last, "subscription_days_left": daysUntil(last),
 	})
 }
 
@@ -611,7 +623,7 @@ func (h *Handler) SetStatusProvider(p SubStatusProvider) { h.statusProvider = p 
 
 // SubStatusProvider — وضعیت اشتراک ماژولی
 type SubStatusProvider interface {
-	TenantSubscriptionStatus(ctx context.Context, tenantID uuid.UUID) (int, *time.Time, bool, error)
+	ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error)
 }
 
 // ModuleExpiry — ماژول فعال شرکت و پایان طرح فعلی آن (تمدید از همین تاریخ شروع می‌شود)
@@ -619,9 +631,4 @@ type ModuleExpiry struct {
 	Code      string     `json:"code"`
 	ExpiresAt *time.Time `json:"expires_at"`
 	IsTrial   bool       `json:"is_trial"`
-}
-
-// ModuleExpiryProvider — اختیاری روی statusProvider
-type ModuleExpiryProvider interface {
-	ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error)
 }

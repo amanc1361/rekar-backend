@@ -361,30 +361,6 @@ func (r *CatalogRepo) RevokeModule(ctx context.Context, tenantID uuid.UUID, code
 	return r.CancelModuleSubscriptions(ctx, tenantID, []string{code}, "لغو اشتراک ماژول توسط مدیر")
 }
 
-// TenantSubscriptionStatus — وضعیت اشتراک ماژولی یک مستأجر.
-// نزدیک‌ترین انقضا و تعداد ماژول فعال — برای هشدار تمدید.
-func (r *CatalogRepo) TenantSubscriptionStatus(
-	ctx context.Context, tenantID uuid.UUID,
-) (activeCount int, nearestExpiry *time.Time, isTrial bool, err error) {
-	err = r.db.QueryRow(ctx, `
-		SELECT
-			COUNT(*) FILTER (WHERE is_active),
-			MIN(expires_at) FILTER (WHERE is_active AND expires_at IS NOT NULL),
-			COALESCE(BOOL_OR(is_trial) FILTER (WHERE is_active), FALSE)
-		FROM tenant_subscriptions ts
-		JOIN module_prices mp ON mp.module_code = ts.module_code AND mp.is_purchasable = TRUE
-		WHERE ts.tenant_id = $1
-		  AND (ts.expires_at IS NULL OR ts.expires_at > NOW())
-		  AND ts.module_code IN (SELECT code FROM modules WHERE is_active)`, tenantID,
-	).Scan(&activeCount, &nearestExpiry, &isTrial)
-	if err != nil {
-		return 0, nil, false, apperror.ErrInternal.Wrap(err)
-	}
-	return activeCount, nearestExpiry, isTrial, nil
-}
-
-// ── تمدید خودکار ──────────────────────────────────────────────────
-
 // ModuleExpiry — ماژول فعال شرکت و پایان طرح فعلی آن
 type ModuleExpiry struct {
 	Code      string
@@ -395,10 +371,11 @@ type ModuleExpiry struct {
 // ModuleExpiries — ماژول‌های فعال شرکت با پایان طرح فعلی هر کدام (برای تمدید از همان تاریخ)
 func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT module_code, MAX(expires_at), bool_or(is_trial)
+		SELECT module_code, CASE WHEN count(*) = count(expires_at) THEN MAX(expires_at) END, bool_and(is_trial)
 		  FROM tenant_subscriptions
 		 WHERE tenant_id = $1 AND is_active = TRUE AND cancelled_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
-		   AND module_code IN (SELECT code FROM modules WHERE is_active) -- ماژول خاموش سراسری نمایش داده نمی‌شود
+		   AND module_code IN (SELECT code FROM modules WHERE is_active)
+		   AND module_code IN (SELECT module_code FROM module_prices WHERE is_purchasable)
 		 GROUP BY module_code ORDER BY module_code`, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
