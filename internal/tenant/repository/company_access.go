@@ -25,9 +25,13 @@ func NewCompanyAccessRepository(db *pgxpool.Pool) *CompanyAccessRepository {
 	return &CompanyAccessRepository{db: db}
 }
 
-func (r *CompanyAccessRepository) targetUser(ctx context.Context, ownerID, sourceTenantID, memberID uuid.UUID) (uuid.UUID, error) {
+type companyAccessReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func targetUser(ctx context.Context, db companyAccessReader, ownerID, sourceTenantID, memberID uuid.UUID) (uuid.UUID, error) {
 	var userID uuid.UUID
-	err := r.db.QueryRow(ctx, `
+	err := db.QueryRow(ctx, `
 		SELECT tu.user_id
 		FROM tenant_users tu
 		JOIN tenants t ON t.id=tu.tenant_id
@@ -42,7 +46,7 @@ func (r *CompanyAccessRepository) targetUser(ctx context.Context, ownerID, sourc
 }
 
 func (r *CompanyAccessRepository) List(ctx context.Context, ownerID, sourceTenantID, memberID uuid.UUID) ([]CompanyAccessItem, error) {
-	userID, err := r.targetUser(ctx, ownerID, sourceTenantID, memberID)
+	userID, err := targetUser(ctx, r.db, ownerID, sourceTenantID, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,16 +70,12 @@ func (r *CompanyAccessRepository) List(ctx context.Context, ownerID, sourceTenan
 }
 
 func (r *CompanyAccessRepository) Update(ctx context.Context, ownerID, sourceTenantID, memberID uuid.UUID, selected []uuid.UUID) ([]CompanyAccessItem, error) {
-	userID, err := r.targetUser(ctx, ownerID, sourceTenantID, memberID)
-	if err != nil {
-		return nil, err
-	}
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id FROM tenants WHERE owner_id=$1 AND is_active=true FOR UPDATE`, ownerID)
+	rows, err := tx.Query(ctx, `SELECT id FROM tenants WHERE owner_id=$1 AND is_active=true ORDER BY id FOR UPDATE`, ownerID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -88,6 +88,19 @@ func (r *CompanyAccessRepository) Update(ctx context.Context, ownerID, sourceTen
 		owned[id] = true
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	if !owned[sourceTenantID] {
+		return nil, apperror.New("OWNER_REQUIRED", "فقط مالک شرکت می‌تواند دسترسی شرکت‌ها را تغییر دهد", 403)
+	}
+	userID, err := targetUser(ctx, tx, ownerID, sourceTenantID, memberID)
+	if err != nil {
+		return nil, err
+	}
+	if userID == ownerID {
+		return nil, apperror.New("OWNER_ACCESS", "دسترسی مالک شرکت قابل تغییر نیست", 403)
+	}
 	wanted := map[uuid.UUID]bool{}
 	for _, id := range selected {
 		if !owned[id] {
@@ -97,17 +110,43 @@ func (r *CompanyAccessRepository) Update(ctx context.Context, ownerID, sourceTen
 	}
 	for id := range owned {
 		if wanted[id] {
+			var active bool
+			err := tx.QueryRow(ctx, `SELECT is_active FROM tenant_users WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, id, userID).Scan(&active)
+			newMember := err == pgx.ErrNoRows
+			if err != nil && !newMember {
+				return nil, apperror.ErrInternal.Wrap(err)
+			}
+			if active {
+				continue
+			}
+			var full bool
+			err = tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM tenant_limits WHERE tenant_id=$1 AND max_users > 0
+				AND max_users <= (SELECT COUNT(*) FROM tenant_users WHERE tenant_id=$1 AND is_active)
+			)`, id).Scan(&full)
+			if err != nil {
+				return nil, apperror.ErrInternal.Wrap(err)
+			}
+			if full {
+				return nil, apperror.ErrSeatLimitReached
+			}
+			if !newMember {
+				if _, err := tx.Exec(ctx, `UPDATE tenant_users SET is_active=true WHERE tenant_id=$1 AND user_id=$2`, id, userID); err != nil {
+					return nil, apperror.ErrInternal.Wrap(err)
+				}
+				continue
+			}
 			var tenantUserID uuid.UUID
-			err = tx.QueryRow(ctx, `INSERT INTO tenant_users(tenant_id,user_id,is_owner,is_active) VALUES($1,$2,false,true) ON CONFLICT(tenant_id,user_id) DO UPDATE SET is_active=true RETURNING id`, id, userID).Scan(&tenantUserID)
+			err = tx.QueryRow(ctx, `INSERT INTO tenant_users(tenant_id,user_id,is_owner,is_active) VALUES($1,$2,false,true) RETURNING id`, id, userID).Scan(&tenantUserID)
 			if err != nil {
 				return nil, apperror.ErrInternal.Wrap(fmt.Errorf("enable company access: %w", err))
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO user_roles(tenant_user_id,role_id) SELECT $1,r.id FROM roles r WHERE r.tenant_id IS NULL AND r.name='member' ON CONFLICT DO NOTHING`, tenantUserID)
+			_, err = tx.Exec(ctx, `INSERT INTO user_roles(tenant_user_id,role_id) SELECT $1,r.id FROM roles r WHERE r.tenant_id IS NULL AND r.is_system AND r.name='member' ON CONFLICT DO NOTHING`, tenantUserID)
 			if err != nil {
 				return nil, apperror.ErrInternal.Wrap(err)
 			}
 		} else {
-			_, err = tx.Exec(ctx, `UPDATE tenant_users SET is_active=false WHERE tenant_id=$1 AND user_id=$2 AND is_owner=false`, id, userID)
+			_, err = tx.Exec(ctx, `UPDATE tenant_users SET is_active=false WHERE tenant_id=$1 AND user_id=$2 AND is_active AND is_owner=false`, id, userID)
 			if err != nil {
 				return nil, apperror.ErrInternal.Wrap(err)
 			}

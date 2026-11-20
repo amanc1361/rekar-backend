@@ -89,6 +89,10 @@ func (h *Handler) UpdateMemberCompanyAccess(w http.ResponseWriter, r *http.Reque
 		response.Error(w, err)
 		return
 	}
+	if in.TenantIDs == nil {
+		response.Error(w, apperror.New("INVALID_INPUT", "فهرست شرکت‌های انتخاب‌شده لازم است", 400))
+		return
+	}
 	items, err := h.companyAccess.Update(r.Context(), contextkey.UserID(r.Context()), tenantID, memberID, in.TenantIDs)
 	if err != nil {
 		response.Error(w, err)

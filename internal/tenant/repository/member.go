@@ -155,7 +155,7 @@ func (r *postgresMemberRepo) ListMembers(ctx context.Context, tenantID uuid.UUID
 		FROM tenant_users tu
 		JOIN users u ON u.id = tu.user_id
 		WHERE tu.tenant_id = $1
-		ORDER BY tu.is_owner DESC, tu.joined_at ASC
+		ORDER BY tu.is_owner DESC, tu.joined_at ASC, tu.id
 		LIMIT $2 OFFSET $3`,
 		tenantID, perPage, offset,
 	)
