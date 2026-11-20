@@ -436,7 +436,8 @@ func (c *OfficialCatalog) Status(ctx context.Context) (*CatalogStatus, error) {
 }
 
 func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, limit, offset int) (*OfficialCatalogSearchResult, error) {
-	query = normalizeOfficialText(normalizeTaxDigits(query))
+	rawQuery := normalizeTaxDigits(query)
+	query = normalizeOfficialText(rawQuery)
 	if len([]rune(query)) < 2 {
 		return nil, bad("TAX_CATALOG_QUERY_SHORT", "برای جست‌وجو حداقل دو حرف یا رقم وارد کنید")
 	}
@@ -455,51 +456,77 @@ func (c *OfficialCatalog) Search(ctx context.Context, query string, atJalali, li
 	}
 
 	args := []any{query, atJalali}
-	match := ""
-	allDigits := true
-	for _, r := range query {
-		if r < '0' || r > '9' {
-			allDigits = false
-			break
-		}
-	}
+	match := "(code=$1 OR code LIKE $1||'%')"
 	rank := "CASE WHEN i.code=$1 THEN 0 ELSE 1 END, i.code"
-	if allDigits {
-		match = "(code=$1 OR code LIKE $1||'%')"
-	} else {
-		terms := strings.Fields(query)
-		if len(terms) > 8 {
-			terms = terms[:8]
+	indexedFilter, indexedRank := "", ""
+	if strings.Trim(query, "0123456789") != "" {
+		name, volume := catalogQueryVolume(rawQuery)
+		terms := strings.Fields(normalizeOfficialText(name))
+		conditions := []string{}
+		if volume != "" {
+			args = append(args, volume)
+			conditions = append(conditions, `volumes_ml <> '{}' AND volumes_ml @> ARRAY[$3::text::numeric]`)
 		}
-		conditions := make([]string, 0, len(terms))
-		boundaryScore := make([]string, 0, len(terms))
+		var earlyTerms []string
+		var nameMatch string
+		indexedConditions := append([]string(nil), conditions...)
 		for _, term := range terms {
 			args = append(args, term)
-			placeholder := fmt.Sprintf("$%d", len(args))
-			// search_text and the incoming query are normalized to lower case before
-			// reaching SQL. LIKE therefore has the same matching semantics as ILIKE,
-			// while avoiding PostgreSQL's substantially more expensive case folding.
-			conditions = append(conditions, "search_text LIKE '%'||"+placeholder+"||'%'")
-			boundaryScore = append(boundaryScore, "CASE WHEN ' '||i.search_text||' ' LIKE '% '||"+placeholder+"||' %' THEN 1 ELSE 0 END")
+			param := fmt.Sprintf("$%d", len(args))
+			condition := "search_text LIKE '%'||" + param + "||'%'"
+			conditions = append(conditions, condition)
+			if nameMatch == "" {
+				nameMatch = "split_part(search_text,' ',1)=" + param
+				indexedConditions = append(indexedConditions, nameMatch)
+			} else {
+				indexedConditions = append(indexedConditions, condition)
+			}
+			earlyTerms = append(earlyTerms, "CASE WHEN "+param+" = ANY ((string_to_array(i.search_text,' '))[1:5]) THEN 1 ELSE 0 END")
 		}
 		match = strings.Join(conditions, " AND ")
-		rank = `CASE WHEN i.search_text=$1 THEN 0
-			WHEN i.search_text LIKE $1||' %' THEN 1
-			WHEN ' '||i.search_text||' ' LIKE '% '||$1||' %' THEN 2 ELSE 3 END,
-			(` + strings.Join(boundaryScore, "+") + `) DESC,
-			position($1 in i.search_text),length(i.description),i.code`
+		rank = "CASE WHEN i.search_text=$1 THEN 0 ELSE 1 END, i.code"
+		if len(terms) > 0 {
+			args = append(args, strings.Join(terms, " "))
+			titleParam := fmt.Sprintf("$%d", len(args))
+			prefixRank := "CASE WHEN i.search_text=$1 OR i.search_text LIKE $1||' %' THEN 0 ELSE 1 END, "
+			titleRank := "CASE WHEN trim(translate(lower(split_part(split_part(i.description, '،', 1), ',', 1)), 'يىك‌', 'ییک '))=" + titleParam + " THEN 0 ELSE 1 END, "
+			tieBreak := "CASE WHEN ' '||i.search_text||' ' LIKE '% '||$1||' %' THEN 0 ELSE 1 END, length(i.description),i.code"
+			rank = "CASE WHEN " + nameMatch + " THEN 0 ELSE 1 END, " + prefixRank + "(" + strings.Join(earlyTerms, "+") + ") DESC, " + titleRank + tieBreak
+			indexedFilter = strings.Join(indexedConditions, " AND ")
+			indexedRank = prefixRank
+			// The first word matches every row on this path, so only score the remaining terms.
+			if len(earlyTerms) > 1 {
+				indexedRank += "(" + strings.Join(earlyTerms[1:], "+") + ") DESC, "
+			}
+			indexedRank += titleRank + tieBreak
+		}
 	}
 	args = append(args, limit+1, offset)
-	limitArg, offsetArg := len(args)-1, len(args)
-	sql := `WITH effective AS (
-		SELECT DISTINCT ON(code) code,description,vat_rate,taxable,taxable_label,run_date,expiration_date,identifier_type,pricing_description,search_text
-		FROM tax_official_items
-		WHERE present_in_latest AND run_date <= $2 AND (expiration_date IS NULL OR expiration_date >= $2)
-			AND ` + match + `
-		ORDER BY code,run_date DESC)
-		SELECT i.code,i.description,i.vat_rate,i.taxable,i.taxable_label,i.run_date,i.expiration_date,i.identifier_type,i.pricing_description
-		FROM effective i
-		ORDER BY ` + rank + fmt.Sprintf(" LIMIT $%d OFFSET $%d", limitArg, offsetArg)
+	page := fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	buildQuery := func(filter, order string) string {
+		return `SELECT i.code,i.description,i.vat_rate,i.taxable,i.taxable_label,i.run_date,i.expiration_date,i.identifier_type,i.pricing_description
+			FROM tax_official_items i
+			WHERE i.present_in_latest AND i.run_date <= $2 AND (i.expiration_date IS NULL OR i.expiration_date >= $2)
+				AND ` + filter + `
+				AND NOT EXISTS (
+					SELECT FROM tax_official_items newer
+					WHERE newer.code=i.code AND newer.present_in_latest
+					  AND newer.run_date>i.run_date AND newer.run_date <= $2
+					  AND (newer.expiration_date IS NULL OR newer.expiration_date >= $2))
+			ORDER BY ` + order + page
+	}
+	// Most first pages can be answered entirely from the indexed name group.
+	// Fall back to the full ranking if that group cannot fill this page.
+	if indexedFilter != "" {
+		first, err := c.catalogPage(ctx, buildQuery(indexedFilter, indexedRank), args, limit, offset)
+		if err != nil || first.HasMore {
+			return first, err
+		}
+	}
+	return c.catalogPage(ctx, buildQuery(match, rank), args, limit, offset)
+}
+
+func (c *OfficialCatalog) catalogPage(ctx context.Context, sql string, args []any, limit, offset int) (*OfficialCatalogSearchResult, error) {
 	rows, err := c.db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)

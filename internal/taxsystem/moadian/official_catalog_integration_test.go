@@ -178,3 +178,41 @@ func TestOfficialCatalogImportsRealSnapshot(t *testing.T) {
 		t.Fatalf("idempotent import=%+v err=%v", again, err)
 	}
 }
+
+func TestCatalogNameAndVolume(t *testing.T) {
+	ctx, db := isolatedCatalogDB(t)
+	catalog := moadian.NewOfficialCatalog(db)
+	batch, err := catalog.ImportZIP(ctx, smallCatalogZIP(t), "volume.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := [][]string{
+		{"2900000000001", "شیر، کم چرب، حجم ۱۰۰۰ cc", "شیر کم چرب حجم ۱۰۰۰ cc"},
+		{"2900000000002", "شیر، پر چرب، حجم 1 lit", "شیر پر چرب حجم 1 lit"},
+		{"2900000000003", "شیر تانک هوا 35 لیتری مدل 1", "شیر تانک هوا 35 لیتری مدل 1"},
+		{"2900000000004", "بطری شیر یک لیتری", "بطری شیر یک لیتری"},
+		{"2900000000005", "شیر، حجم 0.1 lit", "شیر حجم 0 1 lit"},
+		{"2900000000006", "تصفیه و تولید روغن مایع", "تصفیه و تولید روغن مایع"},
+		{"2900000000007", "روغن نباتی، مایع، آفتابگردان", "روغن نباتی مایع آفتابگردان"},
+		{"2900000000008", "شیر جوش، 1 lit", "شیر جوش 1 lit"},
+	}
+	for _, row := range rows {
+		if _, err := db.Exec(ctx, `INSERT INTO tax_official_items
+			(code,run_date,description,search_text,vat_rate,taxable,taxable_label,last_seen_import_id)
+			VALUES($1,14030101,$2,$3,10,TRUE,'مشمول',$4)`, row[0], row[1], row[2], batch.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"شیر ا لیتری", "شیر ۱ لیتری", "شیر یک لیتری", "شیر 1000 ml", "شیر ۱۰۰۰ سی‌سی"} {
+		for i, want := range []string{rows[1][0], rows[0][0], rows[7][0], rows[3][0]} {
+			page, err := catalog.Search(ctx, q, 14050829, 1, i)
+			if err != nil || len(page.Items) != 1 || page.Items[0].Code != want || page.HasMore != (i < 3) {
+				t.Fatalf("%s page %d: %+v err=%v want=%s", q, i, page, err, want)
+			}
+		}
+	}
+	oil, err := catalog.Search(ctx, "روغن مایع", 14050829, 10, 0)
+	if err != nil || len(oil.Items) != 2 || oil.Items[0].Code != rows[6][0] {
+		t.Fatalf("oil: %+v %v", oil, err)
+	}
+}
