@@ -110,18 +110,26 @@ func wrap(err error) error {
 	return apperror.ErrInternal.Wrap(err)
 }
 
+type TaxMapping struct {
+	LineIndex int    `json:"line_index"`
+	ItemCode  string `json:"item_code"`
+	UnitCode  string `json:"unit_code"`
+}
+
 type Input struct {
-	ClientRequestID       *uuid.UUID    `json:"client_request_id"` // ارسال تکراری ← همان فاکتور
-	FiscalYearID          uuid.UUID     `json:"fiscal_year_id"`    // دوره مالی فعال
-	InvoiceDate           string        `json:"invoice_date"`      // YYYY-MM-DD
-	DueDate               string        `json:"due_date"`
-	SupplierInvoiceNumber string        `json:"supplier_invoice_number"`
-	PartyID               uuid.UUID     `json:"party_id"`
-	SettlementType        Settlement    `json:"settlement_type"`
-	VATEnabled            bool          `json:"vat_enabled"`
-	Description           string        `json:"description"`
-	Lines                 []LineInput   `json:"lines"`
-	Charges               []ChargeInput `json:"charges"`
+	ImportTotal           *decimal.Decimal `json:"import_total,omitempty"`
+	TaxMappings           []TaxMapping     `json:"tax_mappings,omitempty"`
+	ClientRequestID       *uuid.UUID       `json:"client_request_id"` // ارسال تکراری ← همان فاکتور
+	FiscalYearID          uuid.UUID        `json:"fiscal_year_id"`    // دوره مالی فعال
+	InvoiceDate           string           `json:"invoice_date"`      // YYYY-MM-DD
+	DueDate               string           `json:"due_date"`
+	SupplierInvoiceNumber string           `json:"supplier_invoice_number"`
+	PartyID               uuid.UUID        `json:"party_id"`
+	SettlementType        Settlement       `json:"settlement_type"`
+	VATEnabled            bool             `json:"vat_enabled"`
+	Description           string           `json:"description"`
+	Lines                 []LineInput      `json:"lines"`
+	Charges               []ChargeInput    `json:"charges"`
 }
 
 func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Input) (*invoicing.Resolved, error) {
@@ -136,6 +144,9 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges})
 	if err != nil {
 		return nil, err
+	}
+	if in.ImportTotal != nil && !r.Totals.Final.Equal(*in.ImportTotal) {
+		return nil, invoicing.RuleErr("IMPORT_TOTAL_MISMATCH", "جمع نهایی محاسبه‌شده با جمع اصل فاکتور برابر نیست")
 	}
 	in.DueDate = strings.TrimSpace(in.DueDate)
 	if in.DueDate != "" {
@@ -169,6 +180,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		r, err := m.resolve(ctx, tx, tenantID, in)
 		if err != nil {
+			return err
+		}
+		if err := saveImportMappings(ctx, tx, tenantID, r.Lines, in.TaxMappings); err != nil {
 			return err
 		}
 		number, err := invoicing.NextNumber(ctx, tx, tenantID, "purchase_invoices")

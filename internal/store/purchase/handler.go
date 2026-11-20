@@ -16,8 +16,10 @@ import (
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
-// MaxAttachmentBytes — حداکثر حجم پیوست (مشترک فاکتورها)
-const MaxAttachmentBytes = invoicing.MaxAttachmentBytes
+// MaxAttachmentBytes — حداکثر حجم اصل فاکتور خرید
+const MaxAttachmentBytes = 10 << 20
+
+func (*Manager) AttachmentLimit() int64 { return MaxAttachmentBytes }
 
 type Handler struct {
 	m     *Manager
@@ -40,6 +42,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read).Get("/store/purchase-invoices/party-info/{partyId}", h.partyInfo)
 		r.With(read).Get("/store/purchase-invoices/{id}", h.get)
 		r.With(create).Post("/store/purchase-invoices", h.create)
+		r.With(create, middleware.RequireModule("MOADIAN"), middleware.RequireFeature("tax.moadian"), middleware.RequirePermission("moadian:config:update")).Post("/store/purchase-invoices/with-tax-mappings", h.createWithTaxMappings)
 		r.With(update).Put("/store/purchase-invoices/{id}", h.update)
 		r.With(del).Delete("/store/purchase-invoices/{id}", h.delete)
 		r.With(read).Get("/store/purchase-invoices/{id}/attachment", h.downloadAttachment)
@@ -56,10 +59,13 @@ func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 	return v, nil
 }
 
-func decode(r *http.Request) (*Input, error) {
+func decode(r *http.Request, allowMappings bool) (*Input, error) {
 	in := &Input{}
 	if err := json.NewDecoder(r.Body).Decode(in); err != nil {
 		return nil, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400)
+	}
+	if len(in.TaxMappings) > 0 && !allowMappings {
+		return nil, apperror.New("TAX_MAPPING_DENIED", "ثبت شناسه به دسترسی تنظیمات مودیان نیاز دارد", 403)
 	}
 	return in, nil
 }
@@ -138,7 +144,15 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
-	in, err := decode(r)
+	h.createInvoice(w, r, false)
+}
+
+func (h *Handler) createWithTaxMappings(w http.ResponseWriter, r *http.Request) {
+	h.createInvoice(w, r, true)
+}
+
+func (h *Handler) createInvoice(w http.ResponseWriter, r *http.Request, allowMappings bool) {
+	in, err := decode(r, allowMappings)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -157,7 +171,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	in, err := decode(r)
+	in, err := decode(r, false)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -187,7 +201,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]bool{"deleted": true})
 }
 
-// uploadAttachment — یک فایل، حداکثر ۴۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
+// uploadAttachment — یک فایل، حداکثر ۱۰ مگابایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
 func (h *Handler) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
-// MaxAttachmentBytes — حداکثر حجم پیوست هر فاکتور
+// MaxAttachmentBytes — حد پیش‌فرض حجم پیوست
 const MaxAttachmentBytes = 400 << 10
 
 // AttachmentStore — پیوست یک نوع فاکتور (جدول خودش)
@@ -24,7 +24,14 @@ type AttachmentStore interface {
 	SetAttachment(ctx context.Context, tenantID, id uuid.UUID, key, name, contentType string, size int) (string, error)
 }
 
-// UploadAttachment — یک فایل، حداکثر ۴۰۰ کیلوبایت، اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
+func attachmentLimit(st AttachmentStore) int64 {
+	if s, ok := st.(interface{ AttachmentLimit() int64 }); ok {
+		return s.AttachmentLimit()
+	}
+	return MaxAttachmentBytes
+}
+
+// UploadAttachment — یک فایل با محدودیت اندازه متناسب با سند و اعتبارسنجی مشترک پیوست‌ها؛ جایگزین فایل قبلی
 func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Storage, st AttachmentStore, tenantID, id uuid.UUID, prefix string) {
 	if files == nil {
 		response.Error(w, apperror.New("STORAGE_UNAVAILABLE", "سرویس ذخیره‌ی فایل در دسترس نیست", 503))
@@ -34,9 +41,10 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		response.Error(w, err)
 		return
 	}
-	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از ۴۰۰ کیلوبایت است", 413)
-	r.Body = http.MaxBytesReader(w, r.Body, MaxAttachmentBytes+(64<<10))
-	if err := r.ParseMultipartForm(MaxAttachmentBytes + (64 << 10)); err != nil {
+	limit := attachmentLimit(st)
+	tooLarge := apperror.New("FILE_TOO_LARGE", "حجم فایل بیش از حد مجاز است", 413)
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(64<<10))
+	if err := r.ParseMultipartForm(limit + (64 << 10)); err != nil {
 		response.Error(w, tooLarge)
 		return
 	}
@@ -59,12 +67,12 @@ func UploadAttachment(w http.ResponseWriter, r *http.Request, files storage.Stor
 		return
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, MaxAttachmentBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		response.Error(w, apperror.New("NO_FILE", "فایل ناخواناست", 400))
 		return
 	}
-	if len(data) > MaxAttachmentBytes {
+	if int64(len(data)) > limit {
 		response.Error(w, tooLarge)
 		return
 	}
@@ -106,13 +114,14 @@ func DownloadAttachment(w http.ResponseWriter, r *http.Request, files storage.St
 		return
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, MaxAttachmentBytes+1))
+	limit := attachmentLimit(st)
+	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
 	if err != nil {
 		response.Error(w, apperror.New("ATTACHMENT_UNAVAILABLE", "خواندن فایل پیوست ناموفق بود", 500))
 		return
 	}
-	if len(data) > MaxAttachmentBytes {
-		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم پیوست بیش از ۴۰۰ کیلوبایت است", 413))
+	if int64(len(data)) > limit {
+		response.Error(w, apperror.New("FILE_TOO_LARGE", "حجم پیوست بیش از حد مجاز است", 413))
 		return
 	}
 	// Never trust a legacy MIME value. Unsupported historical files remain download-only.

@@ -387,3 +387,47 @@ func TestServiceOnlyWithoutInventoryType(t *testing.T) {
 		t.Fatal("old stock effect was not removed")
 	}
 }
+
+func TestImportedPurchaseReconcilesTotalsAndSavesMappingAtomically(t *testing.T) {
+	e := setup(t)
+	var snapshot uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO tax_official_catalog_imports(source_file,source_sha256) VALUES('purchase-import-test',$1) RETURNING id`, uuid.NewString()).Scan(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	taxCode := fmt.Sprintf("9%012d", uint64(uuid.New().ID()))
+	_, err := e.db.Exec(e.ctx, `INSERT INTO tax_official_items(code,run_date,description,search_text,vat_rate,taxable,taxable_label,last_seen_import_id)
+ VALUES($1,14000101,'کاغذ','کاغذ',0,false,'معاف',$2)`, taxCode, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		e.db.Exec(e.ctx, "DELETE FROM tax_official_items WHERE last_seen_import_id=$1", snapshot)
+		e.db.Exec(e.ctx, "DELETE FROM tax_official_catalog_imports WHERE id=$1", snapshot)
+	})
+	in := e.input(false, e.goods(e.p1, e.w1, "2", "1000"))
+	in.TaxMappings = []purchase.TaxMapping{{LineIndex: 0, ItemCode: taxCode, UnitCode: "1627"}}
+	wrong := dec("2001")
+	in.ImportTotal = &wrong
+	if _, err := e.m.Create(e.ctx, e.tn, e.user, in); code(err) != "IMPORT_TOTAL_MISMATCH" {
+		t.Fatalf("mismatch: %v", err)
+	}
+	correct := dec("2000")
+	in.ImportTotal = &correct
+	inv, err := e.m.Create(e.ctx, e.tn, e.user, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.FinalAmount.Equal(correct) || !e.stock(e.p1, e.w1).Equal(dec("2")) {
+		t.Fatal("incorrect purchase amount or stock")
+	}
+	if e.count("SELECT COUNT(*) FROM tax_item_codes WHERE tenant_id=$1 AND item_id=$2 AND tax_item_code=$3", e.tn, e.p1, taxCode) != 1 {
+		t.Fatal("missing verified item mapping")
+	}
+	in.TaxMappings[0].ItemCode = "0000000000000"
+	if _, err := e.m.Create(e.ctx, e.tn, e.user, in); err == nil {
+		t.Fatal("conflict accepted")
+	}
+	if e.count("SELECT COUNT(*) FROM purchase_invoices WHERE tenant_id=$1", e.tn) != 1 || !e.stock(e.p1, e.w1).Equal(dec("2")) {
+		t.Fatal("failed import modified invoice or stock")
+	}
+}
