@@ -9,7 +9,7 @@ endif
 
 BINARY=bin/server
 
-# پیش‌فرض‌ها — اگر .env تنظیم نشده باشد
+
 DB_USER     ?= postgres
 DB_PASSWORD ?= postgres
 DB_HOST     ?= localhost
@@ -17,11 +17,7 @@ DB_PORT     ?= 5432
 DB_NAME     ?= rekar
 DB_SSLMODE  ?= disable
 
-# ── DB URL هوشمند ─────────────────────────────────────────────────
-# وقتی روی host اجرا می‌کنیم (make run):
-#   DB_HOST=postgres از .env یعنی نام سرویس داخل docker network
-#   ولی host به آن دسترسی ندارد — باید localhost استفاده کنیم
-# پس اگر DB_HOST=postgres یا redis بود، به localhost عوض می‌کنیم
+
 ifeq ($(DB_HOST),postgres)
     DB_HOST_RESOLVED := localhost
 else

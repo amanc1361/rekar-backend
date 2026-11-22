@@ -30,5 +30,5 @@ temp/
 .DS_Store
 Thumbs.db
 
-# redis dump محلی؛ نباید داخل ایمیج برود
+
 dump.rdb
