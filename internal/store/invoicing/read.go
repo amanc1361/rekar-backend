@@ -49,16 +49,17 @@ func LoadPartyInfo(ctx context.Context, db *pgxpool.Pool, balances Balances, ten
 
 // GoodsItem — نتیجه‌ی جست‌وجوی کالا برای ردیف فاکتور
 type GoodsItem struct {
-	VariantID    uuid.UUID       `json:"variant_id"`
-	Code         string          `json:"code"`
-	Name         string          `json:"name"`
-	TrackingType string          `json:"tracking_type"`
-	BaseUnitID   uuid.UUID       `json:"base_unit_id"`
-	Units        []GoodsUnit     `json:"units"`
-	VATRate      decimal.Decimal `json:"vat_rate"`
-	DefaultPrice decimal.Decimal `json:"default_price"` // قیمت پیش‌فرض ردیف (قابل تغییر)
-	Stock        decimal.Decimal `json:"stock"`         // موجودی در انبار ردیف (به واحد اصلی)
-	TotalStock   decimal.Decimal `json:"total_stock"`   // موجودی همه‌ی انبارها
+	VariantID                       uuid.UUID       `json:"variant_id"`
+	Code                            string          `json:"code"`
+	Name                            string          `json:"name"`
+	TrackingType                    string          `json:"tracking_type"`
+	BaseUnitID                      uuid.UUID       `json:"base_unit_id"`
+	Units                           []GoodsUnit     `json:"units"`
+	VATRate                         decimal.Decimal `json:"vat_rate"`
+	DefaultPrice                    decimal.Decimal `json:"default_price"` // قیمت پیش‌فرض ردیف (قابل تغییر)
+	Stock                           decimal.Decimal `json:"stock"`         // موجودی در انبار ردیف (به واحد اصلی)
+	TotalStock                      decimal.Decimal `json:"total_stock"`   // موجودی همه‌ی انبارها
+	ReceiptSpecificationDefinitions json.RawMessage `json:"receipt_specification_definitions"`
 }
 
 type GoodsUnit struct {
@@ -87,7 +88,9 @@ const goodsCols = `c.variant_id, c.code, c.display_name, c.tracking_type::text, 
 	(SELECT json_agg(json_build_object('id', u.id, 'name', u.name, 'factor', pu.conversion_factor, 'group', u.unit_group) ORDER BY pu.is_base DESC, pu.conversion_factor)
 	   FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = c.product_id AND pu.is_active),
 	COALESCE((SELECT tp.rate FROM products p JOIN tax_profiles tp ON tp.id = p.tax_profile_id AND tp.is_active WHERE p.id = c.product_id),
-	         (SELECT rate FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1), 0)`
+	         (SELECT rate FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1), 0),
+	COALESCE((SELECT jsonb_agg(definition) FROM products p, jsonb_array_elements(p.specification_definitions) definition
+	          WHERE p.id = c.product_id AND definition->>'scope' = 'receipt'), '[]'::jsonb)`
 
 func scanGoods(rows pgx.Rows) ([]GoodsItem, error) {
 	defer rows.Close()
@@ -95,7 +98,7 @@ func scanGoods(rows pgx.Rows) ([]GoodsItem, error) {
 	for rows.Next() {
 		var g GoodsItem
 		var units []byte
-		if err := rows.Scan(&g.VariantID, &g.Code, &g.Name, &g.TrackingType, &g.BaseUnitID, &units, &g.VATRate, &g.DefaultPrice, &g.Stock, &g.TotalStock); err != nil {
+		if err := rows.Scan(&g.VariantID, &g.Code, &g.Name, &g.TrackingType, &g.BaseUnitID, &units, &g.VATRate, &g.ReceiptSpecificationDefinitions, &g.DefaultPrice, &g.Stock, &g.TotalStock); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(units, &g.Units)

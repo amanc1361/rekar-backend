@@ -5,6 +5,7 @@ package invoicing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/saas-accounting/backend/internal/shared/numbering"
@@ -46,17 +47,19 @@ const (
 )
 
 type LineInput struct {
-	LineType        LineType        `json:"line_type"`
-	VariantID       *uuid.UUID      `json:"variant_id"`
-	WarehouseID     *uuid.UUID      `json:"warehouse_id"`
-	UnitID          *uuid.UUID      `json:"unit_id"`
-	ServiceID       *uuid.UUID      `json:"service_id"`
-	Quantity        decimal.Decimal `json:"quantity"`
-	UnitPrice       decimal.Decimal `json:"unit_price"`
-	DiscountMode    DiscountMode    `json:"discount_mode"` // percent | amount
-	DiscountPercent decimal.Decimal `json:"discount_percent"`
-	DiscountAmount  decimal.Decimal `json:"discount_amount"`
-	Description     string          `json:"description"`
+	LineType                        LineType        `json:"line_type"`
+	VariantID                       *uuid.UUID      `json:"variant_id"`
+	WarehouseID                     *uuid.UUID      `json:"warehouse_id"`
+	UnitID                          *uuid.UUID      `json:"unit_id"`
+	ServiceID                       *uuid.UUID      `json:"service_id"`
+	Quantity                        decimal.Decimal `json:"quantity"`
+	UnitPrice                       decimal.Decimal `json:"unit_price"`
+	DiscountMode                    DiscountMode    `json:"discount_mode"` // percent | amount
+	DiscountPercent                 decimal.Decimal `json:"discount_percent"`
+	DiscountAmount                  decimal.Decimal `json:"discount_amount"`
+	Description                     string          `json:"description"`
+	ReceiptSpecificationValues      json.RawMessage `json:"receipt_specification_values,omitempty"`
+	ReceiptSpecificationDefinitions json.RawMessage `json:"receipt_specification_definitions,omitempty"`
 	// سهم کارکن انجام‌دهنده‌ی خدمت — فقط ردیف خدمت فاکتور فروش (سایر اسناد نادیده می‌گیرند)
 	PerformedByPartyID   *uuid.UUID      `json:"performed_by_party_id,omitempty"`
 	EmployeeShareType    string          `json:"employee_share_type,omitempty"` // percentage | fixed_amount

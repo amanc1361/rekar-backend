@@ -17,27 +17,29 @@ import (
 )
 
 type Line struct {
-	VariantAttributes json.RawMessage `json:"variant_attributes"`
-	LineNo            int             `json:"line_no"`
-	LineType          LineType        `json:"line_type"`
-	VariantID         *uuid.UUID      `json:"variant_id"`
-	WarehouseID       *uuid.UUID      `json:"warehouse_id"`
-	WarehouseName     string          `json:"warehouse_name"`
-	UnitID            *uuid.UUID      `json:"unit_id"`
-	ServiceID         *uuid.UUID      `json:"service_id"`
-	ItemCode          string          `json:"item_code"`
-	ItemName          string          `json:"item_name"`
-	UnitName          string          `json:"unit_name"`
-	Quantity          decimal.Decimal `json:"quantity"`
-	UnitPrice         decimal.Decimal `json:"unit_price"`
-	DiscountPercent   decimal.Decimal `json:"discount_percent"`
-	DiscountAmount    decimal.Decimal `json:"discount_amount"`
-	GrossAmount       decimal.Decimal `json:"gross_amount"`
-	NetAmount         decimal.Decimal `json:"net_amount"`
-	AllocatedCharges  decimal.Decimal `json:"allocated_charges"`
-	VATRate           decimal.Decimal `json:"vat_rate"`
-	VATAmount         decimal.Decimal `json:"vat_amount"`
-	Description       string          `json:"description"`
+	VariantAttributes               json.RawMessage `json:"variant_attributes"`
+	ReceiptSpecificationValues      json.RawMessage `json:"receipt_specification_values"`
+	ReceiptSpecificationDefinitions json.RawMessage `json:"receipt_specification_definitions"`
+	LineNo                          int             `json:"line_no"`
+	LineType                        LineType        `json:"line_type"`
+	VariantID                       *uuid.UUID      `json:"variant_id"`
+	WarehouseID                     *uuid.UUID      `json:"warehouse_id"`
+	WarehouseName                   string          `json:"warehouse_name"`
+	UnitID                          *uuid.UUID      `json:"unit_id"`
+	ServiceID                       *uuid.UUID      `json:"service_id"`
+	ItemCode                        string          `json:"item_code"`
+	ItemName                        string          `json:"item_name"`
+	UnitName                        string          `json:"unit_name"`
+	Quantity                        decimal.Decimal `json:"quantity"`
+	UnitPrice                       decimal.Decimal `json:"unit_price"`
+	DiscountPercent                 decimal.Decimal `json:"discount_percent"`
+	DiscountAmount                  decimal.Decimal `json:"discount_amount"`
+	GrossAmount                     decimal.Decimal `json:"gross_amount"`
+	NetAmount                       decimal.Decimal `json:"net_amount"`
+	AllocatedCharges                decimal.Decimal `json:"allocated_charges"`
+	VATRate                         decimal.Decimal `json:"vat_rate"`
+	VATAmount                       decimal.Decimal `json:"vat_amount"`
+	Description                     string          `json:"description"`
 }
 
 type Charge struct {
@@ -130,7 +132,7 @@ func (m *Manager) Get(ctx context.Context, tenantID, id uuid.UUID) (*Invoice, er
 	rows, err := m.db.Query(ctx, `
 		SELECT l.line_no, l.line_type, l.variant_id, l.warehouse_id, COALESCE(w.name, ''), l.unit_id, l.service_id, l.item_code, l.item_name, l.unit_name,
 		       l.quantity, l.unit_price, l.discount_percent, l.discount_amount, l.gross_amount, l.net_amount, l.allocated_charges, l.vat_rate, l.vat_amount,
-		       COALESCE(l.description, ''), l.variant_attributes
+		       COALESCE(l.description, ''), l.variant_attributes, l.receipt_specification_values, l.receipt_specification_definitions
 		  FROM purchase_invoice_lines l LEFT JOIN warehouses w ON w.id = l.warehouse_id
 		 WHERE l.invoice_id = $1 ORDER BY l.line_no`, id)
 	if err != nil {
@@ -140,7 +142,7 @@ func (m *Manager) Get(ctx context.Context, tenantID, id uuid.UUID) (*Invoice, er
 		var l Line
 		if err := rows.Scan(&l.LineNo, &l.LineType, &l.VariantID, &l.WarehouseID, &l.WarehouseName, &l.UnitID, &l.ServiceID, &l.ItemCode, &l.ItemName,
 			&l.UnitName, &l.Quantity, &l.UnitPrice, &l.DiscountPercent, &l.DiscountAmount, &l.GrossAmount, &l.NetAmount, &l.AllocatedCharges,
-			&l.VATRate, &l.VATAmount, &l.Description, &l.VariantAttributes); err != nil {
+			&l.VATRate, &l.VATAmount, &l.Description, &l.VariantAttributes, &l.ReceiptSpecificationValues, &l.ReceiptSpecificationDefinitions); err != nil {
 			rows.Close()
 			return nil, wrap(err)
 		}

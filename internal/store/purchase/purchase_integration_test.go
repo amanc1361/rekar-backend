@@ -190,6 +190,43 @@ func TestPurchaseGoods(t *testing.T) {
 	}
 }
 
+func TestPurchaseReceiptSpecificationIsSnapshottedAndPassedToInventory(t *testing.T) {
+	e := setup(t)
+	const definitions = `[{"id":"builtin-expiration-date","label":"تاریخ مصرف","kind":"date","scope":"receipt","unit":"","required":true,"options":[]}]`
+	if _, err := e.db.Exec(e.ctx, `UPDATE products SET specification_definitions = $2::jsonb
+		WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`, e.p1, definitions); err != nil {
+		t.Fatal(err)
+	}
+
+	missing := e.goods(e.p1, e.w1, "1", "1000")
+	if _, err := e.m.Create(e.ctx, e.tn, e.user, e.input(false, missing)); code(err) != "PURCHASE_LINE_INVALID" {
+		t.Fatalf("تاریخ مصرف اجباری باید کنترل شود: %s", code(err))
+	}
+
+	line := e.goods(e.p1, e.w1, "1", "1000")
+	line.ReceiptSpecificationValues = []byte(`{"builtin-expiration-date":"2027-01-15"}`)
+	invoice, err := e.m.Create(e.ctx, e.tn, e.user, e.input(false, line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(invoice.Lines[0].ReceiptSpecificationValues); got != `{"builtin-expiration-date": "2027-01-15"}` && got != `{"builtin-expiration-date":"2027-01-15"}` {
+		t.Fatalf("مقدار ثبت‌شده روی فاکتور: %s", got)
+	}
+	var invoiceValue, receiptValue string
+	if err := e.db.QueryRow(e.ctx, `SELECT receipt_specification_values->>'builtin-expiration-date'
+		FROM purchase_invoice_lines WHERE invoice_id = $1`, invoice.ID).Scan(&invoiceValue); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.QueryRow(e.ctx, `SELECT l.receipt_specification_values->>'builtin-expiration-date'
+		FROM inventory_transaction_lines l JOIN purchase_invoice_receipts r ON r.transaction_id = l.transaction_id
+		WHERE r.invoice_id = $1`, invoice.ID).Scan(&receiptValue); err != nil {
+		t.Fatal(err)
+	}
+	if invoiceValue != "2027-01-15" || receiptValue != invoiceValue {
+		t.Fatalf("انتقال تاریخ مصرف به رسید: invoice=%q receipt=%q", invoiceValue, receiptValue)
+	}
+}
+
 func TestPurchaseServiceAndMixed(t *testing.T) {
 	e := setup(t)
 	// فقط خدمت: بدون رسید، هزینه‌ی خدمات

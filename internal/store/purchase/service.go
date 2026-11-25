@@ -145,6 +145,9 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 	if err != nil {
 		return nil, err
 	}
+	if err := resolveReceiptSpecifications(ctx, tx, tenantID, r); err != nil {
+		return nil, err
+	}
 	if in.ImportTotal != nil && !r.Totals.Final.Equal(*in.ImportTotal) {
 		return nil, invoicing.RuleErr("IMPORT_TOTAL_MISMATCH", "جمع نهایی محاسبه‌شده با جمع اصل فاکتور برابر نیست")
 	}
@@ -200,6 +203,9 @@ func (m *Manager) Create(ctx context.Context, tenantID, userID uuid.UUID, in *In
 			return err
 		}
 		if err := invoicing.InsertDetails(ctx, tx, "purchase_invoice_lines", "purchase_invoice_charges", id, r, in.Charges); err != nil {
+			return err
+		}
+		if err := saveReceiptSpecifications(ctx, tx, id, r); err != nil {
 			return err
 		}
 		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, number, r, in.FiscalYearID)); err != nil {
@@ -298,6 +304,9 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 			return err
 		}
 		if err := invoicing.InsertDetails(ctx, tx, "purchase_invoice_lines", "purchase_invoice_charges", id, r, in.Charges); err != nil {
+			return err
+		}
+		if err := saveReceiptSpecifications(ctx, tx, id, r); err != nil {
 			return err
 		}
 		if _, err := invoicing.SyncStock(ctx, tx, m.inv, m.stockSync(tenantID, userID, id, number, r, fy)); err != nil {
