@@ -70,7 +70,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 func (h *Handler) RegisterPlatformRoutes(r chi.Router) {
 	const b = "/platform-admin/tax-catalog"
 	r.Get(b+"/status", h.catalogStatus)
-	r.Post(b+"/import", h.catalogImport)
+	r.Post(b+"/import", func(w http.ResponseWriter, r *http.Request) { h.catalogImport(w, r, true) })
+	r.Post(b+"/supplement", func(w http.ResponseWriter, r *http.Request) { h.catalogImport(w, r, false) })
 }
 
 func (h *Handler) catalogSearch(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +116,7 @@ func (h *Handler) officialUnits(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, out)
 }
 
-func (h *Handler) catalogImport(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) catalogImport(w http.ResponseWriter, r *http.Request, fullSnapshot bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxOfficialCatalogZIP+(1<<20))
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -156,7 +157,7 @@ func (h *Handler) catalogImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.Remove(tmp.Name())
-	out, err := NewOfficialCatalog(h.q.db).ImportZIP(r.Context(), tmp.Name(), sourceName)
+	out, err := NewOfficialCatalog(h.q.db).importZIP(r.Context(), tmp.Name(), sourceName, fullSnapshot)
 	if err != nil {
 		response.Error(w, err)
 		return

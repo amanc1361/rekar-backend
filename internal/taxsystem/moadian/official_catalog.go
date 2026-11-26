@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/jalali"
@@ -58,6 +59,7 @@ type OfficialUnit struct {
 }
 
 type CatalogImportResult struct {
+	FullSnapshot    bool       `json:"full_snapshot"`
 	ID              uuid.UUID  `json:"id"`
 	SourceFile      string     `json:"source_file"`
 	SourceSHA256    string     `json:"source_sha256"`
@@ -264,6 +266,14 @@ func openCatalogCSV(path string) (*zip.ReadCloser, io.Reader, string, error) {
 // ImportZIP atomically merges a complete official snapshot. CSV is streamed
 // directly to PostgreSQL COPY, so million-row files are never held in memory.
 func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName string) (*CatalogImportResult, error) {
+	return c.importZIP(ctx, path, displayName, true)
+}
+
+func (c *OfficialCatalog) ImportSupplementZIP(ctx context.Context, path, displayName string) (*CatalogImportResult, error) {
+	return c.importZIP(ctx, path, displayName, false)
+}
+
+func (c *OfficialCatalog) importZIP(ctx context.Context, path, displayName string, fullSnapshot bool) (*CatalogImportResult, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -292,12 +302,12 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 		_, _ = lockConn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('rekar_tax_official_catalog_import'))`)
 	}()
 
-	old, oldErr := c.importByHash(ctx, sha)
-	if oldErr == nil && old.Status == "completed" {
+	old, oldErr := importByHash(ctx, lockConn, sha)
+	if oldErr == nil && old.Status == "completed" && (old.FullSnapshot || !fullSnapshot) {
 		return old, nil
 	}
 	if oldErr != nil && !errors.Is(oldErr, pgx.ErrNoRows) {
-		return nil, oldErr
+		return nil, catalogImportError("خواندن سابقه فایل", oldErr)
 	}
 	z, csvReader, csvName, err := openCatalogCSV(path)
 	if err != nil {
@@ -313,23 +323,31 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 		// A process may have stopped after recording a running/failed import.
 		// Reuse its audit identity and make the same file safely retryable.
 		importID = old.ID
-		if _, err := c.db.Exec(ctx, `UPDATE tax_official_catalog_imports
-			SET source_file=$2,source_timestamp=$3,status='running',row_count=0,rejected_count=0,error_message=NULL,created_at=NOW(),completed_at=NULL
-			WHERE id=$1`, importID, displayName, ts); err != nil {
+		if _, err := lockConn.Exec(ctx, `UPDATE tax_official_catalog_imports
+			SET source_file=$2,source_timestamp=$3,full_snapshot=$4,status='running',row_count=0,rejected_count=0,error_message=NULL,created_at=NOW(),completed_at=NULL
+			WHERE id=$1`, importID, displayName, ts, fullSnapshot); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
-	} else if _, err := c.db.Exec(ctx, `INSERT INTO tax_official_catalog_imports(id,source_file,source_sha256,source_timestamp) VALUES($1,$2,$3,$4)`, importID, displayName, sha, ts); err != nil {
+	} else if _, err := lockConn.Exec(ctx, `INSERT INTO tax_official_catalog_imports(id,source_file,source_sha256,source_timestamp,full_snapshot) VALUES($1,$2,$3,$4,$5)`, importID, displayName, sha, ts, fullSnapshot); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
+	var tx pgx.Tx
+	stage := "آغاز پردازش"
 	fail := func(cause error) (*CatalogImportResult, error) {
-		_, _ = c.db.Exec(context.Background(), `UPDATE tax_official_catalog_imports SET status='failed',error_message=$2,completed_at=NOW() WHERE id=$1`, importID, cause.Error())
-		return nil, cause
+		auditCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if tx != nil {
+			_ = tx.Rollback(auditCtx)
+		}
+		_, _ = lockConn.Exec(auditCtx, `UPDATE tax_official_catalog_imports SET status='failed',error_message=$2,completed_at=NOW() WHERE id=$1`, importID, cause.Error())
+		return nil, catalogImportError(stage, cause)
 	}
-	tx, err := c.db.Begin(ctx)
+	tx, err = lockConn.Begin(ctx)
 	if err != nil {
 		return fail(err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	stage = "آماده‌سازی ردیف‌های فایل"
 	// Do not use LIKE here: it would copy the NOT NULL constraint of
 	// last_seen_import_id although that value is only attached while merging
 	// the staged snapshot below.
@@ -352,6 +370,7 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 	if count == 0 {
 		return fail(bad("TAX_CATALOG_EMPTY", "فایل کاتالوگ هیچ ردیفی ندارد"))
 	}
+	stage = "بررسی ردیف‌های تکراری و نامعتبر"
 	if _, err = tx.Exec(ctx, `DELETE FROM tax_official_catalog_rejections WHERE import_id=$1`, importID); err != nil {
 		return fail(err)
 	}
@@ -388,6 +407,7 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM tax_official_items_unique`).Scan(&importedCount); err != nil {
 		return fail(err)
 	}
+	stage = "ثبت شناسه‌ها"
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO tax_official_items(code,run_date,description,search_text,vat_rate,taxable,taxable_label,expiration_date,create_date,last_edit_date,identifier_type,pricing_description,present_in_latest,last_seen_import_id)
 		SELECT code,run_date,description,search_text,vat_rate,taxable,taxable_label,expiration_date,create_date,last_edit_date,identifier_type,pricing_description,TRUE,$1
@@ -398,9 +418,13 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 			present_in_latest=TRUE,last_seen_import_id=$1,updated_at=NOW()`, importID); err != nil {
 		return fail(err)
 	}
-	if _, err = tx.Exec(ctx, `UPDATE tax_official_items SET present_in_latest=FALSE,updated_at=NOW() WHERE last_seen_import_id<>$1 AND present_in_latest`, importID); err != nil {
-		return fail(err)
+	if fullSnapshot {
+		stage = "غیرفعال‌کردن ردیف‌های غایب در نسخه کامل"
+		if _, err = tx.Exec(ctx, `UPDATE tax_official_items SET present_in_latest=FALSE,updated_at=NOW() WHERE last_seen_import_id<>$1 AND present_in_latest`, importID); err != nil {
+			return fail(err)
+		}
 	}
+	stage = "تکمیل ورود کاتالوگ"
 	rejectedCount := int64(len(source.rejections)) + duplicateTag.RowsAffected()
 	if _, err = tx.Exec(ctx, `UPDATE tax_official_catalog_imports SET status='completed',row_count=$2,rejected_count=$3,completed_at=NOW() WHERE id=$1`, importID, importedCount, rejectedCount); err != nil {
 		return fail(err)
@@ -408,17 +432,33 @@ func (c *OfficialCatalog) ImportZIP(ctx context.Context, path, displayName strin
 	if err = tx.Commit(ctx); err != nil {
 		return fail(err)
 	}
-	return c.importByHash(ctx, sha)
+	result, err := importByHash(ctx, lockConn, sha)
+	if err != nil {
+		return nil, catalogImportError("بازخوانی نتیجه ورود", err)
+	}
+	return result, nil
+}
+
+func catalogImportError(stage string, cause error) error {
+	if _, ok := apperror.IsAppError(cause); ok {
+		return cause
+	}
+	message := "ورود کاتالوگ در مرحلهٔ «" + stage + "» ناموفق بود"
+	var pgErr *pgconn.PgError
+	if errors.As(cause, &pgErr) {
+		message += " (SQLSTATE " + pgErr.Code + ")"
+	}
+	return apperror.Wrap(cause, "TAX_CATALOG_IMPORT_FAILED", message)
 }
 
 func scanImport(row pgx.Row) (*CatalogImportResult, error) {
 	var x CatalogImportResult
-	err := row.Scan(&x.ID, &x.SourceFile, &x.SourceSHA256, &x.SourceTimestamp, &x.Status, &x.RowCount, &x.RejectedCount, &x.CreatedAt, &x.CompletedAt)
+	err := row.Scan(&x.ID, &x.SourceFile, &x.SourceSHA256, &x.SourceTimestamp, &x.Status, &x.RowCount, &x.RejectedCount, &x.CreatedAt, &x.CompletedAt, &x.FullSnapshot)
 	return &x, err
 }
 
-func (c *OfficialCatalog) importByHash(ctx context.Context, sha string) (*CatalogImportResult, error) {
-	return scanImport(c.db.QueryRow(ctx, `SELECT id,source_file,source_sha256,source_timestamp,status,row_count,rejected_count,created_at,completed_at FROM tax_official_catalog_imports WHERE source_sha256=$1`, sha))
+func importByHash(ctx context.Context, conn *pgxpool.Conn, sha string) (*CatalogImportResult, error) {
+	return scanImport(conn.QueryRow(ctx, `SELECT id,source_file,source_sha256,source_timestamp,status,row_count,rejected_count,created_at,completed_at,full_snapshot FROM tax_official_catalog_imports WHERE source_sha256=$1`, sha))
 }
 
 func (c *OfficialCatalog) Status(ctx context.Context) (*CatalogStatus, error) {
@@ -426,7 +466,7 @@ func (c *OfficialCatalog) Status(ctx context.Context) (*CatalogStatus, error) {
 	if err := c.db.QueryRow(ctx, `SELECT count(*),count(DISTINCT code) FROM tax_official_items WHERE present_in_latest`).Scan(&out.CurrentRows, &out.Codes); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	last, err := scanImport(c.db.QueryRow(ctx, `SELECT id,source_file,source_sha256,source_timestamp,status,row_count,rejected_count,created_at,completed_at FROM tax_official_catalog_imports ORDER BY created_at DESC LIMIT 1`))
+	last, err := scanImport(c.db.QueryRow(ctx, `SELECT id,source_file,source_sha256,source_timestamp,status,row_count,rejected_count,created_at,completed_at,full_snapshot FROM tax_official_catalog_imports ORDER BY created_at DESC LIMIT 1`))
 	if err == nil {
 		out.LastImport = last
 	} else if !errors.Is(err, pgx.ErrNoRows) {

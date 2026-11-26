@@ -216,3 +216,32 @@ func TestCatalogNameAndVolume(t *testing.T) {
 		t.Fatalf("oil: %+v %v", oil, err)
 	}
 }
+
+func TestSupplementPreservesCatalog(t *testing.T) {
+	ctx, db := isolatedCatalogDB(t)
+	catalog := moadian.NewOfficialCatalog(db)
+	if _, err := catalog.ImportZIP(ctx, smallCatalogZIP(t), "full.zip"); err != nil {
+		t.Fatal(err)
+	}
+	const supplement = "testdata/beverage-catalog.zip"
+	for i := 0; i < 2; i++ {
+		result, err := catalog.ImportSupplementZIP(ctx, supplement, "supplement.zip")
+		if err != nil || result.FullSnapshot || result.RowCount != 3 {
+			t.Fatalf("supplement=%+v err=%v", result, err)
+		}
+	}
+	for _, code := range []string{"2720000002221", "2902437800063"} {
+		page, err := catalog.Search(ctx, code, 14050820, 10, 0)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Code != code {
+			t.Fatalf("search %s: %+v err=%v", code, page, err)
+		}
+	}
+	result, err := catalog.ImportZIP(ctx, supplement, "full.zip")
+	if err != nil || !result.FullSnapshot {
+		t.Fatalf("snapshot=%+v err=%v", result, err)
+	}
+	status, err := catalog.Status(ctx)
+	if err != nil || status.Codes != 1 || status.CurrentRows != 3 {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}
