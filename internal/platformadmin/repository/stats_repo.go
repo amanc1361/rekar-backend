@@ -223,7 +223,7 @@ func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*d
 	err := r.db.QueryRow(ctx, `
 		SELECT t.id, t.name, COALESCE(t.legal_name,''), COALESCE(t.national_id,''),
 		       COALESCE(t.tax_id,''), COALESCE(t.subdomain,''), t.is_active,
-		       COALESCE(u.full_name,''), COALESCE(u.phone,''), COALESCE(u.email,''),
+		       t.owner_id, COALESCE(u.full_name,''), COALESCE(u.phone,''), COALESCE(u.email,''),
 		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
 		       s.plan_name, s.status, s.expires_at,
 		       t.created_at
@@ -232,7 +232,7 @@ func (r *StatsRepo) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*d
 		`+moduleSubscriptionSummarySQL+`
 		WHERE t.id = $1`, tenantID).Scan(
 		&d.ID, &d.Name, &d.LegalName, &d.NationalID, &d.TaxID, &d.Subdomain, &d.IsActive,
-		&d.OwnerName, &d.OwnerPhone, &d.OwnerEmail, &d.UserCount,
+		&d.OwnerID, &d.OwnerName, &d.OwnerPhone, &d.OwnerEmail, &d.UserCount,
 		&d.PlanName, &d.SubStatus, &d.ExpiresAt, &d.CreatedAt)
 	if err != nil {
 		return nil, apperror.New("TENANT_NOT_FOUND", "شرکت یافت نشد", 404)

@@ -21,7 +21,24 @@ type AdminUseCase struct {
 	// مدیریت دستی اشتراک (با setter تزریق می‌شود)
 	subMgr SubscriptionManager
 	// حذف قطعی داده‌های شرکت (با setter تزریق می‌شود)
-	purge domain.PurgeRepository
+	purge     domain.PurgeRepository
+	ownership OwnershipManager
+}
+
+type OwnershipManager interface {
+	TransferTenantOwnership(ctx context.Context, tenantID, expectedOwnerID, userID, adminID uuid.UUID) error
+}
+
+func (uc *AdminUseCase) SetOwnershipManager(m OwnershipManager) { uc.ownership = m }
+
+func (uc *AdminUseCase) TransferTenantOwnership(ctx context.Context, tenantID, expectedOwnerID, userID, adminID uuid.UUID) error {
+	if tenantID == uuid.Nil || expectedOwnerID == uuid.Nil || userID == uuid.Nil || adminID == uuid.Nil {
+		return apperror.ErrInvalidID
+	}
+	if uc.ownership == nil {
+		return apperror.New("NOT_AVAILABLE", "انتقال مالکیت در دسترس نیست", 500)
+	}
+	return uc.ownership.TransferTenantOwnership(ctx, tenantID, expectedOwnerID, userID, adminID)
 }
 
 // SubscriptionManager — عملیات اشتراکی که ادمین به‌صورت دستی انجام می‌دهد.

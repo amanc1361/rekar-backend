@@ -180,6 +180,7 @@ type TenantListItem struct {
 // TenantDetail — جزئیات کامل یک شرکت
 type TenantDetail struct {
 	ID         uuid.UUID  `json:"id"`
+	OwnerID    uuid.UUID  `json:"owner_id"`
 	Name       string     `json:"name"`
 	LegalName  string     `json:"legal_name"`
 	NationalID string     `json:"national_id"`

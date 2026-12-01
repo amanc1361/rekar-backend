@@ -800,6 +800,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.SubscriptionHandler.SetModuleCatalog(billingUC)
 	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
+	paUC.SetOwnershipManager(paStatsRepo)
 	// مدیریت دستی تاریخ و لغو از همان منبع اشتراک ماژولی
 	paUC.SetSubscriptionManager(paCatalogRepo)
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)

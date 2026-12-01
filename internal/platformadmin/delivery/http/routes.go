@@ -58,6 +58,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		// مدیریت شرکت‌ها (Tenants)
 		r.Get("/platform-admin/tenants", h.ListTenants)
 		r.Get("/platform-admin/tenants/{tenantId}/detail", h.GetTenantDetail)
+		r.Post("/platform-admin/tenants/{tenantId}/transfer-ownership", h.TransferTenantOwnership)
 		r.Put("/platform-admin/tenants/{tenantId}/active", h.SetTenantActive)
 		// مدیریت دستی اشتراک
 		r.Get("/platform-admin/tenants/{tenantId}/subscription", h.ListModuleSubscriptions)
