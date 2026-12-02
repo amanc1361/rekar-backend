@@ -23,6 +23,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			register(r)
 		}
 
+		r.Post("/platform-admin/users/{id}/support-session", h.StartSupport)
+		r.Delete("/platform-admin/support-sessions/{id}", h.EndSupport)
 		r.Get("/platform-admin/me", h.Me)
 		r.Put("/platform-admin/password", h.ChangePassword)
 		r.Get("/platform-admin/dashboard", h.Dashboard)

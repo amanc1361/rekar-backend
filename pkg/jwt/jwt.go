@@ -15,11 +15,14 @@ const (
 	AccessToken  TokenType = "access"
 	RefreshToken TokenType = "refresh"
 	CashierToken TokenType = "cashier"
+	SupportToken TokenType = "support"
 )
 
 type Claims struct {
-	UserID    uuid.UUID `json:"uid"`
-	TokenType TokenType `json:"type"`
+	SupportSessionID uuid.UUID `json:"sid,omitempty"`
+	ActorID          uuid.UUID `json:"actor,omitempty"`
+	UserID           uuid.UUID `json:"uid"`
+	TokenType        TokenType `json:"type"`
 	// CashierID و TenantID فقط برای CashierToken استفاده می‌شوند
 	CashierID *uuid.UUID `json:"cid,omitempty"`
 	TenantID  *uuid.UUID `json:"tid,omitempty"`
@@ -162,3 +165,10 @@ func (s *Service) GenerateCashierToken(
 func (s *Service) ValidateCashier(token string) (*Claims, error) {
 	return s.parse(token, CashierToken)
 }
+
+func (s *Service) GenerateSupport(userID, actorID, sessionID uuid.UUID, expires time.Time) (string, error) {
+	claims := &Claims{UserID: userID, ActorID: actorID, SupportSessionID: sessionID, TokenType: SupportToken,
+		RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(expires), ID: sessionID.String(), Issuer: "saas-accounting"}}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+}
+func (s *Service) ValidateSupport(token string) (*Claims, error) { return s.parse(token, SupportToken) }

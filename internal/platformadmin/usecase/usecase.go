@@ -23,6 +23,7 @@ type AdminUseCase struct {
 	// حذف قطعی داده‌های شرکت (با setter تزریق می‌شود)
 	purge     domain.PurgeRepository
 	ownership OwnershipManager
+	support   SupportStore
 }
 
 type OwnershipManager interface {

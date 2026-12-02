@@ -801,6 +801,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.SubscriptionHandler.SetStatusProvider(subStatusAdapter{paCatalogRepo})
 	paUC := platformadminuc.NewAdminUseCase(paAdminRepo, paContactRepo, paStatsRepo, jwtSvc)
 	paUC.SetOwnershipManager(paStatsRepo)
+	paUC.SetSupportStore(paStatsRepo)
 	// مدیریت دستی تاریخ و لغو از همان منبع اشتراک ماژولی
 	paUC.SetSubscriptionManager(paCatalogRepo)
 	paCatalogUC := platformadminuc.NewCatalogUseCase(subPlanRepo, paCatalogRepo)
@@ -1010,7 +1011,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── Middleware ────────────────────────────────────────────────
 	c.AuthMW = middleware.NewAuth(jwtSvc, func(token string) bool {
 		return tokenStore.IsBlacklisted(context.Background(), token)
-	})
+	}, paStatsRepo.CheckSupport)
 	// دسترسی‌های مؤثر (پنل مدیریت ← منو و API): کش ۳۰ ثانیه‌ای، پاک‌سازی فوری روی هر تغییر پنل
 	entCache := entitlement.NewCache(30*time.Second, paCatalogUC.EffectiveModules)
 	paCatalogUC.OnEntitlementsChange(func(id *uuid.UUID) { entCache.Invalidate(id); subActive.Invalidate(id) })
