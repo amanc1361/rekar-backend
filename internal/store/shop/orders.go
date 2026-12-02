@@ -96,57 +96,66 @@ type OrderInput struct {
 	PaymentMethod    string           `json:"payment_method"` // online | cod
 	OTPCode          string           `json:"otp_code"`       // کد تأیید پیامکی (الزامی برای پرداخت در محل)
 	Lines            []OrderLineInput `json:"lines"`
+	CouponCode       string           `json:"coupon_code"`
 	VerifiedMobile   string           `json:"-"`
 }
 
 type OrderLine struct {
-	VariantID uuid.UUID       `json:"variant_id"`
-	ItemName  string          `json:"item_name"`
-	Quantity  decimal.Decimal `json:"quantity"`
-	UnitPrice decimal.Decimal `json:"unit_price"`
-	LineTotal decimal.Decimal `json:"line_total"`
+	VariantID      uuid.UUID       `json:"variant_id"`
+	ItemName       string          `json:"item_name"`
+	Quantity       decimal.Decimal `json:"quantity"`
+	UnitPrice      decimal.Decimal `json:"unit_price"`
+	LineTotal      decimal.Decimal `json:"line_total"`
+	DiscountAmount decimal.Decimal `json:"discount_amount"`
 }
 
 type Order struct {
-	ID              uuid.UUID       `json:"id"`
-	OrderNumber     int64           `json:"order_number"`
-	Status          string          `json:"status"`
-	PartyID         *uuid.UUID      `json:"party_id"`
-	CustomerName    string          `json:"customer_name"`
-	Mobile          string          `json:"mobile"`
-	Email           string          `json:"email"`
-	Province        string          `json:"province"`
-	City            string          `json:"city"`
-	Address         string          `json:"address"`
-	PostalCode      string          `json:"postal_code"`
-	Note            string          `json:"note"`
-	ShippingName    string          `json:"shipping_name"`
-	ShippingCost    decimal.Decimal `json:"shipping_cost"`
-	Subtotal        decimal.Decimal `json:"subtotal"`
-	Total           decimal.Decimal `json:"total"`
-	PaymentMethod   string          `json:"payment_method"`
-	PaidAt          *time.Time      `json:"paid_at"`
-	InvoiceID       *uuid.UUID      `json:"invoice_id"`
-	ReceiptID       *uuid.UUID      `json:"receipt_id"`
-	ReturnID        *uuid.UUID      `json:"return_id"`
-	RefundID        *uuid.UUID      `json:"refund_id"`
-	RefundStatus    string          `json:"refund_status"`
-	RefundAmount    decimal.Decimal `json:"refund_amount"`
-	RefundReference string          `json:"refund_reference"`
-	ExpiresAt       *time.Time      `json:"expires_at"`
-	CreatedAt       time.Time       `json:"created_at"`
-	Lines           []OrderLine     `json:"lines"`
+	ID                   uuid.UUID       `json:"id"`
+	OrderNumber          int64           `json:"order_number"`
+	Status               string          `json:"status"`
+	PartyID              *uuid.UUID      `json:"party_id"`
+	CustomerName         string          `json:"customer_name"`
+	Mobile               string          `json:"mobile"`
+	Email                string          `json:"email"`
+	Province             string          `json:"province"`
+	City                 string          `json:"city"`
+	Address              string          `json:"address"`
+	PostalCode           string          `json:"postal_code"`
+	Note                 string          `json:"note"`
+	ShippingName         string          `json:"shipping_name"`
+	ShippingCost         decimal.Decimal `json:"shipping_cost"`
+	Subtotal             decimal.Decimal `json:"subtotal"`
+	Total                decimal.Decimal `json:"total"`
+	PaymentMethod        string          `json:"payment_method"`
+	PaidAt               *time.Time      `json:"paid_at"`
+	InvoiceID            *uuid.UUID      `json:"invoice_id"`
+	ReceiptID            *uuid.UUID      `json:"receipt_id"`
+	ReturnID             *uuid.UUID      `json:"return_id"`
+	RefundID             *uuid.UUID      `json:"refund_id"`
+	RefundStatus         string          `json:"refund_status"`
+	RefundAmount         decimal.Decimal `json:"refund_amount"`
+	RefundReference      string          `json:"refund_reference"`
+	ExpiresAt            *time.Time      `json:"expires_at"`
+	CreatedAt            time.Time       `json:"created_at"`
+	Lines                []OrderLine     `json:"lines"`
+	ShippingCarrier      string          `json:"shipping_carrier"`
+	ShippingTrackingCode string          `json:"shipping_tracking_code"`
+	ShippingTrackingURL  string          `json:"shipping_tracking_url"`
+	ShippedAt            *time.Time      `json:"shipped_at"`
+	CouponCode           string          `json:"coupon_code"`
+	DiscountAmount       decimal.Decimal `json:"discount_amount"`
 }
 
 const orderCols = `id, order_number, status, party_id, customer_name, mobile, email, province, city, address, postal_code, note,
 	shipping_name, shipping_cost, subtotal, total, payment_method, paid_at, invoice_id, receipt_id,
-	return_id, refund_id, refund_status, refund_amount, refund_reference, expires_at, created_at`
+	return_id, refund_id, refund_status, refund_amount, refund_reference, expires_at, created_at,shipping_carrier,shipping_tracking_code,shipped_at,coupon_code,discount_amount`
 
 func scanOrder(row pgx.Row) (*Order, error) {
 	o := &Order{Lines: []OrderLine{}}
 	err := row.Scan(&o.ID, &o.OrderNumber, &o.Status, &o.PartyID, &o.CustomerName, &o.Mobile, &o.Email, &o.Province, &o.City, &o.Address, &o.PostalCode, &o.Note,
 		&o.ShippingName, &o.ShippingCost, &o.Subtotal, &o.Total, &o.PaymentMethod, &o.PaidAt, &o.InvoiceID, &o.ReceiptID,
-		&o.ReturnID, &o.RefundID, &o.RefundStatus, &o.RefundAmount, &o.RefundReference, &o.ExpiresAt, &o.CreatedAt)
+		&o.ReturnID, &o.RefundID, &o.RefundStatus, &o.RefundAmount, &o.RefundReference, &o.ExpiresAt, &o.CreatedAt, &o.ShippingCarrier, &o.ShippingTrackingCode, &o.ShippedAt, &o.CouponCode, &o.DiscountAmount)
+	o.ShippingTrackingURL = trackingURL(o.ShippingCarrier, o.ShippingTrackingCode)
 	return o, err
 }
 
@@ -158,14 +167,14 @@ func (s *Service) order(ctx context.Context, tenantID, id uuid.UUID) (*Order, er
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	rows, err := s.db.Query(ctx, `SELECT variant_id, item_name, quantity, unit_price, line_total FROM shop_order_lines WHERE order_id = $1 ORDER BY item_name`, id)
+	rows, err := s.db.Query(ctx, `SELECT variant_id, item_name, quantity, unit_price, line_total,discount_amount FROM shop_order_lines WHERE order_id = $1 ORDER BY item_name`, id)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var l OrderLine
-		if err := rows.Scan(&l.VariantID, &l.ItemName, &l.Quantity, &l.UnitPrice, &l.LineTotal); err != nil {
+		if err := rows.Scan(&l.VariantID, &l.ItemName, &l.Quantity, &l.UnitPrice, &l.LineTotal, &l.DiscountAmount); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		o.Lines = append(o.Lines, l)
@@ -239,57 +248,11 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 			return nil, err
 		}
 	}
-	avail := strings.ReplaceAll(availableSQL, "%s", "$3")
-	price := strings.ReplaceAll(priceSQL, "%s", "$4")
-	lines := make([]OrderLine, 0, len(in.Lines))
-	subtotal := decimal.Zero
-	seen := map[uuid.UUID]bool{}
-	for _, l := range in.Lines {
-		if !l.Quantity.IsPositive() || seen[l.VariantID] {
-			return nil, rule("ORDER_LINE", "ردیف نامعتبر در سبد خرید")
-		}
-		seen[l.VariantID] = true
-		var name string
-		var p *decimal.Decimal
-		var available decimal.Decimal
-		err := tx.QueryRow(ctx, `SELECT p.name || CASE WHEN COALESCE(v.sku, '') <> '' AND (SELECT COUNT(*) FROM product_variants x WHERE x.product_id = p.id AND x.is_active) > 1
-	            THEN ' — ' || v.sku ELSE '' END, `+price+`, `+avail+`
-		  FROM product_variants v JOIN products p ON p.id = v.product_id AND p.is_active
-		  LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
-	         WHERE v.tenant_id = $1 AND v.id = $2 AND v.is_active
-	           AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`,
-			tenantID, l.VariantID, st.WarehouseID, st.PriceListID).Scan(&name, &p, &available)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, rule("ORDER_ITEM", "کالایی از سبد دیگر در فروشگاه موجود نیست")
-		}
-		if err != nil {
-			return nil, apperror.ErrInternal.Wrap(err)
-		}
-		if p == nil || !p.IsPositive() {
-			return nil, rule("ORDER_PRICE", "«"+name+"» قیمت فروش ندارد")
-		}
-		if l.Quantity.GreaterThan(available) {
-			return nil, rule("ORDER_STOCK", fmt.Sprintf("موجودی «%s» کافی نیست (موجود: %s)", name, available.String()))
-		}
-		total := p.Mul(l.Quantity).Round(0)
-		subtotal = subtotal.Add(total)
-		lines = append(lines, OrderLine{VariantID: l.VariantID, ItemName: name, Quantity: l.Quantity, UnitPrice: *p, LineTotal: total})
+	quote, err := s.priceCart(ctx, tx, tenantID, st, in)
+	if err != nil {
+		return nil, err
 	}
-	// هزینه‌ی ارسال (ثابت/رایگان/رایگان بالای آستانه)
-	shipCost, shipName := decimal.Zero, ""
-	if in.ShippingMethodID != nil {
-		var costType string
-		var base decimal.Decimal
-		var freeAbove *decimal.Decimal
-		err := tx.QueryRow(ctx, `SELECT name, cost_type, base_cost, free_above FROM shipping_methods WHERE tenant_id = $1 AND id = $2 AND is_active`,
-			tenantID, *in.ShippingMethodID).Scan(&shipName, &costType, &base, &freeAbove)
-		if err != nil {
-			return nil, rule("ORDER_SHIPPING", "روش ارسال نامعتبر است")
-		}
-		if costType != "free" && !(freeAbove != nil && subtotal.GreaterThanOrEqual(*freeAbove)) {
-			shipCost = base
-		}
-	}
+	lines, subtotal, shipCost, shipName := quote.Lines, quote.Subtotal, quote.ShippingCost, quote.ShippingName
 	var number int64
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(order_number), 0) + 1 FROM shop_orders WHERE tenant_id = $1`, tenantID).Scan(&number); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -303,19 +266,27 @@ func (s *Service) PlaceOrder(ctx context.Context, subdomain string, in OrderInpu
 	}
 	var id uuid.UUID
 	err = tx.QueryRow(ctx, `INSERT INTO shop_orders (tenant_id, order_number, status, customer_name, mobile, email, province, city, address, postal_code, note,
-	        shipping_method_id, shipping_name, shipping_cost, subtotal, total, payment_method, expires_at, client_request_id)
-	      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id`,
+	        shipping_method_id, shipping_name, shipping_cost, subtotal, total, payment_method, expires_at, client_request_id,coupon_code,discount_amount)
+	      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,$20,$21) RETURNING id`,
 		tenantID, number, status, in.CustomerName, in.Mobile, strings.TrimSpace(in.Email), strings.TrimSpace(in.Province), strings.TrimSpace(in.City),
 		strings.TrimSpace(in.Address), strings.TrimSpace(in.PostalCode), strings.TrimSpace(in.Note), in.ShippingMethodID, shipName, shipCost,
-		subtotal, subtotal.Add(shipCost), in.PaymentMethod, expires, in.ClientRequestID).Scan(&id)
+		subtotal, quote.Total, in.PaymentMethod, expires, in.ClientRequestID, strings.ToUpper(strings.TrimSpace(in.CouponCode)), quote.DiscountAmount).Scan(&id)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	for _, l := range lines {
-		if _, err := tx.Exec(ctx, `INSERT INTO shop_order_lines (tenant_id, order_id, variant_id, item_name, quantity, unit_price, line_total) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			tenantID, id, l.VariantID, l.ItemName, l.Quantity, l.UnitPrice, l.LineTotal); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO shop_order_lines (tenant_id, order_id, variant_id, item_name, quantity, unit_price, line_total,discount_amount) VALUES ($1, $2, $3, $4, $5, $6, $7,$8)`,
+			tenantID, id, l.VariantID, l.ItemName, l.Quantity, l.UnitPrice, l.LineTotal, l.DiscountAmount); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
+	}
+	if quote.CouponID != nil && quote.DiscountAmount.IsPositive() {
+		if _, err := tx.Exec(ctx, `INSERT INTO storefront_coupon_uses(order_id,coupon_id,tenant_id,mobile,discount_amount) VALUES($1,$2,$3,$4,$5)`, id, *quote.CouponID, tenantID, in.Mobile, quote.DiscountAmount); err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE storefront_customer_state SET cart_ordered_at=NOW() WHERE tenant_id=$1 AND mobile=$2`, tenantID, in.Mobile); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -397,7 +368,7 @@ func (s *Service) ensureInvoice(ctx context.Context, tenantID, userID uuid.UUID,
 	lines := make([]invoicing.LineInput, len(o.Lines))
 	for i, l := range o.Lines {
 		v, w := l.VariantID, wh
-		lines[i] = invoicing.LineInput{LineType: invoicing.LineGoods, VariantID: &v, WarehouseID: &w, Quantity: l.Quantity, UnitPrice: l.UnitPrice, DiscountMode: invoicing.DiscountByAmount}
+		lines[i] = invoicing.LineInput{LineType: invoicing.LineGoods, VariantID: &v, WarehouseID: &w, Quantity: l.Quantity, UnitPrice: l.UnitPrice, DiscountMode: invoicing.DiscountByAmount, DiscountAmount: l.DiscountAmount}
 	}
 	var charges []invoicing.ChargeInput
 	if o.ShippingCost.IsPositive() {
@@ -435,8 +406,19 @@ func (s *Service) ensureReceipt(ctx context.Context, tenantID, userID uuid.UUID,
 	if kind == "cash" {
 		method = "cash"
 	}
+	amount := o.Total
+	if o.PaymentMethod == "cod" && o.InvoiceID != nil {
+		var returned decimal.Decimal
+		if err := s.db.QueryRow(ctx, `SELECT COALESCE(SUM(final_amount),0) FROM sale_returns WHERE tenant_id=$1 AND original_invoice_id=$2`, tenantID, *o.InvoiceID).Scan(&returned); err != nil {
+			return err
+		}
+		amount = decimal.Max(decimal.Zero, amount.Sub(returned))
+	}
+	if !amount.IsPositive() {
+		return nil
+	}
 	rid, err := s.receipt(ctx, tenantID, userID, ReceiptInput{ClientRequestID: uuid.NewSHA1(o.ID, []byte("shop-receipt")), Date: time.Now().In(tehran).Format("2006-01-02"),
-		PartyID: party, AccountID: accountID, Method: method, Amount: o.Total, Reference: ref, Description: fmt.Sprintf("دریافت سفارش آنلاین %d", o.OrderNumber)})
+		PartyID: party, AccountID: accountID, Method: method, Amount: amount, Reference: ref, Description: fmt.Sprintf("دریافت سفارش آنلاین %d", o.OrderNumber)})
 	if err != nil {
 		return err
 	}
@@ -551,6 +533,14 @@ func (s *Service) SetStatus(ctx context.Context, tenantID, userID, orderID uuid.
 // Money is intentionally left pending until an operator confirms the real
 // bank/cash refund through ConfirmRefund.
 func (s *Service) ReturnOrder(ctx context.Context, tenantID, userID, orderID, requestID uuid.UUID, description string) (*Order, error) {
+	var hasSelected bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM storefront_return_requests WHERE tenant_id=$1 AND order_id=$2 AND jsonb_array_length(lines)>0 AND return_id IS NOT NULL)`, tenantID, orderID).Scan(&hasSelected); err != nil {
+		return nil, err
+	}
+	if hasSelected {
+		return nil, rule("RETURN_REQUEST_FLOW", "این سفارش مرجوعی جزئی دارد؛ درخواست اقلام باقی‌مانده را از بخش مرجوعی ثبت کنید")
+	}
+
 	o, err := s.order(ctx, tenantID, orderID)
 	if err != nil {
 		return nil, err
@@ -604,9 +594,15 @@ func (s *Service) ReturnOrder(ctx context.Context, tenantID, userID, orderID, re
 	if err != nil {
 		return nil, err
 	}
+	refundAmount := ret.FinalAmount
+	refundStatus := "pending"
+	if o.PaymentMethod == "cod" && o.ReceiptID == nil {
+		refundAmount = decimal.Zero
+		refundStatus = "none"
+	}
 	cmd, err := s.db.Exec(ctx, `UPDATE shop_orders
-		SET return_id=$3, refund_status='pending', refund_amount=$4, status='returned', updated_at=NOW()
-		WHERE id=$1 AND tenant_id=$2 AND return_id IS NULL`, orderID, tenantID, ret.ID, ret.FinalAmount)
+		SET return_id=$3, refund_status=$5, refund_amount=$4, status='returned', updated_at=NOW()
+		WHERE id=$1 AND tenant_id=$2 AND return_id IS NULL`, orderID, tenantID, ret.ID, refundAmount, refundStatus)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -620,6 +616,34 @@ func (s *Service) ReturnOrder(ctx context.Context, tenantID, userID, orderID, re
 // the money. It creates a treasury payment and then marks the gateway
 // transaction refunded for audit; it does not pretend to call a provider API.
 func (s *Service) ConfirmRefund(ctx context.Context, tenantID, userID, orderID uuid.UUID, reference string) (*Order, error) {
+	var selectedCount int
+	var selectedID uuid.UUID
+	rows, queryErr := s.db.Query(ctx, `SELECT id FROM storefront_return_requests WHERE tenant_id=$1 AND order_id=$2 AND status='approved' AND jsonb_array_length(lines)>0 AND refund_id IS NULL`, tenantID, orderID)
+	if queryErr != nil {
+		return nil, queryErr
+	}
+	for rows.Next() {
+		if err := rows.Scan(&selectedID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		selectedCount++
+	}
+	queryErr = rows.Err()
+	rows.Close()
+	if queryErr != nil {
+		return nil, queryErr
+	}
+	if selectedCount > 1 {
+		return nil, rule("RETURN_REFUND_SELECT", "بازپرداخت هر درخواست را جداگانه در بخش مرجوعی تأیید کنید")
+	}
+	if selectedCount == 1 {
+		if _, err := s.ConfirmRequestRefund(ctx, tenantID, userID, selectedID, reference); err != nil {
+			return nil, err
+		}
+		return s.order(ctx, tenantID, orderID)
+	}
+
 	o, err := s.order(ctx, tenantID, orderID)
 	if err != nil {
 		return nil, err
@@ -756,4 +780,68 @@ func (s *Service) ShippingOptions(ctx context.Context, subdomain string) ([]*Shi
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) priceCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, st *Settings, in OrderInput) (*OrderQuote, error) {
+	avail := strings.ReplaceAll(availableSQL, "%s", "$3")
+	price := strings.ReplaceAll(priceSQL, "%s", "$4")
+	lines := make([]OrderLine, 0, len(in.Lines))
+	subtotal := decimal.Zero
+	seen := map[uuid.UUID]bool{}
+	for _, l := range in.Lines {
+		if !l.Quantity.IsPositive() || seen[l.VariantID] {
+			return nil, rule("ORDER_LINE", "ردیف نامعتبر در سبد خرید")
+		}
+		seen[l.VariantID] = true
+		var name string
+		var p *decimal.Decimal
+		var available decimal.Decimal
+		err := tx.QueryRow(ctx, `SELECT p.name || CASE WHEN COALESCE(v.sku, '') <> '' AND (SELECT COUNT(*) FROM product_variants x WHERE x.product_id = p.id AND x.is_active) > 1
+	            THEN ' — ' || v.sku ELSE '' END, `+price+`, `+avail+`
+		  FROM product_variants v JOIN products p ON p.id = v.product_id AND p.is_active
+		  LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
+	         WHERE v.tenant_id = $1 AND v.id = $2 AND v.is_active
+	           AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)`,
+			tenantID, l.VariantID, st.WarehouseID, st.PriceListID).Scan(&name, &p, &available)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, rule("ORDER_ITEM", "کالایی از سبد دیگر در فروشگاه موجود نیست")
+		}
+		if err != nil {
+			return nil, apperror.ErrInternal.Wrap(err)
+		}
+		if p == nil || !p.IsPositive() {
+			return nil, rule("ORDER_PRICE", "«"+name+"» قیمت فروش ندارد")
+		}
+		if l.Quantity.GreaterThan(available) {
+			return nil, rule("ORDER_STOCK", fmt.Sprintf("موجودی «%s» کافی نیست (موجود: %s)", name, available.String()))
+		}
+		total := p.Mul(l.Quantity).Round(0)
+		subtotal = subtotal.Add(total)
+		lines = append(lines, OrderLine{VariantID: l.VariantID, ItemName: name, Quantity: l.Quantity, UnitPrice: *p, LineTotal: total})
+	}
+	// هزینه‌ی ارسال (ثابت/رایگان/رایگان بالای آستانه)
+	shipCost, shipName := decimal.Zero, ""
+	if in.ShippingMethodID != nil {
+		var costType string
+		var base decimal.Decimal
+		var freeAbove *decimal.Decimal
+		err := tx.QueryRow(ctx, `SELECT name, cost_type, base_cost, free_above FROM shipping_methods WHERE tenant_id = $1 AND id = $2 AND is_active`,
+			tenantID, *in.ShippingMethodID).Scan(&shipName, &costType, &base, &freeAbove)
+		if err != nil {
+			return nil, rule("ORDER_SHIPPING", "روش ارسال نامعتبر است")
+		}
+		if costType != "free" && !(freeAbove != nil && subtotal.GreaterThanOrEqual(*freeAbove)) {
+			shipCost = base
+		}
+	}
+
+	if in.CouponCode != "" && in.VerifiedMobile == "" {
+		return nil, rule("COUPON_LOGIN", "برای استفاده از کد تخفیف وارد حساب مشتری شوید")
+	}
+	couponID, discount, err := s.couponDiscount(ctx, tx, tenantID, in.Mobile, in.CouponCode, subtotal)
+	if err != nil {
+		return nil, err
+	}
+	lines = allocateDiscount(lines, subtotal, discount)
+	return &OrderQuote{Lines: lines, Subtotal: subtotal, ShippingCost: shipCost, ShippingName: shipName, DiscountAmount: discount, Total: subtotal.Sub(discount).Add(shipCost), CouponID: couponID}, nil
 }

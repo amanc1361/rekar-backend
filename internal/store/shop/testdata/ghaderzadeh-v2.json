@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "key": "ghaderzadeh-signature",
+  "name": "قادرزاده — طرح اختصاصی",
+  "description": "طراحی روشن با تایپوگرافی فارسی، هدر مرکزی و ترکیب بخش‌های مستقل؛ تصاویر و کالاها از اطلاعات واقعی فروشگاه گرفته می‌شوند.",
+  "version": 1,
+  "design": {
+    "layout": "minimal", "density": "comfortable", "radius": "md", "header": "solid", "card": "flat", "image_ratio": "portrait",
+    "accent_color": "#176b64", "background_color": "#ffffff", "text_color": "#142c3c", "font": "vazir",
+    "header_layout": "centered", "footer_layout": "columns", "content_width": "wide", "product_layout": "gallery", "category_layout": "cards"
+  },
+  "sections": [
+    {"id":"main-hero","kind":"hero","variant":"split","enabled":true,"order":1,"settings":{"title":"انتخاب شما، از قادرزاده","subtitle":"کالاها را ببینید، جزئیات را مقایسه کنید و انتخابتان را پیدا کنید.","cta_label":"دیدن محصولات","cta_url":"#catalog"}},
+    {"id":"shop-categories","kind":"categories","variant":"cards","enabled":true,"order":2,"settings":{"title":"از دسته‌بندی دلخواه شروع کنید"}},
+    {"id":"selected-products","kind":"featured","variant":"rail","enabled":true,"order":3,"settings":{"title":"منتخب فروشگاه"}},
+    {"id":"brand-story","kind":"content","variant":"editorial","enabled":true,"order":4,"settings":{"title":"قادرزاده، در کنار انتخاب شما","subtitle":"برای پرسیدن درباره کالاها و راهنمایی خرید، با فروشگاه در ارتباط باشید.","cta_label":"ارتباط با فروشگاه","cta_url":"/contact"}},
+    {"id":"catalog-search","kind":"search","enabled":true,"order":5},
+    {"id":"main-products","kind":"products","variant":"grid","enabled":true,"order":6,"settings":{"title":"همه محصولات"}},
+    {"id":"purchase-help","kind":"banner","variant":"split","enabled":true,"order":7,"settings":{"title":"با آگاهی خرید کنید","subtitle":"پیش از ثبت سفارش، راهنمای خرید و شرایط فروشگاه را بخوانید.","cta_label":"راهنمای خرید","cta_url":"/pages"}}
+  ]
+}

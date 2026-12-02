@@ -950,6 +950,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	}
 	shopSvc := shop.NewService(db, webhookEncryptionKey)
 	shopSvc.SetStorage(fileStorage)
+	shopSvc.SetCustomerMessenger(messagingService)
 	c.ShopHandler = shop.NewHandler(shopSvc)
 	c.StorefrontWebhookDispatcher = shop.NewWebhookDispatcher(db, webhookEncryptionKey)
 	c.StorefrontOrderReconciler = shop.NewReconciler(shopSvc, time.Minute)

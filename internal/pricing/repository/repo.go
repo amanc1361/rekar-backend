@@ -614,7 +614,7 @@ func (r *repo) UpdateCoupon(
 	ctx context.Context, tenantID, id uuid.UUID, in *domain.UpdateCouponInput,
 ) (*domain.Coupon, error) {
 	_, err := r.db.Exec(ctx, `
-		UPDATE discount_coupons SET
+		UPDATE discount_coupons SET storefront_starts_at=NULL,storefront_ends_at=NULL,
 			name=$1, description=$2,
 			discount_value=$3, min_invoice_amount=$4, max_discount_amount=$5,
 			valid_from=$6, valid_to=$7,

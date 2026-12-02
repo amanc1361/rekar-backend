@@ -2,6 +2,8 @@ package shop
 
 import (
 	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"testing"
 
@@ -93,5 +95,21 @@ func TestAutoListingUsesCoreCatalogWithoutCopyingProducts(t *testing.T) {
 	featured, featuredTotal, err := svc.Catalog(ctx, subdomain, CatalogQuery{Featured: true, Page: 1, Limit: 8})
 	if err != nil || featuredTotal != 1 || len(featured) != 1 || featured[0].ID != secondID {
 		t.Fatalf("featured catalog must be independent from normal pagination: total=%d items=%+v err=%v", featuredTotal, featured, err)
+	}
+	request := httptest.NewRequest("GET", "/products?featured=true&limit=8", nil)
+	request = request.WithContext(context.WithValue(ctx, connectorPrincipalContextKey{}, &ConnectorPrincipal{Subdomain: subdomain}))
+	recorder := httptest.NewRecorder()
+	NewHandler(svc).connectorCatalog(recorder, request)
+	var result struct {
+		Data struct {
+			Items []ProductCard `json:"items"`
+			Total int           `json:"total"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != 200 || result.Data.Total != 1 || len(result.Data.Items) != 1 || result.Data.Items[0].ID != secondID {
+		t.Fatalf("connector must apply featured filter: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }

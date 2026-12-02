@@ -31,7 +31,7 @@ Authorization: Bearer rks_...
 | روش | مسیر | سطح دسترسی | کاربرد |
 |---|---|---|---|
 | GET | `/store` | `catalog:read` | نام، قالب و روش‌های پرداخت فعال |
-| GET | `/products?q=&category_id=&page=1&limit=24` | `catalog:read` | فهرست کالا با قیمت و موجودی قابل فروش |
+| GET | `/products?q=&category_id=&page=1&limit=24&featured=true` | `catalog:read` | فهرست کالا با قیمت و موجودی قابل فروش؛ فیلتر `featured` اختیاری است |
 | GET | `/categories` | `catalog:read` | دسته‌بندی‌های دارای کالای قابل نمایش و تعداد کالا |
 | GET | `/pages/{slug}` | `catalog:read` | محتوای منتشرشده یک صفحه سفارشی |
 | GET | `/products/{product_id}` | `catalog:read` | جزئیات کالا، گونه‌ها، قیمت و موجودی |
@@ -118,3 +118,24 @@ X-Rekar-Signature: sha256=<hex-hmac>
 ```
 
 دریافت‌کننده باید سریع پاسخ `2xx` بدهد و پردازش سنگین را در صف داخلی خودش انجام دهد. پاسخ غیر `2xx` یا خطای شبکه با فاصله‌های افزایشی تا ۸ تلاش تکرار می‌شود. redirect دنبال نمی‌شود و مقصدهای IP خصوصی، loopback و link-local برای جلوگیری از SSRF مسدود هستند. تاریخچه ارسال از پنل قابل مشاهده است و ارسال‌های `dead` را می‌توان دستی دوباره در صف گذاشت.
+
+## امکانات رشد فروشگاه
+
+مسیرهای زیر زیر همان پایه Connector هستند؛ کلید اتصال همچنان فقط در سرور سایت نگهداری می‌شود:
+
+| روش و مسیر | دسترسی | توضیح |
+|---|---|---|
+| `GET /growth/filters` | `catalog:read` | برندها و مقادیر ویژگی کالاهای قابل نمایش |
+| `GET /growth/feedback?product_id=UUID` | `catalog:read` | فقط نظر و پرسش تأییدشده |
+| `POST /growth/feedback` | `orders:read` + نشست مشتری | ثبت نظر خریدار/پرسش برای بررسی مدیر |
+| `POST /growth/stock` | `orders:read` + نشست مشتری | `{product_id,consent}`؛ ثبت/لغو موجودشدن |
+| `GET/PUT /growth/state` | `orders:read` + نشست مشتری | سبد، علاقه‌مندی و رضایت یادآوری؛ PUT جزئی با revision |
+| `POST /growth/quote` | `orders:write` | قیمت‌گذاری سبد؛ کد تخفیف نیازمند نشست مشتری است |
+| `POST /growth/analytics` | `catalog:read` | `{id,visitor_id,event_type,product_id,consent}`؛ بدون رضایت چیزی ذخیره نمی‌شود |
+| `GET /growth/returnable?order_id=UUID` | `orders:read` + نشست مشتری | اقلام باقی‌مانده قابل مرجوعی سفارش متعلق به مشتری |
+
+فیلترهای کاتالوگ: `min_price`، `max_price` (ریال)، `brand`، `in_stock=true`، `attribute_values` (UUIDهای جداشده با ویرگول) و `sort=price_asc|price_desc|newest|default`. فیلترها در شمارش و صفحه‌بندی نیز اعمال می‌شوند؛ ویژگی‌ها باید روی همان گونه کالا برقرار باشند.
+
+در PUT وضعیت مشتری، فقط شناسه گونه و تعداد سبد، شناسه محصولات علاقه‌مندی و رضایت ارسال می‌شود. قیمت و موجودی از کلاینت پذیرفته نمی‌شود. revision قدیمی خطای `CUSTOMER_STATE_CONFLICT` با 409 می‌دهد؛ مصرف‌کننده وضعیت تازه را دریافت کند. نشست از هدر `X-Rekar-Customer-Session` منتقل می‌شود، نه query.
+
+ثبت سفارش فیلد `coupon_code` اختیاری دارد؛ ثبت درخواست مرجوعی فیلد اختیاری `lines:[{variant_id,quantity}]` دارد. کد تخفیف و محاسبه نهایی فقط در ریکار معتبر می‌شوند. آیتم‌های درخواست مرجوعی به سند اصلی متصل‌اند و بازپرداخت وجه برای هر درخواست در پنل جدا تأیید می‌شود.

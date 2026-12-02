@@ -71,7 +71,13 @@ func (r *Reconciler) RunOnce(ctx context.Context, limit int) error {
 	if err := r.reconcileReturnRequests(ctx, limit); err != nil {
 		all = append(all, err)
 	}
+	if err := r.svc.reconcileSelectedReturns(ctx, limit); err != nil {
+		all = append(all, err)
+	}
 	if err := r.reconcileRefunds(ctx, limit); err != nil {
+		all = append(all, err)
+	}
+	if err := r.svc.RunGrowth(ctx, limit); err != nil {
 		all = append(all, err)
 	}
 	return errors.Join(all...)
@@ -80,7 +86,7 @@ func (r *Reconciler) RunOnce(ctx context.Context, limit int) error {
 func (r *Reconciler) reconcileReturnRequests(ctx context.Context, limit int) error {
 	rows, err := r.svc.db.Query(ctx, `SELECT id,tenant_id,order_id,reviewed_by,reason
 		FROM storefront_return_requests
-		WHERE status='processing' AND reviewed_by IS NOT NULL
+		WHERE status='processing' AND reviewed_by IS NOT NULL AND jsonb_array_length(lines)=0
 		ORDER BY updated_at LIMIT $1`, limit)
 	if err != nil {
 		return err
@@ -159,6 +165,7 @@ func (r *Reconciler) reconcileReturns(ctx context.Context, limit int) error {
 		SELECT o.id order_id,(array_agg(r.id ORDER BY r.created_at DESC))[1] return_id,SUM(r.final_amount) final_amount
 		FROM shop_orders o JOIN sale_returns r ON r.tenant_id=o.tenant_id AND r.original_invoice_id=o.invoice_id
 		WHERE o.return_id IS NULL AND o.invoice_id IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM storefront_return_requests cr WHERE cr.order_id=o.id AND jsonb_array_length(cr.lines)>0 AND cr.return_id IS NOT NULL)
 		  AND NOT EXISTS (
 			SELECT 1 FROM sale_invoice_lines l
 			WHERE l.invoice_id=o.invoice_id AND l.line_type='goods'
@@ -172,33 +179,58 @@ func (r *Reconciler) reconcileReturns(ctx context.Context, limit int) error {
 }
 
 func (r *Reconciler) reconcileRefunds(ctx context.Context, limit int) error {
-	rows, err := r.svc.db.Query(ctx, `SELECT tenant_id,id FROM shop_orders
-		WHERE refund_status='pending' AND refund_id IS NULL ORDER BY updated_at LIMIT $1`, limit)
-	if err != nil {
-		return err
+	// Scan pending orders in pages: a refund without a posted voucher must not
+	// consume the repair budget and starve completed refunds behind it.
+	type item struct {
+		tenant, order uuid.UUID
+		updated       time.Time
 	}
-	defer rows.Close()
-	type item struct{ tenant, order uuid.UUID }
-	var items []item
-	for rows.Next() {
-		var x item
-		if err := rows.Scan(&x.tenant, &x.order); err != nil {
-			return err
-		}
-		items = append(items, x)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, x := range items {
-		requestID := uuid.NewSHA1(x.order, []byte("shop-refund"))
-		_, err := r.svc.db.Exec(ctx, `UPDATE shop_orders o SET refund_id=v.id,refund_status='completed',refund_reference=COALESCE(l.reference,''),
-			status='refunded',updated_at=NOW()
-			FROM treasury_vouchers v LEFT JOIN treasury_voucher_lines l ON l.voucher_id=v.id AND l.line_no=1
-			WHERE o.id=$1 AND o.tenant_id=$2 AND o.refund_status='pending' AND o.refund_id IS NULL
-			  AND v.tenant_id=o.tenant_id AND v.client_request_id=$3 AND v.kind='payment' AND v.status='posted'`, x.order, x.tenant, requestID)
+	var cursorID uuid.UUID
+	var cursorTime time.Time
+	repaired := 0
+	for repaired < limit {
+		rows, err := r.svc.db.Query(ctx, `SELECT tenant_id,id,updated_at FROM shop_orders
+			WHERE refund_status='pending' AND refund_id IS NULL
+			AND ($2::uuid='00000000-0000-0000-0000-000000000000' OR (updated_at,id)>($3,$2))
+			ORDER BY updated_at,id LIMIT $1`, limit, cursorID, cursorTime)
 		if err != nil {
 			return err
+		}
+		var items []item
+		for rows.Next() {
+			var x item
+			if err := rows.Scan(&x.tenant, &x.order, &x.updated); err != nil {
+				rows.Close()
+				return err
+			}
+			items = append(items, x)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		for _, x := range items {
+			cursorID, cursorTime = x.order, x.updated
+			requestID := uuid.NewSHA1(x.order, []byte("shop-refund"))
+			result, err := r.svc.db.Exec(ctx, `UPDATE shop_orders o SET refund_id=v.id,refund_status='completed',refund_reference=COALESCE(l.reference,''),
+				status='refunded',updated_at=NOW()
+				FROM treasury_vouchers v LEFT JOIN treasury_voucher_lines l ON l.voucher_id=v.id AND l.line_no=1
+				WHERE o.id=$1 AND o.tenant_id=$2 AND o.refund_status='pending' AND o.refund_id IS NULL
+				  AND v.tenant_id=o.tenant_id AND v.client_request_id=$3 AND v.kind='payment' AND v.status='posted'`, x.order, x.tenant, requestID)
+			if err != nil {
+				return err
+			}
+			repaired += int(result.RowsAffected())
+			if repaired >= limit {
+				return nil
+			}
+		}
+		if len(items) < limit {
+			return nil
 		}
 	}
 	return nil

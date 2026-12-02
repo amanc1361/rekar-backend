@@ -25,6 +25,20 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth, tenant, middleware.RequireModule("SHOP"))
+		r.With(middleware.RequirePermission("store:order:manage")).Put("/shop/orders/{id}/shipment", h.shipment)
+		r.With(middleware.RequirePermission("store:order:manage")).Post("/shop/return-requests/{id}/refund", h.requestRefund)
+		r.Route("/shop/growth", func(r chi.Router) {
+			r.Use(middleware.RequirePermission("store:storefront:manage"))
+			r.Get("/settings", h.growthSettings)
+			r.Put("/settings", h.growthSettings)
+			r.Get("/coupons", h.growthCoupons)
+			r.Post("/coupons", h.growthCoupons)
+			r.Get("/feedback", h.growthFeedback)
+			r.Put("/feedback/{id}", h.growthFeedback)
+			r.Get("/stats", h.growthStats)
+			r.Get("/messages", h.growthMessages)
+			r.Post("/messages/{id}/retry", h.growthMessages)
+		})
 		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/settings", h.settings)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Put("/shop/settings", h.saveSettings)
 		r.With(middleware.RequirePermission("store:order:read", "store:order:manage")).Get("/shop/orders", h.orders)
@@ -56,6 +70,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/catalog/{kind}/{id}/install", h.installMarketplaceCatalogItem)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/catalog/{kind}/{id}/versions/{versionId}/install", h.installMarketplaceCatalogVersion)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/templates/import", h.importTemplate)
+		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/design-preview", h.designPreview)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/templates/{id}/activate", h.activateTemplate)
 		r.With(middleware.RequirePermission("store:storefront:read", "store:storefront:manage")).Get("/shop/templates/{id}/versions", h.templateVersions)
 		r.With(middleware.RequirePermission("store:storefront:manage")).Post("/shop/templates/{id}/versions/{versionId}/restore", h.restoreTemplateVersion)
@@ -90,6 +105,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 	r.With(browse).Get("/public/shop/domain/{hostname}", h.resolveDomain)
 	r.With(browse).Get("/public/shop/host/{hostname}", h.resolveHost)
 	r.Route("/public/shop/{subdomain}", func(r chi.Router) {
+		h.registerGrowthPublic(r, false)
 		r.With(browse).Get("/", h.info)
 		r.With(browse).Get("/products", h.catalog)
 		r.With(browse).Get("/featured", h.featured)
@@ -109,6 +125,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RateLimit("shop-account-session", 20, 10*time.Minute)).Delete("/account/session", h.revokeCustomerSession)
 	})
 	r.Route("/storefront-connector/v1", func(r chi.Router) {
+		h.registerGrowthPublic(r, true)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/store", h.connectorInfo)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/products", h.connectorCatalog)
 		r.With(middleware.RateLimit("shop-connector-catalog", 600, time.Minute), h.connectorAuth(ConnectorScopeCatalogRead)).Get("/categories", h.connectorCategories)
@@ -399,14 +416,10 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) catalog(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	cq := CatalogQuery{Q: q.Get("q")}
-	cq.Page, _ = strconv.Atoi(q.Get("page"))
-	cq.Limit, _ = strconv.Atoi(q.Get("limit"))
-	if v := q.Get("category_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil {
-			cq.CategoryID = &id
-		}
+	cq, err := catalogRequestQuery(r.URL.Query())
+	if err != nil {
+		response.Error(w, err)
+		return
 	}
 	items, total, err := h.svc.Catalog(r.Context(), chi.URLParam(r, "subdomain"), cq)
 	if err != nil {
@@ -527,14 +540,15 @@ func (h *Handler) customerReturnRequests(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) createCustomerReturnRequest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		OrderID uuid.UUID `json:"order_id"`
-		Reason  string    `json:"reason"`
+		OrderID uuid.UUID            `json:"order_id"`
+		Reason  string               `json:"reason"`
+		Lines   []CustomerReturnLine `json:"lines"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader), in.OrderID, in.Reason)
+	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), chi.URLParam(r, "subdomain"), r.Header.Get(customerSessionHeader), in.OrderID, in.Reason, in.Lines)
 	reply(w, out, err)
 }
 

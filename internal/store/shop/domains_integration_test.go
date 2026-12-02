@@ -47,6 +47,18 @@ func TestCustomDomainVerificationAndResolution(t *testing.T) {
 	}
 
 	svc := NewService(db)
+	previous, err := svc.DomainRoutingSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := svc.SaveDomainRoutingSettings(ctx, *previous, adminID); err != nil {
+			t.Errorf("restore routing settings: %v", err)
+		}
+	}()
+	if _, err := svc.SaveDomainRoutingSettings(ctx, DomainRoutingSettings{PlatformHosts: []string{"rekar.ir"}, StorefrontBaseDomain: "rekar.shop", CNAMETarget: "rekar.ir"}, adminID); err != nil {
+		t.Fatal(err)
+	}
 	domain, err := svc.CreateDomain(ctx, tenantID, " Shop.Example.COM. ")
 	if err != nil {
 		t.Fatal(err)

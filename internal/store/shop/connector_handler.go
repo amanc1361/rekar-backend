@@ -85,14 +85,10 @@ func (h *Handler) connectorInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) connectorCatalog(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	cq := CatalogQuery{Q: q.Get("q")}
-	cq.Page, _ = strconv.Atoi(q.Get("page"))
-	cq.Limit, _ = strconv.Atoi(q.Get("limit"))
-	if value := q.Get("category_id"); value != "" {
-		if id, err := uuid.Parse(value); err == nil {
-			cq.CategoryID = &id
-		}
+	cq, err := catalogRequestQuery(r.URL.Query())
+	if err != nil {
+		response.Error(w, err)
+		return
 	}
 	items, total, err := h.svc.Catalog(r.Context(), connectorSubdomain(r), cq)
 	if err != nil {
@@ -179,14 +175,15 @@ func (h *Handler) connectorCustomerReturnRequests(w http.ResponseWriter, r *http
 
 func (h *Handler) connectorCreateCustomerReturnRequest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		OrderID uuid.UUID `json:"order_id"`
-		Reason  string    `json:"reason"`
+		OrderID uuid.UUID            `json:"order_id"`
+		Reason  string               `json:"reason"`
+		Lines   []CustomerReturnLine `json:"lines"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"), in.OrderID, in.Reason)
+	out, err := h.svc.CreateCustomerReturnRequest(r.Context(), connectorSubdomain(r), r.Header.Get("X-Rekar-Customer-Session"), in.OrderID, in.Reason, in.Lines)
 	reply(w, out, err)
 }
 

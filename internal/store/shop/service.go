@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,12 +28,13 @@ type Service struct {
 	secrets  *webhookSecretBox
 	files    storage.Storage
 	// انجام سفارش (orders.go): فاکتور فروش، قبض دریافت، طرف حساب
-	sales   SaleCreator
-	receipt ReceiptFunc
-	party   PartyFunc
-	returns *storereturns.Manager
-	refund  RefundFunc
-	otp     OTPSender // کد تأیید موبایل برای پرداخت در محل (otp.go)
+	sales     SaleCreator
+	receipt   ReceiptFunc
+	party     PartyFunc
+	returns   *storereturns.Manager
+	refund    RefundFunc
+	messenger CustomerMessenger
+	otp       OTPSender // کد تأیید موبایل برای پرداخت در محل (otp.go)
 }
 
 func (s *Service) SetStorage(files storage.Storage) { s.files = files }
@@ -230,11 +233,17 @@ type ProductCard struct {
 }
 
 type CatalogQuery struct {
-	Q          string
-	CategoryID *uuid.UUID
-	Page       int
-	Limit      int
-	Featured   bool
+	Q               string
+	CategoryID      *uuid.UUID
+	Page            int
+	Limit           int
+	Featured        bool
+	MinPrice        *decimal.Decimal
+	MaxPrice        *decimal.Decimal
+	InStock         bool
+	Brand           string
+	Sort            string
+	AttributeValues []uuid.UUID
 }
 
 type PublicCategory struct {
@@ -288,6 +297,10 @@ func (s *Service) Categories(ctx context.Context, subdomain string) ([]PublicCat
 	if err != nil {
 		return nil, err
 	}
+	return s.categoriesForTenant(ctx, tenantID)
+}
+
+func (s *Service) categoriesForTenant(ctx context.Context, tenantID uuid.UUID) ([]PublicCategory, error) {
 	rows, err := s.db.Query(ctx, `SELECT c.id, c.name, COUNT(p.id)
 		FROM product_categories c
 		JOIN products p ON p.category_id=c.id AND p.tenant_id=c.tenant_id AND p.is_active
@@ -344,34 +357,54 @@ func (s *Service) Catalog(ctx context.Context, subdomain string, q CatalogQuery)
 	if err != nil {
 		return nil, 0, err
 	}
+	return s.catalogForTenant(ctx, tenantID, st, q)
+}
+
+func (s *Service) catalogForTenant(ctx context.Context, tenantID uuid.UUID, st *Settings, q CatalogQuery) ([]*ProductCard, int, error) {
 	if q.Limit <= 0 || q.Limit > 60 {
 		q.Limit = 24
 	}
 	if q.Page <= 0 {
 		q.Page = 1
 	}
+	if q.Page > 10000 {
+		return nil, 0, rule("CATALOG_PAGE", "شماره صفحه معتبر نیست")
+	}
 	avail := strings.ReplaceAll(availableSQL, "%s", "$2")
 	price := strings.ReplaceAll(priceSQL, "%s", "$3")
-	where := ` FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
-	   LEFT JOIN product_categories c ON c.id = p.category_id
-	  WHERE p.tenant_id = $1 AND p.is_active
-	    AND COALESCE(ps.is_listed, (SELECT auto_list_products FROM storefront_settings WHERE tenant_id = $1), FALSE)
-	    AND ($4 = '' OR p.name ILIKE '%' || $4 || '%' OR COALESCE(ps.online_title, '') ILIKE '%' || $4 || '%' OR p.code ILIKE $4 || '%')
-	    AND ($5::uuid IS NULL OR p.category_id = $5)
-	    AND (NOT $6::boolean OR COALESCE(ps.is_featured, FALSE))`
+	matchingVariant := ` AND (cardinality($8::uuid[])=0 OR (SELECT COUNT(DISTINCT av.attribute_id) FROM product_variant_attribute_values av WHERE av.variant_id=v.id AND av.value_id=ANY($8::uuid[]))=(SELECT COUNT(DISTINCT attribute_id) FROM product_attribute_values WHERE id=ANY($8::uuid[])))`
+	source := `WITH catalog AS (SELECT p.id,p.code,COALESCE(NULLIF(ps.online_title,''),p.name) title,
+ COALESCE(ps.online_short_desc,'') short_desc,COALESCE(c.name,'') category,
+ COALESCE((SELECT COALESCE(NULLIF(i.card_url,''),i.large_url) FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1),'') image,
+ (SELECT MIN(` + price + `) FROM product_variants v WHERE v.product_id=p.id AND v.is_active` + matchingVariant + `) min_price,
+ COALESCE((SELECT SUM(` + avail + `) FROM product_variants v WHERE v.product_id=p.id AND v.is_active` + matchingVariant + `),0) available,
+ COALESCE(ps.is_featured,FALSE) featured,(SELECT COUNT(*) FROM product_variants v WHERE v.product_id=p.id AND v.is_active` + matchingVariant + `) variants,
+ COALESCE(ps.sort_order,0) sort_order,p.created_at
+ FROM products p LEFT JOIN product_storefront ps ON ps.product_id=p.id AND ps.tenant_id=p.tenant_id
+ LEFT JOIN product_categories c ON c.id=p.category_id
+ WHERE p.tenant_id=$1 AND p.is_active
+ AND COALESCE(ps.is_listed,(SELECT auto_list_products FROM storefront_settings WHERE tenant_id=$1),FALSE)
+ AND ($4='' OR p.name ILIKE '%'||$4||'%' OR COALESCE(ps.online_title,'') ILIKE '%'||$4||'%' OR p.code ILIKE $4||'%')
+ AND ($5::uuid IS NULL OR p.category_id=$5) AND (NOT $6::boolean OR COALESCE(ps.is_featured,FALSE))
+ AND ($7='' OR ps.online_brand=$7)
+ AND (cardinality($8::uuid[])=0 OR EXISTS(SELECT 1 FROM product_variants v JOIN product_variant_attribute_values av ON av.variant_id=v.id
+ WHERE v.product_id=p.id AND v.is_active AND av.value_id=ANY($8::uuid[]) GROUP BY v.id HAVING COUNT(DISTINCT av.attribute_id)=(SELECT COUNT(DISTINCT attribute_id) FROM product_attribute_values WHERE id=ANY($8::uuid[]))))
+ ) SELECT `
+	filter := ` FROM catalog WHERE ($9::numeric IS NULL OR min_price>=$9) AND ($10::numeric IS NULL OR min_price<=$10) AND (NOT $11::boolean OR available>0)`
+	values := q.AttributeValues
+	if values == nil {
+		values = []uuid.UUID{}
+	}
+	args := []any{tenantID, st.WarehouseID, st.PriceListID, strings.TrimSpace(q.Q), q.CategoryID, q.Featured, strings.TrimSpace(q.Brand), values, q.MinPrice, q.MaxPrice, q.InStock}
 	var total int
-	// شمارش فقط پارامترهای فیلتر را دارد (انبار و فهرست قیمت در آن نیست ← شماره‌گذاری جدا)
-	countWhere := strings.NewReplacer("$4", "$2", "$5", "$3", "$6", "$4").Replace(where)
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*)`+countWhere, tenantID, strings.TrimSpace(q.Q), q.CategoryID, q.Featured).Scan(&total); err != nil {
+	if err := s.db.QueryRow(ctx, source+`COUNT(*)`+filter, args...).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
-	rows, err := s.db.Query(ctx, `SELECT p.id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name), COALESCE(ps.online_short_desc, ''), COALESCE(c.name, ''),
-	        COALESCE((SELECT COALESCE(NULLIF(i.card_url, ''), i.large_url) FROM product_images i WHERE i.product_id = p.id ORDER BY i.is_primary DESC, i.sort_order LIMIT 1), ''),
-	        (SELECT MIN(`+price+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active),
-	        COALESCE((SELECT SUM(`+avail+`) FROM product_variants v WHERE v.product_id = p.id AND v.is_active), 0),
-	        COALESCE(ps.is_featured, FALSE), (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.is_active)`+where+`
-	  ORDER BY COALESCE(ps.is_featured, FALSE) DESC, COALESCE(ps.sort_order, 0), p.name LIMIT $7 OFFSET $8`,
-		tenantID, st.WarehouseID, st.PriceListID, strings.TrimSpace(q.Q), q.CategoryID, q.Featured, q.Limit, (q.Page-1)*q.Limit)
+	order := map[string]string{"price_asc": "min_price ASC NULLS LAST,title,id", "price_desc": "min_price DESC NULLS LAST,title,id", "newest": "created_at DESC,id", "default": "featured DESC,sort_order,title,id"}[q.Sort]
+	if order == "" {
+		order = "featured DESC,sort_order,title,id"
+	}
+	rows, err := s.db.Query(ctx, source+`id,code,title,short_desc,category,image,min_price,available,featured,variants`+filter+` ORDER BY `+order+` LIMIT $12 OFFSET $13`, append(args, q.Limit, (q.Page-1)*q.Limit)...)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -420,8 +453,12 @@ func (s *Service) Product(ctx context.Context, subdomain string, id uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	return s.productForTenant(ctx, tenantID, st, id)
+}
+
+func (s *Service) productForTenant(ctx context.Context, tenantID uuid.UUID, st *Settings, id uuid.UUID) (*ProductDetail, error) {
 	d := &ProductDetail{Images: []string{}, Variants: []*Variant{}}
-	err = s.db.QueryRow(ctx, `SELECT p.id, p.category_id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name),
+	err := s.db.QueryRow(ctx, `SELECT p.id, p.category_id, p.code, COALESCE(NULLIF(ps.online_title, ''), p.name),
 	        COALESCE(NULLIF(ps.online_description, ''), p.description, ''), COALESCE(c.name, ''), COALESCE(u.name, '')
 	      FROM products p LEFT JOIN product_storefront ps ON ps.product_id = p.id AND ps.tenant_id = p.tenant_id
 	      LEFT JOIN product_categories c ON c.id = p.category_id LEFT JOIN units u ON u.id = p.base_unit_id
@@ -501,4 +538,48 @@ func capStock(d decimal.Decimal) decimal.Decimal {
 		return publicStockCap
 	}
 	return d
+}
+
+func catalogRequestQuery(q url.Values) (CatalogQuery, error) {
+	out := CatalogQuery{Q: q.Get("q"), Brand: strings.TrimSpace(q.Get("brand")), Sort: q.Get("sort")}
+	out.Page, _ = strconv.Atoi(q.Get("page"))
+	out.Limit, _ = strconv.Atoi(q.Get("limit"))
+	out.Featured, _ = strconv.ParseBool(q.Get("featured"))
+	out.InStock, _ = strconv.ParseBool(q.Get("in_stock"))
+	if raw := q.Get("category_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return out, rule("CATALOG_FILTER", "دسته‌بندی معتبر نیست")
+		}
+		out.CategoryID = &id
+	}
+	for key, target := range map[string]**decimal.Decimal{"min_price": &out.MinPrice, "max_price": &out.MaxPrice} {
+		if raw := q.Get(key); raw != "" {
+			value, err := decimal.NewFromString(raw)
+			if err != nil || value.IsNegative() || value.GreaterThan(decimal.NewFromInt(1000000000000000)) {
+				return out, rule("CATALOG_FILTER", "بازه قیمت معتبر نیست")
+			}
+			*target = &value
+		}
+	}
+	if out.MinPrice != nil && out.MaxPrice != nil && out.MinPrice.GreaterThan(*out.MaxPrice) {
+		return out, rule("CATALOG_FILTER", "حداقل قیمت بیشتر از حداکثر است")
+	}
+	if raw := strings.Join(q["attribute_values"], ","); raw != "" {
+		seen := map[uuid.UUID]bool{}
+		for _, part := range strings.Split(raw, ",") {
+			id, err := uuid.Parse(part)
+			if err != nil {
+				return out, rule("CATALOG_FILTER", "ویژگی معتبر نیست")
+			}
+			if !seen[id] {
+				out.AttributeValues = append(out.AttributeValues, id)
+				seen[id] = true
+			}
+		}
+	}
+	if len(out.AttributeValues) > 10 || len([]rune(out.Brand)) > 100 || len([]rune(out.Q)) > 200 {
+		return out, rule("CATALOG_FILTER", "تعداد یا طول فیلترها بیش از حد است")
+	}
+	return out, nil
 }

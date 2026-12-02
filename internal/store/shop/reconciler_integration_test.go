@@ -94,7 +94,13 @@ func TestOrderReconcilerLinksCompletedReturnAndRefund(t *testing.T) {
 	if _, err := db.Exec(ctx, `INSERT INTO treasury_voucher_lines(voucher_id,line_no,method,cash_account_id,amount,reference) VALUES($1,1,'bank',$2,1000,'REF-1')`, refund, cash); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.RunOnce(ctx, 10); err != nil {
+	// Unpaid pending refunds ahead of this order must not exhaust the repair budget.
+	if _, err := db.Exec(ctx, `INSERT INTO shop_orders(tenant_id,order_number,status,customer_name,mobile,payment_method,subtotal,total,refund_status,updated_at)
+		SELECT $1,100+n,'returned','waiting','09120000000','online',1000,1000,'pending',NOW()-INTERVAL '1 day'
+		FROM generate_series(1,12) n`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reconcileRefunds(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
 	var linkedRefund uuid.UUID

@@ -1,0 +1,13 @@
+DROP TRIGGER storefront_coupon_release ON shop_orders;
+DROP FUNCTION storefront_release_coupon();
+UPDATE discount_coupons c SET current_usage_count=GREATEST(0,current_usage_count-(SELECT COUNT(*) FROM storefront_coupon_uses u WHERE u.coupon_id=c.id AND u.active));
+DROP TRIGGER storefront_coupon_reservations ON storefront_coupon_uses;
+DROP FUNCTION storefront_reserve_coupon();
+ALTER TABLE discount_coupons DROP COLUMN storefront_starts_at,DROP COLUMN storefront_ends_at;
+DROP TRIGGER storefront_order_messages ON shop_orders;
+DROP FUNCTION storefront_queue_order_message();
+ALTER TABLE storefront_return_requests DROP COLUMN lines,DROP COLUMN return_id,DROP COLUMN refund_amount,DROP COLUMN refund_id,DROP COLUMN refund_reference;
+DROP TABLE storefront_analytics_events,storefront_customer_state,storefront_stock_subscriptions,storefront_feedback,storefront_coupon_uses,storefront_message_jobs,storefront_growth_settings;
+ALTER TABLE shop_order_lines DROP COLUMN discount_amount;
+ALTER TABLE shop_orders DROP COLUMN shipping_carrier,DROP COLUMN shipping_tracking_code,DROP COLUMN shipped_at,DROP COLUMN coupon_code,DROP COLUMN discount_amount;
+ALTER TABLE product_storefront DROP COLUMN online_brand;

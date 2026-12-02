@@ -18,8 +18,9 @@ import (
 )
 
 var (
-	templateKeyPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
-	templateColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	templateKeyPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
+	templateColorPattern    = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	templateFragmentPattern = regexp.MustCompile(`^#[a-zA-Z][a-zA-Z0-9_-]*$`)
 )
 
 var builtinTemplateKeys = map[string]bool{
@@ -28,29 +29,53 @@ var builtinTemplateKeys = map[string]bool{
 	"partov": true, "roshan": true, "chaarchob": true,
 }
 
+func safeTemplateLink(value string) bool {
+	return templateFragmentPattern.MatchString(value) || safeModuleLink(value)
+}
+
 type TemplateDesign struct {
-	Layout      string `json:"layout"`
-	Density     string `json:"density"`
-	Radius      string `json:"radius"`
-	Header      string `json:"header"`
-	Card        string `json:"card"`
-	ImageRatio  string `json:"image_ratio"`
-	AccentColor string `json:"accent_color"`
+	Layout          string `json:"layout"`
+	Density         string `json:"density"`
+	Radius          string `json:"radius"`
+	Header          string `json:"header"`
+	Card            string `json:"card"`
+	ImageRatio      string `json:"image_ratio"`
+	AccentColor     string `json:"accent_color"`
+	BackgroundColor string `json:"background_color,omitempty"`
+	TextColor       string `json:"text_color,omitempty"`
+	Font            string `json:"font,omitempty"`
+	HeaderLayout    string `json:"header_layout,omitempty"`
+	FooterLayout    string `json:"footer_layout,omitempty"`
+	ContentWidth    string `json:"content_width,omitempty"`
+	ProductLayout   string `json:"product_layout,omitempty"`
+	CategoryLayout  string `json:"category_layout,omitempty"`
 }
 
 type TemplateSection struct {
 	ID       string                   `json:"id"`
+	Kind     string                   `json:"kind,omitempty"`
+	Variant  string                   `json:"variant,omitempty"`
 	Enabled  bool                     `json:"enabled"`
 	Order    int                      `json:"order"`
 	Settings *TemplateSectionSettings `json:"settings,omitempty"`
 }
 
 type TemplateSectionSettings struct {
-	Title    string `json:"title,omitempty"`
-	Subtitle string `json:"subtitle,omitempty"`
-	CTALabel string `json:"cta_label,omitempty"`
-	CTAURL   string `json:"cta_url,omitempty"`
-	ImageURL string `json:"image_url,omitempty"`
+	Title      string                `json:"title,omitempty"`
+	Subtitle   string                `json:"subtitle,omitempty"`
+	CTALabel   string                `json:"cta_label,omitempty"`
+	CTAURL     string                `json:"cta_url,omitempty"`
+	ImageURL   string                `json:"image_url,omitempty"`
+	CategoryID string                `json:"category_id,omitempty"`
+	Items      []TemplateSectionItem `json:"items,omitempty"`
+}
+
+type TemplateSectionItem struct {
+	CategoryID string `json:"category_id,omitempty"`
+	Title      string `json:"title"`
+	Text       string `json:"text,omitempty"`
+	ImageURL   string `json:"image_url,omitempty"`
+	URL        string `json:"url,omitempty"`
 }
 
 type TemplatePackage struct {
@@ -108,7 +133,7 @@ func validateTemplatePackage(pkg *TemplatePackage) error {
 	pkg.Name = strings.TrimSpace(pkg.Name)
 	pkg.Description = strings.TrimSpace(pkg.Description)
 	pkg.Design.AccentColor = strings.ToLower(strings.TrimSpace(pkg.Design.AccentColor))
-	if pkg.SchemaVersion != 1 {
+	if pkg.SchemaVersion != 1 && pkg.SchemaVersion != 2 {
 		return rule("SHOP_TEMPLATE_SCHEMA", "نسخه ساختار قالب پشتیبانی نمی‌شود")
 	}
 	if !templateKeyPattern.MatchString(pkg.Key) || builtinTemplateKeys[pkg.Key] {
@@ -134,14 +159,54 @@ func validateTemplatePackage(pkg *TemplatePackage) error {
 		!templateColorPattern.MatchString(pkg.Design.AccentColor) {
 		return rule("SHOP_TEMPLATE_DESIGN", "تنظیمات ظاهری قالب معتبر نیست")
 	}
-	if len(pkg.Sections) == 0 || len(pkg.Sections) > 10 {
+	if (pkg.Design.BackgroundColor != "" && !templateColorPattern.MatchString(pkg.Design.BackgroundColor)) ||
+		(pkg.Design.TextColor != "" && !templateColorPattern.MatchString(pkg.Design.TextColor)) {
+		return rule("SHOP_TEMPLATE_DESIGN", "رنگ زمینه یا متن معتبر نیست")
+	}
+	for _, option := range []struct {
+		value   string
+		choices []string
+	}{
+		{pkg.Design.Font, []string{"system", "vazir"}},
+		{pkg.Design.HeaderLayout, []string{"inline", "centered", "stacked"}},
+		{pkg.Design.FooterLayout, []string{"columns", "minimal"}},
+		{pkg.Design.ContentWidth, []string{"standard", "wide"}},
+		{pkg.Design.ProductLayout, []string{"balanced", "gallery", "editorial"}},
+		{pkg.Design.CategoryLayout, []string{"cards", "list"}},
+	} {
+		if option.value != "" && !allowed(option.value, option.choices...) {
+			return rule("SHOP_TEMPLATE_DESIGN", "گزینه طراحی پشتیبانی نمی‌شود")
+		}
+	}
+	maxSections := 10
+	if pkg.SchemaVersion == 2 {
+		maxSections = 30
+	}
+	if len(pkg.Sections) == 0 || len(pkg.Sections) > maxSections {
 		return rule("SHOP_TEMPLATE_SECTIONS", "بخش‌های قالب معتبر نیست")
 	}
 	seen := map[string]bool{}
 	productsEnabled := false
+	singletons := map[string]bool{}
 	for _, section := range pkg.Sections {
-		if !allowed(section.ID, "hero", "search", "products", "featured", "content", "banner") || seen[section.ID] || section.Order < 0 || section.Order > 20 {
+		kind := section.ID
+		if pkg.SchemaVersion == 2 {
+			kind = section.Kind
+		}
+		validKind := allowed(kind, "hero", "search", "products", "featured", "content", "banner")
+		if pkg.SchemaVersion == 2 {
+			validKind = validKind || allowed(kind, "categories", "collection", "gallery", "benefits")
+		}
+		if !validKind || (pkg.SchemaVersion == 2 && !templateKeyPattern.MatchString(section.ID)) || seen[section.ID] || section.Order < 0 || section.Order > 100 {
 			return rule("SHOP_TEMPLATE_SECTIONS", "شناسه، ترتیب یا تکرار بخش‌های قالب معتبر نیست")
+		}
+		if (kind == "products" || kind == "search") && singletons[kind] {
+			return rule("SHOP_TEMPLATE_SECTIONS", "بخش فهرست محصولات یا جستجو تکراری است")
+		}
+		singletons[kind] = true
+		variants := map[string][]string{"hero": {"split", "cover", "editorial"}, "banner": {"split", "cover", "editorial"}, "content": {"split", "editorial"}, "products": {"grid", "rail", "editorial"}, "featured": {"grid", "rail", "editorial"}, "collection": {"grid", "rail", "editorial"}, "categories": {"cards", "list"}, "gallery": {"grid", "rail"}, "benefits": {"cards", "list"}, "search": {"default"}}
+		if section.Variant != "" && !allowed(section.Variant, variants[kind]...) {
+			return rule("SHOP_TEMPLATE_SECTIONS", "مدل نمایش بخش معتبر نیست")
 		}
 		if section.Settings != nil {
 			section.Settings.Title = strings.TrimSpace(section.Settings.Title)
@@ -152,18 +217,39 @@ func validateTemplatePackage(pkg *TemplatePackage) error {
 			if len([]rune(section.Settings.Title)) > 100 || len([]rune(section.Settings.Subtitle)) > 500 || len([]rune(section.Settings.CTALabel)) > 50 {
 				return rule("SHOP_TEMPLATE_SECTION_CONTENT", "متن بخش قالب بیش از حد مجاز است")
 			}
-			if section.Settings.CTAURL != "" && !safeModuleLink(section.Settings.CTAURL) {
+			if section.Settings.CTAURL != "" && !safeTemplateLink(section.Settings.CTAURL) {
 				return rule("SHOP_TEMPLATE_SECTION_LINK", "پیوند بخش قالب باید HTTPS یا مسیر داخلی باشد")
+			}
+			if section.Settings.CategoryID != "" {
+				if _, err := uuid.Parse(section.Settings.CategoryID); err != nil {
+					return rule("SHOP_TEMPLATE_SECTION_CONTENT", "دسته‌بندی معتبر نیست")
+				}
+			}
+			if len(section.Settings.Items) > 12 {
+				return rule("SHOP_TEMPLATE_SECTION_CONTENT", "حداکثر ۱۲ مورد در هر بخش مجاز است")
+			}
+			for _, item := range section.Settings.Items {
+				if item.CategoryID != "" {
+					if _, err := uuid.Parse(item.CategoryID); err != nil {
+						return rule("SHOP_TEMPLATE_SECTION_CONTENT", "دسته‌بندی تصویر معتبر نیست")
+					}
+				}
+				if len([]rune(item.Title)) > 100 || len([]rune(item.Text)) > 500 || (item.URL != "" && !safeTemplateLink(item.URL)) || (item.ImageURL != "" && !safeModuleLink(item.ImageURL)) {
+					return rule("SHOP_TEMPLATE_SECTION_CONTENT", "محتوا یا پیوند مورد بخش معتبر نیست")
+				}
 			}
 			if section.Settings.ImageURL != "" && !safeModuleLink(section.Settings.ImageURL) {
 				return rule("SHOP_TEMPLATE_SECTION_IMAGE", "تصویر بخش قالب باید نشانی داخلی یا HTTPS معتبر باشد")
 			}
 		}
-		if section.Enabled && (section.ID == "content" || section.ID == "banner") && (section.Settings == nil || section.Settings.Title == "") {
+		if section.Enabled && (kind == "content" || kind == "banner") && (section.Settings == nil || section.Settings.Title == "") {
 			return rule("SHOP_TEMPLATE_SECTION_TITLE", "عنوان بخش محتوایی یا بنر الزامی است")
 		}
+		if section.Enabled && kind == "collection" && (section.Settings == nil || section.Settings.CategoryID == "") {
+			return rule("SHOP_TEMPLATE_SECTION_CONTENT", "دسته‌بندی مجموعه محصولات الزامی است")
+		}
 		seen[section.ID] = true
-		if section.ID == "products" && section.Enabled {
+		if kind == "products" && section.Enabled {
 			productsEnabled = true
 		}
 	}
