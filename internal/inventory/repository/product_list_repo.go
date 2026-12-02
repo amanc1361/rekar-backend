@@ -17,15 +17,16 @@ import (
 // ProductStockListSpec — ستون‌های مجاز لیست کالاها (کلیدها همان کلیدهای UI‌اند)
 var ProductStockListSpec = listquery.Spec{
 	Columns: map[string]listquery.Column{
-		"code":       {SQL: "x.code", Kind: listquery.Text},
-		"name":       {SQL: "x.name", Kind: listquery.Text},
-		"unit":       {SQL: "x.unit", Kind: listquery.Text},
-		"category":   {SQL: "x.category", Kind: listquery.Text},
-		"stock":      {SQL: "x.stock", Kind: listquery.Number},
-		"sale_price": {SQL: "x.sale_price", Kind: listquery.Number},
-		"barcode":    {SQL: "x.barcode", Kind: listquery.Text},
-		"warehouse":  {SQL: "x.warehouse", Kind: listquery.Text},
-		"location":   {SQL: "x.location", Kind: listquery.Text},
+		"code":          {SQL: "x.code", Kind: listquery.Text},
+		"name":          {SQL: "x.name", Kind: listquery.Text},
+		"unit":          {SQL: "x.unit", Kind: listquery.Text},
+		"category":      {SQL: "x.category", Kind: listquery.Text},
+		"stock":         {SQL: "x.stock", Kind: listquery.Number},
+		"sale_price":    {SQL: "x.sale_price", Kind: listquery.Number},
+		"barcode":       {SQL: "x.barcode", Kind: listquery.Text},
+		"tax_item_code": {SQL: "x.tax_item_code", Kind: listquery.Text},
+		"warehouse":     {SQL: "x.warehouse", Kind: listquery.Text},
+		"location":      {SQL: "x.location", Kind: listquery.Text},
 	},
 	DefaultSort: "code",
 	TieBreaker:  "x.warehouse, x.variant_id",
@@ -91,21 +92,23 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			       COALESCE(cat.path, '') AS category,
 			       COALESCE((SELECT vp.price FROM product_variant_prices vp
 			                   JOIN price_lists dl ON dl.id = vp.price_list_id AND dl.is_default
-			                  WHERE vp.variant_id = p.variant_id AND vp.product_unit_id IS NULL AND vp.is_active
+			                  WHERE vp.variant_id = p.variant_id AND vp.product_unit_id IS NULL AND vCOALESCE((SELECT tc.tax_item_code FROM tax_item_codes tc WHERE tc.tenant_id=$1 AND tc.item_type='goods' AND tc.item_id=p.variant_id), '') AS tax_item_code,
+ p.is_active
 			                    AND (vp.start_date IS NULL OR vp.start_date <= CURRENT_DATE)
 			                    AND (vp.end_date IS NULL OR vp.end_date >= CURRENT_DATE)
 			                  ORDER BY vp.start_date DESC NULLS LAST LIMIT 1), 0) AS sale_price,
 			       COALESCE((SELECT b.barcode FROM product_barcodes b
 			                  WHERE b.variant_id = p.variant_id AND b.product_unit_id IS NULL AND b.is_active
 			                  ORDER BY b.is_primary DESC LIMIT 1), '') AS barcode,
-			       p.is_active
+			       COALESCE((SELECT tc.tax_item_code FROM tax_item_codes tc WHERE tc.tenant_id=$1 AND tc.item_type='goods' AND tc.item_id=p.variant_id), '') AS tax_item_code,
+ p.is_active
 			  FROM variant_catalog p
 			  LEFT JOIN cat ON cat.id = p.category_id
 			 WHERE p.tenant_id = $1
 		),
 		x AS (` + rowsSQL + `)
 		SELECT x.variant_id, x.product_id, x.code, x.name, x.unit, x.category, x.stock, x.sale_price, x.barcode,
-		       x.warehouse_id, x.warehouse, x.location, x.is_active, count(*) OVER ()
+		       x.warehouse_id, x.warehouse, x.location, x.is_active, x.tax_item_code, count(*) OVER ()
 		  FROM x` + where + q.OrderBy() + lo
 
 	rows, err := r.db.Query(ctx, sql, args...)
@@ -118,7 +121,7 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 	for rows.Next() {
 		x := &domain.ProductStockRow{}
 		if err := rows.Scan(&x.VariantID, &x.ProductID, &x.Code, &x.Name, &x.Unit, &x.Category, &x.Stock, &x.SalePrice, &x.Barcode,
-			&x.WarehouseID, &x.Warehouse, &x.Location, &x.IsActive, &total); err != nil {
+			&x.WarehouseID, &x.Warehouse, &x.Location, &x.IsActive, &x.TaxItemCode, &total); err != nil {
 			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, x)

@@ -19,6 +19,7 @@ func (h *Handler) SetProductList(list domain.ProductListRepository, locations do
 }
 
 type productStockRowResp struct {
+	TaxItemCode string  `json:"tax_item_code"`
 	VariantID   string  `json:"variant_id"`
 	ProductID   string  `json:"product_id"`
 	Code        string  `json:"code"`
@@ -72,7 +73,7 @@ func (h *Handler) ProductStockList(w http.ResponseWriter, r *http.Request) {
 			s := x.WarehouseID.String()
 			wh = &s
 		}
-		out = append(out, productStockRowResp{x.VariantID.String(), x.ProductID.String(), x.Code, x.Name, x.Unit, x.Category, x.Stock.String(),
+		out = append(out, productStockRowResp{x.TaxItemCode, x.VariantID.String(), x.ProductID.String(), x.Code, x.Name, x.Unit, x.Category, x.Stock.String(),
 			x.SalePrice.String(), x.Barcode, wh, x.Warehouse, x.Location, x.IsActive})
 	}
 	response.OKWithMeta(w, out, &response.Meta{Page: q.Page, PerPage: q.PageSize, Total: total, TotalPages: q.TotalPages(total)})

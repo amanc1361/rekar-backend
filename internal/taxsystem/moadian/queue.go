@@ -501,7 +501,7 @@ func (q *Queue) verifyOfficialItemCode(ctx context.Context, code string) (*itemC
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	var loaded bool
-	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_official_items LIMIT 1)`).Scan(&loaded); err != nil {
+	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_official_items WHERE code=$1)`, code).Scan(&loaded); err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	if loaded {

@@ -153,6 +153,7 @@ type SettingsRepository interface {
 
 // ProductStockRow — یک ردیف لیست کالاها: کالا × انبار
 type ProductStockRow struct {
+	TaxItemCode string
 	VariantID   uuid.UUID
 	ProductID   uuid.UUID // برای پیوند به صفحه‌ی کالا
 	Code        string
