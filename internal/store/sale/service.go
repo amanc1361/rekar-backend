@@ -358,7 +358,10 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if err := saveDimensions(ctx, tx, id, r); err != nil {
 			return err
 		}
-		return m.effects(ctx, tx, tenantID, userID, id, number, r, fy, in)
+		if err := m.effects(ctx, tx, tenantID, userID, id, number, r, fy, in); err != nil {
+			return err
+		}
+		return m.savePreference(ctx, tx, tenantID, userID, in.SendToTaxpayerSystem)
 	})
 	if err != nil {
 		return nil, wrap(err)

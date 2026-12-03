@@ -360,9 +360,15 @@ func TestSaleTaxQueueAndPreference(t *testing.T) {
 	if _, err := e.s.Update(e.ctx, e.tn, e.user, b.ID, in); err != nil || qcount("ready") != 0 || qcount("withdrawn") != 1 {
 		t.Errorf("خروج از صف: %v", code(err))
 	}
+	if e.s.SendToTaxpayerDefault(e.ctx, e.tn, e.user) {
+		t.Error("خاموش کردن تیک در ویرایش باید ترجیح فاکتور بعدی را خاموش کند")
+	}
 	// ارسال‌شده ← ویرایش و حذف عادی ممنوع؛ خاموش کردن تیک ارسال را لغو نمی‌کند
 	in.SendToTaxpayerSystem = true
 	_, _ = e.s.Update(e.ctx, e.tn, e.user, b.ID, in)
+	if !e.s.SendToTaxpayerDefault(e.ctx, e.tn, e.user) {
+		t.Error("روشن کردن تیک در ویرایش باید ترجیح فاکتور بعدی را روشن کند")
+	}
 	_, _ = e.db.Exec(e.ctx, `UPDATE tax_submissions SET status = 'submitted' WHERE source_id = $1`, b.ID)
 	if _, err := e.s.Update(e.ctx, e.tn, e.user, b.ID, in); code(err) != "SALE_TAX_SUBMITTED" {
 		t.Errorf("ویرایش ارسال‌شده: %v", code(err))
