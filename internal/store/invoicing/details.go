@@ -30,9 +30,11 @@ type Line struct {
 	GrossAmount       decimal.Decimal `json:"gross_amount"`
 	NetAmount         decimal.Decimal `json:"net_amount"`
 	AllocatedCharges  decimal.Decimal `json:"allocated_charges"`
-	VATRate           decimal.Decimal `json:"vat_rate"`
-	VATAmount         decimal.Decimal `json:"vat_amount"`
-	Description       string          `json:"description"`
+	// CurrentVATRate is for editing/copy previews; VATRate remains the saved rate.
+	CurrentVATRate decimal.Decimal `json:"current_vat_rate"`
+	VATRate        decimal.Decimal `json:"vat_rate"`
+	VATAmount      decimal.Decimal `json:"vat_amount"`
+	Description    string          `json:"description"`
 	// EmployeeShare — فقط ردیف خدمت فاکتور فروش (کارکن انجام‌دهنده و سهم ثبت‌شده)
 	EmployeeShare *EmployeeShare `json:"employee_share,omitempty"`
 	// فقط فاکتور فروش: گروه واحد ردیف و ابعاد ردیف سطحی (مقدار = طول × عرض)
@@ -72,7 +74,9 @@ func LoadDetails(ctx context.Context, db *pgxpool.Pool, linesTable, chargesTable
 	rows, err := db.Query(ctx, `
 		SELECT l.line_no, l.line_type, l.variant_id, `+wh+`, l.unit_id, l.service_id, l.item_code, l.item_name, l.unit_name,
 		       l.quantity, l.unit_price, l.discount_percent, l.discount_amount, l.gross_amount, l.net_amount, l.allocated_charges, l.vat_rate, l.vat_amount,
-		       COALESCE(l.description, ''), l.variant_attributes
+		       COALESCE(l.description, ''), l.variant_attributes,
+		       COALESCE((SELECT tp.rate FROM product_variants v JOIN products p ON p.id = v.product_id
+		                   JOIN tax_profiles tp ON tp.id = p.tax_profile_id AND tp.is_active WHERE v.id = l.variant_id), 0)
 		  FROM `+pgx.Identifier{linesTable}.Sanitize()+` l`+join+`
 		 WHERE l.invoice_id = $1 ORDER BY l.line_no`, id)
 	if err != nil {
@@ -84,7 +88,7 @@ func LoadDetails(ctx context.Context, db *pgxpool.Pool, linesTable, chargesTable
 		var l Line
 		if err := rows.Scan(&l.LineNo, &l.LineType, &l.VariantID, &l.WarehouseID, &l.WarehouseName, &l.UnitID, &l.ServiceID, &l.ItemCode, &l.ItemName,
 			&l.UnitName, &l.Quantity, &l.UnitPrice, &l.DiscountPercent, &l.DiscountAmount, &l.GrossAmount, &l.NetAmount, &l.AllocatedCharges,
-			&l.VATRate, &l.VATAmount, &l.Description, &l.VariantAttributes); err != nil {
+			&l.VATRate, &l.VATAmount, &l.Description, &l.VariantAttributes, &l.CurrentVATRate); err != nil {
 			rows.Close()
 			return nil, nil, 0, err
 		}

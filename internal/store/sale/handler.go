@@ -185,6 +185,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("PERMISSION_DENIED", "شما اجازه‌ی تبدیل پیش‌فاکتور به فاکتور فروش را ندارید", 403))
 		return
 	}
+	// Invoice entry calculates VAT from item settings; cash registers and shop
+	// orders retain their separate policies when calling the manager directly.
+	in.VATEnabled = true
 	v, err := h.m.Create(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), in)
 	if err != nil {
 		response.Error(w, err)
@@ -204,6 +207,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
+	in.VATEnabled = true
 	v, err := h.m.Update(r.Context(), contextkey.TenantID(r.Context()), contextkey.UserID(r.Context()), id, in)
 	if err != nil {
 		response.Error(w, err)

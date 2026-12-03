@@ -252,10 +252,12 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 		default:
 			return nil, LineErr(i, "نوع ردیف باید کالا یا خدمت باشد")
 		}
-		if rate == nil {
+		// A product without a tax profile is explicitly tax-free. Only services,
+		// which have no individual tax profile, inherit the company default.
+		if l.LineType == LineService && rate == nil {
 			rate = defaultRate
 		}
-		if in.VATEnabled && rate == nil {
+		if in.VATEnabled && l.LineType == LineService && rate == nil {
 			return nil, RuleErr("VAT_NOT_CONFIGURED", "پروفایل مالیاتی پیش‌فرض تعریف نشده است؛ نرخ ارزش افزوده نامعلوم است")
 		}
 		if rate != nil {

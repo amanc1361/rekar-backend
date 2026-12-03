@@ -100,8 +100,9 @@ func (e *env) newParty(tn uuid.UUID, name string) (detail, id uuid.UUID) {
 func (e *env) product(code, name string) uuid.UUID {
 	var variant uuid.UUID
 	err := e.db.QueryRow(e.ctx, `
-		WITH p AS (INSERT INTO products (tenant_id, code, name, product_type, base_unit_id, structure_type, tracking_type, is_active)
-		           VALUES ($1, $2, $3, 'goods', $4, 'simple', 'none', TRUE) RETURNING id),
+		WITH p AS (INSERT INTO products (tenant_id, code, name, product_type, base_unit_id, structure_type, tracking_type, is_active, tax_profile_id)
+		           VALUES ($1, $2, $3, 'goods', $4, 'simple', 'none', TRUE,
+		             (SELECT id FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1)) RETURNING id),
 		     u AS (INSERT INTO product_units (tenant_id, product_id, unit_id, conversion_factor, is_base, is_active) SELECT $1, id, $4, 1, TRUE, TRUE FROM p RETURNING product_id)
 		INSERT INTO product_variants (tenant_id, product_id, is_default, is_active) SELECT $1, product_id, TRUE, TRUE FROM u RETURNING id`,
 		e.tn, code, name, e.unit).Scan(&variant)

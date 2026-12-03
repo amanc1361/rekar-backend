@@ -85,8 +85,9 @@ func setup(t *testing.T) *env {
 func (e *env) product(code, name, barcode string) uuid.UUID {
 	var variant uuid.UUID
 	err := e.db.QueryRow(e.ctx, `
-		WITH p AS (INSERT INTO products (tenant_id, code, name, product_type, base_unit_id, structure_type, tracking_type, is_active)
-		           VALUES ($1, $2, $3, 'goods', $4, 'simple', 'none', TRUE) RETURNING id),
+		WITH p AS (INSERT INTO products (tenant_id, code, name, product_type, base_unit_id, structure_type, tracking_type, is_active, tax_profile_id)
+		           VALUES ($1, $2, $3, 'goods', $4, 'simple', 'none', TRUE,
+		             (SELECT id FROM tax_profiles WHERE tenant_id = $1 AND is_default AND is_active LIMIT 1)) RETURNING id),
 		     u AS (INSERT INTO product_units (tenant_id, product_id, unit_id, conversion_factor, is_base, is_active) SELECT $1, id, $4, 1, TRUE, TRUE FROM p RETURNING id, product_id)
 		INSERT INTO product_variants (tenant_id, product_id, is_default, is_active) SELECT $1, product_id, TRUE, TRUE FROM u RETURNING id`,
 		e.tn, code, name, e.unit).Scan(&variant)
@@ -114,6 +115,78 @@ func (e *env) service(qty, price string) invoicing.LineInput {
 func (e *env) input(tax bool, lines ...invoicing.LineInput) *sale.Input {
 	return &sale.Input{FiscalYearID: e.fy, InvoiceDate: "2026-07-01", PartyID: e.party, SettlementType: invoicing.SettleCredit, VATEnabled: true,
 		SendToTaxpayerSystem: tax, Lines: lines}
+}
+
+func TestSaleMixedProductVAT(t *testing.T) {
+	e := setup(t)
+	var taxed, zero uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO tax_profiles (tenant_id, title, rate) VALUES ($1, 'هفت درصد', 7) RETURNING id`, e.tn).Scan(&taxed); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.QueryRow(e.ctx, `INSERT INTO tax_profiles (tenant_id, title, rate) VALUES ($1, 'صفر درصد', 0) RETURNING id`, e.tn).Scan(&zero); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(e.ctx, `UPDATE products SET tax_profile_id = CASE WHEN id = (SELECT product_id FROM product_variants WHERE id = $2) THEN $3::uuid ELSE NULL END WHERE tenant_id = $1`, e.tn, e.g1, taxed); err != nil {
+		t.Fatal(err)
+	}
+	g3 := e.product("G3", "کالای صفر درصد", "")
+	if _, err := e.db.Exec(e.ctx, `UPDATE products SET tax_profile_id = $2 WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`, g3, zero); err != nil {
+		t.Fatal(err)
+	}
+	goods, err := e.s.SearchGoods(e.ctx, e.tn, "", 20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rates := map[uuid.UUID]decimal.Decimal{}
+	for _, g := range goods {
+		rates[g.VariantID] = g.VATRate
+	}
+	for v, want := range map[uuid.UUID]string{e.g1: "7", e.g2: "0", g3: "0"} {
+		if got, ok := rates[v]; !ok || !got.Equal(dec(want)) {
+			t.Fatalf("search VAT for %s: got %s, want %s", v, got, want)
+		}
+	}
+	in := e.input(false, e.goods(e.g1, e.w1, "1", "1000"), e.goods(e.g2, e.w1, "1", "1000"), e.goods(g3, e.w1, "1", "1000"))
+	in.Charges = []invoicing.ChargeInput{{Kind: invoicing.Addition, CalcType: invoicing.Fixed, Amount: dec("300"), Description: "حمل"}}
+	inv, err := e.s.Create(e.ctx, e.tn, e.user, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.VATTotal.Equal(dec("77")) || !inv.FinalAmount.Equal(dec("3377")) {
+		t.Fatalf("mixed invoice: VAT=%s final=%s", inv.VATTotal, inv.FinalAmount)
+	}
+	for _, l := range inv.Lines {
+		if !l.VATRate.Equal(rates[*l.VariantID]) || (*l.VariantID != e.g1 && !l.VATAmount.IsZero()) {
+			t.Fatalf("incorrect saved line VAT: %+v", l)
+		}
+	}
+	// An invoice stores its original amounts; editing resolves current item rates.
+	if _, err := e.db.Exec(e.ctx, `UPDATE tax_profiles SET rate = 20 WHERE id = $1`, taxed); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := e.s.Get(e.ctx, e.tn, inv.ID)
+	if err != nil || !stored.VATTotal.Equal(dec("77")) {
+		t.Fatalf("stored invoice changed: %v", err)
+	}
+	for _, l := range stored.Lines {
+		if *l.VariantID == e.g1 && (!l.VATRate.Equal(dec("7")) || !l.CurrentVATRate.Equal(dec("20"))) {
+			t.Fatalf("saved and current rates must be distinct: %+v", l)
+		}
+	}
+	updated, err := e.s.Update(e.ctx, e.tn, e.user, inv.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.VATTotal.Equal(dec("220")) || !updated.FinalAmount.Equal(dec("3520")) {
+		t.Fatalf("updated mixed invoice: VAT=%s final=%s", updated.VATTotal, updated.FinalAmount)
+	}
+	// Goods-only invoices do not require a default service tax profile.
+	if _, err := e.db.Exec(e.ctx, `UPDATE tax_profiles SET is_active = FALSE WHERE tenant_id = $1 AND is_default`, e.tn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Create(e.ctx, e.tn, e.user, e.input(false, e.goods(e.g2, e.w1, "1", "1000"))); err != nil {
+		t.Fatalf("tax-free product without a company default: %v", err)
+	}
 }
 
 // buy — موجودی با فاکتور خرید واقعی (بهای میانگین از Inventory)
