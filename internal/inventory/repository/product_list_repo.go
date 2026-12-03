@@ -92,8 +92,7 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			       COALESCE(cat.path, '') AS category,
 			       COALESCE((SELECT vp.price FROM product_variant_prices vp
 			                   JOIN price_lists dl ON dl.id = vp.price_list_id AND dl.is_default
-			                  WHERE vp.variant_id = p.variant_id AND vp.product_unit_id IS NULL AND vCOALESCE((SELECT tc.tax_item_code FROM tax_item_codes tc WHERE tc.tenant_id=$1 AND tc.item_type='goods' AND tc.item_id=p.variant_id), '') AS tax_item_code,
- p.is_active
+			                  WHERE vp.variant_id = p.variant_id AND vp.product_unit_id IS NULL AND vp.is_active
 			                    AND (vp.start_date IS NULL OR vp.start_date <= CURRENT_DATE)
 			                    AND (vp.end_date IS NULL OR vp.end_date >= CURRENT_DATE)
 			                  ORDER BY vp.start_date DESC NULLS LAST LIMIT 1), 0) AS sale_price,
@@ -101,7 +100,7 @@ func (r *productListRepo) StockList(ctx context.Context, tenantID uuid.UUID, war
 			                  WHERE b.variant_id = p.variant_id AND b.product_unit_id IS NULL AND b.is_active
 			                  ORDER BY b.is_primary DESC LIMIT 1), '') AS barcode,
 			       COALESCE((SELECT tc.tax_item_code FROM tax_item_codes tc WHERE tc.tenant_id=$1 AND tc.item_type='goods' AND tc.item_id=p.variant_id), '') AS tax_item_code,
- p.is_active
+			       p.is_active
 			  FROM variant_catalog p
 			  LEFT JOIN cat ON cat.id = p.category_id
 			 WHERE p.tenant_id = $1
