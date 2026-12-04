@@ -136,3 +136,33 @@ func TestCatalogExposesOnlyActuallyAvailableVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreAdapterUsesEachItemsOfficialUnit(t *testing.T) {
+	first, second, legacy := uuid.New(), uuid.New(), uuid.New()
+	candidate := &contract.Candidate{SourceType: contract.SourceSaleInvoice, SettlementType: "cash"}
+	build := AdapterBuildContext{TaxID: "A48WWG0000100000000001", Serial: "0000000001", SellerEconomicCode: "14001234567", Issued: time.Now(), ItemCodes: map[string]string{}, UnitCodes: map[string]string{"عدد": "1627", "goods:" + first.String() + ":عدد": "1613", "goods:" + second.String() + ":عدد": "1612"}}
+	for _, id := range []uuid.UUID{first, second, legacy} {
+		build.ItemCodes["goods:"+id.String()] = "2902437800063"
+		candidate.Lines = append(candidate.Lines, contract.Line{LineType: "goods", ItemID: id, Name: "کالا", Unit: "عدد", Quantity: decimal.NewFromInt(1), UnitPrice: decimal.NewFromInt(1000), Gross: decimal.NewFromInt(1000), Net: decimal.NewFromInt(1000)})
+	}
+	raw, err := (storeSaleAdapter{}).Build(build, candidate, InvoiceIdentity{Type: 2, Pattern: 1, Subject: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Body []struct {
+			MU string `json:"mu"`
+		} `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Body) != 3 {
+		t.Fatalf("body: %s", raw)
+	}
+	for i, want := range []string{"1613", "1612", "1627"} {
+		if payload.Body[i].MU != want {
+			t.Errorf("line %d: got %s want %s", i, payload.Body[i].MU, want)
+		}
+	}
+}

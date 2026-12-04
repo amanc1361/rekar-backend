@@ -131,7 +131,9 @@ func lineCodes(ctx context.Context, q interface {
 		m   map[string]string
 	}{
 		{`SELECT item_type || ':' || item_id, tax_item_code FROM tax_item_codes WHERE tenant_id = $1`, items},
-		{`SELECT unit_name, unit_code FROM tax_unit_codes WHERE tenant_id = $1`, units},
+		{`SELECT unit_name, unit_code FROM tax_unit_codes WHERE tenant_id = $1
+          UNION ALL
+          SELECT item_type || ':' || item_id || ':' || unit_name, unit_code FROM tax_item_unit_codes WHERE tenant_id = $1`, units},
 	} {
 		rows, err := q.Query(ctx, x.sql, tenantID)
 		if err != nil {
@@ -144,6 +146,10 @@ func lineCodes(ctx context.Context, q interface {
 				return nil, nil, err
 			}
 			x.m[k] = v
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, nil, err
 		}
 		rows.Close()
 	}

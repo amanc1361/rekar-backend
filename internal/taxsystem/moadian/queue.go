@@ -242,7 +242,7 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 		if items[l.LineType+":"+l.ItemID.String()] == "" {
 			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): شناسه‌ی مالیاتی کالا/خدمت تعریف نشده است", ref, i+1, l.Name))
 		}
-		if units[l.Unit] == "" {
+		if resolveUnitCode(units, l.LineType, l.ItemID, l.Unit) == "" {
 			out = append(out, fmt.Sprintf("%s، ردیف %d («%s»): کد واحد اندازه‌گیری سامانه برای واحد «%s» تعریف نشده است", ref, i+1, l.Name, l.Unit))
 		}
 	}
@@ -613,7 +613,7 @@ func (q *Queue) SetLineCodes(ctx context.Context, tenantID uuid.UUID, itemType s
 }
 
 // SetLineCodesBulk applies one confirmed official identifier to all variants
-// of a product and persists its unit mapping in the same transaction.
+// of a product and persists a unit mapping for each item in the same transaction.
 func (q *Queue) SetLineCodesBulk(ctx context.Context, tenantID uuid.UUID, itemType string, itemIDs []uuid.UUID, itemCode, unitName, unitCode string) error {
 	itemCode = normalizeTaxDigits(itemCode)
 	unitName, unitCode = strings.TrimSpace(unitName), normalizeTaxDigits(unitCode)
@@ -656,8 +656,9 @@ func (q *Queue) SetLineCodesBulk(ctx context.Context, tenantID uuid.UUID, itemTy
 				verification_source=EXCLUDED.verification_source,updated_at=NOW()`, tenantID, itemType, itemIDs, itemCode, description, vatRate, runDate, verifiedAt, source); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO tax_unit_codes (tenant_id,unit_name,unit_code) VALUES ($1,$2,$3)
-			ON CONFLICT (tenant_id,unit_name) DO UPDATE SET unit_code=EXCLUDED.unit_code,updated_at=NOW()`, tenantID, unitName, unitCode)
+		_, err := tx.Exec(ctx, `INSERT INTO tax_item_unit_codes (tenant_id,item_type,item_id,unit_name,unit_code)
+			SELECT $1,$2,id,$4,$5 FROM unnest($3::uuid[]) AS x(id)
+			ON CONFLICT (tenant_id,item_type,item_id,unit_name) DO UPDATE SET unit_code=EXCLUDED.unit_code,updated_at=NOW()`, tenantID, itemType, itemIDs, unitName, unitCode)
 		return err
 	}); err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -665,7 +666,7 @@ func (q *Queue) SetLineCodesBulk(ctx context.Context, tenantID uuid.UUID, itemTy
 	return nil
 }
 
-// UnitCodes — نگاشت نام واحد ← کد سامانه
+// UnitCodes returns legacy unit defaults and item-specific keys (type:id:unit).
 func (q *Queue) UnitCodes(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
 	_, units, err := lineCodes(ctx, q.db, tenantID)
 	if err != nil {

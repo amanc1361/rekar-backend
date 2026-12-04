@@ -225,7 +225,7 @@ func TestPersianCodeMappingsPersistAndUnblockSend(t *testing.T) {
 		t.Fatalf("item mapping was not persisted canonically: %v %#v", err, items)
 	}
 	units, err := q.UnitCodes(ctx, tn)
-	if err != nil || units["مورد"] != "1612" {
+	if err != nil || units["service:"+item.String()+":مورد"] != "1612" {
 		t.Fatalf("unit mapping was not persisted canonically: %v %#v", err, units)
 	}
 	result, err := q.SendSelected(ctx, tn, user, []uuid.UUID{id})
@@ -343,4 +343,35 @@ func TestAmbiguousDeliveryIsRecoveredByUIDWithoutResend(t *testing.T) {
 
 func pemOf(k *rsa.PrivateKey) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
+}
+
+func TestItemUnitMappingsDoNotChangeOtherItemsOrDefaults(t *testing.T) {
+	ctx, db, tenant, _ := setup(t)
+	q := moadian.NewQueue(db, &fakeGateway{}, moadian.NewSettings(db, &fakeGateway{}))
+	first, second, variant := uuid.New(), uuid.New(), uuid.New()
+	if err := q.SetUnitCode(ctx, tenant, "عدد", "1627"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetLineCodesBulk(ctx, tenant, "goods", []uuid.UUID{first, variant}, "2902437800063", "عدد", "1613"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetLineCodes(ctx, tenant, "goods", second, "2902437800063", "عدد", "1612"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetLineCodes(ctx, tenant, "goods", first, "2902437800063", "عدد", "1631"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetLineCodes(ctx, tenant, "goods", first, "2902437800063", "بسته", "1614"); err != nil {
+		t.Fatal(err)
+	}
+	units, err := q.UnitCodes(ctx, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"عدد": "1627", "goods:" + first.String() + ":عدد": "1631", "goods:" + second.String() + ":عدد": "1612", "goods:" + variant.String() + ":عدد": "1613", "goods:" + first.String() + ":بسته": "1614"}
+	for key, code := range want {
+		if units[key] != code {
+			t.Errorf("%s: got %s want %s", key, units[key], code)
+		}
+	}
 }

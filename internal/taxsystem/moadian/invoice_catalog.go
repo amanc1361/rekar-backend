@@ -286,7 +286,7 @@ func (storeSaleAdapter) Build(b AdapterBuildContext, candidate *contract.Candida
 		if !b.VATCalled {
 			vatRate, vatAmount = decimal.Zero, decimal.Zero
 		}
-		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: b.ItemCodes[line.LineType+":"+line.ItemID.String()], UnitCode: b.UnitCodes[line.Unit], Name: line.Name,
+		in.Lines = append(in.Lines, official.InvoiceLine{ItemCode: b.ItemCodes[line.LineType+":"+line.ItemID.String()], UnitCode: resolveUnitCode(b.UnitCodes, line.LineType, line.ItemID, line.Unit), Name: line.Name,
 			Quantity: line.Quantity, UnitPrice: line.UnitPrice, Gross: line.Gross, Discount: line.Discount, Allocated: line.Allocated, VATRate: vatRate, VATAmount: vatAmount})
 	}
 	return official.BuildInvoiceV79(in)
