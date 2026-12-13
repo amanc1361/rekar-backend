@@ -177,10 +177,10 @@ func (q *Queue) Pay(ctx context.Context, tenantID, userID, submissionID uuid.UUI
 		return nil, bad("TAX_INVOICE_NOT_SUBMITTED", "صورتحساب هنوز شماره مالیاتی رسمی ندارد")
 	}
 	var voided bool
-	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND document->>'original_source_id'=$2 AND invoice_subject=3 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, s.SourceID.String()).Scan(&voided); err != nil {
+	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND source_type<>'SALE_VOID_HISTORY' AND document->>'original_source_id'=$2 AND invoice_subject=3 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, s.SourceID.String()).Scan(&voided); err != nil {
 		return nil, err
 	}
-	if voided || s.InvoiceSubject == 3 {
+	if voided || s.SourceType == "SALE_VOIDED" || s.InvoiceSubject == 3 {
 		return nil, bad("VOID_PAYMENT", "ثبت پرداخت برای سند ابطالی یا مرجع آن مجاز نیست")
 	}
 	if s.Document == nil || (s.Document.SettlementType != "credit" && s.Document.SettlementType != "mixed") {

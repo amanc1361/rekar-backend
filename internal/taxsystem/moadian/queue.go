@@ -314,7 +314,7 @@ func (q *Queue) SendSelectedWithRule(ctx context.Context, tenantID, userID uuid.
 					return err
 				}
 				var conflict bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND id<>$2 AND document->>'original_source_id'=$3 AND document->>'original_source_type'=$4 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, id, s.Document.OriginalSourceID.String(), s.Document.OriginalSourceType).Scan(&conflict); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND id<>$2 AND source_type<>'SALE_VOID_HISTORY' AND document->>'original_source_id'=$3 AND document->>'original_source_type'=$4 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, id, s.Document.OriginalSourceID.String(), s.Document.OriginalSourceType).Scan(&conflict); err != nil {
 					return err
 				}
 				if !allowed || conflict {
@@ -706,7 +706,7 @@ func (q *Queue) createVoid(ctx context.Context, tenant, id uuid.UUID) (uuid.UUID
  invoice_type,invoice_pattern,3 FROM tax_submissions t
  WHERE tenant_id=$1 AND id=$2 AND source_type IN ('SALE_INVOICE','SALE_RETURN') AND invoice_subject IN (1,4)
  AND status='accepted' AND COALESCE(official_tax_id,'')<>'' AND source_date<=(now() AT TIME ZONE 'Asia/Tehran')::date
- AND NOT EXISTS(SELECT 1 FROM tax_submissions x WHERE x.tenant_id=t.tenant_id AND x.document->>'original_source_id'=t.source_id::text AND x.document->>'original_source_type'=t.source_type AND x.status NOT IN ('withdrawn','rejected'))
+ AND NOT EXISTS(SELECT 1 FROM tax_submissions x WHERE x.tenant_id=t.tenant_id AND x.source_type<>'SALE_VOID_HISTORY' AND x.document->>'original_source_id'=t.source_id::text AND x.document->>'original_source_type'=t.source_type AND x.status NOT IN ('withdrawn','rejected'))
  ON CONFLICT DO NOTHING RETURNING id`, tenant, id).Scan(&child)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, bad("VOID_UNAVAILABLE", "مرجع باید پذیرفته شده باشد و سند ارجاعی فعال نداشته باشد. در صورت ثبت قبلی، ردیف ابطالی را بررسی کنید.")

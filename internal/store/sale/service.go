@@ -311,6 +311,19 @@ func (m *Manager) Update(ctx context.Context, tenantID, userID, id uuid.UUID, in
 		if err != nil {
 			return err
 		}
+		// Rotate the accepted pair in the edit transaction. Keep both immutable
+		// snapshots, submission IDs, serials and attempts. The original submission
+		// ID groups the archived pair and frees the invoice key for a fresh send.
+		if _, err := tx.Exec(ctx, `WITH pair AS (
+            SELECT ts.id AS original,tv.id AS cancellation FROM tax_submissions ts `+acceptedVoidJoin+`
+            WHERE ts.tenant_id=$1 AND ts.source_type='SALE_INVOICE' AND ts.source_id=$2 AND tv.id IS NOT NULL
+        )
+        UPDATE tax_submissions t SET source_id=pair.original,
+            source_type=CASE WHEN t.id=pair.original THEN 'SALE_VOIDED' ELSE 'SALE_VOID_HISTORY' END,
+            updated_at=now()
+        FROM pair WHERE t.tenant_id=$1 AND t.id IN (pair.original,pair.cancellation)`, tenantID, id); err != nil {
+			return err
+		}
 		if err := m.guard(ctx, tx, tenantID, id, "ویرایش"); err != nil {
 			return err
 		}

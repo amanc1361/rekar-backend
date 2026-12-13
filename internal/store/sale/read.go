@@ -61,8 +61,17 @@ type Invoice struct {
 	Voucher              *Voucher             `json:"voucher,omitempty"`
 }
 
+// Only a confirmed direct cancellation releases a sale for reissue.
+const acceptedVoidJoin = ` LEFT JOIN tax_submissions tv ON tv.tenant_id=ts.tenant_id
+ AND tv.source_type='SALE_VOID' AND tv.source_id=ts.source_id
+ AND tv.status='accepted' AND tv.invoice_subject=3 AND ts.status='accepted'
+ AND tv.document->>'original_source_type'='SALE_INVOICE'
+ AND tv.document->>'original_source_id'=ts.source_id::text `
+
+const saleTaxStatus = `CASE WHEN tv.id IS NOT NULL THEN 'voided' ELSE ts.status END`
+
 const headCols = `i.id, i.fiscal_year_id, i.invoice_number, i.invoice_date, i.due_date, i.party_id, p.code, p.name, i.settlement_type, i.default_warehouse_id,
-	i.vat_enabled, i.send_to_taxpayer_system, COALESCE(ts.status, ''), COALESCE(i.description, ''), i.gross_total, i.line_discount_total, i.lines_net_total,
+	i.vat_enabled, i.send_to_taxpayer_system, COALESCE(` + saleTaxStatus + `, ''), COALESCE(i.description, ''), i.gross_total, i.line_discount_total, i.lines_net_total,
 	i.additions_total, i.deductions_total, i.vat_total, i.final_amount, i.cost_total, i.line_count, COALESCE(i.attachment_name, ''), COALESCE(i.attachment_size, 0), i.created_at,
 	i.source_proforma_id, pf.invoice_number, st.returned_amount, st.allocated_amount,
 	GREATEST(i.final_amount - st.returned_amount - st.allocated_amount, 0),
@@ -71,7 +80,7 @@ const headCols = `i.id, i.fiscal_year_id, i.invoice_number, i.invoice_date, i.du
 	     WHEN st.allocated_amount > 0 THEN 'partial' ELSE 'unpaid' END`
 
 const headFrom = ` FROM sale_invoices i JOIN parties p ON p.id = i.party_id
-	LEFT JOIN tax_submissions ts ON ts.tenant_id = i.tenant_id AND ts.source_type = 'SALE_INVOICE' AND ts.source_id = i.id
+	LEFT JOIN tax_submissions ts ON ts.tenant_id = i.tenant_id AND ts.source_type = 'SALE_INVOICE' AND ts.source_id = i.id ` + acceptedVoidJoin + `
 	LEFT JOIN proforma_invoices pf ON pf.id = i.source_proforma_id
 	LEFT JOIN LATERAL (SELECT
 		COALESCE((SELECT SUM(r.final_amount) FROM sale_returns r WHERE r.tenant_id = i.tenant_id AND r.original_invoice_id = i.id), 0) AS returned_amount,
@@ -121,7 +130,7 @@ var ListSpec = listquery.Spec{
 		"party_name":      {SQL: "p.name", Kind: listquery.Text},
 		"settlement_type": {SQL: "i.settlement_type", Kind: listquery.Enum},
 		"vat_enabled":     {SQL: "CASE WHEN i.vat_enabled THEN 'yes' ELSE 'no' END", Kind: listquery.Enum},
-		"tax_status":      {SQL: "COALESCE(ts.status, 'none')", Kind: listquery.Enum},
+		"tax_status":      {SQL: "COALESCE(" + saleTaxStatus + ", 'none')", Kind: listquery.Enum},
 		"final_amount":    {SQL: "i.final_amount", Kind: listquery.Number},
 		"line_count":      {SQL: "i.line_count", Kind: listquery.Number},
 	},

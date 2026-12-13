@@ -456,3 +456,40 @@ func TestGoodsSearch(t *testing.T) {
 	}
 	_ = arabic
 }
+
+func TestSaleReissueAfterVoid(t *testing.T) {
+	e := setup(t)
+	in := e.input(true, e.service("1", "1000"))
+	sale, err := e.s.Create(e.ctx, e.tn, e.user, in)
+	if err != nil {
+		t.Fatal(code(err))
+	}
+	for cycle := 1; cycle <= 2; cycle++ {
+		exec := func(query string) {
+			t.Helper()
+			tag, err := e.db.Exec(e.ctx, query, sale.ID)
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatal(tag, err)
+			}
+		}
+		exec(`UPDATE tax_submissions SET status='accepted',official_tax_id=id::text WHERE source_id=$1 AND source_type='SALE_INVOICE'`)
+		exec(`INSERT INTO tax_submissions(tenant_id,source_type,source_id,source_number,source_date,party_name,total_amount,tax_amount,document,invoice_subject,status)
+ SELECT tenant_id,'SALE_VOID',source_id,source_number,current_date,party_name,total_amount,tax_amount,jsonb_build_object('original_source_id',source_id,'original_source_type',source_type),3,'submitted' FROM tax_submissions WHERE source_id=$1 AND source_type='SALE_INVOICE'`)
+		if _, err = e.s.Update(e.ctx, e.tn, e.user, sale.ID, in); code(err) != "SALE_TAX_SUBMITTED" {
+			t.Fatal(code(err))
+		}
+		exec(`UPDATE tax_submissions SET status='accepted' WHERE source_id=$1 AND source_type='SALE_VOID'`)
+		v, err := e.s.Get(e.ctx, e.tn, sale.ID)
+		if err != nil || v.TaxStatus != "voided" {
+			t.Fatal(v, err)
+		}
+		in = e.input(true, e.service(fmt.Sprint(cycle+1), "1000"))
+		v, err = e.s.Update(e.ctx, e.tn, e.user, sale.ID, in)
+		if err != nil || v.TaxStatus != "ready" || v.InvoiceNumber != sale.InvoiceNumber {
+			t.Fatal(v, code(err), err)
+		}
+		if e.count(`SELECT count(*) FROM tax_submissions WHERE tenant_id=$1 AND status='accepted'`, e.tn) != 2*cycle || e.count(`SELECT count(*) FROM tax_submissions WHERE source_id=$1 AND status='ready' AND official_tax_id IS NULL AND invoice_serial IS NULL AND total_amount=$2`, sale.ID, 1100*(cycle+1)) != 1 {
+			t.Fatal("incorrect history or replacement")
+		}
+	}
+}
