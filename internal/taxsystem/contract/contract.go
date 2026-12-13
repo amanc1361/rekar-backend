@@ -20,6 +20,7 @@ import (
 type SourceType string
 
 const (
+	SourceSaleVoid    SourceType = "SALE_VOID"
 	SourceSaleInvoice SourceType = "SALE_INVOICE"
 	SourceSaleReturn  SourceType = "SALE_RETURN" // آینده
 )

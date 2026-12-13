@@ -248,12 +248,15 @@ func (storeSaleAdapter) Pattern() int             { return 1 }
 func (storeSaleAdapter) SupportedTypes() []int    { return []int{1, 2} }
 func (storeSaleAdapter) SupportedSubjects() []int { return []int{1, 3, 4} }
 func (storeSaleAdapter) Classify(candidate *contract.Candidate) (InvoiceIdentity, bool, error) {
-	if candidate.SourceType != contract.SourceSaleInvoice && candidate.SourceType != contract.SourceSaleReturn {
+	if candidate.SourceType != contract.SourceSaleInvoice && candidate.SourceType != contract.SourceSaleVoid && candidate.SourceType != contract.SourceSaleReturn {
 		return InvoiceIdentity{}, false, nil
 	}
 	identity := InvoiceIdentity{Type: 1, Pattern: 1, Subject: 1}
 	if candidate.Party.NationalID == "" && candidate.Party.EconomicCode == "" {
 		identity.Type = 2
+	}
+	if candidate.SourceType == contract.SourceSaleVoid {
+		identity.Subject = 3
 	}
 	if candidate.SourceType == contract.SourceSaleReturn {
 		identity.Subject = candidate.InvoiceSubject

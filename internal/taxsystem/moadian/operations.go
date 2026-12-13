@@ -176,6 +176,13 @@ func (q *Queue) Pay(ctx context.Context, tenantID, userID, submissionID uuid.UUI
 	if s.OfficialTaxID == "" {
 		return nil, bad("TAX_INVOICE_NOT_SUBMITTED", "صورتحساب هنوز شماره مالیاتی رسمی ندارد")
 	}
+	var voided bool
+	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND document->>'original_source_id'=$2 AND invoice_subject=3 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, s.SourceID.String()).Scan(&voided); err != nil {
+		return nil, err
+	}
+	if voided || s.InvoiceSubject == 3 {
+		return nil, bad("VOID_PAYMENT", "ثبت پرداخت برای سند ابطالی یا مرجع آن مجاز نیست")
+	}
 	if s.Document == nil || (s.Document.SettlementType != "credit" && s.Document.SettlementType != "mixed") {
 		return nil, bad("TAX_PAYMENT_SETTLEMENT_INVALID", "ثبت پرداخت رسمی فقط برای صورتحساب نسیه یا نقد/نسیه مجاز است")
 	}

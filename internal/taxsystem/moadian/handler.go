@@ -37,6 +37,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(read, queue).Get(b+"/submissions", h.list)
 		r.With(read, queue).Get(b+"/submissions/{id}", h.get)
 		r.With(send, queue).Post(b+"/submissions/send", h.send)
+		r.With(send, queue).Post(b+"/submissions/{id}/void", h.voidInvoice)
 		r.With(read, queue).Post(b+"/submissions/inquire", h.inquire)
 		r.With(read, queue).Post(b+"/submissions/workbench-status", h.workbenchStatus)
 		r.With(send, queue).Post(b+"/submissions/{id}/payments", h.payment)
@@ -325,6 +326,26 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, s)
+}
+
+func (h *Handler) voidInvoice(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.Error(w, bad("INVALID_ID", "شناسه نامعتبر است"))
+		return
+	}
+	tenant := contextkey.TenantID(r.Context())
+	child, err := h.q.createVoid(r.Context(), tenant, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	res, err := h.q.SendSelectedWithRule(r.Context(), tenant, contextkey.UserID(r.Context()), []uuid.UUID{child}, "ordinary")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	response.OK(w, res)
 }
 
 type idsReq struct {

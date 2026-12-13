@@ -170,7 +170,9 @@ func (q *Queue) Get(ctx context.Context, tenantID, id uuid.UUID) (*Submission, e
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	s.Document = &contract.Candidate{}
-	_ = json.Unmarshal(doc, s.Document)
+	if err := json.Unmarshal(doc, s.Document); err != nil {
+		return nil, err
+	}
 	rows, err := q.db.Query(ctx, `SELECT kind, attempted_at, result, COALESCE(response_code, ''), COALESCE(response_message, ''), COALESCE(tracking_reference, '')
 	                              FROM tax_submission_attempts WHERE submission_id = $1 ORDER BY attempted_at DESC LIMIT 50`, id)
 	if err != nil {
@@ -233,7 +235,7 @@ func (q *Queue) validate(ctx context.Context, tenantID uuid.UUID, d *contract.Ca
 	if !d.Additions.IsZero() || !d.Deductions.IsZero() {
 		out = append(out, ref+": اضافات/کسورات سرفاکتور باید با عنوان و ماهیت مالیاتی به ردیف‌های odam/olam نگاشت شوند؛ برای جلوگیری از ارسال مبلغ نادرست، این صورتحساب فعلاً ارسال نمی‌شود")
 	}
-	if d.SourceType == contract.SourceSaleReturn {
+	if d.SourceType == contract.SourceSaleReturn || d.SourceType == contract.SourceSaleVoid {
 		if t, err := originalTaxID(ctx, q.db, tenantID, d); err != nil || t == "" {
 			out = append(out, ref+": صورتحساب فروش اصلی ("+d.OriginalSourceNumber+") هنوز با شماره‌ی منحصربه‌فرد مالیاتی به سامانه ارسال نشده است")
 		}
@@ -302,7 +304,25 @@ func (q *Queue) SendSelectedWithRule(ctx context.Context, tenantID, userID uuid.
 				return nil
 			}
 			s.Document = &contract.Candidate{}
-			_ = json.Unmarshal(doc, s.Document)
+			if err := json.Unmarshal(doc, s.Document); err != nil {
+				return err
+			}
+			if s.Document.OriginalSourceID != nil {
+				var allowed bool
+				err := tx.QueryRow(ctx, `SELECT invoice_subject<>3 AND status='accepted' AND COALESCE(official_tax_id,'')<>'' FROM tax_submissions WHERE tenant_id=$1 AND source_type=$2 AND source_id=$3 FOR UPDATE`, tenantID, s.Document.OriginalSourceType, *s.Document.OriginalSourceID).Scan(&allowed)
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				var conflict bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tax_submissions WHERE tenant_id=$1 AND id<>$2 AND document->>'original_source_id'=$3 AND document->>'original_source_type'=$4 AND status IN ('sending','submitted','accepted','send_error'))`, tenantID, id, s.Document.OriginalSourceID.String(), s.Document.OriginalSourceType).Scan(&conflict); err != nil {
+					return err
+				}
+				if !allowed || conflict {
+					res.Outcome, res.Messages = "invalid", []string{"مرجع پذیرفته نشده یا سند ارجاعی دیگری دارد. ابتدا وضعیت آن را بررسی کنید."}
+					return nil
+				}
+			}
+
 			overdue := pastOrdinarySubmissionWindow(s.SourceDate, time.Now())
 			effectiveRule := sendRule
 			if effectiveRule == "auto" {
@@ -673,4 +693,23 @@ func (q *Queue) UnitCodes(ctx context.Context, tenantID uuid.UUID) (map[string]s
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return units, nil
+}
+
+// A separate source namespace preserves the accepted document and makes
+// (tenant, SALE_VOID, source_id) unique across simultaneous requests.
+func (q *Queue) createVoid(ctx context.Context, tenant, id uuid.UUID) (uuid.UUID, error) {
+	var child uuid.UUID
+	err := q.db.QueryRow(ctx, `
+ INSERT INTO tax_submissions(tenant_id,source_type,source_id,source_number,source_date,party_name,total_amount,tax_amount,document,invoice_type,invoice_pattern,invoice_subject)
+ SELECT tenant_id,'SALE_VOID',source_id,source_number,(now() AT TIME ZONE 'Asia/Tehran')::date,party_name,total_amount,tax_amount,
+ document || jsonb_build_object('source_type','SALE_VOID','source_date',to_char(now() AT TIME ZONE 'Asia/Tehran','YYYY-MM-DD"T"HH24:MI:SS.MS')||'+03:30','invoice_subject',3,'original_source_id',source_id,'original_source_type',source_type,'original_source_number',source_number),
+ invoice_type,invoice_pattern,3 FROM tax_submissions t
+ WHERE tenant_id=$1 AND id=$2 AND source_type IN ('SALE_INVOICE','SALE_RETURN') AND invoice_subject IN (1,4)
+ AND status='accepted' AND COALESCE(official_tax_id,'')<>'' AND source_date<=(now() AT TIME ZONE 'Asia/Tehran')::date
+ AND NOT EXISTS(SELECT 1 FROM tax_submissions x WHERE x.tenant_id=t.tenant_id AND x.document->>'original_source_id'=t.source_id::text AND x.document->>'original_source_type'=t.source_type AND x.status NOT IN ('withdrawn','rejected'))
+ ON CONFLICT DO NOTHING RETURNING id`, tenant, id).Scan(&child)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, bad("VOID_UNAVAILABLE", "مرجع باید پذیرفته شده باشد و سند ارجاعی فعال نداشته باشد. در صورت ثبت قبلی، ردیف ابطالی را بررسی کنید.")
+	}
+	return child, err
 }

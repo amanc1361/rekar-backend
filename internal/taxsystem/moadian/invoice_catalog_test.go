@@ -166,3 +166,26 @@ func TestStoreAdapterUsesEachItemsOfficialUnit(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectVoidAndSettlementHeaders(t *testing.T) {
+	for method, code := range map[string]float64{"credit": 2, "cash": 1} {
+		d := &contract.Candidate{SourceType: contract.SourceSaleVoid, SettlementType: method, Party: contract.Party{NationalID: "0012345678"}}
+		a, i, err := DefaultInvoiceAdapterRegistry().ResolveAdapter(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := AdapterBuildContext{TaxID: "A48WWG0000100000000002", ReferenceTaxID: "A48WWG0000100000000001", Serial: "0000000002", Issued: time.Now()}
+		raw, err := a.Build(b, d, i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload struct{ Header map[string]any }
+		if err = json.Unmarshal(raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		h := payload.Header
+		if h["ins"] != 3.0 || h["irtaxid"] != b.ReferenceTaxID || h["taxid"] != b.TaxID || h["setm"] != code {
+			t.Fatal(h)
+		}
+	}
+}
