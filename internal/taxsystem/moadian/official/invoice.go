@@ -138,28 +138,30 @@ func BuildInvoice(in *InvoiceInput) ([]byte, error) {
 func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
 	var tprdis, tdis, tadis, tvam, tbill decimal.Decimal
 	body := make([]map[string]any, 0, len(in.Lines))
-	money := func(v decimal.Decimal) decimal.Decimal { return v.Truncate(4) }
+	// V7.9 section 7 (general rule), tables 15–19 and 40–44:
+	// truncate rial amounts to integer rials; quantity and fee allow 8 decimals.
+	money := func(v decimal.Decimal) decimal.Decimal { return v.Truncate(0) }
 	for _, l := range in.Lines {
-		prdis, dis := money(l.Gross), money(l.Discount)
-		adis := prdis.Sub(dis)
-		vatRate := l.VATRate.Truncate(2)
-		vam := money(l.VATAmount)
-		// RC_IITP.IS v7.9, table 43 rule 7: an invoice issued by a
-		// taxpayer who has not been called for VAT accepts only rate zero. A
-		// VAT-disabled source invoice is represented by a zero VAT amount; keep
-		// vra and vam consistent instead of emitting the invalid pair 10/0.
-		if vam.IsZero() {
-			vatRate = decimal.Zero
-		}
+		quantity := l.Quantity.Truncate(8)
 		fee := l.UnitPrice
-		if fee.IsZero() && !l.Quantity.IsZero() {
-			fee = l.Gross.DivRound(l.Quantity, 8)
+		if fee.IsZero() && !quantity.IsZero() {
+			// DivRound rounds the last digit; the guide requires truncation.
+			fee, _ = l.Gross.QuoRem(quantity, 8)
 		}
 		fee = fee.Truncate(8)
+		// Derive the amount from the quantity and fee actually transmitted.
+		prdis, dis := money(quantity.Mul(fee)), money(l.Discount)
+		adis := prdis.Sub(dis)
+		vatRate := l.VATRate.Truncate(2)
+		// The adapter represents VAT-disabled invoices with a zero source tax.
+		if l.VATAmount.IsZero() {
+			vatRate = decimal.Zero
+		}
+		vam := money(adis.Mul(vatRate).Div(decimal.NewFromInt(100)))
 		tsstam := adis.Add(vam)
 		tprdis, tdis, tadis, tvam, tbill = tprdis.Add(prdis), tdis.Add(dis), tadis.Add(adis), tvam.Add(vam), tbill.Add(tsstam)
 		body = append(body, map[string]any{
-			"sstid": l.ItemCode, "sstt": l.Name, "mu": l.UnitCode, "am": num(l.Quantity), "fee": num(fee),
+			"sstid": l.ItemCode, "sstt": l.Name, "mu": l.UnitCode, "am": num(quantity), "fee": num(fee),
 			"cfee": nil, "cut": nil, "exr": nil, "prdis": num(prdis), "dis": num(dis), "adis": num(adis),
 			"vra": num(vatRate), "vam": num(vam), "odt": nil, "odr": nil, "odam": nil, "olt": nil, "olr": nil, "olam": nil,
 			"consfee": nil, "spro": nil, "bros": nil, "tcpbs": nil, "cop": nil, "vop": nil, "bsrn": nil, "tsstam": num(tsstam),
