@@ -50,6 +50,7 @@ type ModulePaymentInput struct {
 
 type ModuleCartData struct {
 	ModuleCodes  []string
+	Gateway      string
 	BillingType  string
 	PeriodMonths int
 	AmountIRR    int64

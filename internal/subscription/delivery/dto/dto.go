@@ -186,23 +186,29 @@ type VerifyResponse struct {
 // ── Zarinpal Config ──────────────────────────────────
 
 type ZarinpalConfigResponse struct {
-	MerchantID  string `json:"merchant_id"`
-	IsSandbox   bool   `json:"is_sandbox"`
-	CallbackURL string `json:"callback_url"`
-	UpdatedAt   string `json:"updated_at"`
+	Provider      string `json:"provider"`
+	MerchantID    string `json:"merchant_id"`
+	HasParsianPIN bool   `json:"has_parsian_pin"`
+	IsSandbox     bool   `json:"is_sandbox"`
+	CallbackURL   string `json:"callback_url"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 func ZarinpalConfigToResponse(c *domain.ZarinpalConfig) *ZarinpalConfigResponse {
 	return &ZarinpalConfigResponse{
-		MerchantID:  c.MerchantID,
-		IsSandbox:   c.IsSandbox,
-		CallbackURL: c.CallbackURL,
-		UpdatedAt:   c.UpdatedAt.Format(time.RFC3339),
+		Provider:      c.Provider,
+		MerchantID:    c.MerchantID,
+		HasParsianPIN: c.HasParsianPIN,
+		IsSandbox:     c.IsSandbox,
+		CallbackURL:   c.CallbackURL,
+		UpdatedAt:     c.UpdatedAt.Format(time.RFC3339),
 	}
 }
 
 type SaveZarinpalConfigRequest struct {
+	Provider    string `json:"provider"`
 	MerchantID  string `json:"merchant_id"`
+	ParsianPIN  string `json:"parsian_pin"`
 	IsSandbox   bool   `json:"is_sandbox"`
 	CallbackURL string `json:"callback_url"`
 }

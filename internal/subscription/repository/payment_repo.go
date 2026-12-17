@@ -243,21 +243,22 @@ func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.Modul
 // GetModuleCart — سبد و وضعیت یک پرداخت ماژولی
 func (r *PaymentRepo) GetModuleCart(ctx context.Context, tenantID, paymentID uuid.UUID) (*usecase.ModuleCartData, error) {
 	var (
-		raw    []byte
-		btype  *string
-		months *int
-		amount int64
-		status string
+		raw         []byte
+		btype       *string
+		months      *int
+		amount      int64
+		status      string
+		gatewayName string
 	)
 	err := r.db.QueryRow(ctx, `
-		SELECT module_cart, billing_type, period_months, amount_irr, status
+		SELECT module_cart, billing_type, period_months, amount_irr, status, gateway
 		FROM subscription_payments
 		WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID,
-	).Scan(&raw, &btype, &months, &amount, &status)
+	).Scan(&raw, &btype, &months, &amount, &status, &gatewayName)
 	if err != nil {
 		return nil, apperror.ErrNotFound
 	}
-	out := &usecase.ModuleCartData{AmountIRR: amount, Status: status}
+	out := &usecase.ModuleCartData{AmountIRR: amount, Status: status, Gateway: gatewayName}
 	if btype != nil {
 		out.BillingType = *btype
 	}

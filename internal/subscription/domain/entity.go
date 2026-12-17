@@ -122,8 +122,11 @@ type Payment struct {
 
 // ZarinpalConfig — تنظیمات سیستم
 type ZarinpalConfig struct {
-	MerchantID  string
-	IsSandbox   bool
-	CallbackURL string
-	UpdatedAt   time.Time
+	Provider      string
+	MerchantID    string
+	ParsianPIN    string
+	HasParsianPIN bool
+	IsSandbox     bool
+	CallbackURL   string
+	UpdatedAt     time.Time
 }

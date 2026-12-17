@@ -328,13 +328,30 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.MerchantID = strings.TrimSpace(req.MerchantID)
-	if req.MerchantID != "" && len(req.MerchantID) != 36 {
+	req.Provider = strings.TrimSpace(req.Provider)
+	if req.Provider == "" {
+		req.Provider = "zarinpal"
+	}
+	if req.Provider != "zarinpal" && req.Provider != "parsian" {
+		response.Error(w, apperror.New("INVALID_PROVIDER", "درگاه انتخاب‌شده پشتیبانی نمی‌شود", 400))
+		return
+	}
+	if req.Provider == "zarinpal" && req.MerchantID != "" && len(req.MerchantID) != 36 {
 		response.Error(w, apperror.New("INVALID_MERCHANT", "شناسه‌ی پذیرنده‌ی زرین‌پال ۳۶ نویسه است (مثل xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)", 400))
 		return
 	}
+	if req.Provider == "parsian" && req.ParsianPIN == "" {
+		current, err := h.config.Get(r.Context())
+		if err != nil || !current.HasParsianPIN {
+			response.Error(w, apperror.New("PARSIAN_PIN_REQUIRED", "PIN پذیرنده پارسیان را وارد کنید", 400))
+			return
+		}
+	}
 	c := &domain.ZarinpalConfig{
+		Provider:    req.Provider,
 		MerchantID:  req.MerchantID,
-		IsSandbox:   req.IsSandbox,
+		ParsianPIN:  strings.TrimSpace(req.ParsianPIN),
+		IsSandbox:   req.IsSandbox && req.Provider == "zarinpal",
 		CallbackURL: req.CallbackURL,
 	}
 	if err := h.config.Save(r.Context(), c); err != nil {
