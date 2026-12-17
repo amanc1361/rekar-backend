@@ -137,15 +137,9 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 		if err != nil {
 			return nil, err
 		}
-		signHeaders := make(map[string]string, len(headers))
-		for k, v := range headers {
-			signHeaders[k] = v
-		}
-		// مقدار Authorization در رشته‌ی نرمال بدون پیشوند Bearer وارد می‌شود.
-		if authorization := signHeaders["Authorization"]; authorization != "" {
-			signHeaders["Authorization"] = strings.TrimPrefix(authorization, "Bearer ")
-		}
-		norm, err := Normalize(part, signHeaders)
+		// طبق دستورالعمل، header و body با هم نرمال می‌شوند؛ مقدار Authorization
+		// باید دقیقاً همان مقداری باشد که روی درخواست HTTP ارسال می‌شود (با Bearer).
+		norm, err := Normalize(part, headers)
 		if err != nil {
 			return nil, err
 		}
