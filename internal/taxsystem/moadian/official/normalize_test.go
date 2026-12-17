@@ -17,6 +17,7 @@ func TestNormalizeRules(t *testing.T) {
 		{`{"packets":[{"uid":"u1"},{"uid":"u2"}]}`, "u1#u2"},                                  // آرایه: E0، E1 به همان ترتیب
 		{`[{"uid":"u1"}]`, "u1"},                                                              // ریشه‌ی آرایه ← packets
 		{`{"vra":0.09,"am":1,"fee":1000000,"r":9.0,"big":1.0E7}`, "1#1.0E7#1000000#9.0#0.09"}, // Double.toString جاوا
+		{`{"prdis":1934997535.9,"dis":0.9,"am":7.2853}`, "7.2853#0.9#1.9349975359E9"}, // ارقام واقعی ردیف با مبلغ اعشاری
 		{`{"retry":false,"data":{"username":"A1"}}`, "A1#false"},
 	}
 	for _, c := range cases {
