@@ -107,6 +107,8 @@ type Header struct {
 	Charges        []ChargeInput
 	// NoWarehouse — سند بدون اثر انباری (پیش‌فاکتور): ردیف کالا انبار ندارد
 	NoWarehouse bool
+	// MoneyPrecision controls monetary precision; sale invoices use 4 for tax reporting.
+	MoneyPrecision int32
 }
 
 // Resolve — اعتبارسنجی سرفاکتور (دوره مالی فعال، طرف حساب)، ردیف‌ها (کالا با انبار و واحد
@@ -165,6 +167,13 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 
 	calcLines := make([]CalcLine, 0, len(in.Lines))
 	for i, l := range in.Lines {
+		if in.MoneyPrecision > 0 {
+			// Match the persisted sale precision and the taxpayer payload: quantity
+			// has four decimals and unit fee has eight.
+			l.Quantity = l.Quantity.Truncate(4)
+			l.UnitPrice = l.UnitPrice.Truncate(8)
+			l.DiscountPercent = l.DiscountPercent.Truncate(4)
+		}
 		l.Description = strings.TrimSpace(l.Description)
 		if len([]rune(l.Description)) > 300 {
 			return nil, LineErr(i, "شرح ردیف حداکثر ۳۰۰ نویسه است")
@@ -277,6 +286,9 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 	calcCharges := make([]CalcCharge, 0, len(in.Charges))
 	for i := range in.Charges {
 		c := &in.Charges[i]
+		if in.MoneyPrecision > 0 {
+			c.Percent = c.Percent.Truncate(4)
+		}
 		c.Description = strings.TrimSpace(c.Description)
 		if c.Kind != Addition && c.Kind != Deduction {
 			return nil, RuleErr("PURCHASE_CHARGE_INVALID", "نوع ردیف باید اضافه یا کسر باشد")
@@ -286,7 +298,7 @@ func Resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in *Header) (*R
 		}
 		calcCharges = append(calcCharges, CalcCharge{Kind: c.Kind, CalcType: c.CalcType, Percent: c.Percent, Amount: c.Amount})
 	}
-	if r.Totals, err = Calculate(calcLines, calcCharges, in.VATEnabled); err != nil {
+	if r.Totals, err = CalculateAtPrecision(calcLines, calcCharges, in.VATEnabled, in.MoneyPrecision); err != nil {
 		return nil, err
 	}
 	return r, nil

@@ -23,6 +23,12 @@ var (
 )
 
 func money(d decimal.Decimal) decimal.Decimal { return d.Round(0) }
+func moneyAt(d decimal.Decimal, precision int32) decimal.Decimal {
+	if precision <= 0 {
+		return money(d)
+	}
+	return d.Truncate(precision)
+}
 
 type DiscountMode string
 
@@ -86,21 +92,26 @@ type Totals struct {
 
 // Calculate — محاسبه‌ی کامل؛ خطای قاعده‌ای با پیام فارسی (اعتبارسنجی نهایی مقادیر)
 func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals, error) {
+	return CalculateAtPrecision(lines, charges, vatEnabled, 0)
+}
+
+// CalculateAtPrecision keeps sale amounts at the precision accepted by the tax payload.
+func CalculateAtPrecision(lines []CalcLine, charges []CalcCharge, vatEnabled bool, precision int32) (*Totals, error) {
 	t := &Totals{}
 	for i, l := range lines {
-		r := LineResult{Gross: money(l.Quantity.Mul(l.UnitPrice))}
+		r := LineResult{Gross: moneyAt(l.Quantity.Mul(l.UnitPrice), precision)}
 		switch l.DiscountMode {
 		case DiscountByPercent:
 			if l.DiscountPercent.IsNegative() || l.DiscountPercent.GreaterThan(hundred) {
 				return nil, LineErr(i, "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد")
 			}
 			r.DiscountPercent = l.DiscountPercent
-			r.DiscountAmount = money(r.Gross.Mul(l.DiscountPercent).Div(hundred))
+			r.DiscountAmount = moneyAt(r.Gross.Mul(l.DiscountPercent).Div(hundred), precision)
 		default:
 			if l.DiscountAmount.IsNegative() {
 				return nil, LineErr(i, "مبلغ تخفیف نمی‌تواند منفی باشد")
 			}
-			r.DiscountAmount = money(l.DiscountAmount)
+			r.DiscountAmount = moneyAt(l.DiscountAmount, precision)
 			if r.DiscountAmount.GreaterThan(r.Gross) {
 				return nil, LineErr(i, "تخفیف ردیف از مبلغ ناخالص آن بیشتر است")
 			}
@@ -119,12 +130,12 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 			if !c.Percent.IsPositive() || c.Percent.GreaterThan(hundred) {
 				return nil, ChargeErr(c.Kind, i, "درصد باید بیشتر از ۰ و حداکثر ۱۰۰ باشد")
 			}
-			amt = money(t.LinesNet.Mul(c.Percent).Div(hundred))
+			amt = moneyAt(t.LinesNet.Mul(c.Percent).Div(hundred), precision)
 		case Fixed:
 			if !c.Amount.IsPositive() {
 				return nil, ChargeErr(c.Kind, i, "مبلغ باید بیشتر از صفر باشد")
 			}
-			amt = money(c.Amount)
+			amt = moneyAt(c.Amount, precision)
 		default:
 			return nil, ChargeErr(c.Kind, i, "نوع محاسبه باید درصدی یا مبلغ ثابت باشد")
 		}
@@ -149,9 +160,9 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 			case i == len(t.Lines)-1:
 				share = remaining
 			case t.LinesNet.IsZero():
-				share = money(netCharge.Div(count))
+				share = moneyAt(netCharge.Div(count), precision)
 			default:
-				share = money(netCharge.Mul(t.Lines[i].Net).Div(t.LinesNet))
+				share = moneyAt(netCharge.Mul(t.Lines[i].Net).Div(t.LinesNet), precision)
 			}
 			t.Lines[i].Allocated = share
 			remaining = remaining.Sub(share)
@@ -160,7 +171,7 @@ func Calculate(lines []CalcLine, charges []CalcCharge, vatEnabled bool) (*Totals
 	for i := range t.Lines {
 		base := t.Lines[i].Net.Add(t.Lines[i].Allocated)
 		if vatEnabled {
-			t.Lines[i].VAT = money(base.Mul(lines[i].VATRate).Div(hundred))
+			t.Lines[i].VAT = moneyAt(base.Mul(lines[i].VATRate).Div(hundred), precision)
 		}
 		t.VAT = t.VAT.Add(t.Lines[i].VAT)
 		if lines[i].Goods {

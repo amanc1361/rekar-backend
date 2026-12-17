@@ -77,7 +77,7 @@ func (m *Manager) resolve(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in
 		return nil, valid, invoicing.RuleErr("PROFORMA_VALID_UNTIL_REQUIRED", "تاریخ اعتبار پیش‌فاکتور الزامی است")
 	}
 	r, err := invoicing.Resolve(ctx, tx, tenantID, &invoicing.Header{InvoiceDate: in.InvoiceDate, PartyID: in.PartyID,
-		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges, NoWarehouse: true})
+		SettlementType: in.SettlementType, VATEnabled: in.VATEnabled, Lines: in.Lines, Charges: in.Charges, NoWarehouse: true, MoneyPrecision: 4})
 	if err != nil {
 		return nil, valid, err
 	}

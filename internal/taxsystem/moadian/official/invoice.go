@@ -138,7 +138,7 @@ func BuildInvoice(in *InvoiceInput) ([]byte, error) {
 func BuildInvoiceV79(in *InvoiceInput) ([]byte, error) {
 	var tprdis, tdis, tadis, tvam, tbill decimal.Decimal
 	body := make([]map[string]any, 0, len(in.Lines))
-	money := func(v decimal.Decimal) decimal.Decimal { return v.Truncate(0) }
+	money := func(v decimal.Decimal) decimal.Decimal { return v.Truncate(4) }
 	for _, l := range in.Lines {
 		prdis, dis := money(l.Gross), money(l.Discount)
 		adis := prdis.Sub(dis)
