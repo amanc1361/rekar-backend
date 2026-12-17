@@ -175,6 +175,29 @@ docker logs -f rekar-api
 docker compose -f /opt/rekar/deploy/rekar.compose.yml up -d --force-recreate rekar-api
 ```
 
+## استقرار دستی بک‌اند بدون GitHub Actions
+
+از checkout بک‌اند، اسکریپت زیر کد محلی را برای `linux/amd64` می‌سازد، با تگ یکتا به GHCR می‌فرستد و از طریق SSH فقط `rekar-api` را به‌روزرسانی می‌کند. فایل‌های compose و استقرار هم از checkout فعلی به `/opt/rekar/deploy/` همگام می‌شوند. استقرار از قفل و بازگشت خودکار healthcheck در `deploy.sh` استفاده می‌کند.
+
+پیش‌نیازها: Docker با Buildx، دسترسی SSH با کلید و `known_hosts` معتبر، و یک PAT برای `ghcr.io` با مجوزهای `read:packages` و `write:packages`. اسکریپت PAT را مخفیانه می‌پرسد و فایل اعتبارسنجی موقت و جداگانه برای کامپیوتر و سرور می‌سازد؛ Docker config مشترک را تغییر نمی‌دهد.
+
+```bash
+cd /path/to/rekar-backend
+REKAR_DEPLOY_TARGET=github-runner@87.107.129.23 ./deploy/manual-deploy.sh
+```
+
+برای انتخاب تگ دستی:
+
+```bash
+REKAR_DEPLOY_TARGET=github-runner@87.107.129.23 ./deploy/manual-deploy.sh fix-moadian-signature-1
+```
+
+اگر SSH کاربر دیگری دارد، مقدار `REKAR_DEPLOY_TARGET` را به `user@87.107.129.23` تغییر دهید. اجرای اسکریپت قبل از build تأیید می‌خواهد و تغییرات محلی checkout را هم داخل image می‌گیرد. نتیجه را با این دستور ببینید:
+
+```bash
+ssh github-runner@87.107.129.23 'docker inspect -f "{{.Config.Image}} {{.State.Health.Status}}" rekar-api'
+```
+
 ## نکته‌های ریز که بعداً گاز می‌گیرند
 
 - **redis DB**: `leksuu` روی `0` است، `rekar` روی `1`. اگر روزی اپ سومی اضافه

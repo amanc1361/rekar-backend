@@ -80,7 +80,7 @@ if ! compose pull "$service"; then
   fi
   exit 1
 fi
-compose up -d --remove-orphans
+compose up -d --remove-orphans "$service"
 
 if wait_healthy "$service"; then
   echo "✓ ${service} سالم است."
@@ -95,7 +95,7 @@ docker logs --tail 80 "$service" 2>&1 >&2 || true
 if [[ -n "$previous" && "$previous" != "$tag" ]]; then
   echo "→ بازگشت به تگ ${previous}" >&2
   set_tag "$previous"
-  compose up -d --remove-orphans
+  compose up -d --remove-orphans "$service"
   wait_healthy "$service" && echo "✓ بازگشت انجام شد؛ نسخه‌ی قبلی بالاست." >&2
 else
   echo "! تگ قبلی‌ای برای بازگشت وجود ندارد." >&2
