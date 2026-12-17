@@ -339,6 +339,8 @@ func callbackProviderAndAuthority(r *http.Request, params map[string]string) (st
 			provider = "zibal"
 		case params["paymentCode"] != "" || params["code"] != "" || params["refid"] != "" || params["refId"] != "":
 			provider = "payping"
+		case params["Token"] != "" || params["token"] != "":
+			provider = "parsian"
 		}
 	}
 
@@ -358,6 +360,11 @@ func callbackProviderAndAuthority(r *http.Request, params map[string]string) (st
 		authority = params["paymentCode"]
 		if authority == "" {
 			authority = params["code"] // سازگاری با callback نسخه ۲
+		}
+	case "parsian":
+		authority = params["Token"]
+		if authority == "" {
+			authority = params["token"]
 		}
 	default:
 		return "", "", apperror.New("UNKNOWN_PROVIDER", "درگاه پرداخت callback پشتیبانی نمی شود", 400)

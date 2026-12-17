@@ -79,6 +79,10 @@ Authorization: Bearer rks_...
 REKAR_CONNECTOR_PAYMENT_CALLBACK_BASE=https://api.example.com/api/v1/storefront-connector/v1/payment
 ```
 
+برای درگاه‌های فروشگاه معمولی، callback پارسیان از API عمومی رکار استفاده می‌کند:
+`https://<API-DOMAIN>/public/shop/<SHOP-SUBDOMAIN>/payment/parsian/callback`.
+این URL را در پنل PEC ثبت کنید و همان را در تنظیمات درگاه پنل فروشگاه قرار دهید. PIN پذیرنده در فیلد Merchant ID ذخیره و رمزنگاری می‌شود. پرداخت پس از بازگشت کاربر فقط بعد از ConfirmPayment سمت سرور موفق می‌شود.
+
 ## همگام‌سازی cache سایت مستقل
 
 1. ابتدا `/changes/cursor` را بخوانید و مقدار آن را نگه دارید.

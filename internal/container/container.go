@@ -1090,6 +1090,7 @@ func Build(cfg *config.Config) (*Container, error) {
 		"zarinpal": paymentprovider.NewZarinpal(),
 		"zibal":    paymentprovider.NewZibal(),
 		"payping":  paymentprovider.NewPayPing(),
+		"parsian":  paymentprovider.NewParsian(),
 	}
 	defaultCallback := os.Getenv("REKAR_PAYMENT_CALLBACK_URL")
 	frontendBaseURL := os.Getenv("REKAR_SHOP_BASE_URL")
