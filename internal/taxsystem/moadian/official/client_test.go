@@ -33,6 +33,9 @@ func fakeServer(t *testing.T, taxpayer *rsa.PublicKey, org *rsa.PrivateKey) *htt
 			if a := r.Header.Get("Authorization"); a != "" {
 				h["Authorization"] = a
 			}
+			if a := h["Authorization"]; a != "" {
+				h["Authorization"] = strings.TrimPrefix(a, "Bearer ")
+			}
 			// SDK رسمی packet تکی را بدون wrapper نرمال می‌کند؛ collection در خود
 			// Normalize به packets تبدیل می‌شود.
 			norm, _ := Normalize(part, h)

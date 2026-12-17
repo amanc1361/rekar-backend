@@ -119,7 +119,7 @@ func NewClient(baseURL string, hc *http.Client) *Client {
 	return &Client{base: baseURL, http: hc, now: time.Now}
 }
 
-// call — امضا روی نرمال سرآیندها و تمام بدنه‌ی درخواست، به‌جز خود signature — شکل ۲
+// call — سرآیندهای requestTraceId/timestamp/Authorization؛ امضا روی نرمال (سرآیندها + packet یا packets) — شکل ۲
 func (c *Client) call(ctx context.Context, path string, bodyKey string, payload any, token string, key crypto.Signer, extra map[string]any) ([]byte, error) {
 	headers := map[string]string{"requestTraceId": uuid.NewString(), "timestamp": strconv.FormatInt(c.now().UnixMilli(), 10)}
 	if token != "" {
@@ -130,19 +130,22 @@ func (c *Client) call(ctx context.Context, path string, bodyKey string, payload 
 		body[k] = v
 	}
 	if key != nil {
-		// امضا باید روی تمام بدنه‌ی واقعی درخواست (به‌جز خود signature) و سرآیندها
-		// ساخته شود؛ فیلدهایی مانند time و signatureKeyId نیز بخشی از بدنه‌اند.
-		signedBody := make(map[string]any, len(body))
-		for k, v := range body {
-			signedBody[k] = v
-		}
-		part, err := json.Marshal(signedBody)
+		// normalJson در SDK رسمی خودِ packet را می‌گیرد؛ فقط اگر ورودی collection
+		// باشد Normalize آن را زیر packets می‌برد. پیچیدن packet تکی داخل {packet: …}
+		// ترتیب کلیدها (مثلاً retry نسبت به requestTraceId) و در نتیجه امضا را عوض می‌کند.
+		part, err := json.Marshal(payload)
 		if err != nil {
 			return nil, err
 		}
-		// header و body با هم نرمال می‌شوند؛ مقدار Authorization دقیقاً با Bearer
-		// یکسان است و signature هنوز به signedBody اضافه نشده است.
-		norm, err := Normalize(part, headers)
+		signHeaders := make(map[string]string, len(headers))
+		for k, v := range headers {
+			signHeaders[k] = v
+		}
+		// مقدار Authorization در رشته‌ی نرمال بدون پیشوند Bearer وارد می‌شود.
+		if authorization := signHeaders["Authorization"]; authorization != "" {
+			signHeaders["Authorization"] = strings.TrimPrefix(authorization, "Bearer ")
+		}
+		norm, err := Normalize(part, signHeaders)
 		if err != nil {
 			return nil, err
 		}
