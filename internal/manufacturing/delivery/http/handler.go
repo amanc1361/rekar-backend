@@ -15,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/pkg/validator"
 )
@@ -112,7 +113,7 @@ func (h *Handler) ListBOMs(w http.ResponseWriter, r *http.Request) {
 	for _, b := range items {
 		resp = append(resp, dto.ToBOMResponse(b))
 	}
-	response.OK(w, map[string]any{"data": resp, "total": total})
+	operationalOK(w, r, map[string]any{"data": resp, "total": total})
 }
 
 func (h *Handler) GetBOM(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +132,7 @@ func (h *Handler) GetBOM(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToBOMResponse(b))
+	operationalOK(w, r, dto.ToBOMResponse(b))
 }
 
 func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
@@ -153,6 +154,7 @@ func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
 	items := make([]domain.CreateBOMItemInput, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, domain.CreateBOMItemInput{
+			ComponentVariantID: it.ComponentVariantID,
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
@@ -164,6 +166,7 @@ func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	b, err := h.bom.Create(r.Context(), tenantID, domain.CreateBOMInput{
+		OutputVariantID: req.OutputVariantID, Purpose: req.Purpose,
 		ProductID:      req.ProductID,
 		Code:           req.Code,
 		Name:           req.Name,
@@ -180,7 +183,7 @@ func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToBOMResponse(b))
+	operationalCreated(w, r, dto.ToBOMResponse(b))
 }
 
 func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +210,7 @@ func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
 	items := make([]domain.CreateBOMItemInput, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, domain.CreateBOMItemInput{
+			ComponentVariantID: it.ComponentVariantID,
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
@@ -218,6 +222,7 @@ func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	b, err := h.bom.Update(r.Context(), tenantID, id, domain.UpdateBOMInput{
+		OutputVariantID: req.OutputVariantID, Purpose: req.Purpose,
 		Name:           req.Name,
 		Description:    req.Description,
 		Version:        req.Version,
@@ -232,7 +237,7 @@ func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToBOMResponse(b))
+	operationalOK(w, r, dto.ToBOMResponse(b))
 }
 
 func (h *Handler) DeleteBOM(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +255,7 @@ func (h *Handler) DeleteBOM(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]bool{"deleted": true})
+	operationalOK(w, r, map[string]bool{"deleted": true})
 }
 
 // ── Production Orders ─────────────────────────────────────────────
@@ -286,7 +291,7 @@ func (h *Handler) ListOrders(w http.ResponseWriter, r *http.Request) {
 	for _, o := range items {
 		resp = append(resp, dto.ToOrderResponse(o))
 	}
-	response.OK(w, map[string]any{"data": resp, "total": total})
+	operationalOK(w, r, map[string]any{"data": resp, "total": total})
 }
 
 func (h *Handler) GetOrder(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +310,7 @@ func (h *Handler) GetOrder(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToOrderResponse(o))
+	operationalOK(w, r, dto.ToOrderResponse(o))
 }
 
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +348,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToOrderResponse(o))
+	operationalCreated(w, r, dto.ToOrderResponse(o))
 }
 
 func (h *Handler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
@@ -382,7 +387,7 @@ func (h *Handler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToOrderResponse(o))
+	operationalOK(w, r, dto.ToOrderResponse(o))
 }
 
 func (h *Handler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
@@ -400,63 +405,21 @@ func (h *Handler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]bool{"deleted": true})
+	operationalOK(w, r, map[string]bool{"deleted": true})
 }
 
 func (h *Handler) StartOrder(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenantFromCtx(r)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.order.StartProduction(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]string{"status": "in_progress"})
+	h.transitionOrder(w, r, domain.OrderStatusInProgress, domain.OrderStatusReleased)
 }
 
 func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenantFromCtx(r)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.order.CancelProduction(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]string{"status": "cancelled"})
+	h.transitionOrder(w, r, domain.OrderStatusCancelled)
 }
 
 // ── Complete Order ────────────────────────────────────────────────
 
 func (h *Handler) CompleteOrder(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenantFromCtx(r)
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	id, err := uuidParam(r, "id")
-	if err != nil {
-		response.Error(w, err)
-		return
-	}
-	if err := h.order.CompleteOrder(r.Context(), tenantID, id); err != nil {
-		response.Error(w, err)
-		return
-	}
-	response.OK(w, map[string]string{"status": "completed"})
+	h.transitionOrder(w, r, domain.OrderStatusCompleted, domain.OrderStatusInProgress)
 }
 
 // ── Material Issues ───────────────────────────────────────────────
@@ -481,7 +444,7 @@ func (h *Handler) ListIssuesByOrder(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		out = append(out, dto.ToIssueResponse(it))
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) GetIssue(w http.ResponseWriter, r *http.Request) {
@@ -500,7 +463,7 @@ func (h *Handler) GetIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToIssueResponse(m))
+	operationalOK(w, r, dto.ToIssueResponse(m))
 }
 
 func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
@@ -520,6 +483,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := usecase.CreateIssueInput{
+		OperationID:       req.OperationID,
 		ProductionOrderID: req.ProductionOrderID,
 		IssueNo:           req.IssueNo,
 		WarehouseID:       req.WarehouseID,
@@ -530,6 +494,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, it := range req.Items {
 		in.Items = append(in.Items, usecase.CreateIssueItemInput{
+			VariantID: it.VariantID, BatchID: it.BatchID, Serials: it.Serials,
 			ProductID: it.ProductID,
 			Quantity:  it.Quantity,
 			Unit:      it.Unit,
@@ -545,7 +510,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToIssueResponse(m))
+	operationalCreated(w, r, dto.ToIssueResponse(m))
 }
 
 func (h *Handler) PostIssue(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +529,7 @@ func (h *Handler) PostIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "posted"})
+	operationalOK(w, r, map[string]string{"status": "posted"})
 }
 
 func (h *Handler) CancelIssue(w http.ResponseWriter, r *http.Request) {
@@ -582,7 +547,7 @@ func (h *Handler) CancelIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "cancelled"})
+	operationalOK(w, r, map[string]string{"status": "cancelled"})
 }
 
 func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
@@ -600,7 +565,7 @@ func (h *Handler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]bool{"deleted": true})
+	operationalOK(w, r, map[string]bool{"deleted": true})
 }
 
 // ── Production Receipts ───────────────────────────────────────────
@@ -625,7 +590,7 @@ func (h *Handler) ListReceiptsByOrder(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		out = append(out, dto.ToReceiptResponse(it))
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) GetReceipt(w http.ResponseWriter, r *http.Request) {
@@ -644,7 +609,7 @@ func (h *Handler) GetReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, dto.ToReceiptResponse(rec))
+	operationalOK(w, r, dto.ToReceiptResponse(rec))
 }
 
 func (h *Handler) CreateReceipt(w http.ResponseWriter, r *http.Request) {
@@ -664,12 +629,16 @@ func (h *Handler) CreateReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := usecase.CreateReceiptInput{
-		ProductionOrderID: req.ProductionOrderID,
-		ReceiptNo:         req.ReceiptNo,
-		WarehouseID:       req.WarehouseID,
-		Quantity:          req.Quantity,
-		WastedQuantity:    req.WastedQuantity,
-		Notes:             req.Notes,
+		VariantID: req.VariantID, BatchNumber: req.BatchNumber, Serials: req.Serials, ProductionDate: req.ProductionDate.Ptr(), ExpirationDate: req.ExpirationDate.Ptr(),
+		OverproductionReason: req.OverproductionReason,
+		ProductionOrderID:    req.ProductionOrderID,
+		ReceiptNo:            req.ReceiptNo,
+		WarehouseID:          req.WarehouseID,
+		Quantity:             req.Quantity,
+		WastedQuantity:       req.WastedQuantity,
+		OrderOutputID:        req.OrderOutputID,
+		OutputKind:           req.OutputKind, DefectType: req.DefectType, DefectReason: req.DefectReason,
+		Notes: req.Notes,
 	}
 	if req.ReceiptDate != nil {
 		in.ReceiptDate = *req.ReceiptDate
@@ -680,7 +649,7 @@ func (h *Handler) CreateReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, dto.ToReceiptResponse(rec))
+	operationalCreated(w, r, dto.ToReceiptResponse(rec))
 }
 
 func (h *Handler) PostReceipt(w http.ResponseWriter, r *http.Request) {
@@ -699,7 +668,7 @@ func (h *Handler) PostReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "posted"})
+	operationalOK(w, r, map[string]string{"status": "posted"})
 }
 
 func (h *Handler) CancelReceipt(w http.ResponseWriter, r *http.Request) {
@@ -717,7 +686,7 @@ func (h *Handler) CancelReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "cancelled"})
+	operationalOK(w, r, map[string]string{"status": "cancelled"})
 }
 
 func (h *Handler) DeleteReceipt(w http.ResponseWriter, r *http.Request) {
@@ -735,7 +704,7 @@ func (h *Handler) DeleteReceipt(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]bool{"deleted": true})
+	operationalOK(w, r, map[string]bool{"deleted": true})
 }
 
 // ── Reports ───────────────────────────────────────────────────────
@@ -777,7 +746,7 @@ func (h *Handler) ReportProductionCost(w http.ResponseWriter, r *http.Request) {
 		xlsxreport.WriteHTTP(w, "production-cost.xlsx", buf)
 		return
 	}
-	response.OK(w, rows)
+	operationalOK(w, r, rows)
 }
 
 func (h *Handler) ReportWastage(w http.ResponseWriter, r *http.Request) {
@@ -803,10 +772,14 @@ func (h *Handler) ReportWastage(w http.ResponseWriter, r *http.Request) {
 		xlsxreport.WriteHTTP(w, "wastage.xlsx", buf)
 		return
 	}
-	response.OK(w, rows)
+	operationalOK(w, r, rows)
 }
 
 func (h *Handler) ReportMaterialConsumption(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("format") == "xlsx" && !middleware.Allowed(r.Context(), "prd:cost:read") {
+		response.Error(w, apperror.New("PERMISSION_DENIED", "برای خروجی هزینه‌ای مجوز مشاهده هزینه لازم است", 403))
+		return
+	}
 	tenantID, err := tenantFromCtx(r)
 	if err != nil {
 		response.Error(w, err)
@@ -829,7 +802,7 @@ func (h *Handler) ReportMaterialConsumption(w http.ResponseWriter, r *http.Reque
 		xlsxreport.WriteHTTP(w, "material-consumption.xlsx", buf)
 		return
 	}
-	response.OK(w, rows)
+	operationalOK(w, r, rows)
 }
 
 func (h *Handler) ReportInProgress(w http.ResponseWriter, r *http.Request) {
@@ -853,7 +826,7 @@ func (h *Handler) ReportInProgress(w http.ResponseWriter, r *http.Request) {
 		xlsxreport.WriteHTTP(w, "in-progress.xlsx", buf)
 		return
 	}
-	response.OK(w, rows)
+	operationalOK(w, r, rows)
 }
 
 // ── Material Issues / Receipts: List (مستقل از سفارش) ─────────────
@@ -884,7 +857,7 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		out = append(out, dto.ToIssueResponse(it))
 	}
-	response.OK(w, map[string]any{"data": out, "total": total})
+	operationalOK(w, r, map[string]any{"data": out, "total": total})
 }
 
 func (h *Handler) ListReceipts(w http.ResponseWriter, r *http.Request) {
@@ -913,7 +886,7 @@ func (h *Handler) ListReceipts(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		out = append(out, dto.ToReceiptResponse(it))
 	}
-	response.OK(w, map[string]any{"data": out, "total": total})
+	operationalOK(w, r, map[string]any{"data": out, "total": total})
 }
 
 // Dashboard — GET /manufacturing/dashboard
@@ -928,5 +901,5 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, d)
+	operationalOK(w, r, d)
 }

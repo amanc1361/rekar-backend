@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"strings"
 	"time"
 
@@ -59,16 +60,44 @@ func (uc *ProductionReceiptUseCase) WithPosting(engine ReceiptPostingEngine) *Pr
 }
 
 type CreateReceiptInput struct {
-	ProductionOrderID uuid.UUID
-	ReceiptNo         string
-	ReceiptDate       time.Time
-	WarehouseID       *uuid.UUID
-	Quantity          decimal.Decimal
-	WastedQuantity    decimal.Decimal
-	Notes             string
+	OrderOutputID *uuid.UUID
+	OutputKind    string
+	DefectType    string
+	DefectReason  string
+
+	VariantID            *uuid.UUID
+	BatchNumber          string
+	Serials              []string
+	ProductionDate       *time.Time
+	ExpirationDate       *time.Time
+	OverproductionReason string
+	ProductionOrderID    uuid.UUID
+	ReceiptNo            string
+	ReceiptDate          time.Time
+	WarehouseID          *uuid.UUID
+	Quantity             decimal.Decimal
+	WastedQuantity       decimal.Decimal
+	Notes                string
 }
 
 func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UUID, in CreateReceiptInput) (*domain.ProductionReceipt, error) {
+	if in.OutputKind == "" {
+		in.OutputKind = "healthy"
+	}
+	if in.OutputKind != "healthy" && in.OutputKind != "defective" {
+		return nil, apperror.New("INVALID_OUTPUT_KIND", "نوع خروجی معتبر نیست", 400)
+	}
+	in.DefectReason = strings.TrimSpace(in.DefectReason)
+	if in.OutputKind == "defective" {
+		if !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:defect:record") {
+			return nil, apperror.New("DEFECT_PERMISSION_REQUIRED", "ثبت معیوب به مجوز جدا نیاز دارد", 403)
+		}
+		if (in.DefectType != "reworkable" && in.DefectType != "irreparable") || in.DefectReason == "" || len(in.DefectReason) > 4000 || in.WarehouseID == nil {
+			return nil, apperror.New("INVALID_DEFECT_DETAILS", "نوع معیوب، علت و انبار مقصد را مشخص کنید", 400)
+		}
+	} else if in.DefectType != "" || in.DefectReason != "" {
+		return nil, apperror.New("INVALID_DEFECT_DETAILS", "جزئیات معیوب برای خروجی سالم پذیرفته نیست", 400)
+	}
 	if in.ProductionOrderID == uuid.Nil {
 		return nil, apperror.New("INVALID_ORDER", "سفارش تولید الزامی است", 400)
 	}
@@ -83,7 +112,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled {
+	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled || order.Status == domain.OrderStatusClosed {
 		return nil, apperror.New("ORDER_CLOSED",
 			"این سفارش بسته شده و نمی‌توان رسید جدید برای آن صادر کرد", 400)
 	}
@@ -170,7 +199,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 
 	// مالکیت بها: برآورد پیش‌نویس با همان قاعده‌ی ثبت قطعی (مواد خالص پس از برگشت، تخصیص از باقی‌مانده)
 	if uc.flow != nil {
-		h, wst, err := uc.flow.EstimateReceipt(ctx, tenantID, order.ID, in.Quantity, in.WastedQuantity)
+		h, wst, err := uc.flow.EstimateReceipt(ctx, tenantID, order.ID, in.Quantity, in.WastedQuantity, in.OrderOutputID)
 		if err != nil {
 			return nil, err
 		}
@@ -182,17 +211,21 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	}
 
 	rec := &domain.ProductionReceipt{
-		TenantID:          tenantID,
-		ProductionOrderID: in.ProductionOrderID,
-		ReceiptNo:         receiptNo,
-		ReceiptDate:       in.ReceiptDate,
-		WarehouseID:       in.WarehouseID,
-		Quantity:          in.Quantity,
-		WastedQuantity:    in.WastedQuantity,
-		UnitCost:          unitCost,
-		TotalCost:         healthyCost.Round(2),
-		Status:            domain.ReceiptStatusDraft,
-		Notes:             in.Notes,
+		OrderOutputID: in.OrderOutputID,
+		OutputKind:    in.OutputKind, DefectType: in.DefectType, DefectReason: in.DefectReason,
+		VariantID: in.VariantID, BatchNumber: strings.TrimSpace(in.BatchNumber), Serials: in.Serials, ProductionDate: in.ProductionDate, ExpirationDate: in.ExpirationDate,
+		OverproductionReason: strings.TrimSpace(in.OverproductionReason),
+		TenantID:             tenantID,
+		ProductionOrderID:    in.ProductionOrderID,
+		ReceiptNo:            receiptNo,
+		ReceiptDate:          in.ReceiptDate,
+		WarehouseID:          in.WarehouseID,
+		Quantity:             in.Quantity,
+		WastedQuantity:       in.WastedQuantity,
+		UnitCost:             unitCost,
+		TotalCost:            healthyCost.Round(2),
+		Status:               domain.ReceiptStatusDraft,
+		Notes:                in.Notes,
 	}
 
 	if err := uc.receipts.Create(ctx, rec); err != nil {
@@ -218,103 +251,11 @@ func (uc *ProductionReceiptUseCase) Delete(ctx context.Context, tenantID, id uui
 }
 
 // Post — ثبت قطعی رسید + به‌روزرسانی پیشرفت سفارش + صدور سند
-func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID uuid.UUID, id uuid.UUID) error {
-	rec, err := uc.receipts.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return err
+func (uc *ProductionReceiptUseCase) Post(ctx context.Context, tenantID, userID, id uuid.UUID) error {
+	if uc.flow == nil {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه انبار و حسابداری در دسترس نیست", 503)
 	}
-	if rec.Status != domain.ReceiptStatusDraft {
-		return apperror.New("INVALID_STATE", "فقط رسیدهای پیش‌نویس قابل ثبت قطعی‌اند", 400)
-	}
-	if uc.flow != nil {
-		return uc.flow.PostReceipt(ctx, tenantID, userID, id)
-	}
-
-	// صدور سند حسابداری (اگر engine ست شده باشد)
-	var journalEntryID *uuid.UUID
-	if uc.posting != nil {
-		// اگر این اولین رسیدِ posted این سفارش است، سربار/دستمزد را یک‌بار به WIP جذب کن
-		if uc.costs != nil {
-			existing, e := uc.receipts.ListByOrder(ctx, tenantID, rec.ProductionOrderID)
-			if e != nil {
-				return e
-			}
-			alreadyPosted := false
-			for _, r := range existing {
-				if r.ID != rec.ID && r.Status == domain.ReceiptStatusPosted {
-					alreadyPosted = true
-					break
-				}
-			}
-			if !alreadyPosted {
-				costRows, e := uc.costs.ListByOrder(ctx, tenantID, rec.ProductionOrderID)
-				if e != nil {
-					return e
-				}
-				if len(costRows) > 0 {
-					order, e := uc.orders.GetByID(ctx, tenantID, rec.ProductionOrderID)
-					if e != nil {
-						return e
-					}
-					if _, e := uc.posting.ApplyOverheadLabor(
-						ctx, tenantID, order.OrderNo, rec.ReceiptDate, &rec.ProductionOrderID, costRows, userID,
-					); e != nil {
-						return e
-					}
-				}
-			}
-		}
-
-		jeID, err := uc.posting.PostProductionReceipt(ctx, rec, userID)
-		if err != nil {
-			return err
-		}
-		journalEntryID = jeID
-	}
-
-	if err := uc.receipts.UpdateStatus(ctx, tenantID, id, domain.ReceiptStatusPosted, journalEntryID); err != nil {
-		return err
-	}
-
-	// به‌روزرسانی پیشرفت سفارش: مجموع تولید و ضایعات
-	receipts, err := uc.receipts.ListByOrder(ctx, tenantID, rec.ProductionOrderID)
-	if err != nil {
-		return err
-	}
-	totalProduced := decimal.Zero
-	totalWasted := decimal.Zero
-	totalCost := decimal.Zero
-	for _, r := range receipts {
-		if r.Status == domain.ReceiptStatusPosted {
-			totalProduced = totalProduced.Add(r.Quantity)
-			totalWasted = totalWasted.Add(r.WastedQuantity)
-			totalCost = totalCost.Add(r.TotalCost)
-		}
-	}
-	unitCost := decimal.Zero
-	if !totalProduced.IsZero() {
-		unitCost = totalCost.Div(totalProduced).Round(4)
-	}
-
-	// ابتدا پیشرفت (تعداد تولید/ضایعات) را به‌روز کن
-	_ = uc.orders.UpdateProgress(ctx, tenantID, rec.ProductionOrderID,
-		totalProduced.String(), totalWasted.String(), totalCost.String(), unitCost.String())
-
-	// سپس تفکیک دقیق بهای تمام‌شده را بنویس (مواد جدا از سربار/دستمزد).
-	// این بعد از UpdateProgress اجرا می‌شود تا total_material_cost درست بماند.
-	if ext, ok := uc.orders.(interface {
-		UpdateCosting(ctx context.Context, tenantID, id uuid.UUID, materialCost, overheadCost, laborCost, totalCost, unitCost string) error
-	}); ok && uc.costs != nil {
-		oh, lab, _ := uc.costs.SumByType(ctx, tenantID, rec.ProductionOrderID)
-		materialPortion := totalCost.Sub(oh).Sub(lab)
-		if materialPortion.IsNegative() {
-			materialPortion = decimal.Zero
-		}
-		_ = ext.UpdateCosting(ctx, tenantID, rec.ProductionOrderID,
-			materialPortion.String(), oh.String(), lab.String(), totalCost.String(), unitCost.String())
-	}
-
-	return nil
+	return uc.flow.PostReceipt(ctx, tenantID, userID, id)
 }
 
 func (uc *ProductionReceiptUseCase) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID) error {
@@ -324,6 +265,9 @@ func (uc *ProductionReceiptUseCase) Cancel(ctx context.Context, tenantID, userID
 	}
 	if rec.Status == domain.ReceiptStatusCancelled {
 		return nil
+	}
+	if uc.flow == nil && rec.Status == domain.ReceiptStatusPosted {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه انبار و حسابداری در دسترس نیست", 503)
 	}
 	if uc.flow != nil && rec.Status == domain.ReceiptStatusPosted {
 		if rec.IsLegacy {

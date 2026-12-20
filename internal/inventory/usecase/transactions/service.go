@@ -23,8 +23,9 @@ import (
 const projectTafsiliType = 51 // نوع تفصیلی «پروژه»
 
 type Service struct {
-	db     *pgxpool.Pool
-	poster domain.AccountingPoster
+	reservations StockReservationReader
+	db           *pgxpool.Pool
+	poster       domain.AccountingPoster
 }
 
 func NewService(db *pgxpool.Pool, poster domain.AccountingPoster) *Service {
@@ -324,9 +325,10 @@ func (s *Service) CreateDraft(ctx context.Context, tenantID, userID uuid.UUID, i
 
 // SourceRef — مدرکی که سند انبار از آن ساخته شده (مثلاً انبارگردانی)
 type SourceRef struct {
-	Module         string
-	DocumentID     uuid.UUID
-	DocumentNumber string
+	RespectReservations bool
+	Module              string
+	DocumentID          uuid.UUID
+	DocumentNumber      string
 	// AllowNegativeStock — مدرک مبدأ (مثل فاکتور فروش) کمبود موجودی را فقط هشدار می‌دهد؛
 	// خروج حتی با منفی شدن موجودی ثبت می‌شود (مستقل از تنظیم شرکت)
 	AllowNegativeStock bool
@@ -374,7 +376,7 @@ func (s *Service) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid
 		return uuid.Nil, nil, err
 	}
 	res := &FinalizeResult{}
-	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{reactivateSerials: reactivateSerials, allowNegative: src != nil && src.AllowNegativeStock}); err != nil {
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{respectReservations: src != nil && src.RespectReservations, reactivateSerials: reactivateSerials, allowNegative: src != nil && src.AllowNegativeStock}); err != nil {
 		return uuid.Nil, nil, err
 	}
 	return id, res, nil
@@ -760,10 +762,11 @@ func (s *Service) Finalize(ctx context.Context, tenantID, userID, id uuid.UUID) 
 
 // finalizeOpts — حالت‌های داخلی قطعی‌سازی (انتقال)
 type finalizeOpts struct {
-	allowNegative     bool                    // موجودی منفی مجاز (مدرک مبدأ)
-	transferIn        bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
-	lineTotals        map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
-	reactivateSerials bool                    // رسید: سریالِ موجودِ خارج‌شده دوباره «موجود» (سریال یافت‌شده در شمارش)
+	respectReservations bool
+	allowNegative       bool                    // موجودی منفی مجاز (مدرک مبدأ)
+	transferIn          bool                    // رسید جفت انتقال: سریال‌ها جابه‌جا می‌شوند، نه ثبت دوباره
+	lineTotals          map[int]decimal.Decimal // بهای دقیق هر ردیف (همان بهای خروج انتقال)
+	reactivateSerials   bool                    // رسید: سریالِ موجودِ خارج‌شده دوباره «موجود» (سریال یافت‌شده در شمارش)
 }
 
 // finalizeTx — قطعی‌سازی در تراکنش فراخوان (برای انتقال: حواله و رسید جفت در یک تراکنش)
@@ -811,6 +814,13 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	}
 	receipt := typ.Direction == domain.DirectionReceipt
 
+	// Reservation providers acquire their source locks before stock row locks,
+	// matching the order used by checkout/sale and preventing lock inversion.
+	if !receipt && opt.respectReservations {
+		if err := s.guardReservations(ctx, tx, tenantID, h.WarehouseID, p.lines); err != nil {
+			return err
+		}
+	}
 	// ۷–۸. قفل موجودی (ترتیب ثابت) و محاسبه‌ی بها
 	if err := ensureNotCounting(ctx, tx, tenantID, h.WarehouseID); err != nil {
 		return err
@@ -1052,8 +1062,13 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id 
 			                          WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3 AND status = 'available' AND serial_number = ANY($4)`,
 				tenantID, l.VariantID, h.WarehouseID, l.Serials)
 		} else if receipt {
-			tag, err = tx.Exec(ctx, `DELETE FROM inventory_serials WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3
-			                          AND status = 'available' AND serial_number = ANY($4)`, tenantID, l.VariantID, h.WarehouseID, l.Serials)
+			tag, err = tx.Exec(ctx, `WITH restored AS(
+ UPDATE inventory_serials x SET status='issued',warehouse_id=NULL,updated_at=now()
+ WHERE x.tenant_id=$1 AND x.variant_id=$2 AND x.warehouse_id=$3 AND x.status='available'AND x.serial_number=ANY($4)
+ AND EXISTS(SELECT 1 FROM inventory_transaction_line_serials s WHERE s.line_id=$5 AND s.serial_number=x.serial_number AND s.reactivated)RETURNING x.id),
+ removed AS(DELETE FROM inventory_serials x WHERE x.tenant_id=$1 AND x.variant_id=$2 AND x.warehouse_id=$3 AND x.status='available'AND x.serial_number=ANY($4)
+ AND NOT EXISTS(SELECT 1 FROM inventory_transaction_line_serials s WHERE s.line_id=$5 AND s.serial_number=x.serial_number AND s.reactivated)RETURNING x.id)
+ SELECT 1 FROM restored UNION ALL SELECT 1 FROM removed`, tenantID, l.VariantID, h.WarehouseID, l.Serials, l.ID)
 		} else {
 			tag, err = tx.Exec(ctx, `UPDATE inventory_serials SET status = 'available', warehouse_id = $3, updated_at = NOW()
 			                          WHERE tenant_id = $1 AND variant_id = $2 AND status = 'issued' AND serial_number = ANY($4)`,
@@ -1224,6 +1239,9 @@ func (s *Service) applySerials(ctx context.Context, tx pgx.Tx, tenantID, warehou
 			continue
 		}
 		if receipt && upsert {
+			if _, err := tx.Exec(ctx, `UPDATE inventory_transaction_line_serials s SET reactivated=true FROM inventory_serials existing WHERE s.line_id=$1 AND existing.tenant_id=$2 AND existing.variant_id=$3 AND existing.serial_number=s.serial_number AND existing.status='issued'`, l.ID, tenantID, l.VariantID); err != nil {
+				return err
+			}
 			// انبارگردانی: سریال یافت‌شده؛ اگر نیست ثبت، اگر خارج‌شده بود دوباره موجود.
 			// سریالی که همین حالا در انبار دیگری «موجود» است، دو جا نمی‌تواند باشد ← خطا
 			if _, err := tx.Exec(ctx, `INSERT INTO inventory_serials (tenant_id, variant_id, serial_number, status, warehouse_id)
@@ -1487,6 +1505,20 @@ func (s *Service) TypeID(ctx context.Context, code string) (uuid.UUID, error) {
 	err := s.db.QueryRow(ctx, `SELECT id FROM inventory_transaction_types WHERE code = $1 AND is_active`, code).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, bad("TRANSACTION_TYPE_NOT_FOUND", "نوع عملیات انبار «"+code+"» تعریف یا فعال نیست")
+	}
+	return id, wrap(err)
+}
+
+// TypeIDInTx reuses the caller's connection. A posting transaction must not
+// wait for another pool connection while retrying requests hold row locks.
+func (s *Service) TypeIDInTx(ctx context.Context, tx pgx.Tx, code string) (uuid.UUID, error) {
+	if tx == nil {
+		return s.TypeID(ctx, code)
+	}
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM inventory_transaction_types WHERE code=$1 AND is_active`, code).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, bad("TRANSACTION_TYPE_NOT_FOUND", "نوع عملیات انبار تعریف یا فعال نیست")
 	}
 	return id, wrap(err)
 }

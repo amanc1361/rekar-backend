@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -24,10 +25,18 @@ func (h *Handler) costingReady(w http.ResponseWriter) bool {
 // ── Cost rows ─────────────────────────────────────────────────────
 
 type addCostReq struct {
-	CostType        string `json:"cost_type"` // overhead | labor
-	Description     string `json:"description"`
-	Amount          string `json:"amount"`
-	SourceAccountID string `json:"source_account_id"`
+	CostDate            string          `json:"cost_date"`
+	CalculationBasis    string          `json:"calculation_basis"`
+	BasisQuantity       decimal.Decimal `json:"basis_quantity"`
+	UnitRate            decimal.Decimal `json:"unit_rate"`
+	WorkLabel           string          `json:"work_label"`
+	OperationID         *uuid.UUID      `json:"operation_id"`
+	SourceJournalLineID *uuid.UUID      `json:"source_journal_line_id"`
+	RequestKey          string          `json:"request_key"`
+	CostType            string          `json:"cost_type"` // overhead | labor
+	Description         string          `json:"description"`
+	Amount              string          `json:"amount"`
+	SourceAccountID     string          `json:"source_account_id"`
 }
 
 func (h *Handler) AddProductionCost(w http.ResponseWriter, r *http.Request) {
@@ -49,25 +58,46 @@ func (h *Handler) AddProductionCost(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.ErrInvalidJSON)
 		return
 	}
-	amount, _ := decimal.NewFromString(req.Amount)
+	if req.Amount == "" && req.CalculationBasis != "" && req.CalculationBasis != "amount" {
+		req.Amount = "0"
+	}
+	amount, parseErr := decimal.NewFromString(req.Amount)
+	if parseErr != nil {
+		response.Error(w, apperror.New("INVALID_AMOUNT", "مبلغ نامعتبر است", 400))
+		return
+	}
 	var srcPtr *uuid.UUID
 	if req.SourceAccountID != "" {
-		if id, e := uuid.Parse(req.SourceAccountID); e == nil {
-			srcPtr = &id
+		id, e := uuid.Parse(req.SourceAccountID)
+		if e != nil {
+			response.Error(w, apperror.New("INVALID_ACCOUNT", "شناسه حساب نامعتبر است", 400))
+			return
 		}
+		srcPtr = &id
+	}
+	var costDate *time.Time
+	if req.CostDate != "" {
+		d, err := time.Parse("2006-01-02", req.CostDate)
+		if err != nil {
+			response.Error(w, apperror.New("INVALID_DATE", "تاریخ هزینه معتبر نیست", 400))
+			return
+		}
+		costDate = &d
 	}
 	c, err := h.costing.AddCost(r.Context(), tenantID, &domain.AddProductionCostInput{
-		ProductionOrderID: orderID,
-		CostType:          domain.ProdCostType(req.CostType),
-		Description:       req.Description,
-		Amount:            amount,
-		SourceAccountID:   srcPtr,
+		ProductionOrderID: orderID, CostDate: costDate,
+		CalculationBasis: req.CalculationBasis, BasisQuantity: req.BasisQuantity, UnitRate: req.UnitRate, WorkLabel: req.WorkLabel,
+		SourceJournalLineID: req.SourceJournalLineID, OperationID: req.OperationID, RequestKey: req.RequestKey,
+		CostType:        domain.ProdCostType(req.CostType),
+		Description:     req.Description,
+		Amount:          amount,
+		SourceAccountID: srcPtr,
 	})
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, costToResponse(c))
+	operationalCreated(w, r, costToResponse(c))
 }
 
 func (h *Handler) ListProductionCosts(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +123,7 @@ func (h *Handler) ListProductionCosts(w http.ResponseWriter, r *http.Request) {
 	for _, c := range list {
 		out = append(out, costToResponse(c))
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) DeleteProductionCost(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +144,7 @@ func (h *Handler) DeleteProductionCost(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]any{"success": true})
+	operationalOK(w, r, map[string]any{"success": true})
 }
 
 func (h *Handler) ApplyDefaultRates(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +170,7 @@ func (h *Handler) ApplyDefaultRates(w http.ResponseWriter, r *http.Request) {
 	for _, c := range added {
 		out = append(out, costToResponse(c))
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func costToResponse(c *domain.ProductionOrderCost) map[string]any {
@@ -153,9 +183,12 @@ func costToResponse(c *domain.ProductionOrderCost) map[string]any {
 		"id":                  c.ID,
 		"production_order_id": c.ProductionOrderID,
 		"cost_type":           c.CostType,
-		"description":         c.Description,
-		"amount":              c.Amount.String(),
-		"source_account_id":   src,
+		"cost_date":           c.CostDate.Format("2006-01-02"),
+		"calculation_basis":   c.CalculationBasis, "basis_quantity": c.BasisQuantity.String(), "unit_rate": c.UnitRate.String(), "work_label": c.WorkLabel,
+		"description":            c.Description,
+		"amount":                 c.Amount.String(),
+		"source_account_id":      src,
+		"source_journal_line_id": c.SourceJournalLineID, "request_key": c.RequestKey, "operation_id": c.OperationID,
 	}
 }
 
@@ -175,7 +208,7 @@ func (h *Handler) GetManufacturingSettings(w http.ResponseWriter, r *http.Reques
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, settingsToResponse(s))
+	operationalOK(w, r, settingsToResponse(s))
 }
 
 type updateSettingsReq struct {
@@ -222,7 +255,7 @@ func (h *Handler) UpdateManufacturingSettings(w http.ResponseWriter, r *http.Req
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, settingsToResponse(s))
+	operationalOK(w, r, settingsToResponse(s))
 }
 
 func settingsToResponse(s *domain.ManufacturingSettings) map[string]any {

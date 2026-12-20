@@ -20,6 +20,15 @@ func NewBOMUseCase(repo domain.BOMRepository) *BOMUseCase {
 }
 
 func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.CreateBOMInput) (*domain.BillOfMaterials, error) {
+	if in.Purpose == "" {
+		in.Purpose = "production"
+	}
+	if in.Purpose != "production" && in.Purpose != "rework" {
+		return nil, apperror.New("INVALID_BOM_PURPOSE", "کاربرد فرمول معتبر نیست", 400)
+	}
+	if in.Purpose == "rework" {
+		in.IsDefault = false
+	}
 	if in.ProductID == uuid.Nil {
 		return nil, apperror.New("INVALID_PRODUCT", "محصول الزامی است", 400)
 	}
@@ -35,7 +44,7 @@ func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.
 	if strings.TrimSpace(in.OutputUnit) == "" {
 		return nil, apperror.New("INVALID_UNIT", "واحد خروجی الزامی است", 400)
 	}
-	if len(in.Items) == 0 {
+	if len(in.Items) == 0 && in.Purpose != "rework" {
 		return nil, apperror.New("NO_ITEMS", "حداقل یک ماده اولیه باید تعریف شود", 400)
 	}
 
@@ -53,6 +62,7 @@ func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.
 	}
 
 	bom := &domain.BillOfMaterials{
+		OutputVariantID: in.OutputVariantID, Purpose: in.Purpose,
 		TenantID:       tenantID,
 		ProductID:      in.ProductID,
 		Code:           strings.TrimSpace(in.Code),
@@ -85,6 +95,7 @@ func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.
 			so = i + 1
 		}
 		items = append(items, &domain.BOMItem{
+			ComponentVariantID: it.ComponentVariantID,
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,
@@ -106,16 +117,29 @@ func (uc *BOMUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in dom
 	if err != nil {
 		return nil, err
 	}
+	if in.Purpose == "" {
+		in.Purpose = bom.Purpose
+	}
+	if in.Purpose != bom.Purpose {
+		return nil, apperror.New("BOM_PURPOSE_IMMUTABLE", "کاربرد فرمول ثابت است؛ فرمول دیگری ایجاد کنید", 400)
+	}
+	if in.Purpose == "rework" {
+		in.IsDefault = false
+	}
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, apperror.New("INVALID_NAME", "نام BOM الزامی است", 400)
 	}
 	if in.OutputQuantity.IsZero() || in.OutputQuantity.IsNegative() {
 		return nil, apperror.New("INVALID_OUTPUT", "مقدار خروجی باید بزرگ‌تر از صفر باشد", 400)
 	}
-	if len(in.Items) == 0 {
+	if len(in.Items) == 0 && in.Purpose != "rework" {
 		return nil, apperror.New("NO_ITEMS", "حداقل یک ماده اولیه باید تعریف شود", 400)
 	}
 
+	if strings.TrimSpace(in.OutputUnit) == "" {
+		return nil, apperror.New("INVALID_UNIT", "واحد خروجی الزامی است", 400)
+	}
+	bom.OutputVariantID = in.OutputVariantID
 	bom.Name = strings.TrimSpace(in.Name)
 	bom.Description = in.Description
 	if strings.TrimSpace(in.Version) != "" {
@@ -138,11 +162,15 @@ func (uc *BOMUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in dom
 		if it.Quantity.IsZero() || it.Quantity.IsNegative() {
 			return nil, apperror.New("INVALID_QTY", "مقدار ماده اولیه باید بزرگ‌تر از صفر باشد", 400)
 		}
+		if it.WastagePercent.IsNegative() || it.WastagePercent.GreaterThan(decimal.NewFromInt(100)) {
+			return nil, apperror.New("INVALID_WASTAGE", "درصد ضایعات باید بین ۰ تا ۱۰۰ باشد", 400)
+		}
 		so := it.SortOrder
 		if so == 0 {
 			so = i + 1
 		}
 		items = append(items, &domain.BOMItem{
+			ComponentVariantID: it.ComponentVariantID,
 			ComponentProductID: it.ComponentProductID,
 			Quantity:           it.Quantity,
 			Unit:               it.Unit,

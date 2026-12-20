@@ -80,3 +80,6 @@ new-migration: ## فایل migration تازه (NAME=...)؛ برنامه هنگا
 	@n=$$(ls migrations/sql | sed -nE 's/^0*([0-9]+)_.*/\1/p' | sort -n | tail -1); \
 	[ "$${n:-0}" -gt 105 ] || n=105; \
 	f=migrations/sql/$$(printf '%06d' $$((n + 1)))_$(NAME).up.sql; touch $$f; echo "ساخته شد: $$f"
+.PHONY: test-manufacturing
+test-manufacturing: ## آزمون تولید با دیتابیس موقت مستقل و پاک‌سازی خودکار
+	bash dev/manufacturing-test/run.sh

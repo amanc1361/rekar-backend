@@ -17,6 +17,7 @@ import (
 	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
 	invdomain "github.com/saas-accounting/backend/internal/inventory/domain"
 	"github.com/saas-accounting/backend/internal/inventory/usecase/transactions"
+	"github.com/saas-accounting/backend/internal/manufacturing/domain"
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -144,7 +145,7 @@ func (e *env) balance(moen string) decimal.Decimal {
 
 func (e *env) stock(v, wh uuid.UUID) (decimal.Decimal, decimal.Decimal) {
 	var q, val decimal.Decimal
-	e.must(e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(total_cost), 0) FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3`,
+	e.must(e.db.QueryRow(e.ctx, `SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(CASE WHEN quantity < 0 THEN -total_cost ELSE total_cost END), 0) FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3`,
 		e.tn, v, wh).Scan(&q, &val))
 	return q, val
 }
@@ -314,9 +315,16 @@ func TestCancelAndLocks(t *testing.T) {
 		t.Fatalf("ابطال سند قدیمی باید رد شود: %v", err)
 	}
 	// نهایی‌سازی: پس از آن سند تازه ممکن نیست
-	e.must(e.flow.FinalizeCost(e.ctx, e.tn, o))
+	if err := e.flow.FinalizeCost(e.ctx, e.tn, o); code(err) != "INVALID_STATE" {
+		t.Fatalf("unfinished order must not finalize: %v", err)
+	}
+	closed := e.order("1", "absorb")
+	e.issue(closed, "1", 9)
+	e.receipt(closed, "1", "0", 10)
+	e.must(e.flow.TransitionOrder(e.ctx, e.tn, e.user, closed, domain.OrderStatusCompleted, ""))
+	e.must(e.flow.FinalizeCost(e.ctx, e.tn, closed))
 	var id uuid.UUID
-	e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues (tenant_id, production_order_id, issue_no, issue_date) VALUES ($1, $2, 'MI-F', $3) RETURNING id`, e.tn, o, date(9)).Scan(&id))
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues (tenant_id, production_order_id, issue_no, issue_date) VALUES ($1, $2, 'MI-F', $3) RETURNING id`, e.tn, closed, date(11)).Scan(&id))
 	_, err = e.db.Exec(e.ctx, `INSERT INTO material_issue_items (tenant_id, issue_id, product_id, quantity, unit) VALUES ($1, $2, $3, 1, 'عدد')`, e.tn, id, e.rawP)
 	e.must(err)
 	if err := e.flow.PostIssue(e.ctx, e.tn, e.user, id); code(err) != "ORDER_COST_FINAL" {

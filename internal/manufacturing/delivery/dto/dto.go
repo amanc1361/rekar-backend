@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 // ── Requests ─────────────────────────────────────────────────────
 
 type BOMItemRequest struct {
+	ComponentVariantID *uuid.UUID      `json:"component_variant_id"`
 	ComponentProductID uuid.UUID       `json:"component_product_id" validate:"required"`
 	Quantity           decimal.Decimal `json:"quantity"             validate:"required"`
 	Unit               string          `json:"unit"                 validate:"max=20"`
@@ -24,29 +26,33 @@ type BOMItemRequest struct {
 }
 
 type CreateBOMRequest struct {
-	ProductID      uuid.UUID        `json:"product_id"      validate:"required"`
-	Code           string           `json:"code"            validate:"required,min=1,max=50"`
-	Name           string           `json:"name"            validate:"required,min=1,max=200"`
-	Description    string           `json:"description"`
-	Version        string           `json:"version"`
-	OutputQuantity decimal.Decimal  `json:"output_quantity" validate:"required"`
-	OutputUnit     string           `json:"output_unit"     validate:"required,max=20"`
-	IsDefault      bool             `json:"is_default"`
-	IsActive       bool             `json:"is_active"`
-	Notes          string           `json:"notes"`
-	Items          []BOMItemRequest `json:"items"           validate:"required,min=1"`
+	Purpose         string           `json:"purpose"`
+	OutputVariantID *uuid.UUID       `json:"output_variant_id"`
+	ProductID       uuid.UUID        `json:"product_id"      validate:"required"`
+	Code            string           `json:"code"            validate:"required,min=1,max=50"`
+	Name            string           `json:"name"            validate:"required,min=1,max=200"`
+	Description     string           `json:"description"`
+	Version         string           `json:"version"`
+	OutputQuantity  decimal.Decimal  `json:"output_quantity" validate:"required"`
+	OutputUnit      string           `json:"output_unit"     validate:"required,max=20"`
+	IsDefault       bool             `json:"is_default"`
+	IsActive        bool             `json:"is_active"`
+	Notes           string           `json:"notes"`
+	Items           []BOMItemRequest `json:"items"           validate:"required,min=1"`
 }
 
 type UpdateBOMRequest struct {
-	Name           string           `json:"name"            validate:"required,min=1,max=200"`
-	Description    string           `json:"description"`
-	Version        string           `json:"version"`
-	OutputQuantity decimal.Decimal  `json:"output_quantity" validate:"required"`
-	OutputUnit     string           `json:"output_unit"     validate:"required,max=20"`
-	IsDefault      bool             `json:"is_default"`
-	IsActive       bool             `json:"is_active"`
-	Notes          string           `json:"notes"`
-	Items          []BOMItemRequest `json:"items"           validate:"required,min=1"`
+	Purpose         string           `json:"purpose"`
+	OutputVariantID *uuid.UUID       `json:"output_variant_id"`
+	Name            string           `json:"name"            validate:"required,min=1,max=200"`
+	Description     string           `json:"description"`
+	Version         string           `json:"version"`
+	OutputQuantity  decimal.Decimal  `json:"output_quantity" validate:"required"`
+	OutputUnit      string           `json:"output_unit"     validate:"required,max=20"`
+	IsDefault       bool             `json:"is_default"`
+	IsActive        bool             `json:"is_active"`
+	Notes           string           `json:"notes"`
+	Items           []BOMItemRequest `json:"items"           validate:"required,min=1"`
 }
 
 type CreateOrderRequest struct {
@@ -80,6 +86,7 @@ type UpdateOrderRequest struct {
 // ── Responses ────────────────────────────────────────────────────
 
 type BOMItemResponse struct {
+	ComponentVariantID *uuid.UUID      `json:"component_variant_id"`
 	ID                 string          `json:"id"`
 	ComponentProductID string          `json:"component_product_id"`
 	ComponentCode      string          `json:"component_code"`
@@ -95,27 +102,32 @@ type BOMItemResponse struct {
 }
 
 type BOMResponse struct {
-	ID             string            `json:"id"`
-	ProductID      string            `json:"product_id"`
-	ProductCode    string            `json:"product_code"`
-	ProductName    string            `json:"product_name"`
-	Code           string            `json:"code"`
-	Name           string            `json:"name"`
-	Description    string            `json:"description"`
-	Version        string            `json:"version"`
-	OutputQuantity decimal.Decimal   `json:"output_quantity"`
-	OutputUnit     string            `json:"output_unit"`
-	IsDefault      bool              `json:"is_default"`
-	IsActive       bool              `json:"is_active"`
-	Notes          string            `json:"notes"`
-	Items          []BOMItemResponse `json:"items"`
-	CreatedAt      string            `json:"created_at"`
+	Purpose         string            `json:"purpose"`
+	OutputVariantID *uuid.UUID        `json:"output_variant_id"`
+	PublishedAt     *time.Time        `json:"published_at"`
+	RevisionOfID    *string           `json:"revision_of_id"`
+	ID              string            `json:"id"`
+	ProductID       string            `json:"product_id"`
+	ProductCode     string            `json:"product_code"`
+	ProductName     string            `json:"product_name"`
+	Code            string            `json:"code"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	Version         string            `json:"version"`
+	OutputQuantity  decimal.Decimal   `json:"output_quantity"`
+	OutputUnit      string            `json:"output_unit"`
+	IsDefault       bool              `json:"is_default"`
+	IsActive        bool              `json:"is_active"`
+	Notes           string            `json:"notes"`
+	Items           []BOMItemResponse `json:"items"`
+	CreatedAt       string            `json:"created_at"`
 }
 
 func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 	items := make([]BOMItemResponse, 0, len(b.Items))
 	for _, it := range b.Items {
 		items = append(items, BOMItemResponse{
+			ComponentVariantID: it.ComponentVariantID,
 			ID:                 it.ID.String(),
 			ComponentProductID: it.ComponentProductID.String(),
 			ComponentCode:      it.ComponentCode,
@@ -131,6 +143,8 @@ func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 		})
 	}
 	return BOMResponse{
+		OutputVariantID: b.OutputVariantID, Purpose: b.Purpose,
+		PublishedAt: b.PublishedAt, RevisionOfID: uuidPtrStr(b.RevisionOfID),
 		ID:             b.ID.String(),
 		ProductID:      b.ProductID.String(),
 		ProductCode:    b.ProductCode,
@@ -150,6 +164,11 @@ func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 }
 
 type OrderResponse struct {
+	RoutingID              *string         `json:"routing_id"`
+	RoutingFrozen          bool            `json:"routing_frozen"`
+	BOMFrozen              bool            `json:"bom_frozen"`
+	SnapshotOrigin         string          `json:"snapshot_origin"`
+	CostStatus             string          `json:"cost_status"`
 	ID                     string          `json:"id"`
 	OrderNo                string          `json:"order_no"`
 	ProductID              string          `json:"product_id"`
@@ -199,6 +218,8 @@ func datePtrStr(t *time.Time) *string {
 
 func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
 	return OrderResponse{
+		RoutingID: uuidPtrStr(o.RoutingID), RoutingFrozen: o.RoutingSnapshot != nil,
+		BOMFrozen: o.BOMSnapshot != nil, SnapshotOrigin: o.SnapshotOrigin, CostStatus: o.CostStatus,
 		ID:                     o.ID.String(),
 		OrderNo:                o.OrderNo,
 		ProductID:              o.ProductID.String(),
@@ -234,6 +255,9 @@ func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
 // ── Material Issue DTOs ──────────────────────────────────────────
 
 type IssueItemRequest struct {
+	VariantID *uuid.UUID      `json:"variant_id"`
+	BatchID   *uuid.UUID      `json:"batch_id"`
+	Serials   []string        `json:"serials"`
 	ProductID uuid.UUID       `json:"product_id" validate:"required"`
 	Quantity  decimal.Decimal `json:"quantity"   validate:"required"`
 	Unit      string          `json:"unit"       validate:"max=20"`
@@ -244,6 +268,7 @@ type IssueItemRequest struct {
 }
 
 type CreateIssueRequest struct {
+	OperationID       *uuid.UUID         `json:"operation_id"`
 	ProductionOrderID uuid.UUID          `json:"production_order_id" validate:"required"`
 	IssueNo           string             `json:"issue_no"`
 	IssueDate         *time.Time         `json:"issue_date"`
@@ -253,6 +278,9 @@ type CreateIssueRequest struct {
 }
 
 type IssueItemResponse struct {
+	VariantID   *uuid.UUID      `json:"variant_id"`
+	BatchID     *uuid.UUID      `json:"batch_id"`
+	Serials     []string        `json:"serials"`
 	ID          string          `json:"id"`
 	ProductID   string          `json:"product_id"`
 	ProductCode string          `json:"product_code"`
@@ -266,6 +294,7 @@ type IssueItemResponse struct {
 }
 
 type IssueResponse struct {
+	OperationID            *string             `json:"operation_id"`
 	ID                     string              `json:"id"`
 	ProductionOrderID      string              `json:"production_order_id"`
 	OrderNo                string              `json:"order_no"`
@@ -296,6 +325,7 @@ func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
 	items := make([]IssueItemResponse, 0, len(m.Items))
 	for _, it := range m.Items {
 		items = append(items, IssueItemResponse{
+			VariantID: it.VariantID, BatchID: it.BatchID, Serials: it.Serials,
 			ID:          it.ID.String(),
 			ProductID:   it.ProductID.String(),
 			ProductCode: it.ProductCode,
@@ -309,6 +339,7 @@ func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
 		})
 	}
 	return IssueResponse{
+		OperationID:            uuidPtrStr(m.OperationID),
 		ID:                     m.ID.String(),
 		ProductionOrderID:      m.ProductionOrderID.String(),
 		OrderNo:                m.OrderNo,
@@ -331,16 +362,39 @@ func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
 // ── Production Receipt DTOs ───────────────────────────────────────
 
 type CreateReceiptRequest struct {
-	ProductionOrderID uuid.UUID       `json:"production_order_id" validate:"required"`
-	ReceiptNo         string          `json:"receipt_no"`
-	ReceiptDate       *time.Time      `json:"receipt_date"`
-	WarehouseID       *uuid.UUID      `json:"warehouse_id"`
-	Quantity          decimal.Decimal `json:"quantity"        validate:"required"`
-	WastedQuantity    decimal.Decimal `json:"wasted_quantity"`
-	Notes             string          `json:"notes"`
+	OrderOutputID *uuid.UUID `json:"order_output_id"`
+	OutputKind    string     `json:"output_kind"`
+	DefectType    string     `json:"defect_type"`
+	DefectReason  string     `json:"defect_reason"`
+
+	VariantID            *uuid.UUID      `json:"variant_id"`
+	BatchNumber          string          `json:"batch_number"`
+	Serials              []string        `json:"serials"`
+	ProductionDate       *Date           `json:"production_date"`
+	ExpirationDate       *Date           `json:"expiration_date"`
+	OverproductionReason string          `json:"overproduction_reason"`
+	ProductionOrderID    uuid.UUID       `json:"production_order_id" validate:"required"`
+	ReceiptNo            string          `json:"receipt_no"`
+	ReceiptDate          *time.Time      `json:"receipt_date"`
+	WarehouseID          *uuid.UUID      `json:"warehouse_id"`
+	Quantity             decimal.Decimal `json:"quantity"        validate:"required"`
+	WastedQuantity       decimal.Decimal `json:"wasted_quantity"`
+	Notes                string          `json:"notes"`
 }
 
 type ReceiptResponse struct {
+	OrderOutputID      *uuid.UUID      `json:"order_output_id"`
+	AllocationSnapshot json.RawMessage `json:"cost_allocation_snapshot,omitempty"`
+	OutputKind         string          `json:"output_kind"`
+	DefectType         string          `json:"defect_type"`
+	DefectReason       string          `json:"defect_reason"`
+
+	VariantID              *uuid.UUID      `json:"variant_id"`
+	BatchNumber            string          `json:"batch_number"`
+	Serials                []string        `json:"serials"`
+	ProductionDate         *Date           `json:"production_date"`
+	ExpirationDate         *Date           `json:"expiration_date"`
+	OverproductionReason   string          `json:"overproduction_reason"`
 	ID                     string          `json:"id"`
 	ProductionOrderID      string          `json:"production_order_id"`
 	OrderNo                string          `json:"order_no"`
@@ -365,6 +419,10 @@ type ReceiptResponse struct {
 
 func ToReceiptResponse(r *domain.ProductionReceipt) ReceiptResponse {
 	return ReceiptResponse{
+		VariantID: r.VariantID, BatchNumber: r.BatchNumber, Serials: r.Serials, ProductionDate: dateValue(r.ProductionDate), ExpirationDate: dateValue(r.ExpirationDate),
+		OverproductionReason: r.OverproductionReason,
+		OrderOutputID:        r.OrderOutputID, AllocationSnapshot: r.AllocationSnapshot,
+		OutputKind: r.OutputKind, DefectType: r.DefectType, DefectReason: r.DefectReason,
 		ID:                     r.ID.String(),
 		ProductionOrderID:      r.ProductionOrderID.String(),
 		OrderNo:                r.OrderNo,
@@ -413,4 +471,11 @@ func (d *Date) Ptr() *time.Time {
 	}
 	t := d.Time
 	return &t
+}
+
+func dateValue(t *time.Time) *Date {
+	if t == nil {
+		return nil
+	}
+	return &Date{Time: *t}
 }

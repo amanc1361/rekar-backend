@@ -11,6 +11,7 @@ import (
 
 // VarianceUseCase — تحلیل انحراف برنامه‌ریزی از واقعی برای سفارش تولید
 type VarianceUseCase struct {
+	flow   *CostFlow
 	orders domain.ProductionOrderRepository
 	boms   domain.BOMRepository
 	issues domain.MaterialIssueRepository
@@ -26,6 +27,8 @@ func NewVarianceUseCase(
 	return &VarianceUseCase{orders: orders, boms: boms, issues: issues, costs: costs}
 }
 
+func (uc *VarianceUseCase) WithCostFlow(f *CostFlow) *VarianceUseCase { uc.flow = f; return uc }
+
 // Analyze — انحراف یک سفارش را محاسبه می‌کند:
 //   - انحراف مقدار تولید (planned vs produced)
 //   - انحراف مواد به‌تفکیک (استاندارد BOM × برنامه vs مصرف واقعی)
@@ -39,9 +42,12 @@ func (uc *VarianceUseCase) Analyze(
 	}
 
 	// فرمول استاندارد سفارش
-	bom, err := uc.boms.GetByID(ctx, tenantID, order.BOMID)
-	if err != nil {
-		return nil, err
+	bom := order.BOMSnapshot
+	if bom == nil {
+		bom, err = uc.boms.GetByID(ctx, tenantID, order.BOMID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// ضریب استاندارد = مقدار مبنا / مقدار خروجی فرمول
@@ -71,12 +77,20 @@ func (uc *VarianceUseCase) Analyze(
 	stdByProduct := map[uuid.UUID]*stdEntry{}
 	for _, it := range bom.Items {
 		wastageFactor := decimal.NewFromInt(1).Add(it.WastagePercent.Div(decimal.NewFromInt(100)))
-		stdQty := it.Quantity.Mul(stdFactor).Mul(wastageFactor)
+		factor := it.Factor
+		if !factor.IsPositive() {
+			factor = decimal.NewFromInt(1)
+		}
+		stdQty := it.Quantity.Mul(factor).Mul(stdFactor).Mul(wastageFactor)
+		unit := it.BaseUnit
+		if unit == "" {
+			unit = it.Unit
+		}
 		if e, ok := stdByProduct[it.ComponentProductID]; ok {
 			e.qty = e.qty.Add(stdQty)
 		} else {
 			stdByProduct[it.ComponentProductID] = &stdEntry{
-				qty: stdQty, unit: it.Unit, code: it.ComponentCode, name: it.ComponentName,
+				qty: stdQty, unit: unit, code: it.ComponentCode, name: it.ComponentName,
 			}
 		}
 	}
@@ -90,29 +104,40 @@ func (uc *VarianceUseCase) Analyze(
 		name string
 	}
 	actByProduct := map[uuid.UUID]*actEntry{}
-	issueList, err := uc.issues.ListByOrder(ctx, tenantID, orderID)
-	if err != nil {
-		return nil, err
-	}
-	for _, mi := range issueList {
-		if mi.Status != domain.IssueStatusPosted {
-			continue
-		}
-		full, err := uc.issues.GetByID(ctx, tenantID, mi.ID)
+	if uc.flow != nil {
+		actuals, err := uc.flow.NetMaterialActuals(ctx, tenantID, orderID)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range full.Items {
-			if e, ok := actByProduct[item.ProductID]; ok {
-				e.qty = e.qty.Add(item.Quantity)
-				e.cost = e.cost.Add(item.TotalCost)
-			} else {
-				actByProduct[item.ProductID] = &actEntry{
-					qty: item.Quantity, cost: item.TotalCost,
-					unit: item.Unit, code: item.ProductCode, name: item.ProductName,
+		for _, a := range actuals {
+			actByProduct[a.ProductID] = &actEntry{qty: a.Quantity, cost: a.Cost, unit: a.Unit, code: a.Code, name: a.Name}
+		}
+	} else {
+		issueList, err := uc.issues.ListByOrder(ctx, tenantID, orderID)
+		if err != nil {
+			return nil, err
+		}
+		for _, mi := range issueList {
+			if mi.Status != domain.IssueStatusPosted {
+				continue
+			}
+			full, err := uc.issues.GetByID(ctx, tenantID, mi.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range full.Items {
+				if e, ok := actByProduct[item.ProductID]; ok {
+					e.qty = e.qty.Add(item.Quantity)
+					e.cost = e.cost.Add(item.TotalCost)
+				} else {
+					actByProduct[item.ProductID] = &actEntry{
+						qty: item.Quantity, cost: item.TotalCost,
+						unit: item.Unit, code: item.ProductCode, name: item.ProductName,
+					}
 				}
 			}
 		}
+
 	}
 
 	// ادغام: همه‌ی محصولاتی که یا استاندارد یا واقعی دارند

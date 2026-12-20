@@ -506,7 +506,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	invSettingsRepo := inventoryrepo.NewSettingsRepo(db)
 
 	// رسید و حواله: قطعی‌سازی اتمی با موتور ثبت سند حسابداری
-	invTransactions := invtransactions.NewService(db, c.PostingEngine)
+	invTransactions := invtransactions.NewService(db, c.PostingEngine).WithStockReservations(storeStockReservations{})
 
 	// Posting engine — wires inventory documents to accounting journal
 
@@ -851,10 +851,11 @@ func Build(cfg *config.Config) (*Container, error) {
 
 	// مالکیت بها: حواله/برگشت/رسید از مسیر Inventory (بهای واقعی؛ اثر مالی با قالب‌های Inventory) و
 	// جذب دستمزد/سربار و ضایعات با موتور مرکزی (قالب «بهای تبدیل تولید»؛ بدون کد حساب در کد)
-	mfgCostFlow := mfguc.NewCostFlow(db, invTransactions, c.PostingEngine)
+	mfgCostFlow := mfguc.NewCostFlow(db, invTransactions, c.PostingEngine).WithDemands(manufacturingDemands{}).WithContractors(manufacturingContractor)
 	mfgIssueUC := mfguc.NewMaterialIssueUseCase(mfgIssueRepo, mfgOrderRepo, mfgBOMRepo).
 		WithCostFlow(mfgCostFlow)
-	mfgCostRepo := mfgrepo.NewProductionCostRepo(db)
+	mfgCostRepo := mfgrepo.NewProductionCostRepo(db).WithSourcePreviewer(c.PostingEngine)
+	mfgCostFlow.WithCostWriter(mfgCostRepo)
 	mfgSettingsRepo := mfgrepo.NewManufacturingSettingsRepo(db)
 	mfgReceiptUC := mfguc.NewProductionReceiptUseCase(mfgReceiptRepo, mfgOrderRepo, mfgIssueRepo).
 		WithCosts(mfgCostRepo).
@@ -869,7 +870,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	c.ManufacturingHandler.SetCostingUseCase(mfgCostingUC)
 	c.ManufacturingHandler.SetCostFlow(mfgCostFlow)
 	c.ManufacturingHandler.SetExplodeUseCase(mfguc.NewExplodeUseCase(mfgBOMRepo))
-	c.ManufacturingHandler.SetVarianceUseCase(mfguc.NewVarianceUseCase(mfgOrderRepo, mfgBOMRepo, mfgIssueRepo, mfgCostRepo))
+	c.ManufacturingHandler.SetVarianceUseCase(mfguc.NewVarianceUseCase(mfgOrderRepo, mfgBOMRepo, mfgIssueRepo, mfgCostRepo).WithCostFlow(mfgCostFlow))
 	// تحلیل کفایت مواد: explode + موجودی انبار
 	mfgAvailExplode := mfguc.NewExplodeUseCase(mfgBOMRepo)
 	c.ManufacturingHandler.SetAvailabilityUseCase(

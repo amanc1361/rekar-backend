@@ -40,7 +40,7 @@ func (a *mtoAdapter) ProductionModeFor(ctx context.Context, tenantID, productID 
 
 func (a *mtoAdapter) CreateForSalesLine(ctx context.Context, tenantID uuid.UUID, in salesdocs.MTOOrderInput) (string, error) {
 	bom, err := a.boms.GetDefaultForProduct(ctx, tenantID, in.ProductID)
-	if err != nil {
+	if err != nil || bom == nil {
 		return "", apperror.New("NO_BOM",
 			"برای این کالا فرمول ساخت (BOM) پیش‌فرض تعریف نشده است", 400)
 	}
@@ -79,7 +79,7 @@ func (a *mtoAdapter) CancelForSalesDocument(ctx context.Context, tenantID, docum
 		case mfgdomain.OrderStatusCancelled, mfgdomain.OrderStatusCompleted:
 			continue
 		}
-		if o.ProducedQuantity.IsPositive() {
+		if o.Status != mfgdomain.OrderStatusDraft || o.ProducedQuantity.IsPositive() {
 			continue // تولید شروع شده — دست نمی‌زنیم
 		}
 		if err := a.orderUC.CancelProduction(ctx, tenantID, o.ID); err != nil {

@@ -38,19 +38,19 @@ func (r *ReportsRepo) ProductionCost(ctx context.Context, tenantID uuid.UUID, fr
 			COUNT(o.id)::int                                 AS order_count,
 			COALESCE(SUM(o.produced_quantity), 0)::text      AS total_produced,
 			COALESCE(SUM(o.wasted_quantity), 0)::text        AS total_wasted,
-			COALESCE(SUM(o.total_material_cost), 0)::text    AS total_cost,
+			COALESCE(SUM(o.total_cost), 0)::text    AS total_cost,
 			CASE
 				WHEN COALESCE(SUM(o.produced_quantity), 0) > 0
-				THEN (SUM(o.total_material_cost) / SUM(o.produced_quantity))::text
+				THEN (SUM(o.total_cost) / SUM(o.produced_quantity))::text
 				ELSE '0'
 			END                                              AS avg_unit_cost
 		FROM production_orders o
 		JOIN products p ON p.id = o.product_id
 		WHERE o.tenant_id = $1
-		  AND o.status = 'completed'
+		  AND o.status IN ('completed','closed')
 		  AND (o.actual_end_date IS NULL OR o.actual_end_date BETWEEN $2 AND $3)
 		GROUP BY p.id, p.code, p.name
-		ORDER BY SUM(o.total_material_cost) DESC NULLS LAST`,
+		ORDER BY SUM(o.total_cost) DESC NULLS LAST`,
 		tenantID, from, to)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -137,15 +137,17 @@ func (r *ReportsRepo) MaterialConsumption(ctx context.Context, tenantID uuid.UUI
 	rows, err := r.db.Query(ctx, `
 		WITH mv AS (
 			SELECT mi.product_id AS pid, mi.issue_id AS issue_id,
-			       mi.quantity * COALESCE(pu.conversion_factor, 1) AS qty, mi.total_cost AS cost
+			       COALESCE(il.base_quantity,mi.quantity * COALESCE(pu.conversion_factor, 1)) AS qty, mi.total_cost AS cost
 			  FROM material_issue_items mi
 			  JOIN material_issues m ON m.id = mi.issue_id
+ LEFT JOIN inventory_transaction_lines il ON il.id=mi.inventory_line_id
 			  LEFT JOIN product_units pu ON pu.product_id = mi.product_id AND pu.unit_id = mi.unit_id
 			 WHERE m.tenant_id = $1 AND m.status = 'posted' AND m.issue_date BETWEEN $2 AND $3
 			UNION ALL
-			SELECT ii.product_id, NULL, -ri.quantity * COALESCE(pu.conversion_factor, 1), -ri.total_cost
+			SELECT ii.product_id, NULL, -COALESCE(il.base_quantity,ri.quantity * COALESCE(pu.conversion_factor, 1)), -ri.total_cost
 			  FROM material_return_items ri
 			  JOIN material_returns rt ON rt.id = ri.return_id
+ LEFT JOIN inventory_transaction_lines il ON il.id=ri.inventory_line_id
 			  JOIN material_issue_items ii ON ii.id = ri.issue_item_id
 			  LEFT JOIN product_units pu ON pu.product_id = ii.product_id AND pu.unit_id = ii.unit_id
 			 WHERE rt.tenant_id = $1 AND rt.status = 'posted' AND rt.return_date BETWEEN $2 AND $3)
@@ -208,7 +210,7 @@ func (r *ReportsRepo) InProgressOrders(ctx context.Context, tenantID uuid.UUID) 
 				ELSE 0 END AS days_in_progress
 		FROM production_orders o
 		JOIN products p ON p.id = o.product_id
-		WHERE o.tenant_id = $1 AND o.status = 'in_progress'
+		WHERE o.tenant_id = $1 AND o.status IN ('released','in_progress','on_hold')
 		ORDER BY o.actual_start_date DESC NULLS LAST, o.created_at DESC`,
 		tenantID)
 	if err != nil {
@@ -250,6 +252,14 @@ func (r *ReportsRepo) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domai
 			switch status {
 			case "draft":
 				d.DraftOrders = cnt
+			case "approved":
+				d.ApprovedOrders = cnt
+			case "released":
+				d.ReleasedOrders = cnt
+			case "on_hold":
+				d.OnHoldOrders = cnt
+			case "closed":
+				d.ClosedOrders = cnt
 			case "in_progress":
 				d.InProgressOrders = cnt
 			case "completed":
@@ -269,7 +279,7 @@ func (r *ReportsRepo) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domai
 			COALESCE(SUM(wasted_quantity), 0),
 			COALESCE(SUM(total_cost), 0)
 		FROM production_orders
-		WHERE tenant_id = $1 AND status = 'completed'
+		WHERE tenant_id = $1 AND status IN ('completed','closed')
 		  AND actual_end_date >= date_trunc('month', NOW())`,
 		tenantID).Scan(&d.CompletedThisMonth, &d.ProducedThisMonth, &d.WastedThisMonth, &d.CostThisMonth)
 
@@ -278,7 +288,7 @@ func (r *ReportsRepo) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domai
 	_ = r.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(produced_quantity), 0), COALESCE(SUM(total_cost), 0)
 		FROM production_orders
-		WHERE tenant_id = $1 AND status = 'completed'`,
+		WHERE tenant_id = $1 AND status IN ('completed','closed')`,
 		tenantID).Scan(&d.TotalProduced, &d.TotalCost)
 
 	// سفارش‌های در حال انجام (حداکثر ۱۰ تا)
@@ -287,7 +297,7 @@ func (r *ReportsRepo) Dashboard(ctx context.Context, tenantID uuid.UUID) (*domai
 		       o.planned_quantity, o.produced_quantity, o.status, o.planned_end_date
 		FROM production_orders o
 		LEFT JOIN products p ON p.id = o.product_id
-		WHERE o.tenant_id = $1 AND o.status = 'in_progress'
+		WHERE o.tenant_id = $1 AND o.status IN ('released','in_progress','on_hold')
 		ORDER BY o.planned_end_date ASC NULLS LAST
 		LIMIT 10`, tenantID)
 	if err == nil {

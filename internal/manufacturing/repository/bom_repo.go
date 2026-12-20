@@ -19,14 +19,14 @@ func NewBOMRepo(db *pgxpool.Pool) *BOMRepo { return &BOMRepo{db: db} }
 
 const bomSelectColumns = `b.id, b.tenant_id, b.product_id, b.code, b.name, COALESCE(b.description,''),
 	b.version, b.output_quantity, b.output_unit, b.is_default, b.is_active, COALESCE(b.notes,''),
-	b.created_at, b.updated_at, p.code, p.name`
+	b.created_at, b.updated_at, p.code, p.name, b.published_at, b.published_by, b.revision_of_id,b.output_variant_id,b.purpose`
 
 func scanBOM(row pgx.Row) (*domain.BillOfMaterials, error) {
 	b := &domain.BillOfMaterials{}
 	err := row.Scan(
 		&b.ID, &b.TenantID, &b.ProductID, &b.Code, &b.Name, &b.Description,
 		&b.Version, &b.OutputQuantity, &b.OutputUnit, &b.IsDefault, &b.IsActive, &b.Notes,
-		&b.CreatedAt, &b.UpdatedAt, &b.ProductCode, &b.ProductName,
+		&b.CreatedAt, &b.UpdatedAt, &b.ProductCode, &b.ProductName, &b.PublishedAt, &b.PublishedBy, &b.RevisionOfID, &b.OutputVariantID, &b.Purpose,
 	)
 	if err != nil {
 		return nil, err
@@ -52,7 +52,18 @@ func requireProducts(ctx context.Context, tx pgx.Tx, b *domain.BillOfMaterials, 
 	if n != len(ids) {
 		return apperror.New("INVALID_PRODUCT", "محصول یا یکی از مواد اولیه در فهرست کالاها یافت نشد", 400)
 	}
+	for _, ref := range []struct {
+		product uuid.UUID
+		variant *uuid.UUID
+	}{{b.ProductID, b.OutputVariantID}} {
+		if err := requireVariant(ctx, tx, b.TenantID, ref.product, ref.variant); err != nil {
+			return err
+		}
+	}
 	for _, it := range items {
+		if err := requireVariant(ctx, tx, b.TenantID, it.ComponentProductID, it.ComponentVariantID); err != nil {
+			return err
+		}
 		if it.UnitID == nil {
 			continue
 		}
@@ -69,6 +80,9 @@ func requireProducts(ctx context.Context, tx pgx.Tx, b *domain.BillOfMaterials, 
 }
 
 func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items []*domain.BOMItem) error {
+	if b.Purpose == "" {
+		b.Purpose = "production"
+	}
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -85,10 +99,10 @@ func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items [
 	_, err = tx.Exec(ctx, `
 		INSERT INTO bills_of_materials
 		(id, tenant_id, product_id, code, name, description, version,
-		 output_quantity, output_unit, is_default, is_active, notes)
-		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,NULLIF($12,''))`,
+		 output_quantity, output_unit, is_default, is_active, notes,output_variant_id,purpose)
+		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14)`,
 		b.ID, b.TenantID, b.ProductID, b.Code, b.Name, b.Description, b.Version,
-		b.OutputQuantity, b.OutputUnit, b.IsDefault, b.IsActive, b.Notes,
+		b.OutputQuantity, b.OutputUnit, b.IsDefault, b.IsActive, b.Notes, b.OutputVariantID, b.Purpose,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -103,10 +117,10 @@ func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items [
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bom_items
-			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id)
-			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10)`,
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id,component_variant_id)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10,$11)`,
 			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
-			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID,
+			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID, it.ComponentVariantID,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -123,6 +137,13 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	var published bool
+	if err := tx.QueryRow(ctx, `SELECT published_at IS NOT NULL FROM bills_of_materials WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, b.TenantID, b.ID).Scan(&published); err != nil {
+		return err
+	}
+	if published {
+		return apperror.New("BOM_PUBLISHED", "نسخه منتشرشده قابل ویرایش نیست؛ نسخه جدید بسازید", 409)
+	}
 	if err := requireProducts(ctx, tx, b, items); err != nil {
 		return err
 	}
@@ -130,11 +151,11 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 		UPDATE bills_of_materials SET
 			name = $3, description = NULLIF($4,''), version = $5,
 			output_quantity = $6, output_unit = $7, is_default = $8,
-			is_active = $9, notes = NULLIF($10,''), updated_at = NOW()
+			is_active = $9, notes = NULLIF($10,''),output_variant_id=$11, updated_at = NOW()
 		WHERE tenant_id = $1 AND id = $2`,
 		b.TenantID, b.ID, b.Name, b.Description, b.Version,
 		b.OutputQuantity, b.OutputUnit, b.IsDefault,
-		b.IsActive, b.Notes,
+		b.IsActive, b.Notes, b.OutputVariantID,
 	)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -155,10 +176,10 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO bom_items
-			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id)
-			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10)`,
+			(id, tenant_id, bom_id, component_product_id, quantity, unit, wastage_percent, sort_order, notes, unit_id,component_variant_id)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $10), $6),$7,$8,NULLIF($9,''),$10,$11)`,
 			it.ID, b.TenantID, b.ID, it.ComponentProductID, it.Quantity, it.Unit,
-			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID,
+			it.WastagePercent, it.SortOrder, it.Notes, it.UnitID, it.ComponentVariantID,
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -169,34 +190,39 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 }
 
 func (r *BOMRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	// چک کن آیا production order از این BOM استفاده می‌کند
-	var count int64
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM production_orders WHERE tenant_id = $1 AND bom_id = $2`,
-		tenantID, id).Scan(&count)
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
+		return err
 	}
-	if count > 0 {
-		return apperror.New("BOM_IN_USE",
-			"این فرمول در سفارش تولید استفاده شده و قابل حذف نیست. می‌توانید آن را غیرفعال کنید.", 409)
+	defer tx.Rollback(ctx)
+	var published bool
+	if err := tx.QueryRow(ctx, `SELECT published_at IS NOT NULL FROM bills_of_materials WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, id).Scan(&published); err != nil {
+		if err == pgx.ErrNoRows {
+			return apperror.New("BOM_NOT_FOUND", "فرمول ساخت یافت نشد", 404)
+		}
+		return err
 	}
-
-	ct, err := r.db.Exec(ctx, `DELETE FROM bills_of_materials WHERE tenant_id = $1 AND id = $2`, tenantID, id)
-	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
+	if published {
+		return apperror.New("BOM_PUBLISHED", "نسخه منتشرشده قابل حذف نیست", 409)
 	}
-	if ct.RowsAffected() == 0 {
-		return apperror.New("BOM_NOT_FOUND", "فرمول ساخت یافت نشد", 404)
+	var used bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_orders WHERE tenant_id=$1 AND bom_id=$2) OR EXISTS(SELECT 1 FROM bills_of_materials WHERE tenant_id=$1 AND revision_of_id=$2)`, tenantID, id).Scan(&used); err != nil {
+		return err
 	}
-	return nil
+	if used {
+		return apperror.New("BOM_IN_USE", "این فرمول در دستور یا نسخه دیگری استفاده شده و قابل حذف نیست", 409)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM bills_of_materials WHERE tenant_id=$1 AND id=$2`, tenantID, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.BillOfMaterials, error) {
 	b, err := scanBOM(r.db.QueryRow(ctx, `
 		SELECT `+bomSelectColumns+`
 		FROM bills_of_materials b
-		JOIN products p ON p.id = b.product_id
+		JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
 		WHERE b.tenant_id = $1 AND b.id = $2`, tenantID, id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -210,14 +236,14 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 		SELECT bi.id, bi.tenant_id, bi.bom_id, bi.component_product_id, bi.quantity,
 		       COALESCE(u.name, NULLIF(bi.unit, ''), bu.name, ''), bi.unit_id, COALESCE(pu.conversion_factor, 1), COALESCE(bu.name, bi.unit, ''),
 		       bi.wastage_percent, bi.sort_order, COALESCE(bi.notes,''), bi.created_at,
-		       p.code, p.name, p.product_type
+		       p.code, p.name, p.product_type,bi.component_variant_id
 		FROM bom_items bi
-		JOIN products p ON p.id = bi.component_product_id
+		JOIN products p ON p.id = bi.component_product_id AND p.tenant_id = bi.tenant_id
 		LEFT JOIN units u ON u.id = bi.unit_id
 		LEFT JOIN units bu ON bu.id = p.base_unit_id
 		LEFT JOIN product_units pu ON pu.product_id = bi.component_product_id AND pu.unit_id = bi.unit_id
-		WHERE bi.bom_id = $1
-		ORDER BY bi.sort_order, bi.created_at`, id)
+		WHERE bi.bom_id = $1 AND bi.tenant_id = $2
+		ORDER BY bi.sort_order, bi.created_at`, id, tenantID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -228,7 +254,7 @@ func (r *BOMRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.
 		if err := rows.Scan(
 			&it.ID, &it.TenantID, &it.BOMID, &it.ComponentProductID, &it.Quantity, &it.Unit, &it.UnitID, &it.Factor, &it.BaseUnit,
 			&it.WastagePercent, &it.SortOrder, &it.Notes, &it.CreatedAt,
-			&it.ComponentCode, &it.ComponentName, &it.ComponentType,
+			&it.ComponentCode, &it.ComponentName, &it.ComponentType, &it.ComponentVariantID,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
@@ -241,7 +267,7 @@ func (r *BOMRepo) GetByCode(ctx context.Context, tenantID uuid.UUID, code string
 	b, err := scanBOM(r.db.QueryRow(ctx, `
 		SELECT `+bomSelectColumns+`
 		FROM bills_of_materials b
-		JOIN products p ON p.id = b.product_id
+		JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
 		WHERE b.tenant_id = $1 AND b.code = $2`, tenantID, code))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -272,7 +298,7 @@ func (r *BOMRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.BO
 
 	var total int64
 	if err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM bills_of_materials b JOIN products p ON p.id = b.product_id WHERE `+where, args...,
+		`SELECT COUNT(*) FROM bills_of_materials b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id WHERE `+where, args...,
 	).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -287,7 +313,7 @@ func (r *BOMRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.BO
 	}
 	args = append(args, per, (page-1)*per)
 	q := `SELECT ` + bomSelectColumns + `
-		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
 		WHERE ` + where + `
 		ORDER BY b.created_at DESC
 		LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
@@ -311,7 +337,7 @@ func (r *BOMRepo) List(ctx context.Context, tenantID uuid.UUID, filter domain.BO
 func (r *BOMRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.UUID) ([]*domain.BillOfMaterials, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT `+bomSelectColumns+`
-		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
 		WHERE b.tenant_id = $1 AND b.product_id = $2 AND b.is_active = TRUE
 		ORDER BY b.is_default DESC, b.version DESC`, tenantID, productID)
 	if err != nil {
@@ -332,7 +358,7 @@ func (r *BOMRepo) ListByProduct(ctx context.Context, tenantID, productID uuid.UU
 func (r *BOMRepo) GetDefaultForProduct(ctx context.Context, tenantID, productID uuid.UUID) (*domain.BillOfMaterials, error) {
 	b, err := scanBOM(r.db.QueryRow(ctx, `
 		SELECT `+bomSelectColumns+`
-		FROM bills_of_materials b JOIN products p ON p.id = b.product_id
+		FROM bills_of_materials b JOIN products p ON p.id = b.product_id AND p.tenant_id = b.tenant_id
 		WHERE b.tenant_id = $1 AND b.product_id = $2 AND b.is_default = TRUE AND b.is_active = TRUE
 		LIMIT 1`, tenantID, productID))
 	if err != nil {
@@ -354,4 +380,18 @@ func itoa(i int) string {
 		digits = append([]byte{byte('0' + n%10)}, digits...)
 	}
 	return string(digits)
+}
+
+func requireVariant(ctx context.Context, tx pgx.Tx, tenantID, productID uuid.UUID, variantID *uuid.UUID) error {
+	if variantID == nil {
+		return nil
+	}
+	var valid bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE tenant_id=$1 AND product_id=$2 AND id=$3 AND is_active)`, tenantID, productID, variantID).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return apperror.New("INVALID_VARIANT", "گونه به کالای انتخابی این شرکت تعلق ندارد", 400)
+	}
+	return nil
 }

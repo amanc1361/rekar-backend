@@ -23,9 +23,9 @@ func (h *Handler) registerCostFlowRoutes(r chi.Router) {
 	}
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returns", h.ListReturns)
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returnable", h.Returnable)
-	r.With(middleware.RequirePermission("prd:order:read")).Get("/manufacturing/orders/{orderID}/cost-trace", h.CostTrace)
+	r.With(middleware.RequirePermission("prd:cost:read")).Get("/manufacturing/orders/{orderID}/cost-trace", h.CostTrace)
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/remaining-materials", h.RemainingMaterials)
-	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/orders/{orderID}/legacy-convert", h.ConvertLegacy)
+	r.With(middleware.RequireAllPermissions("prd:issue:post", "prd:order:correct")).Post("/manufacturing/orders/{orderID}/legacy-convert", h.ConvertLegacy)
 	r.With(middleware.RequirePermission("prd:issue:create")).Post("/manufacturing/returns", h.CreateReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/post", h.PostReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/cancel", h.CancelReturn)
@@ -51,7 +51,7 @@ func (h *Handler) ListReturns(w http.ResponseWriter, r *http.Request) {
 	if out == nil {
 		out = []usecase.ReturnView{}
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) Returnable(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +70,7 @@ func (h *Handler) Returnable(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) CostTrace(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func (h *Handler) CostTrace(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) CreateReturn(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +120,7 @@ func (h *Handler) CreateReturn(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.Created(w, map[string]string{"id": id.String()})
+	operationalCreated(w, r, map[string]string{"id": id.String()})
 }
 
 func (h *Handler) PostReturn(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +138,7 @@ func (h *Handler) PostReturn(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "posted"})
+	operationalOK(w, r, map[string]string{"status": "posted"})
 }
 
 func (h *Handler) CancelReturn(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +156,7 @@ func (h *Handler) CancelReturn(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "cancelled"})
+	operationalOK(w, r, map[string]string{"status": "cancelled"})
 }
 
 func (h *Handler) DeleteReturn(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +174,7 @@ func (h *Handler) DeleteReturn(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, map[string]string{"status": "deleted"})
+	operationalOK(w, r, map[string]string{"status": "deleted"})
 }
 
 func (h *Handler) RemainingMaterials(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +193,7 @@ func (h *Handler) RemainingMaterials(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }
 
 func (h *Handler) ConvertLegacy(w http.ResponseWriter, r *http.Request) {
@@ -212,5 +212,5 @@ func (h *Handler) ConvertLegacy(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, out)
+	operationalOK(w, r, out)
 }

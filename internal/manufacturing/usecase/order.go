@@ -8,6 +8,7 @@ import (
 
 	"github.com/saas-accounting/backend/internal/manufacturing/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
 )
 
 type ProductionOrderUseCase struct {
@@ -163,61 +164,32 @@ func (uc *ProductionOrderUseCase) Delete(ctx context.Context, tenantID, id uuid.
 	return uc.orders.Delete(ctx, tenantID, id)
 }
 
-// StartProduction — تغییر وضعیت از draft به in_progress
+// StartProduction — شروع دستور آزادشده
 func (uc *ProductionOrderUseCase) StartProduction(ctx context.Context, tenantID, id uuid.UUID) error {
-	o, err := uc.orders.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return err
+	if uc.flow == nil {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه تولید در دسترس نیست", 503)
 	}
-	if o.Status != domain.OrderStatusDraft {
-		return apperror.New("INVALID_STATE",
-			"فقط سفارش‌های پیش‌نویس قابل شروع‌اند", 400)
-	}
-	return uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusInProgress)
+	return uc.flow.TransitionOrderFrom(ctx, tenantID, contextkey.UserID(ctx), id, domain.OrderStatusInProgress, "", domain.OrderStatusReleased)
 }
 
 // CancelProduction — لغو سفارش
 func (uc *ProductionOrderUseCase) CancelProduction(ctx context.Context, tenantID, id uuid.UUID) error {
-	o, err := uc.orders.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return err
+	if uc.flow == nil {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه تولید در دسترس نیست", 503)
 	}
-	if o.Status == domain.OrderStatusCompleted {
-		return apperror.New("INVALID_STATE",
-			"سفارش‌های تکمیل‌شده قابل لغو نیستند", 400)
-	}
-	return uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusCancelled)
+	return uc.flow.TransitionOrder(ctx, tenantID, contextkey.UserID(ctx), id, domain.OrderStatusCancelled, "لغو دستور مرتبط")
 }
 
 // CompleteOrder — تکمیل سفارش: status می‌شود completed
-// WithCostFlow — تکمیل دستور = نهایی‌سازی بها (پس از آن سند تازه یا ابطال بر دستور ممکن نیست)
+// WithCostFlow — اشتراک تراکنش و کنترل چرخه عملیاتی/بستن دستور
 func (uc *ProductionOrderUseCase) WithCostFlow(f *CostFlow) *ProductionOrderUseCase {
 	uc.flow = f
 	return uc
 }
 
 func (uc *ProductionOrderUseCase) CompleteOrder(ctx context.Context, tenantID, id uuid.UUID) error {
-	o, err := uc.orders.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return err
+	if uc.flow == nil {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه تولید در دسترس نیست", 503)
 	}
-	if o.Status != domain.OrderStatusInProgress {
-		return apperror.New("INVALID_STATE",
-			"فقط سفارش‌های در حال تولید قابل تکمیل‌اند", 400)
-	}
-	if o.ProducedQuantity.IsZero() {
-		return apperror.New("NO_PRODUCTION",
-			"سفارشی که هیچ رسیدی برای آن ثبت نشده، قابل تکمیل نیست", 400)
-	}
-	if uc.flow != nil {
-		if err := uc.flow.FinalizeCost(ctx, tenantID, id); err != nil {
-			return err
-		}
-		if err := uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusCompleted); err != nil {
-			_ = uc.flow.ReopenCost(ctx, tenantID, id)
-			return err
-		}
-		return nil
-	}
-	return uc.orders.UpdateStatus(ctx, tenantID, id, domain.OrderStatusCompleted)
+	return uc.flow.TransitionOrder(ctx, tenantID, contextkey.UserID(ctx), id, domain.OrderStatusCompleted, "")
 }

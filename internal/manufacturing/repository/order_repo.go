@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,10 +30,11 @@ const orderSelectColumns = `o.id, o.tenant_id, o.fiscal_year_id, o.order_no, o.p
 	COALESCE(o.cost_alloc_method,'by_actual_materials'), COALESCE(o.scrap_method,'absorb'),
 	o.unit_cost, COALESCE(o.notes,''), o.created_at, o.updated_at,
 	p.code, p.name, b.code, COALESCE(sw.name,''), COALESCE(dw.name,''),
-	o.sales_document_id, o.sales_line_id`
+	o.sales_document_id, o.sales_line_id, o.bom_snapshot, COALESCE(o.snapshot_origin,''), o.cost_status,o.routing_id,o.routing_snapshot`
 
 func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 	o := &domain.ProductionOrder{}
+	var snapshot, routing []byte
 	err := row.Scan(
 		&o.ID, &o.TenantID, &o.FiscalYearID, &o.OrderNo, &o.ProductID, &o.BOMID,
 		&o.PlannedQuantity, &o.ProducedQuantity, &o.WastedQuantity,
@@ -42,25 +44,44 @@ func scanOrder(row pgx.Row) (*domain.ProductionOrder, error) {
 		&o.CostAllocMethod, &o.ScrapMethod,
 		&o.UnitCost, &o.Notes, &o.CreatedAt, &o.UpdatedAt,
 		&o.ProductCode, &o.ProductName, &o.BOMCode, &o.SourceWarehouseName, &o.DestWarehouseName,
-		&o.SalesDocumentID, &o.SalesLineID,
+		&o.SalesDocumentID, &o.SalesLineID, &snapshot, &o.SnapshotOrigin, &o.CostStatus, &o.RoutingID, &routing,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if len(snapshot) > 0 {
+		if err := json.Unmarshal(snapshot, &o.BOMSnapshot); err != nil {
+			return nil, err
+		}
+	}
+	if len(routing) > 0 {
+		if err := json.Unmarshal(routing, &o.RoutingSnapshot); err != nil {
+			return nil, err
+		}
 	}
 	return o, nil
 }
 
 const orderJoins = `FROM production_orders o
-	JOIN products p ON p.id = o.product_id
-	JOIN bills_of_materials b ON b.id = o.bom_id
-	LEFT JOIN warehouses sw ON sw.id = o.source_warehouse_id
-	LEFT JOIN warehouses dw ON dw.id = o.destination_warehouse_id`
+	JOIN products p ON p.id = o.product_id AND p.tenant_id = o.tenant_id
+	JOIN bills_of_materials b ON b.id = o.bom_id AND b.tenant_id = o.tenant_id
+	LEFT JOIN warehouses sw ON sw.id = o.source_warehouse_id AND sw.tenant_id = o.tenant_id
+	LEFT JOIN warehouses dw ON dw.id = o.destination_warehouse_id AND dw.tenant_id = o.tenant_id`
 
 func (r *ProductionOrderRepo) Create(ctx context.Context, o *domain.ProductionOrder) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := requireOrderReferences(ctx, tx, o); err != nil {
+		return err
+	}
+
 	if o.ID == uuid.Nil {
 		o.ID = uuid.New()
 	}
-	_, err := r.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO production_orders
 		(id, tenant_id, fiscal_year_id, order_no, product_id, bom_id, planned_quantity,
 		 source_warehouse_id, destination_warehouse_id, status,
@@ -78,11 +99,23 @@ func (r *ProductionOrderRepo) Create(ctx context.Context, o *domain.ProductionOr
 		}
 		return apperror.ErrInternal.Wrap(err)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *ProductionOrderRepo) Update(ctx context.Context, o *domain.ProductionOrder) error {
-	ct, err := r.db.Exec(ctx, `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockOperationalOrder(ctx, tx, o.TenantID, o.ID); err != nil {
+		return err
+	}
+	if err := requireOrderReferences(ctx, tx, o); err != nil {
+		return err
+	}
+
+	ct, err := tx.Exec(ctx, `
 		UPDATE production_orders SET
 			planned_quantity = $3,
 			source_warehouse_id = $4,
@@ -106,7 +139,7 @@ func (r *ProductionOrderRepo) Update(ctx context.Context, o *domain.ProductionOr
 	if ct.RowsAffected() == 0 {
 		return apperror.New("ORDER_NOT_EDITABLE", "سفارش یافت نشد یا قابل ویرایش نیست (فقط در حالت پیش‌نویس)", 400)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *ProductionOrderRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status domain.ProductionOrderStatus) error {
@@ -171,18 +204,40 @@ func (r *ProductionOrderRepo) UpdateCosting(
 }
 
 func (r *ProductionOrderRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
-	// فقط سفارش‌های draft قابل حذف
-	ct, err := r.db.Exec(ctx,
-		`DELETE FROM production_orders WHERE tenant_id = $1 AND id = $2 AND status = 'draft'`,
-		tenantID, id)
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return apperror.ErrInternal.Wrap(err)
+		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return apperror.New("ORDER_NOT_DELETABLE",
-			"سفارش یافت نشد یا قابل حذف نیست (فقط پیش‌نویس‌ها قابل حذف‌اند)", 400)
+	defer tx.Rollback(ctx)
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status FROM production_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, id).Scan(&status); err != nil {
+		if err == pgx.ErrNoRows {
+			return apperror.New("ORDER_NOT_FOUND", "دستور تولید یافت نشد", 404)
+		}
+		return err
 	}
-	return nil
+	if status != "draft" {
+		return apperror.New("ORDER_NOT_DELETABLE", "فقط پیش‌نویس بدون سند مرتبط قابل حذف است", 409)
+	}
+	var used bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM material_issues WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM material_returns WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_receipts WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_order_costs WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_order_outputs WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_demand_allocations WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_subcontracts WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_cost_events WHERE production_order_id=$1)
+ OR EXISTS(SELECT 1 FROM production_order_status_history WHERE production_order_id=$1)`, id).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return apperror.New("ORDER_HAS_DOCUMENTS", "دستور دارای سابقه یا سند مرتبط قابل حذف ساده نیست", 409)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM production_orders WHERE tenant_id=$1 AND id=$2`, tenantID, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *ProductionOrderRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.ProductionOrder, error) {
@@ -231,7 +286,7 @@ func (r *ProductionOrderRepo) List(ctx context.Context, tenantID uuid.UUID, filt
 
 	var total int64
 	if err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM production_orders o JOIN products p ON p.id = o.product_id WHERE `+where, args...,
+		`SELECT COUNT(*) FROM production_orders o JOIN products p ON p.id = o.product_id AND p.tenant_id = o.tenant_id WHERE `+where, args...,
 	).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -287,10 +342,10 @@ func (r *ProductionOrderRepo) NextOrderNo(ctx context.Context, tenantID uuid.UUI
 func (r *ProductionOrderRepo) ListBySalesDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*domain.ProductionOrder, error) {
 	rows, err := r.db.Query(ctx, `SELECT `+orderSelectColumns+`
 		FROM production_orders o
-		JOIN products p ON p.id = o.product_id
-		JOIN bills_of_materials b ON b.id = o.bom_id
-		LEFT JOIN warehouses sw ON sw.id = o.source_warehouse_id
-		LEFT JOIN warehouses dw ON dw.id = o.destination_warehouse_id
+		JOIN products p ON p.id = o.product_id AND p.tenant_id = o.tenant_id
+		JOIN bills_of_materials b ON b.id = o.bom_id AND b.tenant_id = o.tenant_id
+		LEFT JOIN warehouses sw ON sw.id = o.source_warehouse_id AND sw.tenant_id = o.tenant_id
+		LEFT JOIN warehouses dw ON dw.id = o.destination_warehouse_id AND dw.tenant_id = o.tenant_id
 		WHERE o.tenant_id = $1 AND o.sales_document_id = $2
 		ORDER BY o.created_at`, tenantID, documentID)
 	if err != nil {

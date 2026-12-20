@@ -91,21 +91,16 @@ func (m *Manager) guardOnlineReservations(
 	}
 
 	for key, quantity := range wanted {
-		var stock, reserved decimal.Decimal
+		var stock decimal.Decimal
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(quantity), 0) FROM stock_items WHERE tenant_id = $1 AND variant_id = $2 AND warehouse_id = $3`,
 			tenantID, key.variantID, key.warehouseID).Scan(&stock); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(SUM(ol.quantity), 0)
-			  FROM shop_order_lines ol
-			  JOIN shop_orders o ON o.id = ol.order_id
-			 WHERE o.tenant_id = $1 AND ol.variant_id = $2 AND o.invoice_id IS NULL
-			   AND o.status IN ('pending_payment', 'paid', 'processing')
-			   AND (o.status <> 'pending_payment' OR o.expires_at IS NULL OR o.expires_at > NOW())
-			   AND ($3::uuid IS NULL OR o.id <> $3)`, tenantID, key.variantID, reservationOrderID).Scan(&reserved); err != nil {
+		reserved, err := reservedOnlineVariant(ctx, tx, tenantID, key.variantID, reservationOrderID)
+		if err != nil {
 			return err
 		}
+
 		available := stock.Add(previous[key]).Sub(reserved)
 		if quantity.GreaterThan(available) {
 			if available.IsNegative() {
@@ -116,4 +111,27 @@ func (m *Manager) guardOnlineReservations(
 		}
 	}
 	return nil
+}
+
+// OnlineReservedStockInTx exposes the existing reservation source semantics to
+// Inventory through an adapter, including the same checkout advisory lock.
+func OnlineReservedStockInTx(ctx context.Context, tx pgx.Tx, tenantID, warehouseID, variantID uuid.UUID) (decimal.Decimal, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('shop-order:' || $1::text))`, tenantID); err != nil {
+		return decimal.Zero, err
+	}
+	var linked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM storefront_settings WHERE tenant_id=$1 AND warehouse_id=$2)`, tenantID, warehouseID).Scan(&linked); err != nil {
+		return decimal.Zero, err
+	}
+	if !linked {
+		return decimal.Zero, nil
+	}
+	return reservedOnlineVariant(ctx, tx, tenantID, variantID, nil)
+}
+func reservedOnlineVariant(ctx context.Context, tx pgx.Tx, tenantID, variantID uuid.UUID, excluded *uuid.UUID) (decimal.Decimal, error) {
+	var reserved decimal.Decimal
+	err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(ol.quantity),0)FROM shop_order_lines ol JOIN shop_orders o ON o.id=ol.order_id
+ WHERE o.tenant_id=$1 AND ol.variant_id=$2 AND o.invoice_id IS NULL AND o.status IN('pending_payment','paid','processing')
+ AND(o.status<>'pending_payment' OR o.expires_at IS NULL OR o.expires_at>now())AND($3::uuid IS NULL OR o.id<>$3)`, tenantID, variantID, excluded).Scan(&reserved)
+	return reserved, err
 }

@@ -42,8 +42,11 @@ func NewCostingUseCase(
 // ── Cost rows ─────────────────────────────────────────────────────
 
 func (uc *CostingUseCase) AddCost(ctx context.Context, tenantID uuid.UUID, in *domain.AddProductionCostInput) (*domain.ProductionOrderCost, error) {
-	if in.Amount.IsNegative() {
-		return nil, apperror.New("INVALID_AMOUNT", "مبلغ نمی‌تواند منفی باشد", 400)
+	if err := in.NormalizeCostBasis(); err != nil {
+		return nil, apperror.New("INVALID_COST_BASIS", err.Error(), 400)
+	}
+	if !in.Amount.IsPositive() {
+		return nil, apperror.New("INVALID_AMOUNT", "مبلغ باید بزرگ‌تر از صفر باشد", 400)
 	}
 	if in.CostType != domain.CostTypeOverhead && in.CostType != domain.CostTypeLabor {
 		return nil, apperror.New("INVALID_COST_TYPE", "نوع هزینه نامعتبر است", 400)
@@ -53,7 +56,7 @@ func (uc *CostingUseCase) AddCost(ctx context.Context, tenantID uuid.UUID, in *d
 	if err != nil {
 		return nil, err
 	}
-	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled {
+	if order.Status == domain.OrderStatusClosed || order.Status == domain.OrderStatusCancelled {
 		return nil, apperror.New("ORDER_CLOSED", "این سفارش بسته است و هزینه‌ی جدید نمی‌پذیرد", 400)
 	}
 	return uc.costs.Add(ctx, tenantID, in)
@@ -78,7 +81,7 @@ func (uc *CostingUseCase) ApplyDefaultRates(ctx context.Context, tenantID, order
 	if err != nil {
 		return nil, err
 	}
-	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled {
+	if order.Status == domain.OrderStatusClosed || order.Status == domain.OrderStatusCancelled {
 		return nil, apperror.New("ORDER_CLOSED", "این سفارش بسته است", 400)
 	}
 
@@ -103,6 +106,7 @@ func (uc *CostingUseCase) ApplyDefaultRates(ctx context.Context, tenantID, order
 			c, err := uc.costs.Add(ctx, tenantID, &domain.AddProductionCostInput{
 				ProductionOrderID: orderID,
 				CostType:          domain.CostTypeOverhead,
+				RequestKey:        "default-overhead",
 				Description:       "سربار پیش‌فرض (" + s.DefaultOverheadPercent.String() + "٪ مواد)",
 				Amount:            ohAmount,
 				SourceAccountID:   s.OverheadAccountID,
@@ -121,6 +125,7 @@ func (uc *CostingUseCase) ApplyDefaultRates(ctx context.Context, tenantID, order
 			c, err := uc.costs.Add(ctx, tenantID, &domain.AddProductionCostInput{
 				ProductionOrderID: orderID,
 				CostType:          domain.CostTypeLabor,
+				RequestKey:        "default-labor",
 				Description:       "دستمزد پیش‌فرض (" + s.DefaultLaborPerUnit.String() + " هر واحد)",
 				Amount:            laborAmount,
 				SourceAccountID:   s.LaborAccountID,

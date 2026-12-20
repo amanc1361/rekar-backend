@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,47 +11,53 @@ import (
 // ── Bill of Materials ─────────────────────────────────────────────
 
 type BillOfMaterials struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	ProductID      uuid.UUID
-	Code           string
-	Name           string
-	Description    string
-	Version        string
-	OutputQuantity decimal.Decimal
-	OutputUnit     string
-	IsDefault      bool
-	IsActive       bool
-	Notes          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	Purpose         string          `json:"purpose"`
+	OutputVariantID *uuid.UUID      `json:"output_variant_id"`
+	PublishedAt     *time.Time      `json:"published_at"`
+	PublishedBy     *uuid.UUID      `json:"published_by"`
+	RevisionOfID    *uuid.UUID      `json:"revision_of_id"`
+	ID              uuid.UUID       `json:"id"`
+	TenantID        uuid.UUID       `json:"tenant_id"`
+	ProductID       uuid.UUID       `json:"product_id"`
+	Code            string          `json:"code"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	Version         string          `json:"version"`
+	OutputQuantity  decimal.Decimal `json:"output_quantity"`
+	OutputUnit      string          `json:"output_unit"`
+	IsDefault       bool            `json:"is_default"`
+	IsActive        bool            `json:"is_active"`
+	Notes           string          `json:"notes"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 
 	// محاسبه‌ای — برای نمایش
-	ProductCode string
-	ProductName string
-	Items       []*BOMItem
+	ProductCode string     `json:"product_code"`
+	ProductName string     `json:"product_name"`
+	Items       []*BOMItem `json:"items"`
 }
 
 type BOMItem struct {
-	ID                 uuid.UUID
-	TenantID           uuid.UUID
-	BOMID              uuid.UUID
-	ComponentProductID uuid.UUID
-	Quantity           decimal.Decimal
-	Unit               string
+	ComponentVariantID *uuid.UUID      `json:"component_variant_id"`
+	ID                 uuid.UUID       `json:"id"`
+	TenantID           uuid.UUID       `json:"tenant_id"`
+	BOMID              uuid.UUID       `json:"bom_id"`
+	ComponentProductID uuid.UUID       `json:"component_product_id"`
+	Quantity           decimal.Decimal `json:"quantity"`
+	Unit               string          `json:"unit"`
 	// UnitID — واحد کالا از واحدهای تعریف‌شده‌ی خود کالا (خالی = واحد اصلی)؛ Factor = ضریب تبدیل به واحد اصلی
-	UnitID         *uuid.UUID
-	Factor         decimal.Decimal
-	BaseUnit       string
-	WastagePercent decimal.Decimal
-	SortOrder      int
-	Notes          string
-	CreatedAt      time.Time
+	UnitID         *uuid.UUID      `json:"unit_id"`
+	Factor         decimal.Decimal `json:"factor"`
+	BaseUnit       string          `json:"base_unit"`
+	WastagePercent decimal.Decimal `json:"wastage_percent"`
+	SortOrder      int             `json:"sort_order"`
+	Notes          string          `json:"notes"`
+	CreatedAt      time.Time       `json:"created_at"`
 
 	// برای نمایش
-	ComponentCode string
-	ComponentName string
-	ComponentType string // نوع کالا (goods/raw_material/semi_finished/...)
+	ComponentCode string `json:"component_code"`
+	ComponentName string `json:"component_name"`
+	ComponentType string `json:"component_type"` // نوع کالا (goods/raw_material/semi_finished/...)
 }
 
 // ── BOM چندسطحی (explosion) ──────────────────────────────────────
@@ -138,6 +145,10 @@ type ProductionOrderStatus string
 
 const (
 	OrderStatusDraft      ProductionOrderStatus = "draft"
+	OrderStatusApproved   ProductionOrderStatus = "approved"
+	OrderStatusReleased   ProductionOrderStatus = "released"
+	OrderStatusOnHold     ProductionOrderStatus = "on_hold"
+	OrderStatusClosed     ProductionOrderStatus = "closed"
 	OrderStatusInProgress ProductionOrderStatus = "in_progress"
 	OrderStatusCompleted  ProductionOrderStatus = "completed"
 	OrderStatusCancelled  ProductionOrderStatus = "cancelled"
@@ -172,14 +183,23 @@ const (
 
 // ProductionOrderCost — ردیف هزینه‌ی اضافی (سربار یا دستمزد) روی سفارش
 type ProductionOrderCost struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	ProductionOrderID uuid.UUID
-	CostType          ProdCostType
-	Description       string
-	Amount            decimal.Decimal
-	SourceAccountID   *uuid.UUID
-	CreatedAt         time.Time
+	CostDate         time.Time
+	CalculationBasis string
+	BasisQuantity    decimal.Decimal
+	UnitRate         decimal.Decimal
+	WorkLabel        string
+
+	OperationID         *uuid.UUID
+	SourceJournalLineID *uuid.UUID
+	RequestKey          string
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	ProductionOrderID   uuid.UUID
+	CostType            ProdCostType
+	Description         string
+	Amount              decimal.Decimal
+	SourceAccountID     *uuid.UUID
+	CreatedAt           time.Time
 }
 
 // ManufacturingSettings — نرخ‌های پیش‌فرض و حساب‌های تولید
@@ -195,12 +215,17 @@ type ManufacturingSettings struct {
 }
 
 type ProductionOrder struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	FiscalYearID *uuid.UUID
-	OrderNo      string
-	ProductID    uuid.UUID
-	BOMID        uuid.UUID
+	RoutingID       *uuid.UUID
+	RoutingSnapshot *Routing
+	BOMSnapshot     *BillOfMaterials
+	SnapshotOrigin  string
+	CostStatus      string
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	FiscalYearID    *uuid.UUID
+	OrderNo         string
+	ProductID       uuid.UUID
+	BOMID           uuid.UUID
 	// ردیابی MTO: از کدام فاکتور/ردیف فروش آمده
 	SalesDocumentID        *uuid.UUID
 	SalesLineID            *uuid.UUID
@@ -245,6 +270,7 @@ const (
 )
 
 type MaterialIssue struct {
+	OperationID       *uuid.UUID
 	ID                uuid.UUID
 	TenantID          uuid.UUID
 	ProductionOrderID uuid.UUID
@@ -270,6 +296,9 @@ type MaterialIssue struct {
 }
 
 type MaterialIssueItem struct {
+	VariantID *uuid.UUID
+	BatchID   *uuid.UUID
+	Serials   []string
 	ID        uuid.UUID
 	TenantID  uuid.UUID
 	IssueID   uuid.UUID
@@ -299,18 +328,30 @@ const (
 )
 
 type ProductionReceipt struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	ProductionOrderID uuid.UUID
-	ReceiptNo         string
-	ReceiptDate       time.Time
-	WarehouseID       *uuid.UUID
-	Quantity          decimal.Decimal
-	WastedQuantity    decimal.Decimal
-	UnitCost          decimal.Decimal
-	TotalCost         decimal.Decimal
-	Status            ProductionReceiptStatus
-	JournalEntryID    *uuid.UUID
+	OrderOutputID      *uuid.UUID
+	AllocationSnapshot json.RawMessage
+	OutputKind         string
+	DefectType         string
+	DefectReason       string
+
+	VariantID            *uuid.UUID
+	BatchNumber          string
+	Serials              []string
+	ProductionDate       *time.Time
+	ExpirationDate       *time.Time
+	OverproductionReason string
+	ID                   uuid.UUID
+	TenantID             uuid.UUID
+	ProductionOrderID    uuid.UUID
+	ReceiptNo            string
+	ReceiptDate          time.Time
+	WarehouseID          *uuid.UUID
+	Quantity             decimal.Decimal
+	WastedQuantity       decimal.Decimal
+	UnitCost             decimal.Decimal
+	TotalCost            decimal.Decimal
+	Status               ProductionReceiptStatus
+	JournalEntryID       *uuid.UUID
 	// IsLegacy — ثبت‌شده پیش از قواعد مالکیت بها (بهای دستی، بدون سند انبار)
 	IsLegacy bool
 	// InventoryTransactionID — سند انبار متناظر (بهای واقعی را Inventory تعیین کرده)
@@ -330,20 +371,23 @@ type ProductionReceipt struct {
 // ── Input types ───────────────────────────────────────────────────
 
 type CreateBOMInput struct {
-	ProductID      uuid.UUID
-	Code           string
-	Name           string
-	Description    string
-	Version        string
-	OutputQuantity decimal.Decimal
-	OutputUnit     string
-	IsDefault      bool
-	IsActive       bool
-	Notes          string
-	Items          []CreateBOMItemInput
+	Purpose         string
+	OutputVariantID *uuid.UUID `json:"output_variant_id"`
+	ProductID       uuid.UUID
+	Code            string
+	Name            string
+	Description     string
+	Version         string
+	OutputQuantity  decimal.Decimal
+	OutputUnit      string
+	IsDefault       bool
+	IsActive        bool
+	Notes           string
+	Items           []CreateBOMItemInput
 }
 
 type CreateBOMItemInput struct {
+	ComponentVariantID *uuid.UUID `json:"component_variant_id"`
 	ComponentProductID uuid.UUID
 	Quantity           decimal.Decimal
 	Unit               string
@@ -354,15 +398,17 @@ type CreateBOMItemInput struct {
 }
 
 type UpdateBOMInput struct {
-	Name           string
-	Description    string
-	Version        string
-	OutputQuantity decimal.Decimal
-	OutputUnit     string
-	IsDefault      bool
-	IsActive       bool
-	Notes          string
-	Items          []CreateBOMItemInput
+	Purpose         string
+	OutputVariantID *uuid.UUID `json:"output_variant_id"`
+	Name            string
+	Description     string
+	Version         string
+	OutputQuantity  decimal.Decimal
+	OutputUnit      string
+	IsDefault       bool
+	IsActive        bool
+	Notes           string
+	Items           []CreateBOMItemInput
 }
 
 type CreateProductionOrderInput struct {
@@ -397,11 +443,20 @@ type UpdateProductionOrderInput struct {
 
 // AddProductionCostInput — افزودن ردیف هزینه‌ی سربار/دستمزد به سفارش
 type AddProductionCostInput struct {
-	ProductionOrderID uuid.UUID
-	CostType          ProdCostType
-	Description       string
-	Amount            decimal.Decimal
-	SourceAccountID   *uuid.UUID
+	CostDate         *time.Time
+	CalculationBasis string
+	BasisQuantity    decimal.Decimal
+	UnitRate         decimal.Decimal
+	WorkLabel        string
+
+	OperationID         *uuid.UUID
+	SourceJournalLineID *uuid.UUID
+	RequestKey          string
+	ProductionOrderID   uuid.UUID
+	CostType            ProdCostType
+	Description         string
+	Amount              decimal.Decimal
+	SourceAccountID     *uuid.UUID
 }
 
 // ListFilters
@@ -465,6 +520,10 @@ type MaterialAvailability struct {
 
 // ProductionDashboard — نمای کلی وضعیت تولید
 type ProductionDashboard struct {
+	ApprovedOrders int64 `json:"approved_orders"`
+	ReleasedOrders int64 `json:"released_orders"`
+	OnHoldOrders   int64 `json:"on_hold_orders"`
+	ClosedOrders   int64 `json:"closed_orders"`
 	// شمارش سفارش به تفکیک وضعیت
 	DraftOrders      int64 `json:"draft_orders"`
 	InProgressOrders int64 `json:"in_progress_orders"`

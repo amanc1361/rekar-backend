@@ -39,5 +39,5 @@ func (h *Handler) ExplodeBOM(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, err)
 		return
 	}
-	response.OK(w, result)
+	operationalOK(w, r, result)
 }

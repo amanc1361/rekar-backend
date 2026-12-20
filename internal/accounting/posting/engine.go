@@ -215,14 +215,14 @@ func (p *prepared) result() *pc.Result {
 
 // prepare — tx فراخوان (اگر هست) برای خواندن داده‌ی شرکت؛ پیش‌نمایش بدون تراکنش (nil)
 func (e *Engine) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, req *pc.Request) (*prepared, error) {
-	c, err := e.template(ctx, req.DocumentTypeCode)
+	c, err := e.templateForTransaction(ctx, tx, req.DocumentTypeCode)
 	if err != nil {
 		return nil, err
 	}
 	if c.DocType.Status != domain.PostingStatusActive {
 		return nil, postingErr(pc.ErrTemplateNotActive, "قالب سند «"+c.DocType.Title+"» فعال نیست")
 	}
-	mapping, err := e.mapping(ctx, tenantID, c)
+	mapping, err := e.mappingForTransaction(ctx, tx, tenantID, c)
 	if err != nil {
 		return nil, err
 	}
@@ -262,6 +262,42 @@ func (e *Engine) prepare(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, req
 		compiled: c, lines: lines, totalDebit: td, totalCredit: tc, periodID: period.ID,
 		description: renderDescription(c.DocType.DescriptionTemplate, c.DocType, &domain.PostingTemplateLine{}, req),
 	}, nil
+}
+
+// Transaction-aware runtime reads avoid acquiring a second pool connection
+// while a source transaction holds row locks. Do not cache uncommitted reads.
+type transactionTemplateReader interface {
+	LoadTemplateInTx(context.Context, pgx.Tx, string) (*domain.PostingDocumentType, []*domain.PostingContractField, []*domain.PostingTemplateLine, error)
+	LoadCompanyMappingInTx(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (map[uuid.UUID]*domain.ResolvedLineAccount, error)
+}
+
+func (e *Engine) templateForTransaction(ctx context.Context, tx pgx.Tx, code string) (*Compiled, error) {
+	if r, ok := e.repo.(transactionTemplateReader); ok && tx != nil {
+		d, fields, lines, err := r.LoadTemplateInTx(ctx, tx, code)
+		if err != nil {
+			return nil, err
+		}
+		return compile(d, fields, lines), nil
+	}
+	return e.template(ctx, code)
+}
+func (e *Engine) mappingForTransaction(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c *Compiled) (map[uuid.UUID]*domain.ResolvedLineAccount, error) {
+	if r, ok := e.repo.(transactionTemplateReader); ok && tx != nil {
+		return r.LoadCompanyMappingInTx(ctx, tx, tenantID, c.DocType.ID)
+	}
+	return e.mapping(ctx, tenantID, c)
+}
+
+// PreviewInTx resolves the same centrally configured accounts using the caller
+// transaction, without writing a voucher or opening another connection.
+func (e *Engine) PreviewInTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, req *pc.Request) (*pc.Result, error) {
+	p, err := e.prepare(ctx, tx, tenantID, req)
+	if err != nil {
+		return nil, err
+	}
+	r := p.result()
+	r.Operation = pc.OperationPreview
+	return r, nil
 }
 
 func (e *Engine) template(ctx context.Context, code string) (*Compiled, error) {

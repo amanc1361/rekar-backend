@@ -43,5 +43,5 @@ func (h *Handler) OrderVariance(w http.ResponseWriter, r *http.Request) {
 		xlsxreport.WriteHTTP(w, "production-variance.xlsx", buf)
 		return
 	}
-	response.OK(w, result)
+	operationalOK(w, r, result)
 }

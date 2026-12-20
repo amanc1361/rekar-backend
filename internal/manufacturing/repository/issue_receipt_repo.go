@@ -29,16 +29,64 @@ func (r *MaterialIssueRepo) Create(ctx context.Context, m *domain.MaterialIssue,
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockOperationalOrder(ctx, tx, m.TenantID, m.ProductionOrderID); err != nil {
+		return err
+	}
+	if err := requireTenantReference(ctx, tx, m.TenantID, "warehouses", m.WarehouseID); err != nil {
+		return err
+	}
+	for _, it := range items {
+		if err := requireTenantReference(ctx, tx, m.TenantID, "products", &it.ProductID); err != nil {
+			return err
+		}
+		if it.VariantID != nil {
+			var valid bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_variants WHERE tenant_id=$1 AND product_id=$2 AND id=$3 AND is_active)`, m.TenantID, it.ProductID, it.VariantID).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return apperror.New("INVALID_VARIANT", "گونه به کالای این شرکت تعلق ندارد", 400)
+			}
+		}
+		if it.BatchID != nil {
+			var valid bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_batches b JOIN product_variants v ON v.id=b.variant_id WHERE b.tenant_id=$1 AND b.id=$2 AND v.product_id=$3 AND ($4::uuid IS NULL OR v.id=$4))`, m.TenantID, it.BatchID, it.ProductID, it.VariantID).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return apperror.New("INVALID_BATCH", "بچ به کالا یا گونه این شرکت تعلق ندارد", 400)
+			}
+		}
+		if it.UnitID != nil {
+			var valid bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM products p WHERE p.tenant_id=$1 AND p.id=$2 AND
+      (p.base_unit_id=$3 OR EXISTS(SELECT 1 FROM product_units pu WHERE pu.product_id=p.id AND pu.unit_id=$3 AND pu.is_active)))`, m.TenantID, it.ProductID, it.UnitID).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return apperror.New("INVALID_UNIT", "واحد ماده از واحدهای فعال کالای انتخابی نیست", 400)
+			}
+		}
+	}
 
+	if m.OperationID != nil {
+		var valid bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_operations WHERE tenant_id=$1 AND production_order_id=$2 AND id=$3)`, m.TenantID, m.ProductionOrderID, m.OperationID).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return apperror.New("INVALID_OPERATION", "عملیات به این دستور شرکت تعلق ندارد", 400)
+		}
+	}
 	if m.ID == uuid.Nil {
 		m.ID = uuid.New()
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO material_issues
-		(id, tenant_id, production_order_id, issue_no, issue_date, warehouse_id, status, total_cost, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+		(id, tenant_id, production_order_id, issue_no, issue_date, warehouse_id, status, total_cost, notes,operation_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10)`,
 		m.ID, m.TenantID, m.ProductionOrderID, m.IssueNo, m.IssueDate,
-		m.WarehouseID, m.Status, m.TotalCost, m.Notes,
+		m.WarehouseID, m.Status, m.TotalCost, m.Notes, m.OperationID,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -53,10 +101,10 @@ func (r *MaterialIssueRepo) Create(ctx context.Context, m *domain.MaterialIssue,
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO material_issue_items
-			(id, tenant_id, issue_id, product_id, quantity, unit, unit_cost, total_cost, sort_order, notes, unit_id)
-			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $11), $6),$7,$8,$9,NULLIF($10,''),$11)`,
+			(id, tenant_id, issue_id, product_id, quantity, unit, unit_cost, total_cost, sort_order, notes, unit_id,variant_id,batch_id,serials)
+			VALUES ($1,$2,$3,$4,$5,COALESCE((SELECT name FROM units WHERE id = $11), $6),$7,$8,$9,NULLIF($10,''),$11,$12,$13,$14)`,
 			it.ID, m.TenantID, m.ID, it.ProductID, it.Quantity, it.Unit,
-			it.UnitCost, it.TotalCost, it.SortOrder, it.Notes, it.UnitID,
+			it.UnitCost, it.TotalCost, it.SortOrder, it.Notes, it.UnitID, it.VariantID, it.BatchID, nonNilSerials(it.Serials),
 		)
 		if err != nil {
 			return apperror.ErrInternal.Wrap(err)
@@ -104,16 +152,16 @@ func (r *MaterialIssueRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID)
 	err := r.db.QueryRow(ctx, `
 		SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
 		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
-		       COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
+		       COALESCE(m.notes,''),m.operation_id, m.posted_at, m.created_at, m.updated_at,
 		       o.order_no, COALESCE(w.name,'')
 		FROM material_issues m
-		JOIN production_orders o ON o.id = m.production_order_id
-		LEFT JOIN warehouses w ON w.id = m.warehouse_id
+		JOIN production_orders o ON o.id = m.production_order_id AND o.tenant_id = m.tenant_id
+		LEFT JOIN warehouses w ON w.id = m.warehouse_id AND w.tenant_id = m.tenant_id
 		WHERE m.tenant_id = $1 AND m.id = $2`, tenantID, id,
 	).Scan(
 		&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
 		&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
-		&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
+		&m.Notes, &m.OperationID, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 		&m.OrderNo, &m.WarehouseName,
 	)
 	if err != nil {
@@ -133,11 +181,11 @@ func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID u
 	rows, err := r.db.Query(ctx, `
 		SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
 		       m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
-		       COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
+		       COALESCE(m.notes,''),m.operation_id, m.posted_at, m.created_at, m.updated_at,
 		       o.order_no, COALESCE(w.name,'')
 		FROM material_issues m
-		JOIN production_orders o ON o.id = m.production_order_id
-		LEFT JOIN warehouses w ON w.id = m.warehouse_id
+		JOIN production_orders o ON o.id = m.production_order_id AND o.tenant_id = m.tenant_id
+		LEFT JOIN warehouses w ON w.id = m.warehouse_id AND w.tenant_id = m.tenant_id
 		WHERE m.tenant_id = $1 AND m.production_order_id = $2
 		ORDER BY m.created_at DESC`, tenantID, orderID)
 	if err != nil {
@@ -150,7 +198,7 @@ func (r *MaterialIssueRepo) ListByOrder(ctx context.Context, tenantID, orderID u
 		if err := rows.Scan(
 			&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
 			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
-			&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
+			&m.Notes, &m.OperationID, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 			&m.OrderNo, &m.WarehouseName,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
@@ -188,17 +236,61 @@ func NewProductionReceiptRepo(db *pgxpool.Pool) *ProductionReceiptRepo {
 }
 
 func (r *ProductionReceiptRepo) Create(ctx context.Context, rec *domain.ProductionReceipt) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockOperationalOrder(ctx, tx, rec.TenantID, rec.ProductionOrderID); err != nil {
+		return err
+	}
+	if err := requireTenantReference(ctx, tx, rec.TenantID, "warehouses", rec.WarehouseID); err != nil {
+		return err
+	}
+
+	var hasOutputs bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_order_outputs WHERE tenant_id=$1 AND production_order_id=$2)`, rec.TenantID, rec.ProductionOrderID).Scan(&hasOutputs); err != nil {
+		return err
+	}
+	if hasOutputs {
+		var id, variant uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id,variant_id FROM production_order_outputs WHERE tenant_id=$1 AND production_order_id=$2 AND(($3::uuid IS NOT NULL AND id=$3)OR($3::uuid IS NULL AND role='main'))`, rec.TenantID, rec.ProductionOrderID, rec.OrderOutputID).Scan(&id, &variant); err != nil {
+			if err == pgx.ErrNoRows {
+				return apperror.New("INVALID_OUTPUT", "خروجی متعلق به این دستور نیست", 400)
+			}
+			return err
+		}
+		if rec.VariantID != nil && *rec.VariantID != variant {
+			return apperror.New("OUTPUT_VARIANT_MISMATCH", "گونه رسید با خروجی انتخابی سازگار نیست", 400)
+		}
+		rec.OrderOutputID = &id
+		rec.VariantID = &variant
+	} else if rec.OrderOutputID != nil {
+		return apperror.New("INVALID_OUTPUT", "دستور برنامه چندمحصولی ندارد", 400)
+	}
+	if rec.VariantID != nil && !hasOutputs {
+		var valid bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_orders o JOIN product_variants v ON v.product_id=o.product_id AND v.tenant_id=o.tenant_id WHERE o.tenant_id=$1 AND o.id=$2 AND v.id=$3 AND v.is_active)`, rec.TenantID, rec.ProductionOrderID, rec.VariantID).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return apperror.New("INVALID_VARIANT", "گونه خروجی به محصول دستور این شرکت تعلق ندارد", 400)
+		}
+	}
+	if rec.ProductionDate != nil && rec.ExpirationDate != nil && rec.ExpirationDate.Before(*rec.ProductionDate) {
+		return apperror.New("INVALID_EXPIRATION", "تاریخ انقضا قبل از تولید است", 400)
+	}
 	if rec.ID == uuid.Nil {
 		rec.ID = uuid.New()
 	}
-	_, err := r.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO production_receipts
 		(id, tenant_id, production_order_id, receipt_no, receipt_date, warehouse_id,
-		 quantity, wasted_quantity, unit_cost, total_cost, status, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''))`,
+		 quantity, wasted_quantity, unit_cost, total_cost, status, notes,overproduction_reason,variant_id,batch_number,serials,production_date,expiration_date,output_kind,defect_type,defect_reason,order_output_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
 		rec.ID, rec.TenantID, rec.ProductionOrderID, rec.ReceiptNo, rec.ReceiptDate,
 		rec.WarehouseID, rec.Quantity, rec.WastedQuantity, rec.UnitCost, rec.TotalCost,
-		rec.Status, rec.Notes,
+		rec.Status, rec.Notes, rec.OverproductionReason, rec.VariantID, rec.BatchNumber, nonNilSerials(rec.Serials), rec.ProductionDate, rec.ExpirationDate, rec.OutputKind, rec.DefectType, rec.DefectReason, rec.OrderOutputID,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -206,7 +298,7 @@ func (r *ProductionReceiptRepo) Create(ctx context.Context, rec *domain.Producti
 		}
 		return apperror.ErrInternal.Wrap(err)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *ProductionReceiptRepo) UpdateStatus(ctx context.Context, tenantID, id uuid.UUID, status domain.ProductionReceiptStatus, journalEntryID *uuid.UUID) error {
@@ -248,18 +340,19 @@ func (r *ProductionReceiptRepo) GetByID(ctx context.Context, tenantID, id uuid.U
 	err := r.db.QueryRow(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
-		JOIN production_orders o ON o.id = r.production_order_id
-		JOIN products p ON p.id = o.product_id
-		LEFT JOIN warehouses w ON w.id = r.warehouse_id
+		JOIN production_orders o ON o.id = r.production_order_id AND o.tenant_id = r.tenant_id
+		LEFT JOIN product_variants rv ON rv.id=r.variant_id AND rv.tenant_id=r.tenant_id
+ JOIN products p ON p.id = COALESCE(rv.product_id,o.product_id)
+		LEFT JOIN warehouses w ON w.id = r.warehouse_id AND w.tenant_id = r.tenant_id
 		WHERE r.tenant_id = $1 AND r.id = $2`, tenantID, id,
 	).Scan(
 		&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 		&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-		&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
+		&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
 		&rec.CreatedAt, &rec.UpdatedAt,
 		&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 	)
@@ -276,13 +369,14 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 	rows, err := r.db.Query(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
-		JOIN production_orders o ON o.id = r.production_order_id
-		JOIN products p ON p.id = o.product_id
-		LEFT JOIN warehouses w ON w.id = r.warehouse_id
+		JOIN production_orders o ON o.id = r.production_order_id AND o.tenant_id = r.tenant_id
+		LEFT JOIN product_variants rv ON rv.id=r.variant_id AND rv.tenant_id=r.tenant_id
+ JOIN products p ON p.id = COALESCE(rv.product_id,o.product_id)
+		LEFT JOIN warehouses w ON w.id = r.warehouse_id AND w.tenant_id = r.tenant_id
 		WHERE r.tenant_id = $1 AND r.production_order_id = $2
 		ORDER BY r.created_at DESC`, tenantID, orderID)
 	if err != nil {
@@ -295,7 +389,7 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {
@@ -338,7 +432,7 @@ func (r *MaterialIssueRepo) List(ctx context.Context, tenantID uuid.UUID, filter
 
 	var total int64
 	if err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM material_issues m JOIN production_orders o ON o.id = m.production_order_id WHERE `+where, args...,
+		`SELECT COUNT(*) FROM material_issues m JOIN production_orders o ON o.id = m.production_order_id AND o.tenant_id = m.tenant_id WHERE `+where, args...,
 	).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
@@ -355,11 +449,11 @@ func (r *MaterialIssueRepo) List(ctx context.Context, tenantID uuid.UUID, filter
 
 	q := `SELECT m.id, m.tenant_id, m.production_order_id, m.issue_no, m.issue_date,
 	             m.warehouse_id, m.status, m.total_cost, m.journal_entry_id, m.is_legacy, m.inventory_transaction_id,
-	             COALESCE(m.notes,''), m.posted_at, m.created_at, m.updated_at,
+	             COALESCE(m.notes,''),m.operation_id, m.posted_at, m.created_at, m.updated_at,
 	             o.order_no, COALESCE(w.name,'')
 	      FROM material_issues m
-	      JOIN production_orders o ON o.id = m.production_order_id
-	      LEFT JOIN warehouses w ON w.id = m.warehouse_id
+	      JOIN production_orders o ON o.id = m.production_order_id AND o.tenant_id = m.tenant_id
+	      LEFT JOIN warehouses w ON w.id = m.warehouse_id AND w.tenant_id = m.tenant_id
 	      WHERE ` + where + `
 	      ORDER BY m.created_at DESC
 	      LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
@@ -375,7 +469,7 @@ func (r *MaterialIssueRepo) List(ctx context.Context, tenantID uuid.UUID, filter
 		if err := rows.Scan(
 			&m.ID, &m.TenantID, &m.ProductionOrderID, &m.IssueNo, &m.IssueDate,
 			&m.WarehouseID, &m.Status, &m.TotalCost, &m.JournalEntryID, &m.IsLegacy, &m.InventoryTransactionID,
-			&m.Notes, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
+			&m.Notes, &m.OperationID, &m.PostedAt, &m.CreatedAt, &m.UpdatedAt,
 			&m.OrderNo, &m.WarehouseName,
 		); err != nil {
 			return nil, 0, apperror.ErrInternal.Wrap(err)
@@ -404,8 +498,9 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 	var total int64
 	if err := r.db.QueryRow(ctx,
 		`SELECT COUNT(*) FROM production_receipts r
-		 JOIN production_orders o ON o.id = r.production_order_id
-		 JOIN products p ON p.id = o.product_id
+		 JOIN production_orders o ON o.id = r.production_order_id AND o.tenant_id = r.tenant_id
+		 LEFT JOIN product_variants rv ON rv.id=r.variant_id AND rv.tenant_id=r.tenant_id
+ JOIN products p ON p.id = COALESCE(rv.product_id,o.product_id)
 		 WHERE `+where, args...,
 	).Scan(&total); err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
@@ -423,13 +518,14 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 
 	q := `SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 	             r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-	             r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.posted_at,
+	             r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
 	             r.created_at, r.updated_at,
 	             o.order_no, COALESCE(w.name,''), p.code, p.name
 	      FROM production_receipts r
-	      JOIN production_orders o ON o.id = r.production_order_id
-	      JOIN products p ON p.id = o.product_id
-	      LEFT JOIN warehouses w ON w.id = r.warehouse_id
+	      JOIN production_orders o ON o.id = r.production_order_id AND o.tenant_id = r.tenant_id
+	      LEFT JOIN product_variants rv ON rv.id=r.variant_id AND rv.tenant_id=r.tenant_id
+ JOIN products p ON p.id = COALESCE(rv.product_id,o.product_id)
+	      LEFT JOIN warehouses w ON w.id = r.warehouse_id AND w.tenant_id = r.tenant_id
 	      WHERE ` + where + `
 	      ORDER BY r.created_at DESC
 	      LIMIT $` + itoa(len(args)-1) + ` OFFSET $` + itoa(len(args))
@@ -445,7 +541,7 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {
@@ -461,7 +557,7 @@ func (r *MaterialIssueRepo) items(ctx context.Context, issueID uuid.UUID) ([]*do
 	rows, err := r.db.Query(ctx, `
 		SELECT mi.id, mi.tenant_id, mi.issue_id, mi.product_id, mi.quantity, mi.unit,
 		       mi.unit_cost, mi.total_cost, mi.sort_order, COALESCE(mi.notes,''), mi.created_at,
-		       p.code, p.name
+		       p.code, p.name,mi.unit_id,mi.variant_id,mi.batch_id,mi.serials
 		FROM material_issue_items mi
 		JOIN products p ON p.id = mi.product_id
 		WHERE mi.issue_id = $1
@@ -476,11 +572,18 @@ func (r *MaterialIssueRepo) items(ctx context.Context, issueID uuid.UUID) ([]*do
 		if err := rows.Scan(
 			&it.ID, &it.TenantID, &it.IssueID, &it.ProductID, &it.Quantity, &it.Unit,
 			&it.UnitCost, &it.TotalCost, &it.SortOrder, &it.Notes, &it.CreatedAt,
-			&it.ProductCode, &it.ProductName,
+			&it.ProductCode, &it.ProductName, &it.UnitID, &it.VariantID, &it.BatchID, &it.Serials,
 		); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, it)
 	}
 	return out, rows.Err()
+}
+
+func nonNilSerials(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

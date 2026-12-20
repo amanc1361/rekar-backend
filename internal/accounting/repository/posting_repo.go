@@ -106,14 +106,19 @@ func collectLines(rows pgx.Rows) ([]*domain.PostingTemplateLine, error) {
 }
 
 func (r *postingRepo) LoadTemplate(ctx context.Context, code string) (*domain.PostingDocumentType, []*domain.PostingContractField, []*domain.PostingTemplateLine, error) {
-	d, err := scanDocType(r.db.QueryRow(ctx, `SELECT `+docTypeCols+docTypeFrom+` WHERE d.code = $1`, code), false)
+	return r.LoadTemplateInTx(ctx, nil, code)
+}
+
+func (r *postingRepo) LoadTemplateInTx(ctx context.Context, tx pgx.Tx, code string) (*domain.PostingDocumentType, []*domain.PostingContractField, []*domain.PostingTemplateLine, error) {
+	q := r.querier(tx)
+	d, err := scanDocType(q.QueryRow(ctx, `SELECT `+docTypeCols+docTypeFrom+` WHERE d.code = $1`, code), false)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, nil, apperror.New(pc.ErrDocumentTypeNotFound, "نوع سند «"+code+"» تعریف نشده است", 422)
 	}
 	if err != nil {
 		return nil, nil, nil, apperror.ErrInternal.Wrap(err)
 	}
-	rows, err := r.db.Query(ctx, contractSelect+` WHERE c.document_type_id = $1 ORDER BY c.sequence, f.key`, d.ID)
+	rows, err := q.Query(ctx, contractSelect+` WHERE c.document_type_id = $1 ORDER BY c.sequence, f.key`, d.ID)
 	if err != nil {
 		return nil, nil, nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -121,7 +126,7 @@ func (r *postingRepo) LoadTemplate(ctx context.Context, code string) (*domain.Po
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rows, err = r.db.Query(ctx, lineSelect(false)+` WHERE l.document_type_id = $1 AND l.is_active ORDER BY l.sequence`, d.ID)
+	rows, err = q.Query(ctx, lineSelect(false)+` WHERE l.document_type_id = $1 AND l.is_active ORDER BY l.sequence`, d.ID)
 	if err != nil {
 		return nil, nil, nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -136,7 +141,12 @@ func (r *postingRepo) LoadTemplate(ctx context.Context, code string) (*domain.Po
 // هم‌کد در کدینگ همین شرکت. تفصیلی ثابت هم از روی کد: نوع‌دار مستقیم، و
 // وابسته زیر معینِ هم‌کدِ خودش در همین شرکت. یک کوئری برای کل قالب.
 func (r *postingRepo) LoadCompanyMapping(ctx context.Context, tenantID, documentTypeID uuid.UUID) (map[uuid.UUID]*domain.ResolvedLineAccount, error) {
-	rows, err := r.db.Query(ctx, `
+	return r.LoadCompanyMappingInTx(ctx, nil, tenantID, documentTypeID)
+}
+
+func (r *postingRepo) LoadCompanyMappingInTx(ctx context.Context, tx pgx.Tx, tenantID, documentTypeID uuid.UUID) (map[uuid.UUID]*domain.ResolvedLineAccount, error) {
+	q := r.querier(tx)
+	rows, err := q.Query(ctx, `
 		SELECT l.id,
 		       COALESCE(o.moen_id, dm.id),
 		       COALESCE(om.code, dm.code, ''), COALESCE(om.name, dm.name, ''),

@@ -46,6 +46,9 @@ func (uc *MaterialIssueUseCase) WithPosting(engine IssuePostingEngine) *Material
 }
 
 type CreateIssueItemInput struct {
+	VariantID *uuid.UUID
+	BatchID   *uuid.UUID
+	Serials   []string
 	ProductID uuid.UUID
 	Quantity  decimal.Decimal
 	Unit      string
@@ -56,6 +59,7 @@ type CreateIssueItemInput struct {
 }
 
 type CreateIssueInput struct {
+	OperationID       *uuid.UUID
 	ProductionOrderID uuid.UUID
 	IssueNo           string
 	IssueDate         time.Time
@@ -77,7 +81,7 @@ func (uc *MaterialIssueUseCase) Create(ctx context.Context, tenantID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled {
+	if order.Status == domain.OrderStatusCompleted || order.Status == domain.OrderStatusCancelled || order.Status == domain.OrderStatusClosed {
 		return nil, apperror.New("ORDER_CLOSED",
 			"این سفارش بسته شده و نمی‌توان حواله جدید برای آن صادر کرد", 400)
 	}
@@ -113,7 +117,7 @@ func (uc *MaterialIssueUseCase) Create(ctx context.Context, tenantID uuid.UUID, 
 			so = i + 1
 		}
 		items = append(items, &domain.MaterialIssueItem{
-			ProductID: it.ProductID,
+			ProductID: it.ProductID, VariantID: it.VariantID, BatchID: it.BatchID, Serials: it.Serials,
 			Quantity:  it.Quantity,
 			Unit:      it.Unit,
 			UnitID:    it.UnitID,
@@ -130,6 +134,7 @@ func (uc *MaterialIssueUseCase) Create(ctx context.Context, tenantID uuid.UUID, 
 	}
 
 	m := &domain.MaterialIssue{
+		OperationID:       in.OperationID,
 		TenantID:          tenantID,
 		ProductionOrderID: in.ProductionOrderID,
 		IssueNo:           issueNo,
@@ -163,38 +168,11 @@ func (uc *MaterialIssueUseCase) Delete(ctx context.Context, tenantID, id uuid.UU
 }
 
 // Post — ثبت قطعی حواله + صدور سند حسابداری (اگر engine ست شده باشد)
-func (uc *MaterialIssueUseCase) Post(ctx context.Context, tenantID, userID uuid.UUID, id uuid.UUID) error {
-	m, err := uc.issues.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return err
+func (uc *MaterialIssueUseCase) Post(ctx context.Context, tenantID, userID, id uuid.UUID) error {
+	if uc.flow == nil {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه انبار و حسابداری در دسترس نیست", 503)
 	}
-	if m.Status != domain.IssueStatusDraft {
-		return apperror.New("INVALID_STATE", "فقط حواله‌های پیش‌نویس قابل ثبت قطعی‌اند", 400)
-	}
-	if uc.flow != nil {
-		return uc.flow.PostIssue(ctx, tenantID, userID, id)
-	}
-
-	// به‌روزرسانی پیشرفت سفارش: اگر draft است، to in_progress
-	order, err := uc.orders.GetByID(ctx, tenantID, m.ProductionOrderID)
-	if err != nil {
-		return err
-	}
-	if order.Status == domain.OrderStatusDraft {
-		_ = uc.orders.UpdateStatus(ctx, tenantID, order.ID, domain.OrderStatusInProgress)
-	}
-
-	// صدور سند حسابداری (اگر engine ست شده باشد)
-	var journalEntryID *uuid.UUID
-	if uc.posting != nil {
-		jeID, err := uc.posting.PostMaterialIssue(ctx, m, userID)
-		if err != nil {
-			return err
-		}
-		journalEntryID = jeID
-	}
-
-	return uc.issues.UpdateStatus(ctx, tenantID, id, domain.IssueStatusPosted, journalEntryID)
+	return uc.flow.PostIssue(ctx, tenantID, userID, id)
 }
 
 func (uc *MaterialIssueUseCase) Cancel(ctx context.Context, tenantID, userID, id uuid.UUID) error {
@@ -204,6 +182,9 @@ func (uc *MaterialIssueUseCase) Cancel(ctx context.Context, tenantID, userID, id
 	}
 	if m.Status == domain.IssueStatusCancelled {
 		return nil
+	}
+	if uc.flow == nil && m.Status == domain.IssueStatusPosted {
+		return apperror.New("COST_FLOW_UNAVAILABLE", "سرویس یکپارچه انبار و حسابداری در دسترس نیست", 503)
 	}
 	if uc.flow != nil && m.Status == domain.IssueStatusPosted {
 		if m.IsLegacy {
