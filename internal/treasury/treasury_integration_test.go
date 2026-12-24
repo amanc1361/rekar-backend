@@ -56,7 +56,7 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(db.Close)
 	engine := posting.NewEngine(accrepo.NewPostingRepo(db))
-	e := &env{t: t, ctx: ctx, db: db, acc: treasury.NewAccounts(db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(db)), detailactivity.NewReader(db)),
+	e := &env{t: t, ctx: ctx, db: db, acc: treasury.NewAccounts(db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(db)), detailactivity.NewReader(db), engine),
 		v: treasury.NewVouchers(db, engine)}
 	must := func(err error) {
 		t.Helper()

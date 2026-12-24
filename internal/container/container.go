@@ -550,7 +550,7 @@ func Build(cfg *config.Config) (*Container, error) {
 	// خزانه‌داری: حساب‌های نقدی با تفصیلی Accounting، قبض‌ها و چک‌ها؛ سند فقط از موتور سند مرکزی
 	treasuryVouchers := treasury.NewVouchers(db, c.PostingEngine)
 	c.TreasuryV2Handler = treasury.NewHandler(db,
-		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db)),
+		treasury.NewAccounts(db, posting.NewDetailProvisioning(tafsiliRepo), detailactivity.NewReader(db), c.PostingEngine),
 		treasuryVouchers,
 		treasury.NewReports(db, detailactivity.NewReader(db)))
 	c.TreasuryV2Handler.SetReconciliations(treasury.NewReconciliations(db, detailactivity.NewReader(db)))

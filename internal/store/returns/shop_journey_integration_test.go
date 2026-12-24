@@ -61,7 +61,7 @@ func TestShopCheckoutThroughReturnAndRefund(t *testing.T) {
 			var subdomain string
 			must(e.db.QueryRow(e.ctx, `SELECT subdomain FROM tenants WHERE id=$1`, e.tn).Scan(&subdomain))
 			engine := posting.NewEngine(accrepo.NewPostingRepo(e.db))
-			accounts := treasury.NewAccounts(e.db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(e.db)), detailactivity.NewReader(e.db))
+			accounts := treasury.NewAccounts(e.db, posting.NewDetailProvisioning(accrepo.NewTafsiliRepo(e.db)), detailactivity.NewReader(e.db), engine)
 			kind, method := treasury.KindCash, treasury.MCash
 			if payment == "online" {
 				kind, method = treasury.KindBank, treasury.MTransfer

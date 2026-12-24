@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/saas-accounting/backend/internal/accounting/posting"
+	pc "github.com/saas-accounting/backend/internal/accounting/postingcontract"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,19 +29,20 @@ var detailKind = map[AccountKind]posting.EntityKind{KindBank: posting.EntityBank
 var kindLabel = map[AccountKind]string{KindBank: "حساب بانکی", KindCash: "صندوق", KindPetty: "تنخواه"}
 
 type AccountInput struct {
-	Kind             AccountKind `json:"kind"`
-	Code             string      `json:"code"`
-	Title            string      `json:"title"`
-	BankName         string      `json:"bank_name"`
-	BranchName       string      `json:"branch_name"`
-	BranchCode       string      `json:"branch_code"`
-	AccountNumber    string      `json:"account_number"`
-	CardNumber       string      `json:"card_number"`
-	IBAN             string      `json:"iban"`
-	OwnerName        string      `json:"owner_name"`
-	CustodianPartyID *uuid.UUID  `json:"custodian_party_id"`
-	Description      string      `json:"description"`
-	IsActive         *bool       `json:"is_active"`
+	Kind             AccountKind     `json:"kind"`
+	Code             string          `json:"code"`
+	Title            string          `json:"title"`
+	BankName         string          `json:"bank_name"`
+	BranchName       string          `json:"branch_name"`
+	BranchCode       string          `json:"branch_code"`
+	AccountNumber    string          `json:"account_number"`
+	CardNumber       string          `json:"card_number"`
+	IBAN             string          `json:"iban"`
+	OwnerName        string          `json:"owner_name"`
+	CustodianPartyID *uuid.UUID      `json:"custodian_party_id"`
+	Description      string          `json:"description"`
+	IsActive         *bool           `json:"is_active"`
+	OpeningBalance   decimal.Decimal `json:"opening_balance"`
 }
 
 type CashAccount struct {
@@ -62,6 +64,8 @@ type CashAccount struct {
 	DetailCode       string          `json:"detail_code"`
 	IsActive         bool            `json:"is_active"`
 	Balance          decimal.Decimal `json:"balance"` // از Accounting
+	OpeningBalance   decimal.Decimal `json:"opening_balance"`
+	OpeningVoucherID *uuid.UUID      `json:"opening_voucher_id"`
 	CreatedAt        time.Time       `json:"created_at"`
 }
 
@@ -69,10 +73,11 @@ type Accounts struct {
 	db       *pgxpool.Pool
 	details  DetailProvisioner
 	balances Balances
+	poster   Poster
 }
 
-func NewAccounts(db *pgxpool.Pool, details DetailProvisioner, balances Balances) *Accounts {
-	return &Accounts{db: db, details: details, balances: balances}
+func NewAccounts(db *pgxpool.Pool, details DetailProvisioner, balances Balances, poster Poster) *Accounts {
+	return &Accounts{db: db, details: details, balances: balances, poster: poster}
 }
 
 func clean(s string) string { return strings.TrimSpace(s) }
@@ -114,6 +119,9 @@ func nullable(s string) any {
 func (a *Accounts) Create(ctx context.Context, tenantID, userID uuid.UUID, in *AccountInput) (*CashAccount, error) {
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
+		if in.OpeningBalance.IsNegative() || !in.OpeningBalance.Equal(in.OpeningBalance.Round(2)) || in.OpeningBalance.GreaterThanOrEqual(decimal.New(1, 18)) {
+			return ruleErr("CASH_ACCOUNT_OPENING_INVALID", "موجودی ابتدای دوره باید مبلغی نامنفی با حداکثر دو رقم اعشار و کمتر از ۱۰ به توان ۱۸ باشد")
+		}
 		if err := a.validate(ctx, tx, tenantID, in); err != nil {
 			return err
 		}
@@ -132,11 +140,33 @@ func (a *Accounts) Create(ctx context.Context, tenantID, userID uuid.UUID, in *A
 			return err
 		}
 		active := in.IsActive == nil || *in.IsActive
-		return tx.QueryRow(ctx, `INSERT INTO cash_accounts (tenant_id, kind, code, title, bank_name, branch_name, branch_code, account_number, card_number, iban,
+		if err := tx.QueryRow(ctx, `INSERT INTO cash_accounts (tenant_id, kind, code, title, bank_name, branch_name, branch_code, account_number, card_number, iban,
 		       owner_name, custodian_party_id, description, accounting_detail_id, is_active, created_by, updated_by)
 		       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16) RETURNING id`,
 			tenantID, in.Kind, in.Code, in.Title, nullable(in.BankName), nullable(in.BranchName), nullable(in.BranchCode), nullable(in.AccountNumber),
-			nullable(in.CardNumber), nullable(in.IBAN), nullable(in.OwnerName), in.CustodianPartyID, nullable(in.Description), detail, active, userID).Scan(&id)
+			nullable(in.CardNumber), nullable(in.IBAN), nullable(in.OwnerName), in.CustodianPartyID, nullable(in.Description), detail, active, userID).Scan(&id); err != nil {
+			return err
+		}
+		if in.OpeningBalance.IsZero() {
+			return nil
+		}
+		amounts := map[string]decimal.Decimal{
+			"TR_OPEN_BANK": decimal.Zero, "TR_OPEN_CASH": decimal.Zero, "TR_OPEN_PETTY": decimal.Zero,
+			"TR_OPEN_TOTAL": in.OpeningBalance,
+		}
+		amounts[map[AccountKind]string{KindBank: "TR_OPEN_BANK", KindCash: "TR_OPEN_CASH", KindPetty: "TR_OPEN_PETTY"}[in.Kind]] = in.OpeningBalance
+		result, err := a.poster.Post(ctx, tx, tenantID, userID, &pc.Request{
+			DocumentTypeCode: "TREASURY_ACCOUNT_OPENING", DocumentDate: time.Now(),
+			SourceModule: SourceModule, SourceDocumentType: "TREASURY_ACCOUNT_OPENING",
+			SourceDocumentID: id.String(), SourceDocumentNumber: in.Code,
+			ExtraDescription: in.Title, Amounts: amounts,
+			Details: map[string]uuid.UUID{"TR_ACCOUNT_TAFS": detail},
+		})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE cash_accounts SET opening_balance = $3, opening_voucher_id = $4 WHERE id = $1 AND tenant_id = $2`, id, tenantID, in.OpeningBalance, result.VoucherID)
+		return err
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -151,12 +181,16 @@ func (a *Accounts) Update(ctx context.Context, tenantID, userID, id uuid.UUID, i
 		var detail uuid.UUID
 		var code string
 		var active bool
-		err := tx.QueryRow(ctx, `SELECT kind, accounting_detail_id, code, is_active FROM cash_accounts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).Scan(&kind, &detail, &code, &active)
+		var opening decimal.Decimal
+		err := tx.QueryRow(ctx, `SELECT kind, accounting_detail_id, code, is_active, opening_balance FROM cash_accounts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, id, tenantID).Scan(&kind, &detail, &code, &active, &opening)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return notFound("حساب نقدی یافت نشد")
 		}
 		if err != nil {
 			return err
+		}
+		if !in.OpeningBalance.IsZero() && !in.OpeningBalance.Equal(opening) {
+			return ruleErr("CASH_ACCOUNT_OPENING_IMMUTABLE", "موجودی ابتدای دوره فقط هنگام تعریف حساب ثبت می‌شود")
 		}
 		if in.Kind != "" && in.Kind != kind {
 			return ruleErr("CASH_ACCOUNT_KIND_IMMUTABLE", "نوع حساب نقدی پس از ثبت تغییر نمی‌کند")
@@ -216,14 +250,14 @@ func (a *Accounts) Delete(ctx context.Context, tenantID, id uuid.UUID) error {
 
 const accountCols = `c.id, c.kind, c.code, c.title, COALESCE(c.bank_name, ''), COALESCE(c.branch_name, ''), COALESCE(c.branch_code, ''), COALESCE(c.account_number, ''),
 	COALESCE(c.card_number, ''), COALESCE(c.iban, ''), COALESCE(c.owner_name, ''), c.custodian_party_id, COALESCE(p.name, ''), COALESCE(c.description, ''),
-	c.accounting_detail_id, t.code, c.is_active, c.created_at`
+	c.accounting_detail_id, t.code, c.is_active, c.created_at, c.opening_balance, c.opening_voucher_id`
 
 const accountFrom = ` FROM cash_accounts c JOIN tafsili_accounts t ON t.id = c.accounting_detail_id LEFT JOIN parties p ON p.id = c.custodian_party_id`
 
 func scanAccount(row pgx.Row) (*CashAccount, error) {
 	v := &CashAccount{}
 	err := row.Scan(&v.ID, &v.Kind, &v.Code, &v.Title, &v.BankName, &v.BranchName, &v.BranchCode, &v.AccountNumber, &v.CardNumber, &v.IBAN, &v.OwnerName,
-		&v.CustodianPartyID, &v.CustodianName, &v.Description, &v.DetailID, &v.DetailCode, &v.IsActive, &v.CreatedAt)
+		&v.CustodianPartyID, &v.CustodianName, &v.Description, &v.DetailID, &v.DetailCode, &v.IsActive, &v.CreatedAt, &v.OpeningBalance, &v.OpeningVoucherID)
 	return v, err
 }
 
