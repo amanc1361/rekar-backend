@@ -1,12 +1,73 @@
 package treasury_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/saas-accounting/backend/internal/accounting/delivery/dto"
+	"github.com/saas-accounting/backend/internal/accounting/domain"
+	accrepo "github.com/saas-accounting/backend/internal/accounting/repository"
+	"github.com/saas-accounting/backend/internal/accounting/usecase/journal"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/treasury"
 	"github.com/shopspring/decimal"
 )
+
+// Exercise the JSON/form API and then the same listing use case and DTO used
+// by GET /accounting/journal, rather than only inspecting journal tables.
+func TestAccountOpeningHTTPVisibleInAccounting(t *testing.T) {
+	e := setup(t)
+	var fiscalYearID uuid.UUID
+	if err := e.db.QueryRow(e.ctx, `UPDATE fiscal_years SET start_date = CURRENT_DATE - INTERVAL '1 year', end_date = CURRENT_DATE + INTERVAL '1 year' WHERE tenant_id = $1 RETURNING id`, e.tn).Scan(&fiscalYearID); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	pass := func(next http.Handler) http.Handler { return next }
+	treasury.NewHandler(e.db, e.acc, e.v, nil).RegisterRoutes(router, pass, pass)
+	ctx := contextkey.WithTenantID(contextkey.WithUserID(e.ctx, e.user), e.tn)
+	ctx = contextkey.WithActiveModules(ctx, []string{"TREASURY"})
+	ctx = contextkey.WithPermissions(ctx, []string{"treasury:account:manage", "treasury:read"})
+	listing := journal.NewListUseCase(accrepo.NewJournalRepo(e.db))
+	for _, kind := range []treasury.AccountKind{treasury.KindBank, treasury.KindCash, treasury.KindPetty} {
+		t.Run(string(kind), func(t *testing.T) {
+			title := "ثبت آزمایشی موجودی " + string(kind)
+			body := fmt.Sprintf(`{"kind":%q,"title":%q,"opening_balance":"125000"}`, kind, title)
+			r := httptest.NewRequest(http.MethodPost, "/treasury/accounts", strings.NewReader(body)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("account registration: %d %s", w.Code, w.Body.String())
+			}
+			var response struct {
+				Data treasury.CashAccount `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			account := response.Data
+			if account.OpeningVoucherID == nil || !account.Balance.Equal(d(125000)) {
+				t.Fatalf("registration did not return posted balance and journal: %+v", account)
+			}
+			entries, total, err := listing.Execute(ctx, e.tn, domain.JournalFilter{FiscalYearID: &fiscalYearID, SearchQuery: title}, 1, 25)
+			if err != nil || total != 1 || len(entries) != 1 {
+				t.Fatalf("opening missing from accounting list: total=%d entries=%d err=%v", total, len(entries), err)
+			}
+			entry := dto.ToJournalResponse(entries[0])
+			if entry.ID != *account.OpeningVoucherID || entry.Status != "temp" || entry.Source != "auto" || entry.DocumentNumber < 1 || !entry.IsBalanced || entry.TotalDebit != "125000" || entry.TotalCredit != "125000" || entry.PostingSource == nil || entries[0].SourceDocumentID != account.ID.String() || entries[0].PostingDocumentTypeTitle != "موجودی ابتدای دوره حساب نقدی" {
+				t.Fatalf("incorrect accounting entry: %+v", entry)
+			}
+			t.Logf("HTTP 201; accounting document #%d; status=%s; debit=%s; credit=%s; account balance=%s", entry.DocumentNumber, entry.Status, entry.TotalDebit, entry.TotalCredit, account.Balance)
+		})
+	}
+}
 
 func TestAccountOpeningBalance(t *testing.T) {
 	e := setup(t)
