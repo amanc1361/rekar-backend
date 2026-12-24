@@ -476,7 +476,7 @@ func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
 	perPage, _ := strconv.Atoi(q.Get("per_page"))
-	tenants, total, err := h.uc.ListTenants(r.Context(), q.Get("search"), page, perPage)
+	tenants, total, err := h.uc.ListTenants(r.Context(), domain.TenantListFilter{Search: q.Get("search"), Status: q.Get("status"), Sort: q.Get("sort"), Page: page, PerPage: perPage})
 	if err != nil {
 		response.Error(w, err)
 		return

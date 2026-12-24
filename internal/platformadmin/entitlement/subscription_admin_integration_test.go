@@ -149,7 +149,7 @@ func TestAdminSubscriptionPreservesAccessAndSupportsReductionAndCancellation(t *
 	if !bytes.Equal(b1, b2) {
 		t.Fatal("reactivation changed another tenant")
 	}
-	if _, _, err := stats.ListTenants(ctx, "", 1, 10); err != nil {
+	if _, _, err := stats.ListTenants(ctx, domain.TenantListFilter{Page: 1, PerPage: 10}); err != nil {
 		t.Fatal(err)
 	}
 }

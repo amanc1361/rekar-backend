@@ -197,8 +197,8 @@ func (uc *AdminUseCase) ListSubscriptions(ctx context.Context, status string, pa
 	return uc.stats.ListSubscriptions(ctx, status, page, perPage)
 }
 
-func (uc *AdminUseCase) ListTenants(ctx context.Context, search string, page, perPage int) ([]*domain.TenantListItem, int64, error) {
-	return uc.stats.ListTenants(ctx, search, page, perPage)
+func (uc *AdminUseCase) ListTenants(ctx context.Context, filter domain.TenantListFilter) ([]*domain.TenantListItem, int64, error) {
+	return uc.stats.ListTenants(ctx, filter)
 }
 
 func (uc *AdminUseCase) GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*domain.TenantDetail, error) {

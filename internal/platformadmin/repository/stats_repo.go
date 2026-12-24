@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -171,40 +172,60 @@ func (r *StatsRepo) ListSubscriptions(ctx context.Context, status string, page, 
 }
 
 // ListTenants — فهرست شرکت‌ها با جستجو + صفحه‌بندی + اطلاعات اشتراک
-func (r *StatsRepo) ListTenants(ctx context.Context, search string, page, perPage int) ([]*domain.TenantListItem, int64, error) {
+func (r *StatsRepo) ListTenants(ctx context.Context, filter domain.TenantListFilter) ([]*domain.TenantListItem, int64, error) {
+	page, perPage := filter.Page, filter.PerPage
 	if page < 1 {
 		page = 1
 	}
 	if perPage < 1 || perPage > 100 {
 		perPage = 20
 	}
+	// Bound offset arithmetic even for direct callers with untrusted pagination.
+	if page > 1000000 {
+		page = 1000000
+	}
 	offset := (page - 1) * perPage
-
-	where := `WHERE ($1 = '' OR t.name ILIKE '%'||$1||'%' OR t.subdomain ILIKE '%'||$1||'%' OR u.full_name ILIKE '%'||$1||'%' OR u.phone ILIKE '%'||$1||'%')`
-
+	search := strings.TrimSpace(filter.Search)
+	status := filter.Status
+	if status != "active" && status != "suspended" {
+		status = ""
+	}
+	order := "t.created_at DESC, t.id DESC"
+	switch filter.Sort {
+	case "oldest":
+		order = "t.created_at ASC, t.id ASC"
+	case "name":
+		order = "t.name ASC, t.id ASC"
+	}
+	where := `WHERE ($1 = '' OR t.name ILIKE '%'||$1||'%' OR t.subdomain ILIKE '%'||$1||'%' OR u.full_name ILIKE '%'||$1||'%' OR u.phone ILIKE '%'||$1||'%' OR t.id::text = $1)
+ AND ($2 = '' OR ($2 = 'active' AND t.is_active) OR ($2 = 'suspended' AND NOT t.is_active))`
 	var total int64
-	_ = r.db.QueryRow(ctx, `
-		SELECT COUNT(*) FROM tenants t
-		LEFT JOIN users u ON u.id = t.owner_id `+where, search).Scan(&total)
+	if err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants t LEFT JOIN users u ON u.id = t.owner_id `+where, search, status).Scan(&total); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
+	}
 
+	// Compute subscription summaries and member counts only for this page.
 	rows, err := r.db.Query(ctx, `
-		SELECT t.id, t.name, COALESCE(t.subdomain,''),
+ WITH tenant_page AS MATERIALIZED (
+  SELECT t.* FROM tenants t LEFT JOIN users u ON u.id = t.owner_id
+  `+where+` ORDER BY `+order+` LIMIT $3 OFFSET $4
+ )
+ SELECT t.id, t.name, COALESCE(t.subdomain,''),
 		       COALESCE(u.full_name,''), COALESCE(u.phone,''),
 		       t.is_active,
 		       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.is_active = true),
 		       s.plan_name, s.status, s.expires_at,
 		       t.created_at
-		FROM tenants t
+		FROM tenant_page t
 		LEFT JOIN users u ON u.id = t.owner_id
 		`+moduleSubscriptionSummarySQL+`
-		`+where+`
-		ORDER BY t.created_at DESC LIMIT $2 OFFSET $3`, search, perPage, offset)
+		ORDER BY `+order+` `, search, status, perPage, offset)
 	if err != nil {
 		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
 
-	var out []*domain.TenantListItem
+	out := make([]*domain.TenantListItem, 0)
 	for rows.Next() {
 		t := &domain.TenantListItem{}
 		if err := rows.Scan(&t.ID, &t.Name, &t.Subdomain,
@@ -213,6 +234,9 @@ func (r *StatsRepo) ListTenants(ctx context.Context, search string, page, perPag
 			return nil, 0, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, apperror.ErrInternal.Wrap(err)
 	}
 	return out, total, nil
 }

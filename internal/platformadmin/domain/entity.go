@@ -162,6 +162,15 @@ type PlanItem struct {
 	CreatedAt       time.Time      `json:"created_at"`
 }
 
+// TenantListFilter — server-side controls for the platform company directory.
+type TenantListFilter struct {
+	Search  string
+	Status  string // empty = all; active or suspended
+	Sort    string // newest (default), oldest or name
+	Page    int
+	PerPage int
+}
+
 // TenantListItem — یک شرکت در فهرست مدیریت شرکت‌ها
 type TenantListItem struct {
 	ID         uuid.UUID  `json:"id"`

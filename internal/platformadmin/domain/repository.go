@@ -27,7 +27,7 @@ type StatsRepository interface {
 	Dashboard(ctx context.Context) (*DashboardStats, error)
 	ListUsers(ctx context.Context, search string, page, perPage int) ([]*UserListItem, int64, error)
 	ListSubscriptions(ctx context.Context, status string, page, perPage int) ([]*SubscriptionListItem, int64, error)
-	ListTenants(ctx context.Context, search string, page, perPage int) ([]*TenantListItem, int64, error)
+	ListTenants(ctx context.Context, filter TenantListFilter) ([]*TenantListItem, int64, error)
 	GetTenantDetail(ctx context.Context, tenantID uuid.UUID) (*TenantDetail, error)
 	SetTenantActive(ctx context.Context, tenantID uuid.UUID, active bool) error
 }
