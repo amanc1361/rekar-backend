@@ -23,7 +23,7 @@ import (
 // استفاده‌ی مشترک تضمین می‌کند قیمت مشتری و قیمت پشتیبان یکی باشد.
 type BillingProvider interface {
 	Quote(ctx context.Context, req padomain.QuoteRequest) (*padomain.Quote, error)
-	GrantFromQuote(ctx context.Context, tenantID uuid.UUID, req padomain.QuoteRequest) (*padomain.Quote, error)
+	NotifyGrant(tenantID *uuid.UUID)
 }
 
 // ModulePurchaseUseCase — خرید ماژول توسط مستأجر
@@ -35,7 +35,7 @@ type ModulePurchaseUseCase struct {
 type ModulePaymentRepo interface {
 	CreateModulePayment(ctx context.Context, p *ModulePaymentInput) (uuid.UUID, error)
 	GetModuleCart(ctx context.Context, tenantID, paymentID uuid.UUID) (*ModuleCartData, error)
-	MarkPaid(ctx context.Context, tenantID, paymentID uuid.UUID, refID string) error
+	CompleteModulePayment(ctx context.Context, tenantID, paymentID uuid.UUID, refID string) error
 }
 
 type ModulePaymentInput struct {
@@ -122,15 +122,11 @@ func (uc *ModulePurchaseUseCase) CompletePurchase(
 		return nil, apperror.New("NOT_MODULE_PURCHASE", "این پرداخت مربوط به خرید ماژول نیست", 400)
 	}
 
-	req := padomain.QuoteRequest{ModuleCodes: cart.ModuleCodes, PeriodCode: cart.BillingType}
-	q, err := uc.billing.GrantFromQuote(ctx, tenantID, req)
-	if err != nil {
+	if err := uc.payments.CompleteModulePayment(ctx, tenantID, paymentID, refID); err != nil {
 		return nil, err
 	}
-	if err := uc.payments.MarkPaid(ctx, tenantID, paymentID, refID); err != nil {
-		return nil, err
-	}
-	return q, nil
+	uc.billing.NotifyGrant(&tenantID)
+	return nil, nil
 }
 
 func marshalCodes(codes []string) ([]byte, error) { return json.Marshal(codes) }

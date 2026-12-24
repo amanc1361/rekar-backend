@@ -30,6 +30,13 @@ type BillingUseCase struct {
 // OnGrant — اعلان فعال‌سازی ماژول برای پاک‌کردن کش‌ها (تا خرید فوراً برای همه‌ی اعضا اعمال شود)
 func (uc *BillingUseCase) OnGrant(fn func(tenantID *uuid.UUID)) { uc.onGrant = fn }
 
+// NotifyGrant invalidates cached access only after a purchase has committed.
+func (uc *BillingUseCase) NotifyGrant(tenantID *uuid.UUID) {
+	if uc.onGrant != nil {
+		uc.onGrant(tenantID)
+	}
+}
+
 func NewBillingUseCase(r BillingRepo) *BillingUseCase { return &BillingUseCase{repo: r} }
 
 // Catalog — فهرست ماژول‌ها با قیمت و دوره‌ها.

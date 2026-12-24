@@ -23,7 +23,15 @@ type SubscriptionRepository interface {
 	MarkExpired(ctx context.Context) (int, error)
 }
 
+type PlanPaymentCompletion struct {
+	RefID        string
+	CardPAN      string
+	RawResponse  []byte
+	DurationDays int
+}
+
 type PaymentRepository interface {
+	CompletePlanPayment(ctx context.Context, id uuid.UUID, in PlanPaymentCompletion) error
 	Create(ctx context.Context, p *Payment) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Payment, error)
 	GetByAuthority(ctx context.Context, authority string) (*Payment, error)

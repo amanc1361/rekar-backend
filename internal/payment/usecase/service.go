@@ -298,8 +298,21 @@ func (s *PaymentService) VerifyPayment(
 			fmt.Sprintf("provider '%s' پشتیبانی نمی‌شود", gw.Provider), 500)
 	}
 
+	// Zibal echoes the public order number supplied at initiation, not the UUID.
+	orderReference := ""
+	if gw.Provider == "zibal" {
+		order, err := s.orders.PayableOrder(ctx, in.TenantID, tx.OrderID)
+		if err != nil {
+			return nil, err
+		}
+		if order == nil || order.Number == "" {
+			return nil, apperror.New("ORDER_NOT_FOUND", "سفارش پرداخت یافت نشد", 404)
+		}
+		orderReference = order.Number
+	}
 	// ─── ۴. gateway.Verify ──────────────────────────────────────
 	result, err := provider.Verify(ctx, gw, &domain.VerifyInput{
+		OrderID:        orderReference,
 		Authority:      in.Authority,
 		Amount:         tx.Amount,
 		CallbackParams: in.CallbackParams,

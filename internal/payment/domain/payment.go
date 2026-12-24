@@ -134,6 +134,7 @@ type InitiateResult struct {
 }
 
 type VerifyInput struct {
+	OrderID   string
 	Authority string
 	Amount    decimal.Decimal
 	// CallbackParams — query params که gateway در callback می‌فرستد
@@ -142,6 +143,7 @@ type VerifyInput struct {
 }
 
 type VerifyResult struct {
+	CardPAN       string
 	Success       bool
 	RefID         string
 	FailureCode   string

@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/shopspring/decimal"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/saas-accounting/backend/internal/payment/domain"
@@ -66,64 +68,13 @@ func (p *ZibalProvider) merchant(gw *domain.PaymentGateway) string {
 	return gw.MerchantID
 }
 
-func (p *ZibalProvider) Initiate(ctx context.Context, gw *domain.PaymentGateway, in *domain.InitiateInput) (*domain.InitiateResult, error) {
-	payload := map[string]any{
-		"merchant":    p.merchant(gw),
-		"amount":      in.Amount.IntPart(), // ریال
-		"callbackUrl": in.CallbackURL,
-		"description": in.Description,
-		"orderId":     in.OrderID,
-	}
-	if in.Mobile != "" {
-		payload["mobile"] = in.Mobile
-	}
-	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL()+"/v1/request", bytes.NewReader(body))
+// post validates the HTTP envelope before interpreting Zibal's business result.
+func (p *ZibalProvider) post(ctx context.Context, endpoint string, payload any, out any) ([]byte, error) {
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return nil, apperror.New("GATEWAY_UNREACHABLE", "ارتباط با درگاه زیبال برقرار نشد: "+err.Error(), 502)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	var out struct {
-		Result  int    `json:"result"`
-		Message string `json:"message"`
-		TrackID int64  `json:"trackId"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
-	}
-	if out.Result != 100 {
-		return nil, apperror.New("GATEWAY_REJECTED", fmt.Sprintf("زیبال: %s (کد %d)", zibalMessage(out.Result, out.Message), out.Result), 400)
-	}
-	track := strconv.FormatInt(out.TrackID, 10)
-	return &domain.InitiateResult{
-		Authority:   track,
-		RedirectURL: p.baseURL() + "/start/" + track,
-		RawResponse: raw,
-	}, nil
-}
-
-func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, in *domain.VerifyInput) (*domain.VerifyResult, error) {
-	// callback: success=1 یعنی کاربر پرداخت را کامل کرده
-	if s := in.CallbackParams["success"]; s != "" && s != "1" {
-		return &domain.VerifyResult{Success: false, FailureCode: "USER_CANCELLED", FailureReason: "پرداخت توسط کاربر لغو یا ناموفق شد"}, nil
-	}
-	track := in.Authority
-	if track == "" {
-		track = in.CallbackParams["trackId"]
-	}
-	if track == "" {
-		return &domain.VerifyResult{Success: false, FailureCode: "MISSING_AUTHORITY", FailureReason: "trackId یافت نشد"}, nil
-	}
-	trackNum, _ := strconv.ParseInt(track, 10, 64)
-	body, _ := json.Marshal(map[string]any{"merchant": p.merchant(gw), "trackId": trackNum})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL()+"/v1/verify", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.baseURL(), "/")+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -133,33 +84,99 @@ func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, i
 		return nil, apperror.New("GATEWAY_UNREACHABLE", "ارتباط با درگاه زیبال برقرار نشد", 502)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-
-	var out struct {
-		Result    int    `json:"result"`
-		Message   string `json:"message"`
-		RefNumber int64  `json:"refNumber"`
-		Amount    int64  `json:"amount"`
-		Status    int    `json:"status"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil || len(raw) > 1<<20 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
 	}
-	switch out.Result {
-	case 100, 201: // 201 = قبلاً verify شده — idempotent
-		if out.Result == 100 && out.Amount > 0 && out.Amount != in.Amount.IntPart() {
-			return &domain.VerifyResult{Success: false, FailureCode: "AMOUNT_MISMATCH",
-				FailureReason: fmt.Sprintf("مبلغ پرداخت‌شده (%d) با مبلغ سفارش (%d) مطابقت ندارد", out.Amount, in.Amount.IntPart()), RawResponse: raw}, nil
-		}
-		ref := strconv.FormatInt(out.RefNumber, 10)
-		if out.RefNumber == 0 {
-			ref = track
-		}
-		return &domain.VerifyResult{Success: true, RefID: ref, RawResponse: raw}, nil
-	default:
-		return &domain.VerifyResult{Success: false, FailureCode: fmt.Sprintf("ZIBAL_%d", out.Result),
-			FailureReason: zibalMessage(out.Result, out.Message), RawResponse: raw}, nil
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
 	}
+	return raw, nil
+}
+
+func (p *ZibalProvider) Initiate(ctx context.Context, gw *domain.PaymentGateway, in *domain.InitiateInput) (*domain.InitiateResult, error) {
+	if !in.Amount.IsPositive() || !in.Amount.Equal(in.Amount.Truncate(0)) || !in.Amount.Equal(decimal.NewFromInt(in.Amount.IntPart())) {
+		return nil, apperror.New("INVALID_PAYMENT_AMOUNT", "مبلغ پرداخت زیبال باید عدد صحیح مثبت به ریال باشد", 400)
+	}
+	if strings.TrimSpace(p.merchant(gw)) == "" {
+		return nil, apperror.New("GATEWAY_NOT_CONFIGURED", "مرچنت زیبال تنظیم نشده است", 503)
+	}
+	payload := map[string]any{"merchant": p.merchant(gw), "amount": in.Amount.IntPart(), "callbackUrl": in.CallbackURL, "description": in.Description, "orderId": in.OrderID}
+	if in.Mobile != "" {
+		payload["mobile"] = in.Mobile
+	}
+	var out struct {
+		Result  int    `json:"result"`
+		Message string `json:"message"`
+		TrackID int64  `json:"trackId"`
+	}
+	raw, err := p.post(ctx, "/v1/request", payload, &out)
+	if err != nil {
+		return nil, err
+	}
+	if out.Result != 100 {
+		return nil, apperror.New("GATEWAY_REJECTED", fmt.Sprintf("زیبال: %s (کد %d)", zibalMessage(out.Result, out.Message), out.Result), 400)
+	}
+	if out.TrackID <= 0 {
+		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "شناسه پرداخت معتبر از زیبال دریافت نشد", 502)
+	}
+	track := strconv.FormatInt(out.TrackID, 10)
+	return &domain.InitiateResult{Authority: track, RedirectURL: strings.TrimRight(p.baseURL(), "/") + "/start/" + track, RawResponse: raw}, nil
+}
+
+type zibalVerification struct {
+	Result     int    `json:"result"`
+	Message    string `json:"message"`
+	RefNumber  int64  `json:"refNumber"`
+	Amount     int64  `json:"amount"`
+	Status     int    `json:"status"`
+	OrderID    string `json:"orderId"`
+	CardNumber string `json:"cardNumber"`
+}
+
+func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, in *domain.VerifyInput) (*domain.VerifyResult, error) {
+	track := in.Authority
+	if track == "" {
+		track = in.CallbackParams["trackId"]
+	}
+	trackNum, err := strconv.ParseInt(track, 10, 64)
+	if err != nil || trackNum <= 0 {
+		return &domain.VerifyResult{FailureCode: "INVALID_AUTHORITY", FailureReason: "شناسه پرداخت زیبال نامعتبر است"}, nil
+	}
+	if callbackTrack := in.CallbackParams["trackId"]; callbackTrack != "" && callbackTrack != track {
+		return &domain.VerifyResult{FailureCode: "INVALID_AUTHORITY", FailureReason: "شناسه بازگشت زیبال مطابقت ندارد"}, nil
+	}
+	if success := in.CallbackParams["success"]; success != "" && success != "1" {
+		return &domain.VerifyResult{FailureCode: "USER_CANCELLED", FailureReason: "پرداخت توسط کاربر لغو یا ناموفق شد"}, nil
+	}
+	payload := map[string]any{"merchant": p.merchant(gw), "trackId": trackNum}
+	var out zibalVerification
+	raw, err := p.post(ctx, "/v1/verify", payload, &out)
+	if err != nil {
+		return nil, err
+	}
+	if out.Result == 201 {
+		// Already verified is not proof of this order's amount. Recover the full
+		// server-side record and validate it just like a fresh verification.
+		out = zibalVerification{}
+		raw, err = p.post(ctx, "/v1/inquiry", payload, &out)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if out.Result != 100 {
+		return &domain.VerifyResult{FailureCode: fmt.Sprintf("ZIBAL_%d", out.Result), FailureReason: zibalMessage(out.Result, out.Message), RawResponse: raw}, nil
+	}
+	if out.Status != 1 || out.RefNumber <= 0 {
+		return &domain.VerifyResult{FailureCode: "ZIBAL_UNCONFIRMED", FailureReason: "پرداخت موفق و تأییدشده نیست", RawResponse: raw}, nil
+	}
+	if out.Amount <= 0 || !in.Amount.Equal(decimal.NewFromInt(out.Amount)) {
+		return &domain.VerifyResult{FailureCode: "AMOUNT_MISMATCH", FailureReason: "مبلغ پرداخت‌شده با مبلغ ثبت‌شده مطابقت ندارد", RawResponse: raw}, nil
+	}
+	if in.OrderID != "" && out.OrderID != in.OrderID {
+		return &domain.VerifyResult{FailureCode: "ORDER_MISMATCH", FailureReason: "شناسه سفارش پرداخت‌شده مطابقت ندارد", RawResponse: raw}, nil
+	}
+	return &domain.VerifyResult{Success: true, RefID: strconv.FormatInt(out.RefNumber, 10), CardPAN: out.CardNumber, RawResponse: raw}, nil
 }
 
 func zibalMessage(code int, fallback string) string {

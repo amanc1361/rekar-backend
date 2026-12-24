@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	catalogrepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
+	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/subscription/domain"
@@ -281,4 +283,64 @@ func (r *PaymentRepo) MarkPaid(ctx context.Context, tenantID, paymentID uuid.UUI
 		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
+}
+
+// CompleteModulePayment commits access renewal and payment status together.
+// A row lock prevents simultaneous gateway callbacks from extending access twice.
+func (r *PaymentRepo) CompleteModulePayment(ctx context.Context, tenantID, paymentID uuid.UUID, refID string) error {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var raw []byte
+		var status, billingType string
+		var months int
+		var amount int64
+		if err := tx.QueryRow(ctx, `SELECT module_cart,status,COALESCE(billing_type,''),COALESCE(period_months,0),amount_irr FROM subscription_payments WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, paymentID, tenantID).Scan(&raw, &status, &billingType, &months, &amount); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperror.ErrNotFound
+			}
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if status == "paid" {
+			return nil
+		}
+		var codes []string
+		if err := json.Unmarshal(raw, &codes); err != nil || len(codes) == 0 || months <= 0 || amount <= 0 {
+			return apperror.New("INVALID_PAYMENT_CART", "سبد پرداخت ثبت‌شده نامعتبر است", 400)
+		}
+		// Use the immutable cart and period paid for, never today's re-priced quote.
+		if err := catalogrepo.NewCatalogRepo(r.db).GrantModulesTx(ctx, tx, tenantID, codes, billingType, months, decimal.NewFromInt(amount)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE subscription_payments SET status='paid',gateway_ref_id=$3,paid_at=NOW(),verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID, refID)
+		return err
+	})
+}
+
+// CompletePlanPayment makes the legacy plan activation idempotent under
+// concurrent callbacks, committing the subscription and payment together.
+func (r *PaymentRepo) CompletePlanPayment(ctx context.Context, id uuid.UUID, in domain.PlanPaymentCompletion) error {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var tenantID, planID uuid.UUID
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT tenant_id,plan_id,status FROM subscription_payments WHERE id=$1 FOR UPDATE`, id).Scan(&tenantID, &planID, &status); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if status == "verified" {
+			return nil
+		}
+		if in.DurationDays <= 0 {
+			return apperror.New("INVALID_DURATION", "مدت اشتراک نامعتبر است", 400)
+		}
+		var subscriptionID uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM subscriptions WHERE tenant_id=$1 FOR UPDATE`, tenantID).Scan(&subscriptionID); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE subscriptions SET plan_id=$2,status='active',
+   current_period_start=CASE WHEN status='active' AND current_period_end>NOW() THEN current_period_end ELSE NOW() END,
+   current_period_end=(CASE WHEN status='active' AND current_period_end>NOW() THEN current_period_end ELSE NOW() END)+make_interval(days=>$3),
+   cancelled_at=NULL,cancel_reason=NULL,updated_at=NOW() WHERE id=$1`, subscriptionID, planID, in.DurationDays); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		_, err := tx.Exec(ctx, `UPDATE subscription_payments SET status='verified',paid_at=NOW(),verified_at=NOW(),gateway_ref_id=$2,gateway_card_pan=NULLIF($3,''),gateway_response=$4::jsonb,activated_subscription_id=$5,updated_at=NOW() WHERE id=$1`, id, in.RefID, in.CardPAN, in.RawResponse, subscriptionID)
+		return err
+	})
 }

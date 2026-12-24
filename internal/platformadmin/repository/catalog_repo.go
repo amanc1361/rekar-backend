@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/saas-accounting/backend/internal/platformadmin/domain"
@@ -324,6 +325,18 @@ func (r *CatalogRepo) GrantModules(
 		return apperror.ErrInternal.Wrap(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := r.GrantModulesTx(ctx, tx, tenantID, codes, billingType, months, pricePaid); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	return nil
+}
+
+// GrantModulesTx shares the renewal rules with atomic paid-cart fulfillment.
+func (r *CatalogRepo) GrantModulesTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, codes []string, billingType string, months int, pricePaid decimal.Decimal) error {
 	var lockedTenant uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID).Scan(&lockedTenant); err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -349,9 +362,6 @@ func (r *CatalogRepo) GrantModules(
 			tenantID, code, billingType, base, months, pricePaid); err != nil {
 			return apperror.ErrInternal.Wrap(err)
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }

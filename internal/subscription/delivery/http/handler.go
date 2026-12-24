@@ -212,11 +212,26 @@ func (h *Handler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 	if authority == "" {
 		authority = q.Get("authority")
 	}
+	if authority == "" {
+		authority = q.Get("trackId")
+	}
 	status := q.Get("Status")
 	if status == "" {
 		status = q.Get("status")
 	}
 
+	if q.Get("trackId") != "" {
+		status = q.Get("success")
+	}
+	paymentRecord, err := h.payments.Get(r.Context(), paymentID)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if paymentRecord.TenantID != contextkey.TenantID(r.Context()) {
+		response.Error(w, apperror.ErrNotFound)
+		return
+	}
 	payment, err := h.payments.Verify(r.Context(), paymentID, authority, status)
 	if err != nil {
 		response.Error(w, err)
@@ -332,7 +347,7 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 	if req.Provider == "" {
 		req.Provider = "zarinpal"
 	}
-	if req.Provider != "zarinpal" && req.Provider != "parsian" {
+	if req.Provider != "zarinpal" && req.Provider != "parsian" && req.Provider != "zibal" {
 		response.Error(w, apperror.New("INVALID_PROVIDER", "درگاه انتخاب‌شده پشتیبانی نمی‌شود", 400))
 		return
 	}
@@ -347,18 +362,30 @@ func (h *Handler) SaveZarinpalConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Provider == "zibal" && strings.TrimSpace(req.ZibalMerchant) == "" && !req.IsSandbox {
+		current, err := h.config.Get(r.Context())
+		if err != nil || !current.HasZibalMerchant {
+			response.Error(w, apperror.New("ZIBAL_MERCHANT_REQUIRED", "مرچنت زیبال را وارد کنید", 400))
+			return
+		}
+	}
 	c := &domain.ZarinpalConfig{
-		Provider:    req.Provider,
-		MerchantID:  req.MerchantID,
-		ParsianPIN:  strings.TrimSpace(req.ParsianPIN),
-		IsSandbox:   req.IsSandbox && req.Provider == "zarinpal",
-		CallbackURL: req.CallbackURL,
+		Provider:      req.Provider,
+		MerchantID:    req.MerchantID,
+		ParsianPIN:    strings.TrimSpace(req.ParsianPIN),
+		ZibalMerchant: strings.TrimSpace(req.ZibalMerchant),
+		IsSandbox:     req.IsSandbox && req.Provider != "parsian",
+		CallbackURL:   req.CallbackURL,
 	}
 	if err := h.config.Save(r.Context(), c); err != nil {
 		response.Error(w, err)
 		return
 	}
-	updated, _ := h.config.Get(r.Context())
+	updated, err := h.config.Get(r.Context())
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
 	response.OK(w, dto.ZarinpalConfigToResponse(updated))
 }
 

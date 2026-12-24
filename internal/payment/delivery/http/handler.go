@@ -464,8 +464,19 @@ func (h *PaymentHandler) adminUpsertGateway(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.MerchantID == "" {
-		response.Error(w, apperror.New("INVALID_MERCHANT_ID", "merchant_id لازم است", 400))
-		return
+		if current, err := h.gatewayRepo.GetByProvider(r.Context(), tenantID, req.Provider); err == nil {
+			req.MerchantID = current.MerchantID
+			if req.APIKey == "" {
+				req.APIKey = current.APIKey
+			}
+		}
+		if req.MerchantID == "" && req.Provider == "zibal" && req.IsSandbox {
+			req.MerchantID = "zibal"
+		}
+		if req.MerchantID == "" {
+			response.Error(w, apperror.New("INVALID_MERCHANT_ID", "مرچنت درگاه لازم است", 400))
+			return
+		}
 	}
 
 	var createdByPtr *uuid.UUID

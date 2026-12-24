@@ -180,7 +180,10 @@ func (uc *PaymentUseCase) Initiate(
 	if cfg.Provider == "" {
 		cfg.Provider = "zarinpal"
 	}
-	if (cfg.Provider == "zarinpal" && cfg.MerchantID == "") || (cfg.Provider == "parsian" && cfg.ParsianPIN == "") {
+	if cfg.Provider != "zarinpal" && cfg.Provider != "parsian" && cfg.Provider != "zibal" {
+		return nil, apperror.New("UNKNOWN_PROVIDER", "درگاه انتخاب‌شده پشتیبانی نمی‌شود", 400)
+	}
+	if (cfg.Provider == "zarinpal" && cfg.MerchantID == "") || (cfg.Provider == "parsian" && cfg.ParsianPIN == "") || (cfg.Provider == "zibal" && cfg.ZibalMerchant == "" && !cfg.IsSandbox) {
 		return nil, apperror.New("GATEWAY_NOT_CONFIGURED",
 			"درگاه پرداخت پیکربندی نشده است — با مدیر سیستم تماس بگیرید", 503)
 	}
@@ -239,10 +242,6 @@ func (uc *PaymentUseCase) Verify(
 
 	// تطابق authority
 	if payment.GatewayAuthority == "" || payment.GatewayAuthority != authority {
-		_ = uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentFailed, map[string]any{
-			"failure_reason": "authority نامعتبر",
-			"failed_at":      time.Now(),
-		})
 		return nil, apperror.New("INVALID_AUTHORITY", "اطلاعات بازگشتی نامعتبر است", 400)
 	}
 
@@ -254,7 +253,7 @@ func (uc *PaymentUseCase) Verify(
 	if providerName == "" {
 		providerName = "zarinpal"
 	}
-	failedCallback := (providerName == "zarinpal" && zpStatus != "OK") || (providerName == "parsian" && zpStatus != "" && zpStatus != "0")
+	failedCallback := (providerName == "zarinpal" && zpStatus != "OK") || (providerName == "parsian" && zpStatus != "" && zpStatus != "0") || (providerName == "zibal" && zpStatus != "" && zpStatus != "1")
 	if failedCallback {
 		now := time.Now()
 		_ = uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentFailed, map[string]any{
@@ -270,8 +269,9 @@ func (uc *PaymentUseCase) Verify(
 	var refID, cardPAN string
 	var rawResp []byte
 	var vErr error
-	if providerName == "parsian" {
-		vr, err := paymentprovider.NewParsian().Verify(ctx, &paymentdomain.PaymentGateway{MerchantID: cfg.ParsianPIN}, &paymentdomain.VerifyInput{
+	if providerName == "parsian" || providerName == "zibal" {
+		provider, credentials := subscriptionProvider(cfg, providerName)
+		vr, err := provider.Verify(ctx, credentials, &paymentdomain.VerifyInput{OrderID: payment.ID.String(),
 			Authority: authority, Amount: decimal.NewFromInt(payment.AmountIRR), CallbackParams: map[string]string{"status": zpStatus},
 		})
 		vErr = err
@@ -279,7 +279,7 @@ func (uc *PaymentUseCase) Verify(
 			if !vr.Success {
 				vErr = fmt.Errorf("%s", vr.FailureReason)
 			} else {
-				refID, rawResp = vr.RefID, vr.RawResponse
+				refID, rawResp, cardPAN = vr.RefID, vr.RawResponse, vr.CardPAN
 			}
 		}
 	} else {
@@ -307,22 +307,8 @@ func (uc *PaymentUseCase) Verify(
 		return nil, err
 	}
 
-	sub, err := uc.subUC.ActivateFromPayment(ctx, payment.TenantID, payment.PlanID, plan.DurationDays)
-	if err != nil {
-		return nil, apperror.New("ACTIVATION_FAILED",
-			"پرداخت موفق بود ولی فعالسازی ناموفق — با پشتیبانی تماس بگیرید: "+err.Error(), 500)
-	}
-
-	now := time.Now()
-	if err := uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentVerified, map[string]any{
-		"paid_at":                   now,
-		"verified_at":               now,
-		"gateway_ref_id":            refID,
-		"gateway_card_pan":          cardPAN,
-		"gateway_response":          rawResp,
-		"activated_subscription_id": sub.ID,
-	}); err != nil {
-		return nil, err
+	if err := uc.paymentRepo.CompletePlanPayment(ctx, payment.ID, domain.PlanPaymentCompletion{RefID: refID, CardPAN: cardPAN, RawResponse: rawResp, DurationDays: plan.DurationDays}); err != nil {
+		return nil, apperror.New("ACTIVATION_FAILED", "پرداخت موفق بود ولی فعال‌سازی کامل نشد؛ برای بررسی با پشتیبانی تماس بگیرید", 500).Wrap(err)
 	}
 
 	// re-fetch
@@ -388,7 +374,10 @@ func (uc *PaymentUseCase) InitiateModulePurchase(
 	if cfg.Provider == "" {
 		cfg.Provider = "zarinpal"
 	}
-	if (cfg.Provider == "zarinpal" && cfg.MerchantID == "") || (cfg.Provider == "parsian" && cfg.ParsianPIN == "") {
+	if cfg.Provider != "zarinpal" && cfg.Provider != "parsian" && cfg.Provider != "zibal" {
+		return nil, apperror.New("UNKNOWN_PROVIDER", "درگاه انتخاب‌شده پشتیبانی نمی‌شود", 400)
+	}
+	if (cfg.Provider == "zarinpal" && cfg.MerchantID == "") || (cfg.Provider == "parsian" && cfg.ParsianPIN == "") || (cfg.Provider == "zibal" && cfg.ZibalMerchant == "" && !cfg.IsSandbox) {
 		return nil, apperror.New("GATEWAY_NOT_CONFIGURED",
 			"درگاه پرداخت پیکربندی نشده است — با مدیر سیستم تماس بگیرید", 503)
 	}
@@ -414,9 +403,9 @@ func (uc *PaymentUseCase) InitiateModulePurchase(
 		return nil, apperror.New("GATEWAY_ERROR", "اتصال به درگاه ناموفق بود: "+err.Error(), 502)
 	}
 
-	_ = uc.paymentRepo.UpdateStatus(ctx, paymentID, domain.PaymentPending, map[string]any{
-		"gateway_authority": authority,
-	})
+	if err := uc.paymentRepo.UpdateStatus(ctx, paymentID, domain.PaymentPending, map[string]any{"gateway_authority": authority}); err != nil {
+		return nil, err
+	}
 	return &InitiateResult{
 		Payment: &domain.Payment{
 			ID: paymentID, TenantID: tenantID, AmountIRR: amount,
@@ -434,9 +423,15 @@ func (uc *PaymentUseCase) VerifyModulePurchase(
 	if uc.modulePurchase == nil {
 		return apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503)
 	}
-	cfg, err := uc.configRepo.Get(ctx)
+	payment, err := uc.paymentRepo.GetByID(ctx, paymentID)
 	if err != nil {
 		return err
+	}
+	if payment.TenantID != tenantID {
+		return apperror.ErrNotFound
+	}
+	if payment.GatewayAuthority == "" || payment.GatewayAuthority != authority {
+		return apperror.New("INVALID_AUTHORITY", "شناسه بازگشت با پرداخت ثبت‌شده مطابقت ندارد", 400)
 	}
 	cart, err := uc.modulePurchase.payments.GetModuleCart(ctx, tenantID, paymentID)
 	if err != nil {
@@ -446,9 +441,15 @@ func (uc *PaymentUseCase) VerifyModulePurchase(
 		return nil // idempotent
 	}
 
+	cfg, err := uc.configRepo.Get(ctx)
+	if err != nil {
+		return err
+	}
+
 	var refID string
-	if cart.Gateway == "parsian" {
-		vr, err := paymentprovider.NewParsian().Verify(ctx, &paymentdomain.PaymentGateway{MerchantID: cfg.ParsianPIN}, &paymentdomain.VerifyInput{Authority: authority, Amount: decimal.NewFromInt(cart.AmountIRR)})
+	if cart.Gateway == "parsian" || cart.Gateway == "zibal" {
+		provider, credentials := subscriptionProvider(cfg, cart.Gateway)
+		vr, err := provider.Verify(ctx, credentials, &paymentdomain.VerifyInput{Authority: authority, Amount: decimal.NewFromInt(cart.AmountIRR), OrderID: paymentID.String()})
 		if err != nil {
 			return apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق بود: "+err.Error(), 402)
 		}
@@ -480,8 +481,9 @@ func (uc *PaymentUseCase) initiateGateway(ctx context.Context, cfg *domain.Zarin
 	if providerName == "" {
 		providerName = "zarinpal"
 	}
-	if providerName == "parsian" {
-		out, err := paymentprovider.NewParsian().Initiate(ctx, &paymentdomain.PaymentGateway{MerchantID: cfg.ParsianPIN}, &paymentdomain.InitiateInput{
+	if providerName == "parsian" || providerName == "zibal" {
+		provider, credentials := subscriptionProvider(cfg, providerName)
+		out, err := provider.Initiate(ctx, credentials, &paymentdomain.InitiateInput{
 			Amount: decimal.NewFromInt(amount), CallbackURL: callbackURL, Description: description, Mobile: mobile, Email: email, OrderID: orderID,
 		})
 		if err != nil {
@@ -495,4 +497,12 @@ func (uc *PaymentUseCase) initiateGateway(ctx context.Context, cfg *domain.Zarin
 		return "", "", raw, err
 	}
 	return out.Authority, zp.StartPaymentURL(out.Authority), raw, nil
+}
+
+// Reuse the storefront adapters for platform subscription payments.
+func subscriptionProvider(cfg *domain.ZarinpalConfig, name string) (paymentdomain.Provider, *paymentdomain.PaymentGateway) {
+	if name == "zibal" {
+		return paymentprovider.NewZibal(), &paymentdomain.PaymentGateway{MerchantID: cfg.ZibalMerchant, IsSandbox: cfg.IsSandbox}
+	}
+	return paymentprovider.NewParsian(), &paymentdomain.PaymentGateway{MerchantID: cfg.ParsianPIN}
 }
