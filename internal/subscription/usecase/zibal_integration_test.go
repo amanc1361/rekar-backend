@@ -223,6 +223,7 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	}
 	var order string
 	var calls atomic.Int32
+	var gatewayUnavailable atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			OrderID string `json:"orderId"`
@@ -237,6 +238,10 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 			return
 		}
 		calls.Add(1)
+		if gatewayUnavailable.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"result": 100, "status": 1, "amount": 250000, "refNumber": 987, "orderId": order, "cardNumber": "6274****44"})
 	}))
 	defer server.Close()
@@ -296,5 +301,23 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	subscription, err = subscriptions.GetByTenantID(ctx, tenant)
 	if err != nil || !subscription.CurrentPeriodEnd.Equal(end.AddDate(0, 0, 30)) {
 		t.Fatalf("concurrent callbacks renewed plan multiple times: %+v %v", subscription, err)
+	}
+
+	retryable, err := payUC.Initiate(ctx, tenant, planID, user, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gatewayUnavailable.Store(true)
+	if _, err := payUC.Verify(ctx, retryable.Payment.ID, retryable.Payment.GatewayAuthority, "1"); err == nil {
+		t.Fatal("unreachable gateway was accepted")
+	}
+	stillPending, err := payments.GetByID(ctx, retryable.Payment.ID)
+	if err != nil || stillPending.Status != "redirected" {
+		t.Fatalf("unconfirmed payment was marked failed: %+v %v", stillPending, err)
+	}
+	gatewayUnavailable.Store(false)
+	verifiedRetry, err := payUC.Verify(ctx, retryable.Payment.ID, retryable.Payment.GatewayAuthority, "1")
+	if err != nil || verifiedRetry.Status != "verified" {
+		t.Fatalf("payment could not recover after gateway error: %+v %v", verifiedRetry, err)
 	}
 }

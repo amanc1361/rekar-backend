@@ -5,13 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/shopspring/decimal"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/saas-accounting/backend/internal/payment/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -86,9 +88,11 @@ func (p *ZibalProvider) post(ctx context.Context, endpoint string, payload any, 
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		slog.WarnContext(ctx, "zibal API response rejected", "endpoint", endpoint, "status", resp.StatusCode, "content_type", resp.Header.Get("Content-Type"), "body_bytes", len(raw), "read_error", err != nil)
 		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
+		slog.WarnContext(ctx, "zibal API JSON rejected", "endpoint", endpoint, "status", resp.StatusCode, "content_type", resp.Header.Get("Content-Type"), "body_bytes", len(raw), "error", err.Error())
 		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
 	}
 	return raw, nil
@@ -152,17 +156,19 @@ func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, i
 	payload := map[string]any{"merchant": p.merchant(gw), "trackId": trackNum}
 	var out zibalVerification
 	raw, err := p.post(ctx, "/v1/verify", payload, &out)
-	if err != nil {
-		return nil, err
-	}
-	if out.Result == 201 {
-		// Already verified is not proof of this order's amount. Recover the full
-		// server-side record and validate it just like a fresh verification.
+	if err != nil || out.Result == 201 {
+		// A paid transaction may already have been verified even when the first
+		// response was lost or malformed. Inquiry must still prove its amount,
+		// order, status and reference before we can complete the purchase.
 		out = zibalVerification{}
-		raw, err = p.post(ctx, "/v1/inquiry", payload, &out)
-		if err != nil {
-			return nil, err
+		inquiryRaw, inquiryErr := p.post(ctx, "/v1/inquiry", payload, &out)
+		if inquiryErr != nil {
+			if err != nil {
+				return nil, err
+			}
+			return nil, inquiryErr
 		}
+		raw = inquiryRaw
 	}
 	if out.Result != 100 {
 		return &domain.VerifyResult{FailureCode: fmt.Sprintf("ZIBAL_%d", out.Result), FailureReason: zibalMessage(out.Result, out.Message), RawResponse: raw}, nil

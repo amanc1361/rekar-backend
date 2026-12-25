@@ -292,12 +292,8 @@ func (uc *PaymentUseCase) Verify(
 		}
 	}
 	if vErr != nil {
-		now := time.Now()
-		_ = uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentFailed, map[string]any{
-			"failure_reason":   vErr.Error(),
-			"failed_at":        now,
-			"gateway_response": rawResp,
-		})
+		// A failed verification request does not prove that the bank payment
+		// failed. Keep the payment retryable until Zibal confirms its state.
 		return nil, apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق: "+vErr.Error(), 502)
 	}
 

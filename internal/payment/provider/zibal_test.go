@@ -64,6 +64,7 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 	tests := []struct {
 		name, verify, inquiry string
 		httpStatus            int
+		inquiryStatus         int
 		wantCode              string
 		wantError             bool
 	}{
@@ -77,19 +78,27 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 		{name: "already verified without proof", verify: `{"result":201}`, inquiry: `{}`, wantCode: "ZIBAL_0"},
 		{name: "failed", verify: `{"result":202}`, wantCode: "ZIBAL_202"},
 		{name: "invalid JSON", verify: `{`, wantError: true},
+		{name: "invalid verify JSON recovered by inquiry", verify: `{`, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`},
+		{name: "invalid verify JSON cannot bypass amount check", verify: `{`, inquiry: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
+		{name: "HTTP error recovered by inquiry", verify: `gateway error`, httpStatus: 502, inquiryStatus: 200, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`},
 		{name: "HTTP failure", verify: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`, httpStatus: 500, wantError: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			inquiries := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.httpStatus != 0 {
-					w.WriteHeader(tc.httpStatus)
-				}
 				if r.URL.Path == "/v1/inquiry" {
 					inquiries++
+					if tc.inquiryStatus != 0 {
+						w.WriteHeader(tc.inquiryStatus)
+					} else if tc.httpStatus != 0 {
+						w.WriteHeader(tc.httpStatus)
+					}
 					_, _ = w.Write([]byte(tc.inquiry))
 				} else {
+					if tc.httpStatus != 0 {
+						w.WriteHeader(tc.httpStatus)
+					}
 					_, _ = w.Write([]byte(tc.verify))
 				}
 			}))
