@@ -14,20 +14,26 @@ import (
 )
 
 type VoucherLine struct {
-	LineNo        int             `json:"line_no"`
-	Method        Method          `json:"method"`
-	CashAccountID *uuid.UUID      `json:"cash_account_id"`
-	AccountTitle  string          `json:"account_title"`
-	ChequeID      *uuid.UUID      `json:"cheque_id"`
-	ChequeNumber  string          `json:"cheque_number"`
-	ChequeDue     *time.Time      `json:"cheque_due_date"`
-	ChequeStatus  string          `json:"cheque_status"`
-	ChequeBank    string          `json:"cheque_bank"`
-	SayadID       string          `json:"sayad_id"`
-	Amount        decimal.Decimal `json:"amount"`
-	Reference     string          `json:"reference"`
-	LineDate      *time.Time      `json:"line_date"`
-	Description   string          `json:"description"`
+	LineNo            int             `json:"line_no"`
+	Method            Method          `json:"method"`
+	CashAccountID     *uuid.UUID      `json:"cash_account_id"`
+	AccountTitle      string          `json:"account_title"`
+	ChequeID          *uuid.UUID      `json:"cheque_id"`
+	ChequeNumber      string          `json:"cheque_number"`
+	ChequeDue         *time.Time      `json:"cheque_due_date"`
+	ChequeStatus      string          `json:"cheque_status"`
+	ChequeBank        string          `json:"cheque_bank"`
+	SayadID           string          `json:"sayad_id"`
+	ChequeIssue       *time.Time      `json:"cheque_issue_date"`
+	ChequeBranch      string          `json:"cheque_branch_name"`
+	ChequeAccount     string          `json:"cheque_account_number"`
+	ChequeDrawer      string          `json:"cheque_drawer_name"`
+	ChequePhone       string          `json:"cheque_phone"`
+	ChequeDescription string          `json:"cheque_description"`
+	Amount            decimal.Decimal `json:"amount"`
+	Reference         string          `json:"reference"`
+	LineDate          *time.Time      `json:"line_date"`
+	Description       string          `json:"description"`
 }
 
 type InvoiceAllocation struct {
@@ -104,7 +110,9 @@ func (v *Vouchers) Get(ctx context.Context, tenantID uuid.UUID, kind VoucherKind
 		return nil, wrap(err)
 	}
 	rows, err := v.db.Query(ctx, `SELECT l.line_no, l.method, l.cash_account_id, COALESCE(a.title, ''), l.cheque_id, COALESCE(c.cheque_number, ''), c.due_date,
-	       COALESCE(c.status, ''), COALESCE(c.bank_name, ''), COALESCE(c.sayad_id, ''), l.amount, COALESCE(l.reference, ''), l.line_date, COALESCE(l.description, '')
+	       COALESCE(c.status, ''), COALESCE(c.bank_name, ''), COALESCE(c.sayad_id, ''), c.issue_date,
+	       COALESCE(c.branch_name, ''), COALESCE(c.account_number, ''), COALESCE(c.drawer_name, ''), COALESCE(c.phone, ''), COALESCE(c.description, ''),
+	       l.amount, COALESCE(l.reference, ''), l.line_date, COALESCE(l.description, '')
 	  FROM treasury_voucher_lines l LEFT JOIN cash_accounts a ON a.id = COALESCE(l.cash_account_id, (SELECT cash_account_id FROM treasury_cheques WHERE id = l.cheque_id))
 	  LEFT JOIN treasury_cheques c ON c.id = l.cheque_id WHERE l.voucher_id = $1 ORDER BY l.line_no`, id)
 	if err != nil {
@@ -114,7 +122,8 @@ func (v *Vouchers) Get(ctx context.Context, tenantID uuid.UUID, kind VoucherKind
 	for rows.Next() {
 		var l VoucherLine
 		if err := rows.Scan(&l.LineNo, &l.Method, &l.CashAccountID, &l.AccountTitle, &l.ChequeID, &l.ChequeNumber, &l.ChequeDue, &l.ChequeStatus,
-			&l.ChequeBank, &l.SayadID, &l.Amount, &l.Reference, &l.LineDate, &l.Description); err != nil {
+			&l.ChequeBank, &l.SayadID, &l.ChequeIssue, &l.ChequeBranch, &l.ChequeAccount, &l.ChequeDrawer, &l.ChequePhone, &l.ChequeDescription,
+			&l.Amount, &l.Reference, &l.LineDate, &l.Description); err != nil {
 			return nil, wrap(err)
 		}
 		out.Lines = append(out.Lines, l)

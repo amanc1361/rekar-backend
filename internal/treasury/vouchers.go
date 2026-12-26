@@ -61,6 +61,7 @@ type LineInput struct {
 }
 
 type VoucherInput struct {
+	Version         int               `json:"version,omitempty"`
 	ClientRequestID *uuid.UUID        `json:"client_request_id"`
 	Date            string            `json:"voucher_date"`
 	PartyID         uuid.UUID         `json:"party_id"`
@@ -69,6 +70,151 @@ type VoucherInput struct {
 	Allocations     []AllocationInput `json:"allocations,omitempty"`
 	RegisterShiftID *uuid.UUID        `json:"register_shift_id,omitempty"`
 	ManageShift     bool              `json:"-"` // trusted caller authorization; never accepted from JSON
+}
+
+// Update replaces a posted voucher atomically while retaining its number and audit history.
+// Final journals and POS shift vouchers require their established reversal workflows.
+func (v *Vouchers) Update(ctx context.Context, tenantID, userID uuid.UUID, kind VoucherKind, id uuid.UUID, in *VoucherInput) (*Voucher, error) {
+	if _, ok := methods[kind]; !ok {
+		return nil, ruleErr("VOUCHER_KIND_INVALID", "نوع قبض نامعتبر است")
+	}
+	if in.Version < 1 {
+		return nil, ruleErr("VOUCHER_VERSION_REQUIRED", "نسخه قبض الزامی است")
+	}
+	err := pgx.BeginFunc(ctx, v.db, func(tx pgx.Tx) error {
+		var number int64
+		var version int
+		var status string
+		var journalID *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT voucher_number, version, status, journal_voucher_id FROM treasury_vouchers
+			WHERE id=$1 AND tenant_id=$2 AND kind=$3 FOR UPDATE`, id, tenantID, kind).Scan(&number, &version, &status, &journalID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return notFound(voucherTitle[kind] + " یافت نشد")
+		}
+		if err != nil {
+			return err
+		}
+		if status != "posted" {
+			return conflict("VOUCHER_ALREADY_CANCELLED", "قبض ابطال‌شده قابل ویرایش نیست")
+		}
+		if version != in.Version {
+			return conflict("VOUCHER_VERSION_CONFLICT", "این قبض توسط شخص دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید")
+		}
+		var linkedShift bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM treasury_shift_cash WHERE voucher_id=$1)`, id).Scan(&linkedShift); err != nil {
+			return err
+		}
+		if linkedShift {
+			return conflict("VOUCHER_SHIFT_LINKED", "قبض متصل به شیفت صندوق از این فرم قابل ویرایش نیست")
+		}
+		if journalID != nil {
+			var journalStatus string
+			if err := tx.QueryRow(ctx, `SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, *journalID, tenantID).Scan(&journalStatus); err != nil {
+				return err
+			}
+			if journalStatus != "temp" && journalStatus != "draft" {
+				return conflict("VOUCHER_JOURNAL_FINAL", "سند حسابداری این قبض قطعی شده است؛ برای اصلاح از ابطال و ثبت قبض جدید استفاده کنید")
+			}
+			var matched bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM treasury_statement_lines s JOIN journal_lines l ON l.id=s.journal_line_id
+				WHERE l.entry_id=$1)`, *journalID).Scan(&matched); err != nil {
+				return err
+			}
+			if matched {
+				return conflict("VOUCHER_RECONCILED", "ردیف حسابداری این قبض به تطبیق بانکی متصل است؛ ابتدا اتصال را بردارید")
+			}
+		}
+		// Release previous cheque effects before validating replacement lines. A failed
+		// validation rolls back these changes together with the journal and voucher.
+		rows, err := tx.Query(ctx, `SELECT method, cheque_id FROM treasury_voucher_lines WHERE voucher_id=$1 AND cheque_id IS NOT NULL ORDER BY line_no`, id)
+		if err != nil {
+			return err
+		}
+		type oldCheque struct {
+			method Method
+			id     uuid.UUID
+		}
+		var old []oldCheque
+		for rows.Next() {
+			var x oldCheque
+			if err := rows.Scan(&x.method, &x.id); err != nil {
+				rows.Close()
+				return err
+			}
+			old = append(old, x)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, x := range old {
+			c, err := lockCheque(ctx, tx, tenantID, x.id)
+			if err != nil {
+				return err
+			}
+			e := &event{Date: time.Now(), Voucher: &id, Reason: "ویرایش قبض", User: userID}
+			switch x.method {
+			case MChequeIn, MChequeOut:
+				expected := ChqOnHand
+				if x.method == MChequeOut {
+					expected = ChqIssued
+				}
+				if c.Status != expected {
+					return conflict("CHEQUE_HAS_OPERATIONS", "چک "+c.Number+" عملیات بعدی دارد؛ ابتدا آن عملیات را برگردانید")
+				}
+				var events int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM treasury_cheque_events WHERE cheque_id=$1`, x.id).Scan(&events); err != nil {
+					return err
+				}
+				if events != 1 {
+					return conflict("CHEQUE_HAS_OPERATIONS", "چک "+c.Number+" سابقه عملیات بعدی دارد؛ ویرایش قبض ممکن نیست")
+				}
+				e.Event = "cancelled"
+				if err := setStatus(ctx, tx, tenantID, c, ChqCancelled, nil, nil, e); err != nil {
+					return err
+				}
+			case MChequeSpend:
+				if c.Status != ChqSpent {
+					return conflict("CHEQUE_HAS_OPERATIONS", "وضعیت چک "+c.Number+" تغییر کرده است")
+				}
+				e.Event = "spend_reversed"
+				if err := setStatus(ctx, tx, tenantID, c, ChqOnHand, nil, nil, e); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM treasury_voucher_lines WHERE voucher_id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM treasury_invoice_allocations WHERE voucher_id=$1 AND tenant_id=$2`, id, tenantID); err != nil {
+			return err
+		}
+		date, party, lines, total, err := v.resolve(ctx, tx, tenantID, kind, in)
+		if err != nil {
+			return err
+		}
+		allocations, err := v.resolveAllocations(ctx, tx, tenantID, kind, party.ID, total, in.Allocations)
+		if err != nil {
+			return err
+		}
+		for _, a := range allocations {
+			query := `INSERT INTO treasury_invoice_allocations (tenant_id, voucher_id, ` + a.column + `, amount) VALUES ($1,$2,$3,$4)`
+			if _, err := tx.Exec(ctx, query, tenantID, id, a.in.InvoiceID, a.in.Amount); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE treasury_vouchers SET voucher_date=$2, party_id=$3, total_amount=$4,
+			description=NULLIF($5,''), version=version+1, updated_by=$6, updated_at=NOW() WHERE id=$1`,
+			id, date, party.ID, total, clean(in.Description), userID); err != nil {
+			return err
+		}
+		return v.apply(ctx, tx, tenantID, userID, kind, id, number, date, party, lines, total, clean(in.Description))
+	})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return v.Get(ctx, tenantID, kind, id)
 }
 
 type AllocationInput struct {

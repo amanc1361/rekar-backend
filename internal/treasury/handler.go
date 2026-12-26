@@ -57,6 +57,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 			r.With(read).Get(path, h.listVouchers(k))
 			r.With(read).Get(path+"/{id}", h.getVoucher(k))
 			r.With(middleware.RequirePermission(createPerm[k]), feat(createFeat[k])).Post(path, h.createVoucher(k))
+			r.With(middleware.RequirePermission("treasury:voucher:update"), feat(createFeat[k])).Put(path+"/{id}", h.updateVoucher(k))
 			r.With(middleware.RequirePermission("treasury:voucher:cancel"), feat("tre.vouchers")).Post(path+"/{id}/cancel", h.cancelVoucher(k))
 		}
 		r.With(read).Get("/treasury/cheques/{direction:received|issued}", h.listCheques)
@@ -75,6 +76,38 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(middleware.RequirePermission("treasury:transfer:create"), trf).Post("/treasury/internal-transfers", h.createTransfer)
 		r.With(middleware.RequirePermission("treasury:voucher:cancel"), trf).Post("/treasury/internal-transfers/{id}/cancel", h.cancelTransfer)
 	})
+}
+
+func (h *Handler) updateVoucher(k VoucherKind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tn, user := ids(r)
+		id, err := pathID(r)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		var in VoucherInput
+		if err := decode(r, &in); err != nil {
+			response.Error(w, err)
+			return
+		}
+		if in.RegisterShiftID != nil {
+			response.Error(w, apperror.New("VOUCHER_SHIFT_LINKED", "ویرایش اتصال قبض به شیفت صندوق از این فرم مجاز نیست", 400))
+			return
+		}
+		for _, l := range in.Lines {
+			if l.Method == MChequeSpend && !middleware.Allowed(r.Context(), "treasury:cheque:spend") {
+				response.Error(w, apperror.New("PERMISSION_DENIED", "شما اجازه‌ی خرج چک دریافتی را ندارید", 403))
+				return
+			}
+		}
+		v, err := h.v.Update(r.Context(), tn, user, k, id, &in)
+		if err != nil {
+			response.Error(w, err)
+			return
+		}
+		response.OK(w, v)
+	}
 }
 
 func decode(r *http.Request, v any) error {

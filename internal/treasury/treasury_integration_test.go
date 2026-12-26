@@ -117,6 +117,97 @@ func has(lines []jline, code string, tafs uuid.UUID, debit, credit int64) bool {
 	return false
 }
 
+func TestEditReceiptKeepsNumberAndRepostsAtomically(t *testing.T) {
+	e := setup(t)
+	original, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{
+		Date: "2026-07-01", PartyID: e.p1, Lines: []treasury.LineInput{
+			{Method: treasury.MCash, CashAccountID: &e.cashA.ID, Amount: d(100)},
+			chequeIn("908001", 200),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCheque := *original.Lines[1].ChequeID
+	updated, err := e.v.Update(e.ctx, e.tn, e.user, treasury.Receipt, original.ID, &treasury.VoucherInput{
+		Version: original.Version, Date: "2026-07-02", PartyID: e.p2, Description: "اصلاح قبض",
+		Lines: []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashB.ID, Amount: d(150)}},
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if updated.ID != original.ID || updated.Number != original.Number || updated.Version != original.Version+1 || !updated.Total.Equal(d(150)) || len(updated.Lines) != 1 {
+		t.Fatalf("updated voucher: %+v", updated)
+	}
+	if updated.JournalVoucherID == nil || *updated.JournalVoucherID != *original.JournalVoucherID {
+		t.Fatal("journal identity changed")
+	}
+	if status, _ := e.chequeStatus(oldCheque); status != treasury.ChqCancelled {
+		t.Fatalf("old cheque: %s", status)
+	}
+	if status, lines := e.journal(*updated.JournalVoucherID); status != "temp" || !has(lines, "10102", e.cashB.DetailID, 150, 0) || !has(lines, "10301", e.p2Det, 0, 150) {
+		t.Fatalf("journal after edit: %s %+v", status, lines)
+	}
+	if _, err := e.v.Update(e.ctx, e.tn, e.user, treasury.Receipt, original.ID, &treasury.VoucherInput{
+		Version: original.Version, Date: "2026-07-02", PartyID: e.p2,
+		Lines: []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.cashB.ID, Amount: d(999)}},
+	}); code(err) != "VOUCHER_VERSION_CONFLICT" {
+		t.Fatalf("stale update: %v", err)
+	}
+	if _, err := e.v.Update(e.ctx, e.tn, e.user, treasury.Receipt, original.ID, &treasury.VoucherInput{
+		Version: updated.Version, Date: "2026-07-02", PartyID: e.p2,
+		Lines: []treasury.LineInput{{Method: treasury.MCash, CashAccountID: &e.bank.ID, Amount: d(999)}},
+	}); code(err) != "CASH_ACCOUNT_KIND_MISMATCH" {
+		t.Fatalf("invalid update: %v", err)
+	}
+	after, err := e.v.Get(e.ctx, e.tn, treasury.Receipt, original.ID)
+	if err != nil || after.Version != updated.Version || !after.Total.Equal(d(150)) {
+		t.Fatalf("rollback: %+v %v", after, err)
+	}
+}
+
+func TestEditPaymentReusesSpentChequeAndReissuesCheque(t *testing.T) {
+	e := setup(t)
+	receipt, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Receipt, &treasury.VoucherInput{
+		Date: "2026-07-01", PartyID: e.p1, Lines: []treasury.LineInput{chequeIn("908002", 200)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spentID := *receipt.Lines[0].ChequeID
+	payment, err := e.v.Create(e.ctx, e.tn, e.user, treasury.Payment, &treasury.VoucherInput{
+		Date: "2026-07-02", PartyID: e.p2, Lines: []treasury.LineInput{
+			{Method: treasury.MChequeSpend, ChequeID: &spentID, Amount: d(200)},
+			{Method: treasury.MChequeOut, CashAccountID: &e.bank.ID, Amount: d(100), Cheque: &treasury.ChequeInput{Number: "908003", DueDate: "2026-09-01"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIssued := *payment.Lines[1].ChequeID
+	updated, err := e.v.Update(e.ctx, e.tn, e.user, treasury.Payment, payment.ID, &treasury.VoucherInput{
+		Version: payment.Version, Date: "2026-07-03", PartyID: e.p2, Lines: []treasury.LineInput{
+			{Method: treasury.MChequeSpend, ChequeID: &spentID, Amount: d(200)},
+			{Method: treasury.MChequeOut, CashAccountID: &e.bank.ID, Amount: d(150), Cheque: &treasury.ChequeInput{Number: "908003", DueDate: "2026-09-02"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("payment edit: %v", err)
+	}
+	if !updated.Total.Equal(d(350)) || updated.Lines[0].ChequeID == nil || *updated.Lines[0].ChequeID != spentID || updated.Lines[1].ChequeID == nil || *updated.Lines[1].ChequeID == oldIssued {
+		t.Fatalf("updated payment: %+v", updated)
+	}
+	if status, _ := e.chequeStatus(oldIssued); status != treasury.ChqCancelled {
+		t.Fatalf("old issued cheque: %s", status)
+	}
+	if status, _ := e.chequeStatus(spentID); status != treasury.ChqSpent {
+		t.Fatalf("spent cheque: %s", status)
+	}
+	if status, _ := e.chequeStatus(*updated.Lines[1].ChequeID); status != treasury.ChqIssued {
+		t.Fatalf("new issued cheque: %s", status)
+	}
+}
+
 func chequeIn(n string, amount int64) treasury.LineInput {
 	return treasury.LineInput{Method: treasury.MChequeIn, Amount: d(amount), Cheque: &treasury.ChequeInput{Number: n, DueDate: "2026-09-01", BankName: "ملی"}}
 }
