@@ -382,6 +382,30 @@ func (s *Service) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid
 	return id, res, nil
 }
 
+// PostReceiptWithLineTotalsInTx lets an owning module provide the exact value
+// of each receipt line. Inventory remains responsible for stock, valuation,
+// movements and the accounting document in the caller's transaction.
+func (s *Service) PostReceiptWithLineTotalsInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *domain.SaveTransactionInput, src *SourceRef, totals map[int]decimal.Decimal, reactivateSerials bool) (uuid.UUID, *FinalizeResult, error) {
+	if src == nil || in == nil || len(totals) != len(in.Lines) {
+		return uuid.Nil, nil, bad("INVALID_LINE_TOTALS", "بهای دقیق همه ردیف‌های رسید الزامی است")
+	}
+	for i := range in.Lines {
+		value, ok := totals[i+1]
+		if !ok || value.IsNegative() {
+			return uuid.Nil, nil, bad("INVALID_LINE_TOTALS", "ارزش ردیف رسید نامعتبر است")
+		}
+	}
+	id, err := s.createDraftTx(ctx, tx, tenantID, userID, in, src, true)
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	res := &FinalizeResult{}
+	if err := s.finalizeTx(ctx, tx, tenantID, userID, id, res, finalizeOpts{lineTotals: totals, reactivateSerials: reactivateSerials, respectReservations: src.RespectReservations}); err != nil {
+		return uuid.Nil, nil, err
+	}
+	return id, res, nil
+}
+
 // ensureNotCounting — قفل انبارگردانی (بند ۱۱–۱۷): هیچ تغییر موجودی در انبارِ
 // در حال شمارش. ردیف انبار با FOR SHARE قفل می‌شود؛ شروع شمارش آن را با
 // FOR UPDATE می‌گیرد، پس هیچ سندی نمی‌تواند بین snapshot و فعال شدن قفل جا بیفتد.
@@ -789,6 +813,31 @@ func (s *Service) finalizeTx(ctx context.Context, tx pgx.Tx, tenantID, userID, i
 	}
 	if !typ.IsActive {
 		return bad("TRANSACTION_TYPE_INACTIVE", "نوع عملیات «"+typ.Title+"» غیرفعال است")
+	}
+	// The warehouse owns its sale policy. This also covers invoices and store
+	// sales that create their inventory issue through different callers.
+	if typ.Direction == domain.DirectionIssue && strings.Contains(typ.Code, "SALE") {
+		var saleBlocked bool
+		if err := tx.QueryRow(ctx, `SELECT sale_blocked FROM warehouses WHERE tenant_id=$1 AND id=$2 FOR SHARE`, tenantID, h.WarehouseID).Scan(&saleBlocked); err != nil {
+			return err
+		}
+		if saleBlocked {
+			return apperror.New("WAREHOUSE_SALE_BLOCKED", "فروش از انبار معیوب یا قرنطینه مجاز نیست", 409)
+		}
+	}
+	if typ.Code == "INV_I_TRANSFER" {
+		var sourceBlocked, destinationBlocked bool
+		if err := tx.QueryRow(ctx, `SELECT sale_blocked FROM warehouses WHERE tenant_id=$1 AND id=$2 FOR SHARE`, tenantID, h.WarehouseID).Scan(&sourceBlocked); err != nil {
+			return err
+		}
+		if sourceBlocked && h.DestinationWarehouseID != nil {
+			if err := tx.QueryRow(ctx, `SELECT sale_blocked FROM warehouses WHERE tenant_id=$1 AND id=$2 FOR SHARE`, tenantID, *h.DestinationWarehouseID).Scan(&destinationBlocked); err != nil {
+				return err
+			}
+			if !destinationBlocked {
+				return apperror.New("QUARANTINE_TRANSFER_BLOCKED", "انتقال موجودی قرنطینه به انبار قابل فروش مجاز نیست", 409)
+			}
+		}
 	}
 	lines, err := loadLines(ctx, tx, id)
 	if err != nil {

@@ -25,6 +25,7 @@ func (h *Handler) costingReady(w http.ResponseWriter) bool {
 // ── Cost rows ─────────────────────────────────────────────────────
 
 type addCostReq struct {
+	ReceiptID           *uuid.UUID      `json:"receipt_id"`
 	CostDate            string          `json:"cost_date"`
 	CalculationBasis    string          `json:"calculation_basis"`
 	BasisQuantity       decimal.Decimal `json:"basis_quantity"`
@@ -85,7 +86,7 @@ func (h *Handler) AddProductionCost(w http.ResponseWriter, r *http.Request) {
 		costDate = &d
 	}
 	c, err := h.costing.AddCost(r.Context(), tenantID, &domain.AddProductionCostInput{
-		ProductionOrderID: orderID, CostDate: costDate,
+		ProductionOrderID: orderID, ReceiptID: req.ReceiptID, CostDate: costDate,
 		CalculationBasis: req.CalculationBasis, BasisQuantity: req.BasisQuantity, UnitRate: req.UnitRate, WorkLabel: req.WorkLabel,
 		SourceJournalLineID: req.SourceJournalLineID, OperationID: req.OperationID, RequestKey: req.RequestKey,
 		CostType:        domain.ProdCostType(req.CostType),
@@ -181,6 +182,7 @@ func costToResponse(c *domain.ProductionOrderCost) map[string]any {
 	}
 	return map[string]any{
 		"id":                  c.ID,
+		"receipt_id":          c.ReceiptID,
 		"production_order_id": c.ProductionOrderID,
 		"cost_type":           c.CostType,
 		"cost_date":           c.CostDate.Format("2006-01-02"),

@@ -36,7 +36,7 @@ func requireOrderReferences(ctx context.Context, tx pgx.Tx, o *domain.Production
 		}
 	}
 	var compatible bool
-	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM production_rework_links l JOIN production_receipts r ON r.id=l.source_receipt_id WHERE l.tenant_id=$1 AND l.rework_order_id=$2 AND (l.quantity<>$3 OR r.warehouse_id IS DISTINCT FROM $4::uuid))`, o.TenantID, o.ID, o.PlannedQuantity, o.SourceWarehouseID).Scan(&compatible); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM production_rework_links l JOIN production_receipts r ON r.id=l.source_receipt_id WHERE l.tenant_id=$1 AND l.rework_order_id=$2 AND (l.quantity<>$3 OR (CASE WHEN r.defective_quantity>0 THEN r.defective_warehouse_id ELSE r.warehouse_id END) IS DISTINCT FROM $4::uuid))`, o.TenantID, o.ID, o.PlannedQuantity, o.SourceWarehouseID).Scan(&compatible); err != nil {
 		return err
 	}
 	if !compatible {

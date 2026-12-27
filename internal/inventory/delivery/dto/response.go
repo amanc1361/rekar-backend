@@ -34,6 +34,7 @@ func ToCategoryResponse(c *domain.ProductCategory) *CategoryResponse {
 // ── Warehouse ───────────────────────────────────────────────────
 
 type WarehouseResponse struct {
+	SaleBlocked bool      `json:"sale_blocked"`
 	ID          uuid.UUID `json:"id"`
 	Code        string    `json:"code"`
 	Name        string    `json:"name"`
@@ -48,7 +49,7 @@ type WarehouseResponse struct {
 
 func ToWarehouseResponse(w *domain.Warehouse) *WarehouseResponse {
 	return &WarehouseResponse{
-		ID: w.ID, Code: w.Code, Name: w.Name, Description: w.Description,
+		ID: w.ID, Code: w.Code, Name: w.Name, Description: w.Description, SaleBlocked: w.SaleBlocked,
 		Address: w.Address, KeeperName: w.KeeperName, Phone: w.Phone, IsDefault: w.IsDefault, IsActive: w.IsActive,
 		CreatedAt: w.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}

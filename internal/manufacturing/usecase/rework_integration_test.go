@@ -16,6 +16,8 @@ func TestReworkUsesOriginalStockAndRequiresQuality(t *testing.T) {
 }
 func testReworkFlow(t *testing.T, tracking string) {
 	e := setup(t)
+	_, err := e.db.Exec(e.ctx, `UPDATE warehouses SET sale_blocked=true WHERE id=$1`, e.wFG)
+	e.must(err)
 	serials := []string{}
 	if tracking == "serial" {
 		_, err := e.db.Exec(e.ctx, `UPDATE products SET tracking_type='serial'WHERE id=$1`, e.fgP)

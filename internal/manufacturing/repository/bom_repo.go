@@ -19,14 +19,14 @@ func NewBOMRepo(db *pgxpool.Pool) *BOMRepo { return &BOMRepo{db: db} }
 
 const bomSelectColumns = `b.id, b.tenant_id, b.product_id, b.code, b.name, COALESCE(b.description,''),
 	b.version, b.output_quantity, b.output_unit, b.is_default, b.is_active, COALESCE(b.notes,''),
-	b.created_at, b.updated_at, p.code, p.name, b.published_at, b.published_by, b.revision_of_id,b.output_variant_id,b.purpose`
+	b.created_at, b.updated_at, p.code, p.name, b.published_at, b.published_by, b.revision_of_id,b.output_variant_id,b.purpose,b.minutes_per_unit`
 
 func scanBOM(row pgx.Row) (*domain.BillOfMaterials, error) {
 	b := &domain.BillOfMaterials{}
 	err := row.Scan(
 		&b.ID, &b.TenantID, &b.ProductID, &b.Code, &b.Name, &b.Description,
 		&b.Version, &b.OutputQuantity, &b.OutputUnit, &b.IsDefault, &b.IsActive, &b.Notes,
-		&b.CreatedAt, &b.UpdatedAt, &b.ProductCode, &b.ProductName, &b.PublishedAt, &b.PublishedBy, &b.RevisionOfID, &b.OutputVariantID, &b.Purpose,
+		&b.CreatedAt, &b.UpdatedAt, &b.ProductCode, &b.ProductName, &b.PublishedAt, &b.PublishedBy, &b.RevisionOfID, &b.OutputVariantID, &b.Purpose, &b.MinutesPerUnit,
 	)
 	if err != nil {
 		return nil, err
@@ -99,10 +99,10 @@ func (r *BOMRepo) Create(ctx context.Context, b *domain.BillOfMaterials, items [
 	_, err = tx.Exec(ctx, `
 		INSERT INTO bills_of_materials
 		(id, tenant_id, product_id, code, name, description, version,
-		 output_quantity, output_unit, is_default, is_active, notes,output_variant_id,purpose)
-		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14)`,
+		 output_quantity, output_unit, is_default, is_active, notes,output_variant_id,purpose,minutes_per_unit)
+		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''),$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14,$15)`,
 		b.ID, b.TenantID, b.ProductID, b.Code, b.Name, b.Description, b.Version,
-		b.OutputQuantity, b.OutputUnit, b.IsDefault, b.IsActive, b.Notes, b.OutputVariantID, b.Purpose,
+		b.OutputQuantity, b.OutputUnit, b.IsDefault, b.IsActive, b.Notes, b.OutputVariantID, b.Purpose, b.MinutesPerUnit,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -151,11 +151,11 @@ func (r *BOMRepo) Update(ctx context.Context, b *domain.BillOfMaterials, items [
 		UPDATE bills_of_materials SET
 			name = $3, description = NULLIF($4,''), version = $5,
 			output_quantity = $6, output_unit = $7, is_default = $8,
-			is_active = $9, notes = NULLIF($10,''),output_variant_id=$11, updated_at = NOW()
+			is_active = $9, notes = NULLIF($10,''),output_variant_id=$11, minutes_per_unit=$12, updated_at = NOW()
 		WHERE tenant_id = $1 AND id = $2`,
 		b.TenantID, b.ID, b.Name, b.Description, b.Version,
 		b.OutputQuantity, b.OutputUnit, b.IsDefault,
-		b.IsActive, b.Notes, b.OutputVariantID,
+		b.IsActive, b.Notes, b.OutputVariantID, b.MinutesPerUnit,
 	)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)

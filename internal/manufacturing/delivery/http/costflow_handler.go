@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
@@ -24,12 +26,59 @@ func (h *Handler) registerCostFlowRoutes(r chi.Router) {
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returns", h.ListReturns)
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/returnable", h.Returnable)
 	r.With(middleware.RequirePermission("prd:cost:read")).Get("/manufacturing/orders/{orderID}/cost-trace", h.CostTrace)
+	r.With(middleware.RequirePermission("prd:cost:read")).Get("/manufacturing/receipts/{id}/cost-breakdown", h.ReceiptCostBreakdown)
 	r.With(middleware.RequirePermission("prd:issue:read")).Get("/manufacturing/orders/{orderID}/remaining-materials", h.RemainingMaterials)
 	r.With(middleware.RequireAllPermissions("prd:issue:post", "prd:order:correct")).Post("/manufacturing/orders/{orderID}/legacy-convert", h.ConvertLegacy)
 	r.With(middleware.RequirePermission("prd:issue:create")).Post("/manufacturing/returns", h.CreateReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/post", h.PostReturn)
 	r.With(middleware.RequirePermission("prd:issue:post")).Post("/manufacturing/returns/{id}/cancel", h.CancelReturn)
 	r.With(middleware.RequirePermission("prd:issue:create")).Delete("/manufacturing/returns/{id}", h.DeleteReturn)
+	r.With(middleware.RequireAllPermissions("prd:issue:post", "prd:receipt:post", "prd:cost:create")).Post("/manufacturing/receipts/{id}/post-with-issues", h.PostReceiptWithIssues)
+}
+
+func (h *Handler) ReceiptCostBreakdown(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenantFromCtx(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	out, err := h.flow.ReceiptCost(r.Context(), tenantID, id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	operationalOK(w, r, out)
+}
+
+func (h *Handler) PostReceiptWithIssues(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenantFromCtx(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	id, err := uuidParam(r, "id")
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	var body struct {
+		IssueIDs []uuid.UUID `json:"issue_ids"`
+		CostIDs  []uuid.UUID `json:"cost_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		response.Error(w, apperror.New("INVALID_BODY", "ورودی نامعتبر", 400))
+		return
+	}
+	if err := h.flow.PostReceiptWithIssues(r.Context(), tenantID, contextkey.UserID(r.Context()), id, body.IssueIDs, body.CostIDs); err != nil {
+		response.Error(w, err)
+		return
+	}
+	operationalOK(w, r, map[string]string{"status": "posted"})
 }
 
 func (h *Handler) ListReturns(w http.ResponseWriter, r *http.Request) {

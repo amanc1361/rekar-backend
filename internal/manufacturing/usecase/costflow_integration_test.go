@@ -21,6 +21,7 @@ import (
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
+	"github.com/saas-accounting/backend/internal/shared/contextkey"
 )
 
 type env struct {
@@ -260,6 +261,188 @@ func TestReceiptAllocationAndAbsorption(t *testing.T) {
 	if err := mfgrepo.NewProductionCostRepo(e.db).Delete(e.ctx, e.tn, costID); code(err) != "COST_ABSORBED" {
 		t.Fatalf("حذف هزینه‌ی جذب‌شده باید رد شود: %v", err)
 	}
+}
+
+func TestCancelReceiptReversesItsCostAbsorption(t *testing.T) {
+	e := setup(t)
+	e.stockIn(e.rawV, "10", "150", 1)
+	o := e.order("2", "absorb")
+	e.issue(o, "2", 5)
+	e.cost(o, "labor", "80")
+	r := e.receipt(o, "2", "0", 6)
+	eq(t, "absorbed labor", e.balance("70802"), "-80")
+	e.must(e.flow.CancelReceipt(e.ctx, e.tn, e.user, r))
+	eq(t, "reversed labor", e.balance("70802"), "0")
+	var pending int
+	e.must(e.db.QueryRow(e.ctx, `SELECT COUNT(*) FROM production_order_costs WHERE production_order_id=$1 AND absorbed_at IS NULL AND journal_entry_id IS NULL`, o).Scan(&pending))
+	if pending != 1 {
+		t.Fatalf("cancelled receipt must release its cost row; pending=%d", pending)
+	}
+	e.receipt(o, "2", "0", 7)
+	eq(t, "replacement absorbs labor once", e.balance("70802"), "-80")
+}
+
+func TestReceiptBatchIndependentCostAndRollback(t *testing.T) {
+	e := setup(t)
+	e.stockIn(e.rawV, "10", "150", 1)
+	o := e.order("2", "absorb")
+	draft := func(material, labor string, day int) (uuid.UUID, uuid.UUID, uuid.UUID) {
+		var issueID, receiptID, costID uuid.UUID
+		e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues(tenant_id,production_order_id,issue_no,issue_date) VALUES($1,$2,$3,$4) RETURNING id`, e.tn, o, "MI-"+uuid.NewString()[:6], date(day)).Scan(&issueID))
+		_, err := e.db.Exec(e.ctx, `INSERT INTO material_issue_items(tenant_id,issue_id,product_id,quantity,unit) VALUES($1,$2,$3,$4,'عدد')`, e.tn, issueID, e.rawP, dec(material))
+		e.must(err)
+		e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_receipts(tenant_id,production_order_id,receipt_no,receipt_date,quantity,wasted_quantity) VALUES($1,$2,$3,$4,1,0) RETURNING id`, e.tn, o, "PR-"+uuid.NewString()[:6], date(day)).Scan(&receiptID))
+		e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_order_costs(tenant_id,production_order_id,cost_type,amount) VALUES($1,$2,'labor',$3) RETURNING id`, e.tn, o, dec(labor)).Scan(&costID))
+		return issueID, receiptID, costID
+	}
+	i1, r1, c1 := draft("2", "50", 6)
+	e.must(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, r1, []uuid.UUID{i1}, []uuid.UUID{c1}))
+	e.must(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, r1, []uuid.UUID{i1}, []uuid.UUID{c1}))
+	var first decimal.Decimal
+	e.must(e.db.QueryRow(e.ctx, `SELECT total_cost FROM production_receipts WHERE id=$1`, r1).Scan(&first))
+	eq(t, "first receipt cost", first, "350")
+	breakdown, err := e.flow.ReceiptCost(e.ctx, e.tn, r1)
+	e.must(err)
+	eq(t, "receipt material", breakdown.Material, "300")
+	eq(t, "receipt labor", breakdown.Labor, "50")
+	eq(t, "receipt total", breakdown.Total, "350")
+	var issueItem uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `SELECT id FROM material_issue_items WHERE issue_id=$1 LIMIT 1`, i1).Scan(&issueItem))
+	returnID, err := e.flow.CreateReturn(e.ctx, e.tn, usecase.CreateReturnInput{ProductionOrderID: o, WarehouseID: e.wRaw, Items: []usecase.ReturnItemInput{{IssueItemID: issueItem, Quantity: dec("0.5")}}})
+	e.must(err)
+	if code(e.flow.PostReturn(e.ctx, e.tn, e.user, returnID)) != "RECEIPT_COST_LOCKED" {
+		t.Fatal("priced receipt material must not be returned without reversing the receipt")
+	}
+	i2, r2, c2 := draft("2", "70", 7)
+	if err := e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, r2, []uuid.UUID{i2}, []uuid.UUID{c1}); err == nil {
+		t.Fatal("cost from first receipt must not be reused")
+	}
+	var status string
+	e.must(e.db.QueryRow(e.ctx, `SELECT status FROM material_issues WHERE id=$1`, i2).Scan(&status))
+	if status != "draft" {
+		t.Fatalf("failed batch changed issue status: %s", status)
+	}
+	e.must(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, r2, []uuid.UUID{i2}, []uuid.UUID{c2}))
+	var second decimal.Decimal
+	e.must(e.db.QueryRow(e.ctx, `SELECT total_cost FROM production_receipts WHERE id=$1`, r2).Scan(&second))
+	eq(t, "second receipt cost", second, "370")
+	_, value := e.stock(e.fgV, e.wFG)
+	eq(t, "both receipts value", value, "720")
+	e.must(e.flow.CancelReceipt(e.ctx, e.tn, e.user, r2))
+	q, _ := e.stock(e.rawV, e.wRaw)
+	eq(t, "cancel restores linked materials", q, "8")
+	var released *uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `SELECT receipt_id FROM production_order_costs WHERE id=$1`, c2).Scan(&released))
+	if released != nil {
+		t.Fatal("cancelled receipt must release cost for a replacement")
+	}
+}
+
+func TestReceiptBatchRollsBackMaterialWhenReceiptFails(t *testing.T) {
+	e := setup(t)
+	e.stockIn(e.rawV, "4", "100", 1)
+	o := e.order("1", "absorb")
+	var issueID, receiptID uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues(tenant_id,production_order_id,issue_no,issue_date) VALUES($1,$2,$3,$4) RETURNING id`, e.tn, o, "MI-"+uuid.NewString()[:6], date(6)).Scan(&issueID))
+	_, err := e.db.Exec(e.ctx, `INSERT INTO material_issue_items(tenant_id,issue_id,product_id,quantity,unit) VALUES($1,$2,$3,2,'عدد')`, e.tn, issueID, e.rawP)
+	e.must(err)
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_receipts(tenant_id,production_order_id,receipt_no,receipt_date,quantity,wasted_quantity) VALUES($1,$2,$3,$4,2,0) RETURNING id`, e.tn, o, "PR-"+uuid.NewString()[:6], date(6)).Scan(&receiptID))
+	if code(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, receiptID, []uuid.UUID{issueID}, nil)) != "OVERPRODUCTION_DENIED" {
+		t.Fatal("receipt should reject overproduction")
+	}
+	var issueStatus, receiptStatus, pricing string
+	e.must(e.db.QueryRow(e.ctx, `SELECT status FROM material_issues WHERE id=$1`, issueID).Scan(&issueStatus))
+	e.must(e.db.QueryRow(e.ctx, `SELECT status,pricing_mode FROM production_receipts WHERE id=$1`, receiptID).Scan(&receiptStatus, &pricing))
+	if issueStatus != "draft" || receiptStatus != "draft" || pricing != "order" {
+		t.Fatalf("batch was partially posted: %s, %s, %s", issueStatus, receiptStatus, pricing)
+	}
+	q, _ := e.stock(e.rawV, e.wRaw)
+	eq(t, "material stock after rollback", q, "4")
+}
+
+func TestReceiptCostMustBelongToDraftOfSameOrder(t *testing.T) {
+	e := setup(t)
+	o := e.order("1", "absorb")
+	other := e.order("1", "absorb")
+	var receipt uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_receipts(tenant_id,production_order_id,receipt_no,receipt_date,quantity,wasted_quantity) VALUES($1,$2,$3,$4,1,0) RETURNING id`, e.tn, o, "PR-"+uuid.NewString()[:6], date(6)).Scan(&receipt))
+	repo := mfgrepo.NewProductionCostRepo(e.db)
+	in := &domain.AddProductionCostInput{ProductionOrderID: other, ReceiptID: &receipt, CostType: domain.CostTypeLabor, Description: "دستمزد", Amount: dec("20")}
+	if code(func() error { _, err := repo.Add(e.ctx, e.tn, in); return err }()) != "RECEIPT_NOT_FOUND" {
+		t.Fatal("cost cannot attach to another order's receipt")
+	}
+	in.ProductionOrderID = o
+	row, err := repo.Add(e.ctx, e.tn, in)
+	e.must(err)
+	if row.ReceiptID == nil || *row.ReceiptID != receipt {
+		t.Fatal("cost receipt link was not stored")
+	}
+}
+
+func TestRecoverableScrapUsesOfficialInventoryAndReducesGoodCost(t *testing.T) {
+	e := setup(t)
+	e.stockIn(e.rawV, "10", "150", 1)
+	_, salvage := e.product("SCRAP1", "ماده بازیافتی")
+	o := e.order("2", "absorb")
+	var issueID, receiptID uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues(tenant_id,production_order_id,issue_no,issue_date) VALUES($1,$2,$3,$4) RETURNING id`, e.tn, o, "MI-"+uuid.NewString()[:6], date(6)).Scan(&issueID))
+	_, err := e.db.Exec(e.ctx, `INSERT INTO material_issue_items(tenant_id,issue_id,product_id,quantity,unit) VALUES($1,$2,$3,2,'عدد')`, e.tn, issueID, e.rawP)
+	e.must(err)
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_receipts(tenant_id,production_order_id,receipt_no,receipt_date,quantity,wasted_quantity,scrap_valuation_method,scrap_variant_id,scrap_warehouse_id,scrap_recovery_value) VALUES($1,$2,$3,$4,1,1,'recoverable',$5,$6,100) RETURNING id`, e.tn, o, "PR-"+uuid.NewString()[:6], date(6), salvage, e.wFG).Scan(&receiptID))
+	e.must(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, receiptID, []uuid.UUID{issueID}, nil))
+	q, value := e.stock(e.fgV, e.wFG)
+	eq(t, "good quantity", q, "1")
+	eq(t, "good value less recovery", value, "200")
+	q, value = e.stock(salvage, e.wFG)
+	eq(t, "salvage quantity", q, "1")
+	eq(t, "salvage value", value, "100")
+	trace, err := e.flow.Trace(e.ctx, e.tn, o)
+	e.must(err)
+	eq(t, "no duplicate WIP cost", trace.InProcess, "0")
+	e.must(e.flow.CancelReceipt(e.ctx, e.tn, e.user, receiptID))
+	q, _ = e.stock(salvage, e.wFG)
+	eq(t, "salvage reversed", q, "0")
+	q, _ = e.stock(e.fgV, e.wFG)
+	eq(t, "good reversed", q, "0")
+}
+
+func TestDefectiveReceiptAtRecoverableValuePostsReversibleLoss(t *testing.T) {
+	e := setup(t)
+	_, err := e.db.Exec(e.ctx, `UPDATE warehouses SET sale_blocked=true WHERE id=$1`, e.wFG)
+	e.must(err)
+	e.ctx = contextkey.WithIsOwner(e.ctx, true)
+	e.stockIn(e.rawV, "2", "150", 1)
+	o := e.order("1", "absorb")
+	var issueID, receiptID uuid.UUID
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO material_issues(tenant_id,production_order_id,issue_no,issue_date) VALUES($1,$2,$3,$4) RETURNING id`, e.tn, o, "MI-"+uuid.NewString()[:6], date(6)).Scan(&issueID))
+	_, err = e.db.Exec(e.ctx, `INSERT INTO material_issue_items(tenant_id,issue_id,product_id,quantity,unit) VALUES($1,$2,$3,2,'عدد')`, e.tn, issueID, e.rawP)
+	e.must(err)
+	e.must(e.db.QueryRow(e.ctx, `INSERT INTO production_receipts(tenant_id,production_order_id,receipt_no,receipt_date,warehouse_id,quantity,output_kind,defect_type,defect_reason,defect_recovery_value) VALUES($1,$2,$3,$4,$5,1,'defective','irreparable','آزمون',400) RETURNING id`, e.tn, o, "PR-"+uuid.NewString()[:6], date(6), e.wFG).Scan(&receiptID))
+	if code(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, receiptID, []uuid.UUID{issueID}, nil)) != "INVALID_DEFECT_VALUE" {
+		t.Fatal("recovery value above actual cost must reject the whole batch")
+	}
+	var issueStatus string
+	e.must(e.db.QueryRow(e.ctx, `SELECT status FROM material_issues WHERE id=$1`, issueID).Scan(&issueStatus))
+	if issueStatus != "draft" {
+		t.Fatal("failed defect receipt posted material issue")
+	}
+	_, err = e.db.Exec(e.ctx, `UPDATE production_receipts SET defect_recovery_value=100 WHERE id=$1`, receiptID)
+	e.must(err)
+	e.must(e.flow.PostReceiptWithIssues(e.ctx, e.tn, e.user, receiptID, []uuid.UUID{issueID}, nil))
+	q, value := e.stock(e.fgV, e.wFG)
+	eq(t, "defect quantity", q, "1")
+	eq(t, "defect inventory value", value, "100")
+	eq(t, "defect loss expense", e.balance("70601"), "200")
+	trace, err := e.flow.Trace(e.ctx, e.tn, o)
+	e.must(err)
+	eq(t, "defect no remaining WIP", trace.InProcess, "0")
+	breakdown, err := e.flow.ReceiptCost(e.ctx, e.tn, receiptID)
+	e.must(err)
+	eq(t, "defect cost breakdown loss", breakdown.DefectLoss, "200")
+	e.must(e.flow.CancelReceipt(e.ctx, e.tn, e.user, receiptID))
+	q, _ = e.stock(e.fgV, e.wFG)
+	eq(t, "defect stock reversed", q, "0")
+	eq(t, "defect loss reversed", e.balance("70601"), "0")
 }
 
 // ۴) ضایعات به روش جدا: سهم ضایعات به موجودی ضایعات، باقی به محصول سالم

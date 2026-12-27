@@ -22,6 +22,7 @@ type UpdateCategoryRequest struct {
 // ── Warehouse DTOs ──────────────────────────────────────────────
 
 type CreateWarehouseRequest struct {
+	SaleBlocked bool   `json:"sale_blocked"`
 	Code        string `json:"code"        validate:"omitempty,max=50"` // خالی = خودکار
 	Name        string `json:"name"        validate:"required,min=1,max=200"`
 	Description string `json:"description"`
@@ -32,6 +33,7 @@ type CreateWarehouseRequest struct {
 }
 
 type UpdateWarehouseRequest struct {
+	SaleBlocked bool   `json:"sale_blocked"`
 	Code        string `json:"code"        validate:"required,min=1,max=50"`
 	Name        string `json:"name"        validate:"required,min=1,max=200"`
 	Description string `json:"description"`

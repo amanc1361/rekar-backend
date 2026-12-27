@@ -56,7 +56,7 @@ func (h *Handler) CreateWarehouse(w http.ResponseWriter, r *http.Request) {
 
 	wh, err := h.warehouses.Create(r.Context(), &domain.CreateWarehouseInput{
 		TenantID: tenantID, Code: req.Code, Name: req.Name,
-		Description: req.Description, Address: req.Address, KeeperName: req.KeeperName, Phone: req.Phone, IsDefault: req.IsDefault,
+		Description: req.Description, Address: req.Address, KeeperName: req.KeeperName, Phone: req.Phone, IsDefault: req.IsDefault, SaleBlocked: req.SaleBlocked,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -85,7 +85,7 @@ func (h *Handler) UpdateWarehouse(w http.ResponseWriter, r *http.Request) {
 
 	wh, err := h.warehouses.Update(r.Context(), tenantID, id, &domain.UpdateWarehouseInput{
 		Code: req.Code, Name: req.Name, Description: req.Description, Address: req.Address,
-		KeeperName: req.KeeperName, Phone: req.Phone, IsActive: req.IsActive,
+		KeeperName: req.KeeperName, Phone: req.Phone, IsActive: req.IsActive, SaleBlocked: req.SaleBlocked,
 	})
 	if err != nil {
 		response.Error(w, err)

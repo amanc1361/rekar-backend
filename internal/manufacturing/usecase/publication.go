@@ -49,8 +49,8 @@ func (f *CostFlow) ReviseBOM(ctx context.Context, tenantID, userID, bomID uuid.U
 			}
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO bills_of_materials(id,tenant_id,product_id,code,name,description,version,output_quantity,output_unit,is_default,is_active,notes,revision_of_id,output_variant_id,purpose)
-   SELECT $3,tenant_id,product_id,$4,name,description,$5,output_quantity,output_unit,false,true,notes,id,output_variant_id,purpose FROM bills_of_materials WHERE tenant_id=$1 AND id=$2`, tenantID, bomID, id, code, version)
+		_, err := tx.Exec(ctx, `INSERT INTO bills_of_materials(id,tenant_id,product_id,code,name,description,version,output_quantity,output_unit,is_default,is_active,notes,revision_of_id,output_variant_id,purpose,minutes_per_unit)
+   SELECT $3,tenant_id,product_id,$4,name,description,$5,output_quantity,output_unit,false,true,notes,id,output_variant_id,purpose,minutes_per_unit FROM bills_of_materials WHERE tenant_id=$1 AND id=$2`, tenantID, bomID, id, code, version)
 		if err != nil {
 			if strings.Contains(err.Error(), "duplicate key") {
 				return apperror.New("BOM_CODE_TAKEN", "کد نسخه قبلاً ثبت شده است", 409)

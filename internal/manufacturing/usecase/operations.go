@@ -202,7 +202,7 @@ func validateReceiptOperations(ctx context.Context, tx pgx.Tx, tenantID, orderID
 		return nil
 	}
 	var received, wasted decimal.Decimal
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(quantity)FILTER(WHERE output_kind=$3),0),COALESCE(SUM(wasted_quantity),0)FROM production_receipts WHERE tenant_id=$1 AND production_order_id=$2 AND status='posted'AND($4::uuid IS NULL OR order_output_id=$4)`, tenantID, orderID, kind, outputID).Scan(&received, &wasted); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN $3::text='defective' THEN CASE WHEN output_kind='defective' THEN quantity ELSE defective_quantity END WHEN output_kind='healthy' THEN quantity ELSE 0 END),0),COALESCE(SUM(wasted_quantity),0)FROM production_receipts WHERE tenant_id=$1 AND production_order_id=$2 AND status='posted'AND($4::uuid IS NULL OR order_output_id=$4)`, tenantID, orderID, kind, outputID).Scan(&received, &wasted); err != nil {
 		return err
 	}
 	if outputID != nil {

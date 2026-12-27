@@ -10,6 +10,8 @@ import (
 
 func TestDefectiveReceiptIsOfficialOutputAndSeparateFromHealthy(t *testing.T) {
 	e := setup(t)
+	_, err := e.db.Exec(e.ctx, `UPDATE warehouses SET sale_blocked=true WHERE id=$1`, e.wFG)
+	e.must(err)
 	e.stockIn(e.rawV, "10", "10", 1)
 	o := e.order("4", "absorb")
 	e.issue(o, "4", 2)
@@ -45,6 +47,8 @@ func TestDefectiveReceiptIsOfficialOutputAndSeparateFromHealthy(t *testing.T) {
 
 func TestRejectedQCAllowsControlledDefectiveStorage(t *testing.T) {
 	e := setup(t)
+	_, err := e.db.Exec(e.ctx, `UPDATE warehouses SET sale_blocked=true WHERE id=$1`, e.wFG)
+	e.must(err)
 	e.stockIn(e.rawV, "10", "10", 1)
 	o := e.order("1", "absorb")
 	e.issue(o, "1", 2)

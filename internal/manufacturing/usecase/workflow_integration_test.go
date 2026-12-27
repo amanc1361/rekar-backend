@@ -11,6 +11,7 @@ import (
 	mfgrepo "github.com/saas-accounting/backend/internal/manufacturing/repository"
 	"github.com/saas-accounting/backend/internal/manufacturing/usecase"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/shopspring/decimal"
 	"os"
 	"sync"
 	"testing"
@@ -151,6 +152,13 @@ type failAfterInventory struct{ usecase.CostInventory }
 
 func (f failAfterInventory) PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *invdomain.SaveTransactionInput, src *transactions.SourceRef, reactivate bool) (uuid.UUID, *transactions.FinalizeResult, error) {
 	id, result, err := f.CostInventory.PostInTx(ctx, tx, tenantID, userID, in, src, reactivate)
+	if err != nil {
+		return id, result, err
+	}
+	return id, result, errors.New("injected failure after inventory posting")
+}
+func (f failAfterInventory) PostReceiptWithLineTotalsInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *invdomain.SaveTransactionInput, src *transactions.SourceRef, totals map[int]decimal.Decimal, reactivate bool) (uuid.UUID, *transactions.FinalizeResult, error) {
+	id, result, err := f.CostInventory.PostReceiptWithLineTotalsInTx(ctx, tx, tenantID, userID, in, src, totals, reactivate)
 	if err != nil {
 		return id, result, err
 	}

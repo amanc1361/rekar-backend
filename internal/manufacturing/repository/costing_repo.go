@@ -58,6 +58,12 @@ func (r *ProductionCostRepo) AddInTx(ctx context.Context, tx pgx.Tx, tenantID uu
 	if err := in.NormalizeCostBasis(); err != nil {
 		return nil, apperror.New("INVALID_COST_BASIS", err.Error(), 400)
 	}
+	if in.ReceiptID != nil {
+		in.Description = strings.TrimSpace(in.Description)
+		if in.Description == "" {
+			return nil, apperror.New("COST_DESCRIPTION_REQUIRED", "شرح هزینه این رسید را وارد کنید", 400)
+		}
+	}
 	in.Amount = in.Amount.Round(2)
 	if !in.Amount.IsPositive() {
 		return nil, apperror.New("INVALID_AMOUNT", "مبلغ باید با دقت ریالی سیستم بزرگ‌تر از صفر باشد", 400)
@@ -75,11 +81,11 @@ func (r *ProductionCostRepo) AddInTx(ctx context.Context, tx pgx.Tx, tenantID uu
 	}
 	if in.RequestKey != "" {
 		old := &domain.ProductionOrderCost{}
-		err := tx.QueryRow(ctx, `SELECT id,tenant_id,production_order_id,cost_type,COALESCE(description,''),amount,source_account_id,created_at,source_journal_line_id,request_key,operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date
-    FROM production_order_costs WHERE tenant_id=$1 AND production_order_id=$2 AND request_key=$3`, tenantID, in.ProductionOrderID, in.RequestKey).Scan(&old.ID, &old.TenantID, &old.ProductionOrderID, &old.CostType, &old.Description, &old.Amount, &old.SourceAccountID, &old.CreatedAt, &old.SourceJournalLineID, &old.RequestKey, &old.OperationID, &old.CalculationBasis, &old.BasisQuantity, &old.UnitRate, &old.WorkLabel, &old.CostDate)
+		err := tx.QueryRow(ctx, `SELECT id,tenant_id,production_order_id,cost_type,COALESCE(description,''),amount,source_account_id,created_at,source_journal_line_id,request_key,operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date,receipt_id
+    FROM production_order_costs WHERE tenant_id=$1 AND production_order_id=$2 AND request_key=$3`, tenantID, in.ProductionOrderID, in.RequestKey).Scan(&old.ID, &old.TenantID, &old.ProductionOrderID, &old.CostType, &old.Description, &old.Amount, &old.SourceAccountID, &old.CreatedAt, &old.SourceJournalLineID, &old.RequestKey, &old.OperationID, &old.CalculationBasis, &old.BasisQuantity, &old.UnitRate, &old.WorkLabel, &old.CostDate, &old.ReceiptID)
 		if err == nil {
 			sameUUID := func(a, b *uuid.UUID) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
-			if old.CalculationBasis != in.CalculationBasis || !old.BasisQuantity.Equal(in.BasisQuantity) || !old.UnitRate.Equal(in.UnitRate) || old.WorkLabel != in.WorkLabel || (in.CostDate != nil && old.CostDate.Format("2006-01-02") != in.CostDate.Format("2006-01-02")) || old.CostType != in.CostType || !old.Amount.Equal(in.Amount.Round(2)) || old.Description != in.Description || !sameUUID(old.SourceJournalLineID, in.SourceJournalLineID) || !sameUUID(old.SourceAccountID, in.SourceAccountID) || !sameUUID(old.OperationID, in.OperationID) {
+			if old.CalculationBasis != in.CalculationBasis || !old.BasisQuantity.Equal(in.BasisQuantity) || !old.UnitRate.Equal(in.UnitRate) || old.WorkLabel != in.WorkLabel || (in.CostDate != nil && old.CostDate.Format("2006-01-02") != in.CostDate.Format("2006-01-02")) || old.CostType != in.CostType || !old.Amount.Equal(in.Amount.Round(2)) || old.Description != in.Description || !sameUUID(old.SourceJournalLineID, in.SourceJournalLineID) || !sameUUID(old.SourceAccountID, in.SourceAccountID) || !sameUUID(old.OperationID, in.OperationID) || !sameUUID(old.ReceiptID, in.ReceiptID) {
 				return nil, apperror.New("IDEMPOTENCY_CONFLICT", "این کلید درخواست قبلاً با اطلاعات دیگری ثبت شده است", 409)
 			}
 			return old, nil
@@ -99,6 +105,19 @@ func (r *ProductionCostRepo) AddInTx(ctx context.Context, tx pgx.Tx, tenantID uu
 	}
 	if status == "closed" || status == "cancelled" || cost == "final" {
 		return nil, apperror.New("ORDER_CLOSED", "دستور بسته است و هزینه جدید نمی‌پذیرد", 400)
+	}
+	if in.ReceiptID != nil {
+		var receiptStatus string
+		err := tx.QueryRow(ctx, `SELECT status FROM production_receipts WHERE tenant_id=$1 AND production_order_id=$2 AND id=$3 FOR UPDATE`, tenantID, in.ProductionOrderID, in.ReceiptID).Scan(&receiptStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.New("RECEIPT_NOT_FOUND", "رسید همین دستور یافت نشد", 404)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if receiptStatus != "draft" {
+			return nil, apperror.New("RECEIPT_NOT_DRAFT", "هزینه فقط به رسید پیش‌نویس افزوده می‌شود", 400)
+		}
 	}
 
 	if in.OperationID != nil {
@@ -173,9 +192,9 @@ func (r *ProductionCostRepo) AddInTx(ctx context.Context, tx pgx.Tx, tenantID uu
 		}
 	}
 	c := &domain.ProductionOrderCost{}
-	err = tx.QueryRow(ctx, `INSERT INTO production_order_costs(tenant_id,production_order_id,cost_type,description,amount,source_account_id,source_journal_line_id,request_key,operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date)
- VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),$9,$10,$11,$12,$13,COALESCE($14::date,CURRENT_DATE))
- RETURNING id,tenant_id,production_order_id,cost_type,COALESCE(description,''),amount,source_account_id,created_at,source_journal_line_id,COALESCE(request_key,''),operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date`, tenantID, in.ProductionOrderID, in.CostType, in.Description, in.Amount, in.SourceAccountID, in.SourceJournalLineID, in.RequestKey, in.OperationID, in.CalculationBasis, in.BasisQuantity, in.UnitRate, in.WorkLabel, in.CostDate).Scan(&c.ID, &c.TenantID, &c.ProductionOrderID, &c.CostType, &c.Description, &c.Amount, &c.SourceAccountID, &c.CreatedAt, &c.SourceJournalLineID, &c.RequestKey, &c.OperationID, &c.CalculationBasis, &c.BasisQuantity, &c.UnitRate, &c.WorkLabel, &c.CostDate)
+	err = tx.QueryRow(ctx, `INSERT INTO production_order_costs(tenant_id,production_order_id,cost_type,description,amount,source_account_id,source_journal_line_id,request_key,operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date,receipt_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),$9,$10,$11,$12,$13,COALESCE($14::date,CURRENT_DATE),$15)
+ RETURNING id,tenant_id,production_order_id,cost_type,COALESCE(description,''),amount,source_account_id,created_at,source_journal_line_id,COALESCE(request_key,''),operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date,receipt_id`, tenantID, in.ProductionOrderID, in.CostType, in.Description, in.Amount, in.SourceAccountID, in.SourceJournalLineID, in.RequestKey, in.OperationID, in.CalculationBasis, in.BasisQuantity, in.UnitRate, in.WorkLabel, in.CostDate, in.ReceiptID).Scan(&c.ID, &c.TenantID, &c.ProductionOrderID, &c.CostType, &c.Description, &c.Amount, &c.SourceAccountID, &c.CreatedAt, &c.SourceJournalLineID, &c.RequestKey, &c.OperationID, &c.CalculationBasis, &c.BasisQuantity, &c.UnitRate, &c.WorkLabel, &c.CostDate, &c.ReceiptID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +216,7 @@ func (r *ProductionCostRepo) AddInTx(ctx context.Context, tx pgx.Tx, tenantID uu
 
 func (r *ProductionCostRepo) ListByOrder(ctx context.Context, tenantID, orderID uuid.UUID) ([]*domain.ProductionOrderCost, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, production_order_id, cost_type, COALESCE(description,''), amount, source_account_id, created_at, source_journal_line_id,COALESCE(request_key,''),operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date
+		SELECT id, tenant_id, production_order_id, cost_type, COALESCE(description,''), amount, source_account_id, created_at, source_journal_line_id,COALESCE(request_key,''),operation_id,calculation_basis,basis_quantity,unit_rate,work_label,cost_date,receipt_id
 		FROM production_order_costs
 		WHERE tenant_id = $1 AND production_order_id = $2
 		ORDER BY created_at`, tenantID, orderID)
@@ -209,7 +228,7 @@ func (r *ProductionCostRepo) ListByOrder(ctx context.Context, tenantID, orderID 
 	for rows.Next() {
 		c := &domain.ProductionOrderCost{}
 		if err := rows.Scan(&c.ID, &c.TenantID, &c.ProductionOrderID, &c.CostType,
-			&c.Description, &c.Amount, &c.SourceAccountID, &c.CreatedAt, &c.SourceJournalLineID, &c.RequestKey, &c.OperationID, &c.CalculationBasis, &c.BasisQuantity, &c.UnitRate, &c.WorkLabel, &c.CostDate); err != nil {
+			&c.Description, &c.Amount, &c.SourceAccountID, &c.CreatedAt, &c.SourceJournalLineID, &c.RequestKey, &c.OperationID, &c.CalculationBasis, &c.BasisQuantity, &c.UnitRate, &c.WorkLabel, &c.CostDate, &c.ReceiptID); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
 		out = append(out, c)

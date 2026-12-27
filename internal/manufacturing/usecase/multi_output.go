@@ -104,7 +104,7 @@ func loadOutputs(ctx context.Context, tx pgx.Tx, tenant, order uuid.UUID) (*Outp
 		}
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT x.id,x.variant_id,v.product_id,c.display_name,c.code,c.base_unit,x.role,x.planned_quantity,x.weight,x.sales_value,x.finishing_cost,x.direct_amount,x.credit_per_unit,COALESCE((SELECT SUM(quantity+wasted_quantity)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0),COALESCE((SELECT SUM(total_cost+waste_cost)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0)FROM production_order_outputs x JOIN product_variants v ON v.id=x.variant_id AND v.tenant_id=x.tenant_id JOIN variant_catalog c ON c.variant_id=x.variant_id AND c.tenant_id=x.tenant_id WHERE x.tenant_id=$1 AND x.production_order_id=$2 ORDER BY x.role,x.id`, tenant, order)
+	rows, err := tx.Query(ctx, `SELECT x.id,x.variant_id,v.product_id,c.display_name,c.code,c.base_unit,x.role,x.planned_quantity,x.weight,x.sales_value,x.finishing_cost,x.direct_amount,x.credit_per_unit,COALESCE((SELECT SUM(quantity+defective_quantity+wasted_quantity)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0),COALESCE((SELECT SUM(total_cost+defective_inventory_value+waste_cost+scrap_recovery_value+defect_loss)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0)FROM production_order_outputs x JOIN product_variants v ON v.id=x.variant_id AND v.tenant_id=x.tenant_id JOIN variant_catalog c ON c.variant_id=x.variant_id AND c.tenant_id=x.tenant_id WHERE x.tenant_id=$1 AND x.production_order_id=$2 ORDER BY x.role,x.id`, tenant, order)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (f *CostFlow) SaveOutputPlan(ctx context.Context, tenant, user, order uuid.
 }
 func validateOutputsComplete(ctx context.Context, tx pgx.Tx, tenant, order uuid.UUID) error {
 	var pending bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_order_outputs x WHERE tenant_id=$1 AND production_order_id=$2 AND planned_quantity>COALESCE((SELECT SUM(quantity+wasted_quantity)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0))`, tenant, order).Scan(&pending); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_order_outputs x WHERE tenant_id=$1 AND production_order_id=$2 AND planned_quantity>COALESCE((SELECT SUM(quantity+defective_quantity+wasted_quantity)FROM production_receipts r WHERE r.tenant_id=$1 AND r.production_order_id=$2 AND r.order_output_id=x.id AND r.status='posted'),0))`, tenant, order).Scan(&pending); err != nil {
 		return err
 	}
 	if pending {

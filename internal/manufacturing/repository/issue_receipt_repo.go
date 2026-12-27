@@ -280,17 +280,29 @@ func (r *ProductionReceiptRepo) Create(ctx context.Context, rec *domain.Producti
 	if rec.ProductionDate != nil && rec.ExpirationDate != nil && rec.ExpirationDate.Before(*rec.ProductionDate) {
 		return apperror.New("INVALID_EXPIRATION", "تاریخ انقضا قبل از تولید است", 400)
 	}
+	if rec.ScrapValuationMethod == "" {
+		rec.ScrapValuationMethod = "absorb"
+	}
+	if err := requireTenantReference(ctx, tx, rec.TenantID, "product_variants", rec.ScrapVariantID); err != nil {
+		return err
+	}
+	if err := requireTenantReference(ctx, tx, rec.TenantID, "warehouses", rec.ScrapWarehouseID); err != nil {
+		return err
+	}
+	if err := requireTenantReference(ctx, tx, rec.TenantID, "warehouses", rec.DefectiveWarehouseID); err != nil {
+		return err
+	}
 	if rec.ID == uuid.Nil {
 		rec.ID = uuid.New()
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO production_receipts
 		(id, tenant_id, production_order_id, receipt_no, receipt_date, warehouse_id,
-		 quantity, wasted_quantity, unit_cost, total_cost, status, notes,overproduction_reason,variant_id,batch_number,serials,production_date,expiration_date,output_kind,defect_type,defect_reason,order_output_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+		 quantity, wasted_quantity, unit_cost, total_cost, status, notes,overproduction_reason,variant_id,batch_number,serials,production_date,expiration_date,output_kind,defect_type,defect_reason,order_output_id,scrap_valuation_method,scrap_variant_id,scrap_warehouse_id,scrap_recovery_value,defect_recovery_value,defective_quantity,defective_warehouse_id,actual_minutes,defective_batch_number,defective_serials,defective_production_date,defective_expiration_date)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)`,
 		rec.ID, rec.TenantID, rec.ProductionOrderID, rec.ReceiptNo, rec.ReceiptDate,
 		rec.WarehouseID, rec.Quantity, rec.WastedQuantity, rec.UnitCost, rec.TotalCost,
-		rec.Status, rec.Notes, rec.OverproductionReason, rec.VariantID, rec.BatchNumber, nonNilSerials(rec.Serials), rec.ProductionDate, rec.ExpirationDate, rec.OutputKind, rec.DefectType, rec.DefectReason, rec.OrderOutputID,
+		rec.Status, rec.Notes, rec.OverproductionReason, rec.VariantID, rec.BatchNumber, nonNilSerials(rec.Serials), rec.ProductionDate, rec.ExpirationDate, rec.OutputKind, rec.DefectType, rec.DefectReason, rec.OrderOutputID, rec.ScrapValuationMethod, rec.ScrapVariantID, rec.ScrapWarehouseID, rec.ScrapRecoveryValue, rec.DefectRecoveryValue, rec.DefectiveQuantity, rec.DefectiveWarehouseID, rec.ActualMinutes, rec.DefectiveBatchNumber, nonNilSerials(rec.DefectiveSerials), rec.DefectiveProductionDate, rec.DefectiveExpirationDate,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -340,7 +352,7 @@ func (r *ProductionReceiptRepo) GetByID(ctx context.Context, tenantID, id uuid.U
 	err := r.db.QueryRow(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.pricing_mode,r.scrap_valuation_method,r.scrap_variant_id,r.scrap_warehouse_id,r.scrap_recovery_value,r.scrap_inventory_transaction_id,r.defect_recovery_value,r.defect_loss,r.defective_quantity,r.defective_warehouse_id,r.defective_inventory_transaction_id,r.defective_inventory_value,r.actual_minutes,r.defective_batch_number,r.defective_serials,r.defective_production_date,r.defective_expiration_date,r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
@@ -352,7 +364,7 @@ func (r *ProductionReceiptRepo) GetByID(ctx context.Context, tenantID, id uuid.U
 	).Scan(
 		&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 		&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-		&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
+		&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PricingMode, &rec.ScrapValuationMethod, &rec.ScrapVariantID, &rec.ScrapWarehouseID, &rec.ScrapRecoveryValue, &rec.ScrapInventoryTransactionID, &rec.DefectRecoveryValue, &rec.DefectLoss, &rec.DefectiveQuantity, &rec.DefectiveWarehouseID, &rec.DefectiveInventoryTransactionID, &rec.DefectiveInventoryValue, &rec.ActualMinutes, &rec.DefectiveBatchNumber, &rec.DefectiveSerials, &rec.DefectiveProductionDate, &rec.DefectiveExpirationDate, &rec.PostedAt,
 		&rec.CreatedAt, &rec.UpdatedAt,
 		&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 	)
@@ -369,7 +381,7 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 	rows, err := r.db.Query(ctx, `
 		SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 		       r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
+		       r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.pricing_mode,r.scrap_valuation_method,r.scrap_variant_id,r.scrap_warehouse_id,r.scrap_recovery_value,r.scrap_inventory_transaction_id,r.defect_recovery_value,r.defect_loss,r.defective_quantity,r.defective_warehouse_id,r.defective_inventory_transaction_id,r.defective_inventory_value,r.actual_minutes,r.defective_batch_number,r.defective_serials,r.defective_production_date,r.defective_expiration_date,r.posted_at,
 		       r.created_at, r.updated_at,
 		       o.order_no, COALESCE(w.name,''), p.code, p.name
 		FROM production_receipts r
@@ -389,7 +401,7 @@ func (r *ProductionReceiptRepo) ListByOrder(ctx context.Context, tenantID, order
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PricingMode, &rec.ScrapValuationMethod, &rec.ScrapVariantID, &rec.ScrapWarehouseID, &rec.ScrapRecoveryValue, &rec.ScrapInventoryTransactionID, &rec.DefectRecoveryValue, &rec.DefectLoss, &rec.DefectiveQuantity, &rec.DefectiveWarehouseID, &rec.DefectiveInventoryTransactionID, &rec.DefectiveInventoryValue, &rec.ActualMinutes, &rec.DefectiveBatchNumber, &rec.DefectiveSerials, &rec.DefectiveProductionDate, &rec.DefectiveExpirationDate, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {
@@ -518,7 +530,7 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 
 	q := `SELECT r.id, r.tenant_id, r.production_order_id, r.receipt_no, r.receipt_date,
 	             r.warehouse_id, r.quantity, r.wasted_quantity, r.unit_cost, r.total_cost,
-	             r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.posted_at,
+	             r.status, r.journal_entry_id, r.is_legacy, r.inventory_transaction_id, COALESCE(r.notes,''), r.overproduction_reason,r.variant_id,r.batch_number,r.serials,r.production_date,r.expiration_date,r.output_kind,r.defect_type,r.defect_reason,r.order_output_id,r.allocation_snapshot,r.pricing_mode,r.scrap_valuation_method,r.scrap_variant_id,r.scrap_warehouse_id,r.scrap_recovery_value,r.scrap_inventory_transaction_id,r.defect_recovery_value,r.defect_loss,r.defective_quantity,r.defective_warehouse_id,r.defective_inventory_transaction_id,r.defective_inventory_value,r.actual_minutes,r.defective_batch_number,r.defective_serials,r.defective_production_date,r.defective_expiration_date,r.posted_at,
 	             r.created_at, r.updated_at,
 	             o.order_no, COALESCE(w.name,''), p.code, p.name
 	      FROM production_receipts r
@@ -541,7 +553,7 @@ func (r *ProductionReceiptRepo) List(ctx context.Context, tenantID uuid.UUID, fi
 		if err := rows.Scan(
 			&rec.ID, &rec.TenantID, &rec.ProductionOrderID, &rec.ReceiptNo, &rec.ReceiptDate,
 			&rec.WarehouseID, &rec.Quantity, &rec.WastedQuantity, &rec.UnitCost, &rec.TotalCost,
-			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PostedAt,
+			&rec.Status, &rec.JournalEntryID, &rec.IsLegacy, &rec.InventoryTransactionID, &rec.Notes, &rec.OverproductionReason, &rec.VariantID, &rec.BatchNumber, &rec.Serials, &rec.ProductionDate, &rec.ExpirationDate, &rec.OutputKind, &rec.DefectType, &rec.DefectReason, &rec.OrderOutputID, &rec.AllocationSnapshot, &rec.PricingMode, &rec.ScrapValuationMethod, &rec.ScrapVariantID, &rec.ScrapWarehouseID, &rec.ScrapRecoveryValue, &rec.ScrapInventoryTransactionID, &rec.DefectRecoveryValue, &rec.DefectLoss, &rec.DefectiveQuantity, &rec.DefectiveWarehouseID, &rec.DefectiveInventoryTransactionID, &rec.DefectiveInventoryValue, &rec.ActualMinutes, &rec.DefectiveBatchNumber, &rec.DefectiveSerials, &rec.DefectiveProductionDate, &rec.DefectiveExpirationDate, &rec.PostedAt,
 			&rec.CreatedAt, &rec.UpdatedAt,
 			&rec.OrderNo, &rec.WarehouseName, &rec.ProductCode, &rec.ProductName,
 		); err != nil {

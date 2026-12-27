@@ -41,6 +41,9 @@ func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.
 	if in.OutputQuantity.IsZero() || in.OutputQuantity.IsNegative() {
 		return nil, apperror.New("INVALID_OUTPUT", "مقدار خروجی باید بزرگ‌تر از صفر باشد", 400)
 	}
+	if in.MinutesPerUnit.IsNegative() {
+		return nil, apperror.New("INVALID_TIME", "زمان تولید هر واحد نمی‌تواند منفی باشد", 400)
+	}
 	if strings.TrimSpace(in.OutputUnit) == "" {
 		return nil, apperror.New("INVALID_UNIT", "واحد خروجی الزامی است", 400)
 	}
@@ -62,6 +65,7 @@ func (uc *BOMUseCase) Create(ctx context.Context, tenantID uuid.UUID, in domain.
 	}
 
 	bom := &domain.BillOfMaterials{
+		MinutesPerUnit:  in.MinutesPerUnit,
 		OutputVariantID: in.OutputVariantID, Purpose: in.Purpose,
 		TenantID:       tenantID,
 		ProductID:      in.ProductID,
@@ -132,6 +136,9 @@ func (uc *BOMUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in dom
 	if in.OutputQuantity.IsZero() || in.OutputQuantity.IsNegative() {
 		return nil, apperror.New("INVALID_OUTPUT", "مقدار خروجی باید بزرگ‌تر از صفر باشد", 400)
 	}
+	if in.MinutesPerUnit.IsNegative() {
+		return nil, apperror.New("INVALID_TIME", "زمان تولید هر واحد نمی‌تواند منفی باشد", 400)
+	}
 	if len(in.Items) == 0 && in.Purpose != "rework" {
 		return nil, apperror.New("NO_ITEMS", "حداقل یک ماده اولیه باید تعریف شود", 400)
 	}
@@ -146,6 +153,7 @@ func (uc *BOMUseCase) Update(ctx context.Context, tenantID, id uuid.UUID, in dom
 		bom.Version = in.Version
 	}
 	bom.OutputQuantity = in.OutputQuantity
+	bom.MinutesPerUnit = in.MinutesPerUnit
 	bom.OutputUnit = in.OutputUnit
 	bom.IsDefault = in.IsDefault
 	bom.IsActive = in.IsActive

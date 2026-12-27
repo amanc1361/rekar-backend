@@ -60,10 +60,22 @@ func (uc *ProductionReceiptUseCase) WithPosting(engine ReceiptPostingEngine) *Pr
 }
 
 type CreateReceiptInput struct {
-	OrderOutputID *uuid.UUID
-	OutputKind    string
-	DefectType    string
-	DefectReason  string
+	DefectiveBatchNumber    string
+	DefectiveSerials        []string
+	DefectiveProductionDate *time.Time
+	DefectiveExpirationDate *time.Time
+	DefectiveQuantity       decimal.Decimal
+	DefectiveWarehouseID    *uuid.UUID
+	ActualMinutes           *decimal.Decimal
+	DefectRecoveryValue     *decimal.Decimal
+	ScrapValuationMethod    string
+	ScrapVariantID          *uuid.UUID
+	ScrapWarehouseID        *uuid.UUID
+	ScrapRecoveryValue      decimal.Decimal
+	OrderOutputID           *uuid.UUID
+	OutputKind              string
+	DefectType              string
+	DefectReason            string
 
 	VariantID            *uuid.UUID
 	BatchNumber          string
@@ -88,14 +100,27 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 		return nil, apperror.New("INVALID_OUTPUT_KIND", "نوع خروجی معتبر نیست", 400)
 	}
 	in.DefectReason = strings.TrimSpace(in.DefectReason)
-	if in.OutputKind == "defective" {
+	if in.DefectiveQuantity.IsNegative() || in.ActualMinutes != nil && in.ActualMinutes.IsNegative() {
+		return nil, apperror.New("INVALID_QUANTITY", "تعداد معیوب و زمان واقعی نمی‌توانند منفی باشند", 400)
+	}
+	if in.OutputKind == "defective" && in.DefectiveQuantity.IsPositive() {
+		return nil, apperror.New("INVALID_OUTPUT_KIND", "برای رسید ترکیبی، نوع خروجی را سالم انتخاب کنید", 400)
+	}
+	if in.OutputKind == "defective" || in.DefectiveQuantity.IsPositive() {
+		if in.DefectRecoveryValue != nil && !in.DefectRecoveryValue.IsPositive() {
+			return nil, apperror.New("INVALID_DEFECT_VALUE", "ارزش قابل بازیافت معیوب باید مثبت باشد", 400)
+		}
 		if !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:defect:record") {
 			return nil, apperror.New("DEFECT_PERMISSION_REQUIRED", "ثبت معیوب به مجوز جدا نیاز دارد", 403)
 		}
-		if (in.DefectType != "reworkable" && in.DefectType != "irreparable") || in.DefectReason == "" || len(in.DefectReason) > 4000 || in.WarehouseID == nil {
+		defectWarehouse := in.WarehouseID
+		if in.DefectiveQuantity.IsPositive() {
+			defectWarehouse = in.DefectiveWarehouseID
+		}
+		if (in.DefectType != "reworkable" && in.DefectType != "irreparable") || in.DefectReason == "" || len(in.DefectReason) > 4000 || defectWarehouse == nil {
 			return nil, apperror.New("INVALID_DEFECT_DETAILS", "نوع معیوب، علت و انبار مقصد را مشخص کنید", 400)
 		}
-	} else if in.DefectType != "" || in.DefectReason != "" {
+	} else if in.DefectType != "" || in.DefectReason != "" || in.DefectRecoveryValue != nil || in.DefectiveWarehouseID != nil {
 		return nil, apperror.New("INVALID_DEFECT_DETAILS", "جزئیات معیوب برای خروجی سالم پذیرفته نیست", 400)
 	}
 	if in.ProductionOrderID == uuid.Nil {
@@ -106,6 +131,19 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	}
 	if in.WastedQuantity.IsNegative() {
 		return nil, apperror.New("INVALID_WASTE", "مقدار ضایعات نمی‌تواند منفی باشد", 400)
+	}
+	if in.ScrapValuationMethod == "" {
+		in.ScrapValuationMethod = "absorb"
+	}
+	if in.ScrapValuationMethod != "absorb" && in.ScrapValuationMethod != "recoverable" {
+		return nil, apperror.New("INVALID_SCRAP_METHOD", "روش ارزش‌گذاری ضایعات نامعتبر است", 400)
+	}
+	if in.ScrapValuationMethod == "recoverable" {
+		if !in.WastedQuantity.IsPositive() || in.ScrapVariantID == nil || in.ScrapWarehouseID == nil || !in.ScrapRecoveryValue.IsPositive() {
+			return nil, apperror.New("INVALID_RECOVERY", "برای ضایعات بازیافتنی، مقدار، کالای بازیافتی، انبار و ارزش بازیافت را وارد کنید", 400)
+		}
+	} else if in.ScrapVariantID != nil || in.ScrapWarehouseID != nil || !in.ScrapRecoveryValue.IsZero() {
+		return nil, apperror.New("INVALID_RECOVERY", "اطلاعات بازیافت فقط برای روش بازیافتنی پذیرفته می‌شود", 400)
 	}
 
 	order, err := uc.orders.GetByID(ctx, tenantID, in.ProductionOrderID)
@@ -158,7 +196,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	// مبنای تخصیص: تعداد واحدهای این رسید نسبت به کل واحدهایی که از این سفارش
 	// دریافت می‌شوند. برای جلوگیری از تخصیص بیش از ۱۰۰٪ وقتی تولید واقعی از
 	// برنامه‌ریزی بیشتر می‌شود، مبنا = بیشینه‌ی (برنامه‌ریزی، دریافت‌شده تاکنون + این رسید).
-	receiptUnits := in.Quantity.Add(in.WastedQuantity) // کل واحدهای این رسید
+	receiptUnits := in.Quantity.Add(in.DefectiveQuantity).Add(in.WastedQuantity) // کل واحدهای این رسید
 
 	// مجموع واحدهای دریافت‌شده‌ی قبلی (رسیدهای posted)
 	priorReceipts, err := uc.receipts.ListByOrder(ctx, tenantID, order.ID)
@@ -168,7 +206,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	receivedSoFar := decimal.Zero
 	for _, pr := range priorReceipts {
 		if pr.Status == domain.ReceiptStatusPosted {
-			receivedSoFar = receivedSoFar.Add(pr.Quantity).Add(pr.WastedQuantity)
+			receivedSoFar = receivedSoFar.Add(pr.Quantity).Add(pr.DefectiveQuantity).Add(pr.WastedQuantity)
 		}
 	}
 
@@ -199,7 +237,7 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 
 	// مالکیت بها: برآورد پیش‌نویس با همان قاعده‌ی ثبت قطعی (مواد خالص پس از برگشت، تخصیص از باقی‌مانده)
 	if uc.flow != nil {
-		h, wst, err := uc.flow.EstimateReceipt(ctx, tenantID, order.ID, in.Quantity, in.WastedQuantity, in.OrderOutputID)
+		h, wst, err := uc.flow.EstimateReceipt(ctx, tenantID, order.ID, in.Quantity.Add(in.DefectiveQuantity), in.WastedQuantity, in.OrderOutputID)
 		if err != nil {
 			return nil, err
 		}
@@ -211,8 +249,11 @@ func (uc *ProductionReceiptUseCase) Create(ctx context.Context, tenantID uuid.UU
 	}
 
 	rec := &domain.ProductionReceipt{
+		DefectiveBatchNumber: strings.TrimSpace(in.DefectiveBatchNumber), DefectiveSerials: in.DefectiveSerials, DefectiveProductionDate: in.DefectiveProductionDate, DefectiveExpirationDate: in.DefectiveExpirationDate,
+		DefectiveQuantity: in.DefectiveQuantity, DefectiveWarehouseID: in.DefectiveWarehouseID, ActualMinutes: in.ActualMinutes,
+		ScrapValuationMethod: in.ScrapValuationMethod, ScrapVariantID: in.ScrapVariantID, ScrapWarehouseID: in.ScrapWarehouseID, ScrapRecoveryValue: in.ScrapRecoveryValue,
 		OrderOutputID: in.OrderOutputID,
-		OutputKind:    in.OutputKind, DefectType: in.DefectType, DefectReason: in.DefectReason,
+		OutputKind:    in.OutputKind, DefectType: in.DefectType, DefectReason: in.DefectReason, DefectRecoveryValue: in.DefectRecoveryValue,
 		VariantID: in.VariantID, BatchNumber: strings.TrimSpace(in.BatchNumber), Serials: in.Serials, ProductionDate: in.ProductionDate, ExpirationDate: in.ExpirationDate,
 		OverproductionReason: strings.TrimSpace(in.OverproductionReason),
 		TenantID:             tenantID,

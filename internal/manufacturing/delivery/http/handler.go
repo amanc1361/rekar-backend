@@ -166,6 +166,7 @@ func (h *Handler) CreateBOM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	b, err := h.bom.Create(r.Context(), tenantID, domain.CreateBOMInput{
+		MinutesPerUnit:  req.MinutesPerUnit,
 		OutputVariantID: req.OutputVariantID, Purpose: req.Purpose,
 		ProductID:      req.ProductID,
 		Code:           req.Code,
@@ -222,6 +223,7 @@ func (h *Handler) UpdateBOM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	b, err := h.bom.Update(r.Context(), tenantID, id, domain.UpdateBOMInput{
+		MinutesPerUnit:  req.MinutesPerUnit,
 		OutputVariantID: req.OutputVariantID, Purpose: req.Purpose,
 		Name:           req.Name,
 		Description:    req.Description,
@@ -629,6 +631,7 @@ func (h *Handler) CreateReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := usecase.CreateReceiptInput{
+		ScrapValuationMethod: req.ScrapValuationMethod, ScrapVariantID: req.ScrapVariantID, ScrapWarehouseID: req.ScrapWarehouseID, ScrapRecoveryValue: req.ScrapRecoveryValue,
 		VariantID: req.VariantID, BatchNumber: req.BatchNumber, Serials: req.Serials, ProductionDate: req.ProductionDate.Ptr(), ExpirationDate: req.ExpirationDate.Ptr(),
 		OverproductionReason: req.OverproductionReason,
 		ProductionOrderID:    req.ProductionOrderID,
@@ -638,6 +641,9 @@ func (h *Handler) CreateReceipt(w http.ResponseWriter, r *http.Request) {
 		WastedQuantity:       req.WastedQuantity,
 		OrderOutputID:        req.OrderOutputID,
 		OutputKind:           req.OutputKind, DefectType: req.DefectType, DefectReason: req.DefectReason,
+		DefectRecoveryValue: req.DefectRecoveryValue,
+		DefectiveQuantity:   req.DefectiveQuantity, DefectiveWarehouseID: req.DefectiveWarehouseID, ActualMinutes: req.ActualMinutes,
+		DefectiveBatchNumber: req.DefectiveBatchNumber, DefectiveSerials: req.DefectiveSerials, DefectiveProductionDate: req.DefectiveProductionDate.Ptr(), DefectiveExpirationDate: req.DefectiveExpirationDate.Ptr(),
 		Notes: req.Notes,
 	}
 	if req.ReceiptDate != nil {

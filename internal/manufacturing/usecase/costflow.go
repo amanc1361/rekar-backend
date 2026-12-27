@@ -43,6 +43,7 @@ type CostInventory interface {
 	TypeIDInTx(ctx context.Context, tx pgx.Tx, code string) (uuid.UUID, error)
 	TypeID(ctx context.Context, code string) (uuid.UUID, error)
 	PostInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *invdomain.SaveTransactionInput, src *transactions.SourceRef, reactivateSerials bool) (uuid.UUID, *transactions.FinalizeResult, error)
+	PostReceiptWithLineTotalsInTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, in *invdomain.SaveTransactionInput, src *transactions.SourceRef, totals map[int]decimal.Decimal, reactivateSerials bool) (uuid.UUID, *transactions.FinalizeResult, error)
 	CancelSourceInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, id uuid.UUID, reason string) error
 }
 
@@ -161,172 +162,177 @@ func inventoryLines(ctx context.Context, tx pgx.Tx, txID uuid.UUID) ([]invLine, 
 
 // PostIssue — ثبت قطعی حواله: سند انبار «ارسال به خط تولید»؛ بهای هر ردیف را Inventory تعیین می‌کند
 func (f *CostFlow) PostIssue(ctx context.Context, tenantID, userID, issueID uuid.UUID) error {
-	return f.inTx(ctx, func(tx pgx.Tx) error {
-		var orderID uuid.UUID
-		var docWarehouse *uuid.UUID
-		var status, issueNo string
-		var date time.Time
-		var legacy bool
-		err := tx.QueryRow(ctx, `SELECT production_order_id, warehouse_id, status, issue_no, issue_date, is_legacy FROM material_issues
+	return f.inTx(ctx, func(tx pgx.Tx) error { return f.postIssueInTx(ctx, tx, tenantID, userID, issueID) })
+}
+
+func (f *CostFlow) postIssueInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, issueID uuid.UUID) error {
+	var orderID uuid.UUID
+	var docWarehouse *uuid.UUID
+	var status, issueNo string
+	var date time.Time
+	var legacy bool
+	err := tx.QueryRow(ctx, `SELECT production_order_id, warehouse_id, status, issue_no, issue_date, is_legacy FROM material_issues
 		                          WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, issueID).Scan(&orderID, &docWarehouse, &status, &issueNo, &date, &legacy)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperror.New("NOT_FOUND", "حواله یافت نشد", 404)
-		} else if err != nil {
-			return err
-		}
-		if status == "posted" {
-			return nil
-		}
-		if status != "draft" {
-			return bad("INVALID_STATE", "فقط حواله‌ی پیش‌نویس قابل ثبت قطعی است")
-		}
-		o, err := lockOrder(ctx, tx, tenantID, orderID)
-		if err != nil {
-			return err
-		}
-		if err := o.requireOpen(); err != nil {
-			return err
-		}
-		if o.Status != "in_progress" && o.Status != "released" {
-			return bad("ORDER_NOT_RELEASED", "ابتدا دستور تولید را آزادسازی کنید؛ دستور متوقف یا تکمیل‌شده عملیات جدید نمی‌پذیرد")
-		}
-		if err := snapshotOrderBOM(ctx, tx, tenantID, o.ID); err != nil {
-			return err
-		}
-		if err := validateTargetQuality(ctx, tx, tenantID, orderID, issueID, "material", nil); err != nil {
-			return err
-		}
-		if err := validateIssueOperation(ctx, tx, tenantID, orderID, issueID); err != nil {
-			return err
-		}
-		warehouseID, err := warehouse(docWarehouse, o.SourceWarehouse, "مبدأ مواد")
-		if err != nil {
-			return err
-		}
-		type item struct {
-			ID, VariantID uuid.UUID
-			UnitID        *uuid.UUID
-			Qty           decimal.Decimal
-			Batch         *uuid.UUID
-			Serials       []string
-		}
-		rows, err := tx.Query(ctx, `SELECT i.id, COALESCE(i.variant_id,(SELECT variant_id FROM inventory_batches WHERE id=i.batch_id),(SELECT NULLIF(bi->>'component_variant_id','')::uuid FROM production_orders po CROSS JOIN LATERAL jsonb_array_elements(po.bom_snapshot->'items')bi WHERE po.id=$2 AND po.tenant_id=$3 AND bi->>'component_product_id'=i.product_id::text LIMIT 1), (SELECT v.id FROM product_variants v WHERE v.product_id = i.product_id ORDER BY v.is_default DESC, v.created_at LIMIT 1)),
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.New("NOT_FOUND", "حواله یافت نشد", 404)
+	} else if err != nil {
+		return err
+	}
+	if status == "posted" {
+		return nil
+	}
+	if status != "draft" {
+		return bad("INVALID_STATE", "فقط حواله‌ی پیش‌نویس قابل ثبت قطعی است")
+	}
+	o, err := lockOrder(ctx, tx, tenantID, orderID)
+	if err != nil {
+		return err
+	}
+	if err := o.requireOpen(); err != nil {
+		return err
+	}
+	if o.Status != "in_progress" && o.Status != "released" {
+		return bad("ORDER_NOT_RELEASED", "ابتدا دستور تولید را آزادسازی کنید؛ دستور متوقف یا تکمیل‌شده عملیات جدید نمی‌پذیرد")
+	}
+	if err := snapshotOrderBOM(ctx, tx, tenantID, o.ID); err != nil {
+		return err
+	}
+	if err := validateTargetQuality(ctx, tx, tenantID, orderID, issueID, "material", nil); err != nil {
+		return err
+	}
+	if err := validateIssueOperation(ctx, tx, tenantID, orderID, issueID); err != nil {
+		return err
+	}
+	warehouseID, err := warehouse(docWarehouse, o.SourceWarehouse, "مبدأ مواد")
+	if err != nil {
+		return err
+	}
+	type item struct {
+		ID, VariantID uuid.UUID
+		UnitID        *uuid.UUID
+		Qty           decimal.Decimal
+		Batch         *uuid.UUID
+		Serials       []string
+	}
+	rows, err := tx.Query(ctx, `SELECT i.id, COALESCE(i.variant_id,(SELECT variant_id FROM inventory_batches WHERE id=i.batch_id),(SELECT NULLIF(bi->>'component_variant_id','')::uuid FROM production_orders po CROSS JOIN LATERAL jsonb_array_elements(po.bom_snapshot->'items')bi WHERE po.id=$2 AND po.tenant_id=$3 AND bi->>'component_product_id'=i.product_id::text LIMIT 1), (SELECT v.id FROM product_variants v WHERE v.product_id = i.product_id ORDER BY v.is_default DESC, v.created_at LIMIT 1)),
 		                                   i.unit_id, i.quantity,i.batch_id,i.serials
 		                              FROM material_issue_items i WHERE i.issue_id = $1 ORDER BY i.sort_order, i.created_at`, issueID, orderID, tenantID)
-		if err != nil {
+	if err != nil {
+		return err
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		var v *uuid.UUID
+		if err := rows.Scan(&it.ID, &v, &it.UnitID, &it.Qty, &it.Batch, &it.Serials); err != nil {
+			rows.Close()
 			return err
 		}
-		var items []item
-		for rows.Next() {
-			var it item
-			var v *uuid.UUID
-			if err := rows.Scan(&it.ID, &v, &it.UnitID, &it.Qty, &it.Batch, &it.Serials); err != nil {
-				rows.Close()
-				return err
-			}
-			if v == nil {
-				rows.Close()
-				return bad("NO_VARIANT", "کالای یکی از ردیف‌ها گونه‌ی انبارپذیر ندارد")
-			}
-			it.VariantID = *v
-			items = append(items, it)
+		if v == nil {
+			rows.Close()
+			return bad("NO_VARIANT", "کالای یکی از ردیف‌ها گونه‌ی انبارپذیر ندارد")
 		}
-		rows.Close()
-		if len(items) == 0 {
-			return bad("NO_ITEMS", "حواله ردیفی ندارد")
-		}
-		typeID, err := f.inv.TypeIDInTx(ctx, tx, typeIssueToProd)
-		if err != nil {
+		it.VariantID = *v
+		items = append(items, it)
+	}
+	rows.Close()
+	if len(items) == 0 {
+		return bad("NO_ITEMS", "حواله ردیفی ندارد")
+	}
+	typeID, err := f.inv.TypeIDInTx(ctx, tx, typeIssueToProd)
+	if err != nil {
+		return err
+	}
+	in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID, DocumentDate: date, FiscalYearID: o.fy(),
+		Description: fmt.Sprintf("حواله‌ی مواد %s — دستور تولید %s", issueNo, o.OrderNo)}
+	for _, it := range items {
+		in.Lines = append(in.Lines, invdomain.TransactionLineInput{VariantID: it.VariantID, UnitID: it.UnitID, Quantity: it.Qty, BatchID: it.Batch, Serials: it.Serials})
+	}
+	invID, res, err := f.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, RespectReservations: true, DocumentID: issueID, DocumentNumber: issueNo}, false)
+	if err != nil {
+		return err
+	}
+	lines, err := inventoryLines(ctx, tx, invID)
+	if err != nil {
+		return err
+	}
+	if len(lines) != len(items) {
+		return fmt.Errorf("ردیف‌های سند انبار (%d) با ردیف‌های حواله (%d) نمی‌خواند", len(lines), len(items))
+	}
+	for i, it := range items {
+		if _, err := tx.Exec(ctx, `UPDATE material_issue_items SET variant_id = $2, unit_cost = $3, total_cost = $4, inventory_line_id = $5,batch_id=(SELECT batch_id FROM inventory_transaction_lines WHERE id=$5),serials=ARRAY(SELECT serial_number FROM inventory_transaction_line_serials WHERE line_id=$5 ORDER BY serial_number) WHERE id = $1`,
+			it.ID, it.VariantID, lines[i].UnitCost, lines[i].Total, lines[i].ID); err != nil {
 			return err
 		}
-		in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID, DocumentDate: date, FiscalYearID: o.fy(),
-			Description: fmt.Sprintf("حواله‌ی مواد %s — دستور تولید %s", issueNo, o.OrderNo)}
-		for _, it := range items {
-			in.Lines = append(in.Lines, invdomain.TransactionLineInput{VariantID: it.VariantID, UnitID: it.UnitID, Quantity: it.Qty, BatchID: it.Batch, Serials: it.Serials})
-		}
-		invID, res, err := f.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, RespectReservations: true, DocumentID: issueID, DocumentNumber: issueNo}, false)
-		if err != nil {
+	}
+	if _, err := tx.Exec(ctx, `UPDATE material_issues SET status = 'posted', posted_at = now(), updated_at = now(), total_cost = $2, inventory_transaction_id = $3, warehouse_id = $4 WHERE id = $1`,
+		issueID, res.TotalCost, invID, warehouseID); err != nil {
+		return err
+	}
+	if o.Status == "released" {
+		if err := setOrderState(ctx, tx, tenantID, userID, o, "in_progress", "ثبت حواله مواد"); err != nil {
 			return err
 		}
-		lines, err := inventoryLines(ctx, tx, invID)
-		if err != nil {
-			return err
-		}
-		if len(lines) != len(items) {
-			return fmt.Errorf("ردیف‌های سند انبار (%d) با ردیف‌های حواله (%d) نمی‌خواند", len(lines), len(items))
-		}
-		for i, it := range items {
-			if _, err := tx.Exec(ctx, `UPDATE material_issue_items SET variant_id = $2, unit_cost = $3, total_cost = $4, inventory_line_id = $5,batch_id=(SELECT batch_id FROM inventory_transaction_lines WHERE id=$5),serials=ARRAY(SELECT serial_number FROM inventory_transaction_line_serials WHERE line_id=$5 ORDER BY serial_number) WHERE id = $1`,
-				it.ID, it.VariantID, lines[i].UnitCost, lines[i].Total, lines[i].ID); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE material_issues SET status = 'posted', posted_at = now(), updated_at = now(), total_cost = $2, inventory_transaction_id = $3, warehouse_id = $4 WHERE id = $1`,
-			issueID, res.TotalCost, invID, warehouseID); err != nil {
-			return err
-		}
-		if o.Status == "released" {
-			if err := setOrderState(ctx, tx, tenantID, userID, o, "in_progress", "ثبت حواله مواد"); err != nil {
-				return err
-			}
-		}
-		if err := auditProduction(ctx, tx, tenantID, userID, issueID, "material_issue", "posted", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
-			return err
-		}
-		return refreshOrderCost(ctx, tx, o.ID)
-	})
+	}
+	if err := auditProduction(ctx, tx, tenantID, userID, issueID, "material_issue", "posted", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
+		return err
+	}
+	return refreshOrderCost(ctx, tx, o.ID)
 }
 
 // CancelIssue — ابطال کنترل‌شده: Inventory سند را برمی‌گرداند (اثر مالی هم). اگر بهای حواله به رسیدی تخصیص یافته
 // یا برگشتی از آن ثبت شده، ابطال مجاز نیست (اول آن‌ها).
 func (f *CostFlow) CancelIssue(ctx context.Context, tenantID, userID, issueID uuid.UUID) error {
+	return f.inTx(ctx, func(tx pgx.Tx) error { return f.cancelIssueInTx(ctx, tx, tenantID, userID, issueID) })
+}
+
+func (f *CostFlow) cancelIssueInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, issueID uuid.UUID) error {
 	var invID *uuid.UUID
-	return f.inTx(ctx, func(tx pgx.Tx) error {
-		var orderID uuid.UUID
-		var status string
-		if err := tx.QueryRow(ctx, `SELECT production_order_id, status, inventory_transaction_id FROM material_issues WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
-			tenantID, issueID).Scan(&orderID, &status, &invID); err != nil {
-			return err
-		}
-		if status == "cancelled" {
-			return nil
-		}
-		if status != "posted" {
-			return bad("INVALID_STATE", "فقط حواله‌ی ثبت‌شده قابل ابطال است")
-		}
-		o, err := lockOrder(ctx, tx, tenantID, orderID)
-		if err != nil {
-			return err
-		}
-		if err := o.requireOpen(); err != nil {
-			return err
-		}
-		if err := guardSubcontractSource(ctx, tx, tenantID, issueID, "consume"); err != nil {
-			return err
-		}
-		var blocked bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM production_receipts WHERE production_order_id = $1 AND status = 'posted' AND NOT is_legacy)
+	var receiptID *uuid.UUID
+	var orderID uuid.UUID
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT production_order_id, status, inventory_transaction_id, receipt_id FROM material_issues WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+		tenantID, issueID).Scan(&orderID, &status, &invID, &receiptID); err != nil {
+		return err
+	}
+	if status == "cancelled" {
+		return nil
+	}
+	if status != "posted" {
+		return bad("INVALID_STATE", "فقط حواله‌ی ثبت‌شده قابل ابطال است")
+	}
+	o, err := lockOrder(ctx, tx, tenantID, orderID)
+	if err != nil {
+		return err
+	}
+	if err := o.requireOpen(); err != nil {
+		return err
+	}
+	if err := guardSubcontractSource(ctx, tx, tenantID, issueID, "consume"); err != nil {
+		return err
+	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM production_receipts WHERE production_order_id = $1 AND status = 'posted' AND NOT is_legacy AND ($3::uuid IS NULL OR id=$3))
 		                          OR EXISTS (SELECT 1 FROM material_return_items ri JOIN material_returns r ON r.id = ri.return_id
 		                                      JOIN material_issue_items ii ON ii.id = ri.issue_item_id WHERE ii.issue_id = $2 AND r.status <> 'cancelled')`,
-			orderID, issueID).Scan(&blocked); err != nil {
+		orderID, issueID, receiptID).Scan(&blocked); err != nil {
+		return err
+	}
+	if blocked {
+		return bad("ISSUE_IN_USE", "بهای این حواله در رسید محصول یا برگشت مواد به کار رفته؛ اول رسیدها و برگشت‌های دستور را ابطال کنید")
+	}
+	if invID != nil {
+		if err := f.inv.CancelSourceInTx(ctx, tx, tenantID, userID, *invID, "ابطال حواله‌ی مواد تولید"); err != nil {
 			return err
 		}
-		if blocked {
-			return bad("ISSUE_IN_USE", "بهای این حواله در رسید محصول یا برگشت مواد به کار رفته؛ اول رسیدها و برگشت‌های دستور را ابطال کنید")
-		}
-		if invID != nil {
-			if err := f.inv.CancelSourceInTx(ctx, tx, tenantID, userID, *invID, "ابطال حواله‌ی مواد تولید"); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE material_issues SET status = 'cancelled', updated_at = now() WHERE id = $1`, issueID); err != nil {
-			return err
-		}
-		if err := auditProduction(ctx, tx, tenantID, userID, issueID, "material_issue", "cancelled", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
-			return err
-		}
-		return refreshOrderCost(ctx, tx, orderID)
-	})
+	}
+	if _, err := tx.Exec(ctx, `UPDATE material_issues SET status = 'cancelled', updated_at = now() WHERE id = $1`, issueID); err != nil {
+		return err
+	}
+	if err := auditProduction(ctx, tx, tenantID, userID, issueID, "material_issue", "cancelled", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
+		return err
+	}
+	return refreshOrderCost(ctx, tx, orderID)
 }
 
 // ── برگشت مواد ──────────────────────────────────────────────────────────────
@@ -439,6 +445,13 @@ func (f *CostFlow) PostReturn(ctx context.Context, tenantID, userID, returnID uu
 		}
 		if status != "draft" {
 			return bad("INVALID_STATE", "فقط برگشت پیش‌نویس قابل ثبت قطعی است")
+		}
+		var pricedReceipt bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM material_return_items ri JOIN material_issue_items ii ON ii.id=ri.issue_item_id JOIN material_issues mi ON mi.id=ii.issue_id JOIN production_receipts pr ON pr.id=mi.receipt_id AND pr.tenant_id=mi.tenant_id WHERE ri.return_id=$1 AND mi.tenant_id=$2 AND pr.status='posted' AND pr.pricing_mode='receipt')`, returnID, tenantID).Scan(&pricedReceipt); err != nil {
+			return err
+		}
+		if pricedReceipt {
+			return bad("RECEIPT_COST_LOCKED", "مواد این حواله در بهای رسید قطعی استفاده شده‌اند؛ ابتدا رسید را باطل کنید")
 		}
 		o, err := lockOrder(ctx, tx, tenantID, orderID)
 		if err != nil {
@@ -578,7 +591,7 @@ func productionCenterDetail(ctx context.Context, tx pgx.Tx, tenantID, orderID uu
 
 // orderCost — اجزای بهای دستور تولید تا این لحظه (منبع: اسناد Production؛ بهای مواد از Inventory)
 type orderCost struct {
-	Material, Labor, Overhead, Allocated, Received, Wasted decimal.Decimal
+	Material, Labor, Overhead, Allocated, Received, Defective, Wasted decimal.Decimal
 }
 
 func (c orderCost) Total() decimal.Decimal { return c.Material.Add(c.Labor).Add(c.Overhead) }
@@ -601,10 +614,11 @@ func loadOrderCost(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (orderCost
 	  - COALESCE((SELECT SUM(total_cost) FROM material_returns WHERE production_order_id = $1 AND status = 'posted'), 0),
 	    COALESCE((SELECT SUM(amount) FROM production_order_costs WHERE production_order_id = $1 AND cost_type = 'labor'), 0),
 	    COALESCE((SELECT SUM(amount) FROM production_order_costs WHERE production_order_id = $1 AND cost_type = 'overhead'), 0),
-	    COALESCE((SELECT SUM(total_cost + waste_cost) FROM production_receipts WHERE production_order_id = $1 AND status = 'posted'), 0),
-	    COALESCE((SELECT SUM(r.quantity) FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id = $1 AND r.status = 'posted'AND(x.id IS NULL OR x.role='main')), 0),
+	    COALESCE((SELECT SUM(total_cost + defective_inventory_value + waste_cost + scrap_recovery_value + defect_loss) FROM production_receipts WHERE production_order_id = $1 AND status = 'posted'), 0),
+	    COALESCE((SELECT SUM(CASE WHEN r.output_kind='healthy' THEN r.quantity ELSE 0 END) FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id = $1 AND r.status = 'posted'AND(x.id IS NULL OR x.role='main')), 0),
+	    COALESCE((SELECT SUM(r.defective_quantity+CASE WHEN r.output_kind='defective' THEN r.quantity ELSE 0 END) FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id = $1 AND r.status = 'posted'AND(x.id IS NULL OR x.role='main')), 0),
 	    COALESCE((SELECT SUM(r.wasted_quantity) FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id = $1 AND r.status = 'posted'AND(x.id IS NULL OR x.role='main')), 0)`,
-		orderID).Scan(&c.Material, &c.Labor, &c.Overhead, &c.Allocated, &c.Received, &c.Wasted)
+		orderID).Scan(&c.Material, &c.Labor, &c.Overhead, &c.Allocated, &c.Received, &c.Defective, &c.Wasted)
 	return c, err
 }
 
@@ -614,21 +628,21 @@ func refreshOrderCost(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	var healthy decimal.Decimal
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(total_cost), 0) FROM production_receipts WHERE production_order_id = $1 AND status = 'posted'`, orderID).Scan(&healthy); err != nil {
+	var receiptTotal decimal.Decimal
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(total_cost+defective_inventory_value+scrap_recovery_value+defect_loss+waste_cost), 0) FROM production_receipts WHERE production_order_id = $1 AND status = 'posted'`, orderID).Scan(&receiptTotal); err != nil {
 		return err
 	}
 	unit := decimal.Zero
 	if c.Received.IsPositive() {
 		var primaryValue decimal.Decimal
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(r.total_cost),0)FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id=$1 AND r.status='posted'AND(x.id IS NULL OR x.role='main')`, orderID).Scan(&primaryValue); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(r.total_cost) FILTER(WHERE r.output_kind='healthy'),0)FROM production_receipts r LEFT JOIN production_order_outputs x ON x.id=r.order_output_id WHERE r.production_order_id=$1 AND r.status='posted'AND(x.id IS NULL OR x.role='main')`, orderID).Scan(&primaryValue); err != nil {
 			return err
 		}
 		unit = primaryValue.Div(c.Received).Round(4)
 	}
 	_, err = tx.Exec(ctx, `UPDATE production_orders SET total_material_cost = $2, labor_cost = $3, overhead_cost = $4, total_cost = $5,
 	        produced_quantity = $6, wasted_quantity = $7, unit_cost = $8, updated_at = now() WHERE id = $1`,
-		orderID, c.Material, c.Labor, c.Overhead, healthy, c.Received, c.Wasted, unit)
+		orderID, c.Material, c.Labor, c.Overhead, receiptTotal, c.Received, c.Wasted, unit)
 	return err
 }
 
@@ -681,7 +695,7 @@ func (f *CostFlow) EstimateReceipt(ctx context.Context, tenantID, orderID uuid.U
 // allocate — سهم این رسید از بهای باقی‌مانده‌ی دستور؛ رسیدی که تولید برنامه‌ریزی‌شده را کامل کند همه‌ی باقی‌مانده را می‌برد
 func allocate(c orderCost, planned, units decimal.Decimal) (alloc, remaining decimal.Decimal) {
 	remaining = c.Total().Sub(c.Allocated)
-	done := c.Received.Add(c.Wasted)
+	done := c.Received.Add(c.Defective).Add(c.Wasted)
 	base := planned
 	if done.Add(units).GreaterThan(base) {
 		base = done.Add(units)
@@ -700,243 +714,409 @@ func allocate(c orderCost, planned, units decimal.Decimal) (alloc, remaining dec
 //  3. ضایعات (روش جدا): سهم ضایعات به موجودی ضایعات؛ باقی بهای محصول سالم
 //  4. سند انبار «تولید محصولات» با بهای تعیین‌شده‌ی Production — از این پس ارزش محصول مال Inventory است
 func (f *CostFlow) PostReceipt(ctx context.Context, tenantID, userID, receiptID uuid.UUID) error {
-	return f.inTx(ctx, func(tx pgx.Tx) error {
-		var orderID uuid.UUID
-		var docWarehouse *uuid.UUID
-		var status, no, overproductionReason, outputKind, defectType string
-		var variantID, orderOutputID *uuid.UUID
-		var batchNumber string
-		var serials []string
-		var productionDate, expirationDate *time.Time
-		var date time.Time
-		var qty, wasted decimal.Decimal
-		if err := tx.QueryRow(ctx, `SELECT production_order_id, warehouse_id, status, receipt_no, receipt_date, quantity, wasted_quantity,overproduction_reason,variant_id,batch_number,serials,production_date,expiration_date,output_kind,defect_type,order_output_id
+	return f.inTx(ctx, func(tx pgx.Tx) error { return f.postReceiptInTx(ctx, tx, tenantID, userID, receiptID) })
+}
+
+func (f *CostFlow) postReceiptInTx(ctx context.Context, tx pgx.Tx, tenantID, userID, receiptID uuid.UUID) error {
+	var orderID uuid.UUID
+	var docWarehouse *uuid.UUID
+	var status, no, overproductionReason, outputKind, defectType, pricingMode, scrapValuation string
+	var variantID, orderOutputID *uuid.UUID
+	var scrapVariantID, scrapWarehouseID *uuid.UUID
+	var scrapRecovery decimal.Decimal
+	var defectRecovery *decimal.Decimal
+	var batchNumber string
+	var serials []string
+	var productionDate, expirationDate *time.Time
+	var defectiveBatch string
+	var defectiveSerials []string
+	var defectiveProductionDate, defectiveExpirationDate *time.Time
+	var date time.Time
+	var qty, wasted, defectiveQty decimal.Decimal
+	var defectiveWarehouse *uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT production_order_id, warehouse_id, status, receipt_no, receipt_date, quantity, wasted_quantity,overproduction_reason,variant_id,batch_number,serials,production_date,expiration_date,output_kind,defect_type,order_output_id,pricing_mode,scrap_valuation_method,scrap_variant_id,scrap_warehouse_id,scrap_recovery_value,defect_recovery_value,defective_quantity,defective_warehouse_id,defective_batch_number,defective_serials,defective_production_date,defective_expiration_date
 		                             FROM production_receipts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, receiptID).
-			Scan(&orderID, &docWarehouse, &status, &no, &date, &qty, &wasted, &overproductionReason, &variantID, &batchNumber, &serials, &productionDate, &expirationDate, &outputKind, &defectType, &orderOutputID); err != nil {
+		Scan(&orderID, &docWarehouse, &status, &no, &date, &qty, &wasted, &overproductionReason, &variantID, &batchNumber, &serials, &productionDate, &expirationDate, &outputKind, &defectType, &orderOutputID, &pricingMode, &scrapValuation, &scrapVariantID, &scrapWarehouseID, &scrapRecovery, &defectRecovery, &defectiveQty, &defectiveWarehouse, &defectiveBatch, &defectiveSerials, &defectiveProductionDate, &defectiveExpirationDate); err != nil {
+		return err
+	}
+	if status == "posted" {
+		return nil
+	}
+	if status != "draft" {
+		return bad("INVALID_STATE", "فقط رسید پیش‌نویس قابل ثبت قطعی است")
+	}
+	if pricingMode == "order" {
+		var linked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM material_issues WHERE tenant_id=$1 AND production_order_id=$2 AND receipt_id IS NOT NULL AND status='draft')
+			OR EXISTS(SELECT 1 FROM production_order_costs WHERE tenant_id=$1 AND production_order_id=$2 AND receipt_id IS NOT NULL AND absorbed_at IS NULL)`, tenantID, orderID).Scan(&linked); err != nil {
 			return err
 		}
-		if status == "posted" {
-			return nil
+		if linked {
+			return bad("RECEIPT_LINKED_COST_PENDING", "برای هزینه و حواله متصل به رسید، از ثبت یکپارچه همان رسید استفاده کنید")
 		}
-		if status != "draft" {
-			return bad("INVALID_STATE", "فقط رسید پیش‌نویس قابل ثبت قطعی است")
+	}
+	o, err := lockOrder(ctx, tx, tenantID, orderID)
+	if err != nil {
+		return err
+	}
+	if err := o.requireOpen(); err != nil {
+		return err
+	}
+	if o.Status != "in_progress" && o.Status != "released" {
+		return bad("ORDER_NOT_RELEASED", "ابتدا دستور تولید را آزادسازی کنید؛ دستور متوقف یا تکمیل‌شده عملیات جدید نمی‌پذیرد")
+	}
+	if err := snapshotOrderBOM(ctx, tx, tenantID, o.ID); err != nil {
+		return err
+	}
+	warehouseID, err := warehouse(docWarehouse, o.DestWarehouse, "مقصد محصول")
+	if err != nil {
+		return err
+	}
+	plan, err := loadOutputs(ctx, tx, tenantID, orderID)
+	if err != nil {
+		return err
+	}
+	if pricingMode == "receipt" && len(plan.Rows) > 1 {
+		return bad("RECEIPT_COST_MULTI_OUTPUT_UNSUPPORTED", "بهای مستقل رسید فعلاً برای دستور تک‌محصولی پشتیبانی می‌شود")
+	}
+	if pricingMode == "receipt" && o.ScrapMethod == "separate" {
+		return bad("SCRAP_POLICY_CONFLICT", "روش جداسازی بهای ضایعات با بهای مستقل رسید سازگار نیست؛ روش جذب را در دستور انتخاب کنید")
+	}
+	if scrapValuation == "recoverable" && pricingMode != "receipt" {
+		return bad("RECOVERY_REQUIRES_RECEIPT_COST", "ارزش بازیافت فقط با بهای مستقل رسید ثبت می‌شود")
+	}
+	if defectRecovery != nil && (pricingMode != "receipt" || outputKind != "defective" && !defectiveQty.IsPositive()) {
+		return bad("INVALID_DEFECT_VALUE", "ارزش قابل بازیافت معیوب فقط برای رسید معیوب با بهای مستقل مجاز است")
+	}
+	if defectiveQty.IsPositive() && (pricingMode != "receipt" || outputKind != "healthy" || defectiveWarehouse == nil || *defectiveWarehouse == warehouseID) {
+		return bad("INVALID_DEFECT_OUTPUT", "برای خروجی ترکیبی، انبار معیوب جدا و بهای مستقل رسید لازم است")
+	}
+	if outputKind == "defective" || defectiveQty.IsPositive() {
+		defectWarehouse := warehouseID
+		if defectiveQty.IsPositive() {
+			defectWarehouse = *defectiveWarehouse
 		}
-		o, err := lockOrder(ctx, tx, tenantID, orderID)
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT sale_blocked FROM warehouses WHERE tenant_id=$1 AND id=$2 AND is_active FOR SHARE`, tenantID, defectWarehouse).Scan(&blocked); err != nil {
+			return bad("INVALID_DEFECT_WAREHOUSE", "انبار فعال معیوب را انتخاب کنید")
+		}
+		if !blocked {
+			return bad("DEFECT_WAREHOUSE_SALES_ENABLED", "برای محصول معیوب، انباری را انتخاب کنید که فروش از آن مسدود باشد")
+		}
+	}
+	var target *OrderOutput
+	if len(plan.Rows) > 0 {
+		for i := range plan.Rows {
+			if orderOutputID != nil && plan.Rows[i].ID == *orderOutputID || orderOutputID == nil && plan.Rows[i].Role == "main" {
+				target = &plan.Rows[i]
+			}
+		}
+		if target == nil {
+			return bad("INVALID_OUTPUT", "خروجی این دستور را مشخص کنید")
+		}
+		orderOutputID = &target.ID
+		variantID = &target.VariantID
+	}
+	plannedLimit := o.Planned
+	if target != nil {
+		plannedLimit = target.Planned
+	}
+	units := qty.Add(defectiveQty).Add(wasted)
+	if !units.IsPositive() {
+		return bad("INVALID_QTY", "مقدار رسید باید بزرگ‌تر از صفر باشد")
+	}
+	var done decimal.Decimal
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(quantity+defective_quantity+wasted_quantity),0) FROM production_receipts WHERE tenant_id=$1 AND production_order_id=$2 AND status='posted'AND($3::uuid IS NULL OR order_output_id=$3)`, tenantID, orderID, orderOutputID).Scan(&done); err != nil {
+		return err
+	}
+	if done.Add(units).GreaterThan(plannedLimit) {
+		if !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:receipt:overproduce") {
+			return apperror.New("OVERPRODUCTION_DENIED", "ثبت خروجی بیش از برنامه به مجوز جداگانه نیاز دارد", 403)
+		}
+		if strings.TrimSpace(overproductionReason) == "" {
+			return bad("OVERPRODUCTION_REASON_REQUIRED", "علت تولید بیش از برنامه را وارد کنید")
+		}
+	}
+	var needsReworkQC bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_rework_links WHERE tenant_id=$1 AND rework_order_id=$2)AND NOT EXISTS(SELECT 1 FROM production_quality_inspections WHERE tenant_id=$1 AND production_order_id=$2 AND target_type='receipt'AND target_id=$3)`, tenantID, orderID, receiptID).Scan(&needsReworkQC); err != nil {
+		return err
+	}
+	if needsReworkQC && outputKind == "healthy" {
+		return bad("REWORK_QUALITY_REQUIRED", "رسید سالم دوباره‌کاری نیازمند بازرسی و تأیید QC است")
+	}
+	if err := validateTargetQuality(ctx, tx, tenantID, orderID, receiptID, "receipt", nil, func() string {
+		if outputKind == "defective" {
+			if defectType == "reworkable" {
+				return "rework"
+			}
+			return "scrap"
+		}
+		return ""
+	}()); err != nil {
+		return err
+	}
+	if (outputKind == "defective" || defectiveQty.IsPositive()) && !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:defect:record") {
+		return apperror.New("DEFECT_PERMISSION_REQUIRED", "ثبت معیوب به مجوز جدا نیاز دارد", 403)
+	}
+	if err := validateReworkConsumption(ctx, tx, tenantID, orderID, done.Add(units)); err != nil {
+		return err
+	}
+	if err := validateReceiptOperations(ctx, tx, tenantID, orderID, qty, wasted, outputKind, orderOutputID, plannedLimit, o.Planned); err != nil {
+		return err
+	}
+	if defectiveQty.IsPositive() {
+		if err := validateReceiptOperations(ctx, tx, tenantID, orderID, defectiveQty, decimal.Zero, "defective", orderOutputID, plannedLimit, o.Planned); err != nil {
+			return err
+		}
+	}
+	// ۱) جذب دستمزد/سربارِ جذب‌نشده
+	var labor, overhead decimal.Decimal
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount) FILTER (WHERE cost_type = 'labor'), 0), COALESCE(SUM(amount) FILTER (WHERE cost_type = 'overhead'), 0)
+		                             FROM production_order_costs WHERE production_order_id = $1 AND absorbed_at IS NULL AND ($2='order' AND receipt_id IS NULL OR $2='receipt' AND receipt_id=$3)`, orderID, pricingMode, receiptID).Scan(&labor, &overhead); err != nil {
+		return err
+	}
+	if labor.IsPositive() || overhead.IsPositive() {
+		center, err := productionCenterDetail(ctx, tx, tenantID, o.ID)
 		if err != nil {
 			return err
 		}
-		if err := o.requireOpen(); err != nil {
-			return err
-		}
-		if o.Status != "in_progress" && o.Status != "released" {
-			return bad("ORDER_NOT_RELEASED", "ابتدا دستور تولید را آزادسازی کنید؛ دستور متوقف یا تکمیل‌شده عملیات جدید نمی‌پذیرد")
-		}
-		if err := snapshotOrderBOM(ctx, tx, tenantID, o.ID); err != nil {
-			return err
-		}
-		warehouseID, err := warehouse(docWarehouse, o.DestWarehouse, "مقصد محصول")
+		res, err := f.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: docProductionCost, DocumentDate: date,
+			Details:      map[string]uuid.UUID{"COSTCENTER_TAFS": center},
+			SourceModule: mfgModule, SourceDocumentType: "ORDER_COST_ABSORPTION", SourceDocumentID: receiptID.String(), SourceDocumentNumber: o.OrderNo,
+			ExtraDescription: "جذب دستمزد و سربار",
+			Amounts:          map[string]decimal.Decimal{"MFG_LABOR_AMOUNT": labor, "MFG_OVERHEAD_AMOUNT": overhead}})
 		if err != nil {
 			return err
 		}
-		plan, err := loadOutputs(ctx, tx, tenantID, orderID)
+		if _, err := tx.Exec(ctx, `UPDATE production_order_costs SET absorbed_at = now(), journal_entry_id = $2 WHERE production_order_id = $1 AND absorbed_at IS NULL AND ($3='order' AND receipt_id IS NULL OR $3='receipt' AND receipt_id=$4)`,
+			orderID, res.VoucherID, pricingMode, receiptID); err != nil {
+			return err
+		}
+	}
+	// ۲) تخصیص از باقی‌مانده
+	c, err := loadOrderCost(ctx, tx, orderID)
+	if err != nil {
+		return err
+	}
+	alloc, _ := allocate(c, o.Planned, units)
+	var allocationRaw []byte
+	if target != nil {
+		alloc, err = AllocateOutput(c.Total().Sub(c.Allocated), plan.Method, plan.Rows, target.ID, units)
 		if err != nil {
 			return err
 		}
-		var target *OrderOutput
-		if len(plan.Rows) > 0 {
-			for i := range plan.Rows {
-				if orderOutputID != nil && plan.Rows[i].ID == *orderOutputID || orderOutputID == nil && plan.Rows[i].Role == "main" {
-					target = &plan.Rows[i]
-				}
-			}
-			if target == nil {
-				return bad("INVALID_OUTPUT", "خروجی این دستور را مشخص کنید")
-			}
-			orderOutputID = &target.ID
-			variantID = &target.VariantID
-		}
-		plannedLimit := o.Planned
-		if target != nil {
-			plannedLimit = target.Planned
-		}
-		units := qty.Add(wasted)
-		if !units.IsPositive() {
-			return bad("INVALID_QTY", "مقدار رسید باید بزرگ‌تر از صفر باشد")
-		}
-		var done decimal.Decimal
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(quantity+wasted_quantity),0) FROM production_receipts WHERE tenant_id=$1 AND production_order_id=$2 AND status='posted'AND($3::uuid IS NULL OR order_output_id=$3)`, tenantID, orderID, orderOutputID).Scan(&done); err != nil {
+		allocationRaw = outputSnapshot(plan, *target, c.Total().Sub(c.Allocated), alloc)
+	}
+	if pricingMode == "receipt" {
+		var material, conversion decimal.Decimal
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(total_cost),0) FROM material_issues WHERE tenant_id=$1 AND receipt_id=$2 AND status='posted'`, tenantID, receiptID).Scan(&material); err != nil {
 			return err
 		}
-		if done.Add(units).GreaterThan(plannedLimit) {
-			if !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:receipt:overproduce") {
-				return apperror.New("OVERPRODUCTION_DENIED", "ثبت خروجی بیش از برنامه به مجوز جداگانه نیاز دارد", 403)
-			}
-			if strings.TrimSpace(overproductionReason) == "" {
-				return bad("OVERPRODUCTION_REASON_REQUIRED", "علت تولید بیش از برنامه را وارد کنید")
-			}
-		}
-		var needsReworkQC bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_rework_links WHERE tenant_id=$1 AND rework_order_id=$2)AND NOT EXISTS(SELECT 1 FROM production_quality_inspections WHERE tenant_id=$1 AND production_order_id=$2 AND target_type='receipt'AND target_id=$3)`, tenantID, orderID, receiptID).Scan(&needsReworkQC); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount),0) FROM production_order_costs WHERE tenant_id=$1 AND receipt_id=$2`, tenantID, receiptID).Scan(&conversion); err != nil {
 			return err
 		}
-		if needsReworkQC && outputKind == "healthy" {
-			return bad("REWORK_QUALITY_REQUIRED", "رسید سالم دوباره‌کاری نیازمند بازرسی و تأیید QC است")
+		alloc = material.Add(conversion)
+	}
+	if alloc.IsNegative() {
+		return bad("NEGATIVE_COST", "بهای باقی‌مانده‌ی دستور منفی است (برگشت مواد بیش از مصرف ثبت‌شده)؛ اسناد دستور را بررسی کنید")
+	}
+	// ۳) ضایعات
+	waste := decimal.Zero
+	if pricingMode == "order" && o.ScrapMethod == "separate" && wasted.IsPositive() {
+		waste = alloc.Mul(wasted).Div(units).Round(2)
+	}
+	if scrapValuation == "recoverable" {
+		if !wasted.IsPositive() || scrapVariantID == nil || scrapWarehouseID == nil || !scrapRecovery.IsPositive() || scrapRecovery.GreaterThan(alloc) {
+			return bad("INVALID_RECOVERY", "ارزش بازیافت باید مثبت و حداکثر برابر بهای همین رسید باشد")
 		}
-		if err := validateTargetQuality(ctx, tx, tenantID, orderID, receiptID, "receipt", nil, func() string {
-			if outputKind == "defective" {
-				if defectType == "reworkable" {
-					return "rework"
-				}
-				return "scrap"
+		if !qty.IsPositive() && !scrapRecovery.Equal(alloc) {
+			return bad("UNALLOCATED_RECOVERY_COST", "رسید بدون محصول، باید تمام بهای آن را به ضایعات بازیافتنی تخصیص دهد")
+		}
+	}
+	healthy := alloc.Sub(waste).Sub(scrapRecovery)
+	defectLoss := decimal.Zero
+	defectValue := decimal.Zero
+	if defectiveQty.IsPositive() {
+		defectShare := healthy.Mul(defectiveQty).Div(qty.Add(defectiveQty)).Round(2)
+		defectValue = defectShare
+		if defectRecovery != nil {
+			if !defectRecovery.IsPositive() || defectRecovery.GreaterThan(defectShare) {
+				return bad("INVALID_DEFECT_VALUE", "ارزش قابل بازیافت معیوب باید مثبت و حداکثر برابر سهم بهای معیوب باشد")
 			}
-			return ""
-		}()); err != nil {
+			defectValue = *defectRecovery
+			defectLoss = defectShare.Sub(defectValue)
+		}
+		healthy = healthy.Sub(defectShare)
+	} else if defectRecovery != nil {
+		if !defectRecovery.IsPositive() || defectRecovery.GreaterThan(healthy) {
+			return bad("INVALID_DEFECT_VALUE", "ارزش قابل بازیافت معیوب باید مثبت و حداکثر برابر سهم بهای محصول این رسید باشد")
+		}
+		defectLoss = healthy.Sub(*defectRecovery)
+		healthy = *defectRecovery
+	}
+	// ۴) رسید انبار محصول
+	var invID *uuid.UUID
+	receiptValue := decimal.Zero
+	if qty.IsPositive() {
+		var expected *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT NULLIF(bom_snapshot->>'output_variant_id','')::uuid FROM production_orders WHERE tenant_id=$1 AND id=$2`, tenantID, orderID).Scan(&expected); err != nil {
 			return err
 		}
-		if outputKind == "defective" && !contextkey.IsOwner(ctx) && !contextkey.HasPermission(ctx, "prd:defect:record") {
-			return apperror.New("DEFECT_PERMISSION_REQUIRED", "ثبت معیوب به مجوز جدا نیاز دارد", 403)
+		if expected != nil && target == nil {
+			if variantID != nil && *expected != *variantID {
+				return bad("OUTPUT_VARIANT_MISMATCH", "گونه رسید با نسخه فرمول دستور سازگار نیست")
+			}
+			variantID = expected
 		}
-		if err := validateReworkConsumption(ctx, tx, tenantID, orderID, done.Add(units)); err != nil {
-			return err
-		}
-		if err := validateReceiptOperations(ctx, tx, tenantID, orderID, qty, wasted, outputKind, orderOutputID, plannedLimit, o.Planned); err != nil {
-			return err
-		}
-		// ۱) جذب دستمزد/سربارِ جذب‌نشده
-		var labor, overhead decimal.Decimal
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount) FILTER (WHERE cost_type = 'labor'), 0), COALESCE(SUM(amount) FILTER (WHERE cost_type = 'overhead'), 0)
-		                             FROM production_order_costs WHERE production_order_id = $1 AND absorbed_at IS NULL`, orderID).Scan(&labor, &overhead); err != nil {
-			return err
-		}
-		if labor.IsPositive() || overhead.IsPositive() {
-			center, err := productionCenterDetail(ctx, tx, tenantID, o.ID)
-			if err != nil {
-				return err
-			}
-			res, err := f.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: docProductionCost, DocumentDate: date,
-				Details:      map[string]uuid.UUID{"COSTCENTER_TAFS": center},
-				SourceModule: mfgModule, SourceDocumentType: "ORDER_COST_ABSORPTION", SourceDocumentID: receiptID.String(), SourceDocumentNumber: o.OrderNo,
-				ExtraDescription: "جذب دستمزد و سربار",
-				Amounts:          map[string]decimal.Decimal{"MFG_LABOR_AMOUNT": labor, "MFG_OVERHEAD_AMOUNT": overhead}})
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE production_order_costs SET absorbed_at = now(), journal_entry_id = $2 WHERE production_order_id = $1 AND absorbed_at IS NULL`,
-				orderID, res.VoucherID); err != nil {
-				return err
-			}
-		}
-		// ۲) تخصیص از باقی‌مانده
-		c, err := loadOrderCost(ctx, tx, orderID)
-		if err != nil {
-			return err
-		}
-		alloc, _ := allocate(c, o.Planned, units)
-		var allocationRaw []byte
-		if target != nil {
-			alloc, err = AllocateOutput(c.Total().Sub(c.Allocated), plan.Method, plan.Rows, target.ID, units)
-			if err != nil {
-				return err
-			}
-			allocationRaw = outputSnapshot(plan, *target, c.Total().Sub(c.Allocated), alloc)
-		}
-		if alloc.IsNegative() {
-			return bad("NEGATIVE_COST", "بهای باقی‌مانده‌ی دستور منفی است (برگشت مواد بیش از مصرف ثبت‌شده)؛ اسناد دستور را بررسی کنید")
-		}
-		// ۳) ضایعات
-		waste := decimal.Zero
-		if o.ScrapMethod == "separate" && wasted.IsPositive() {
-			waste = alloc.Mul(wasted).Div(units).Round(2)
-		}
-		healthy := alloc.Sub(waste)
-		// ۴) رسید انبار محصول
-		var invID *uuid.UUID
-		receiptValue := decimal.Zero
-		if qty.IsPositive() {
-			var expected *uuid.UUID
-			if err := tx.QueryRow(ctx, `SELECT NULLIF(bom_snapshot->>'output_variant_id','')::uuid FROM production_orders WHERE tenant_id=$1 AND id=$2`, tenantID, orderID).Scan(&expected); err != nil {
-				return err
-			}
-			if expected != nil && target == nil {
-				if variantID != nil && *expected != *variantID {
-					return bad("OUTPUT_VARIANT_MISMATCH", "گونه رسید با نسخه فرمول دستور سازگار نیست")
-				}
-				variantID = expected
-			}
-			variant := uuid.Nil
-			var err error
-			if variantID != nil {
-				variant = *variantID
-			} else {
-				variant, err = defaultVariant(ctx, tx, o.ProductID)
-			}
-			if err != nil {
-				return err
-			}
-			variantID = &variant
-			typeID, err := f.inv.TypeIDInTx(ctx, tx, typeProduction)
-			if err != nil {
-				return err
-			}
-			in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID, DocumentDate: date, FiscalYearID: o.fy(),
-				Description: fmt.Sprintf("رسید محصول %s — دستور تولید %s", no, o.OrderNo),
-				Lines:       []invdomain.TransactionLineInput{{VariantID: variant, Quantity: qty, UnitCost: healthy.Div(qty), BatchNumber: batchNumber, Serials: serials, ProductionDate: productionDate, ExpirationDate: expirationDate}}}
-			reactivate, err := reworkSerials(ctx, tx, tenantID, orderID, variant, serials)
-			if err != nil {
-				return err
-			}
-			id, res, err := f.inv.PostInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: receiptID, DocumentNumber: no}, reactivate)
-			if err != nil {
-				return err
-			}
-			invID, receiptValue = &id, res.TotalCost
-			// اختلاف گرد کردن ارزش رسید انبار با سهم Production: در روش جدا به ضایعات، وگرنه در ارزش رسید دیده نمی‌شود
-			if o.ScrapMethod == "separate" && wasted.IsPositive() {
-				waste = alloc.Sub(receiptValue)
-			}
+		variant := uuid.Nil
+		var err error
+		if variantID != nil {
+			variant = *variantID
 		} else {
-			waste = alloc // همه‌ی واحدهای این رسید ضایعات است
+			variant, err = defaultVariant(ctx, tx, o.ProductID)
 		}
-		var wasteJE *uuid.UUID
-		if waste.IsPositive() {
-			res, err := f.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: docProductionCost, DocumentDate: date,
-				SourceModule: mfgModule, SourceDocumentType: "RECEIPT_WASTE", SourceDocumentID: receiptID.String(), SourceDocumentNumber: no,
-				ExtraDescription: "سهم ضایعات", Amounts: map[string]decimal.Decimal{"MFG_WASTE_AMOUNT": waste}})
-			if err != nil {
-				return err
-			}
+		if err != nil {
+			return err
+		}
+		variantID = &variant
+		typeID, err := f.inv.TypeIDInTx(ctx, tx, typeProduction)
+		if err != nil {
+			return err
+		}
+		in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: warehouseID, DocumentDate: date, FiscalYearID: o.fy(),
+			Description: fmt.Sprintf("رسید محصول %s — دستور تولید %s", no, o.OrderNo),
+			Lines:       []invdomain.TransactionLineInput{{VariantID: variant, Quantity: qty, UnitCost: healthy.Div(qty), BatchNumber: batchNumber, Serials: serials, ProductionDate: productionDate, ExpirationDate: expirationDate}}}
+		reactivate, err := reworkSerials(ctx, tx, tenantID, orderID, variant, serials)
+		if err != nil {
+			return err
+		}
+		id, res, err := f.inv.PostReceiptWithLineTotalsInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: receiptID, DocumentNumber: no}, map[int]decimal.Decimal{1: healthy}, reactivate)
+		if err != nil {
+			return err
+		}
+		invID, receiptValue = &id, res.TotalCost
+		if defectRecovery != nil && !receiptValue.Equal(*defectRecovery) {
+			return bad("DEFECT_VALUE_ROUNDING", "ارزش قطعی انبار با ارزش قابل بازیافت معیوب برابر نیست")
+		}
+		// اختلاف گرد کردن ارزش رسید انبار با سهم Production: در روش جدا به ضایعات، وگرنه در ارزش رسید دیده نمی‌شود
+		if pricingMode == "order" && o.ScrapMethod == "separate" && wasted.IsPositive() {
+			waste = alloc.Sub(receiptValue)
+		}
+	} else if scrapValuation != "recoverable" {
+		waste = alloc // همه‌ی واحدهای این رسید ضایعات است
+	}
+	var defectInvID *uuid.UUID
+	if defectiveQty.IsPositive() {
+		typeID, err := f.inv.TypeIDInTx(ctx, tx, typeProduction)
+		if err != nil {
+			return err
+		}
+		in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: *defectiveWarehouse, DocumentDate: date, FiscalYearID: o.fy(), Description: fmt.Sprintf("رسید معیوب %s — دستور تولید %s", no, o.OrderNo), Lines: []invdomain.TransactionLineInput{{VariantID: *variantID, Quantity: defectiveQty, UnitCost: defectValue.Div(defectiveQty), BatchNumber: defectiveBatch, Serials: defectiveSerials, ProductionDate: defectiveProductionDate, ExpirationDate: defectiveExpirationDate}}}
+		defectSourceID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(receiptID.String()+":defective"))
+		id, res, err := f.inv.PostReceiptWithLineTotalsInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: defectSourceID, DocumentNumber: no}, map[int]decimal.Decimal{1: defectValue}, false)
+		if err != nil {
+			return err
+		}
+		if !res.TotalCost.Equal(defectValue) {
+			return bad("DEFECT_VALUE_ROUNDING", "ارزش قطعی موجودی معیوب با سهم بهای آن برابر نیست")
+		}
+		defectInvID = &id
+	}
+	var scrapInvID *uuid.UUID
+	if scrapValuation == "recoverable" {
+		if variantID != nil && *variantID == *scrapVariantID {
+			return bad("INVALID_RECOVERY_VARIANT", "کالای بازیافتی باید از گونه محصول دریافتی متفاوت باشد")
+		}
+		var tracking string
+		if err := tx.QueryRow(ctx, `SELECT p.tracking_type FROM product_variants v JOIN products p ON p.id=v.product_id AND p.tenant_id=v.tenant_id WHERE v.tenant_id=$1 AND v.id=$2 AND v.is_active AND p.is_active`, tenantID, scrapVariantID).Scan(&tracking); err != nil {
+			return bad("INVALID_RECOVERY_VARIANT", "کالای بازیافتی فعال همین شرکت را انتخاب کنید")
+		}
+		if tracking != "none" {
+			return bad("RECOVERY_TRACKING_UNSUPPORTED", "کالای بازیافتی دارای بچ یا سریال در این گردش پشتیبانی نمی‌شود")
+		}
+		typeID, err := f.inv.TypeIDInTx(ctx, tx, typeProduction)
+		if err != nil {
+			return err
+		}
+		in := &invdomain.SaveTransactionInput{TypeID: typeID, WarehouseID: *scrapWarehouseID, DocumentDate: date, FiscalYearID: o.fy(), Description: fmt.Sprintf("رسید ضایعات بازیافتنی %s — دستور تولید %s", no, o.OrderNo), Lines: []invdomain.TransactionLineInput{{VariantID: *scrapVariantID, Quantity: wasted, UnitCost: scrapRecovery.Div(wasted)}}}
+		scrapSourceID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(receiptID.String()+":scrap"))
+		id, res, err := f.inv.PostReceiptWithLineTotalsInTx(ctx, tx, tenantID, userID, in, &transactions.SourceRef{Module: mfgModule, DocumentID: scrapSourceID, DocumentNumber: no}, map[int]decimal.Decimal{1: scrapRecovery}, false)
+		if err != nil {
+			return err
+		}
+		if !res.TotalCost.Equal(scrapRecovery) {
+			return bad("RECOVERY_ROUNDING", "ارزش قطعی ضایعات با ارزش بازیافت واردشده برابر نیست")
+		}
+		scrapInvID = &id
+	}
+	var wasteJE *uuid.UUID
+	if waste.IsPositive() {
+		res, err := f.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: docProductionCost, DocumentDate: date,
+			SourceModule: mfgModule, SourceDocumentType: "RECEIPT_WASTE", SourceDocumentID: receiptID.String(), SourceDocumentNumber: no,
+			ExtraDescription: "سهم ضایعات", Amounts: map[string]decimal.Decimal{"MFG_WASTE_AMOUNT": waste}})
+		if err != nil {
+			return err
+		}
+		wasteJE = &res.VoucherID
+	}
+	if defectLoss.IsPositive() {
+		res, err := f.poster.Post(ctx, tx, tenantID, userID, &pc.Request{DocumentTypeCode: docProductionCost, DocumentDate: date,
+			SourceModule: mfgModule, SourceDocumentType: "RECEIPT_DEFECT_LOSS", SourceDocumentID: receiptID.String(), SourceDocumentNumber: no,
+			ExtraDescription: "زیان کاهش ارزش محصول معیوب", Amounts: map[string]decimal.Decimal{"MFG_DEFECT_LOSS": defectLoss}})
+		if err != nil {
+			return err
+		}
+		if wasteJE == nil {
 			wasteJE = &res.VoucherID
 		}
-		unit := decimal.Zero
-		if qty.IsPositive() {
-			unit = receiptValue.Div(qty).Round(4)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE production_receipts SET status = 'posted', posted_at = now(), updated_at = now(), unit_cost = $2, total_cost = $3,
-		        waste_cost = $4, inventory_transaction_id = $5, journal_entry_id = $6, warehouse_id = $7,variant_id=$8,order_output_id=$9,allocation_snapshot=$10,serials=ARRAY(SELECT sn.serial_number FROM inventory_transaction_line_serials sn JOIN inventory_transaction_lines l ON l.id=sn.line_id WHERE l.transaction_id=$5 ORDER BY sn.serial_number) WHERE id = $1`,
-			receiptID, unit, receiptValue, waste, invID, wasteJE, warehouseID, variantID, orderOutputID, allocationRaw); err != nil {
+	}
+	unit := decimal.Zero
+	if qty.IsPositive() {
+		unit = receiptValue.Div(qty).Round(4)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE production_receipts SET status = 'posted', posted_at = now(), updated_at = now(), unit_cost = $2, total_cost = $3,
+	        waste_cost = $4, inventory_transaction_id = $5, journal_entry_id = $6, warehouse_id = $7,variant_id=$8,order_output_id=$9,allocation_snapshot=$10,scrap_inventory_transaction_id=$11,defect_loss=$12,defective_inventory_transaction_id=$13,defective_inventory_value=$14,serials=ARRAY(SELECT sn.serial_number FROM inventory_transaction_line_serials sn JOIN inventory_transaction_lines l ON l.id=sn.line_id WHERE l.transaction_id=$5 ORDER BY sn.serial_number),defective_serials=ARRAY(SELECT sn.serial_number FROM inventory_transaction_line_serials sn JOIN inventory_transaction_lines l ON l.id=sn.line_id WHERE l.transaction_id=$13 ORDER BY sn.serial_number) WHERE id = $1`,
+		receiptID, unit, receiptValue, waste, invID, wasteJE, warehouseID, variantID, orderOutputID, allocationRaw, scrapInvID, defectLoss, defectInvID, defectValue); err != nil {
+		return err
+	}
+	if scrapInvID != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'scrap_recovery',$3,$4,$5,jsonb_build_object('inventory_transaction_id',$6::uuid)) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, date, scrapRecovery, scrapInvID); err != nil {
 			return err
 		}
-		if o.Status == "released" {
-			if err := setOrderState(ctx, tx, tenantID, userID, o, "in_progress", "ثبت رسید محصول"); err != nil {
-				return err
-			}
-		}
-		if err := auditProduction(ctx, tx, tenantID, userID, receiptID, "production_receipt", "posted", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
+	}
+	if defectLoss.IsPositive() {
+		if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'defect_loss',$3,$4,$5,'{}'::jsonb) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, date, defectLoss); err != nil {
 			return err
 		}
-		return refreshOrderCost(ctx, tx, orderID)
-	})
+	}
+	if defectInvID != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'defective_inventory',$3,$4,$5,jsonb_build_object('inventory_transaction_id',$6::uuid)) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, date, defectValue, defectInvID); err != nil {
+			return err
+		}
+	}
+	if o.Status == "released" {
+		if err := setOrderState(ctx, tx, tenantID, userID, o, "in_progress", "ثبت رسید محصول"); err != nil {
+			return err
+		}
+	}
+	if err := auditProduction(ctx, tx, tenantID, userID, receiptID, "production_receipt", "posted", nil, map[string]any{"inventory_transaction_id": invID, "scrap_inventory_transaction_id": scrapInvID}); err != nil {
+		return err
+	}
+	return refreshOrderCost(ctx, tx, orderID)
 }
 
 // CancelReceipt — فقط آخرین رسید ثبت‌شده‌ی دستور (تخصیص به ترتیب است): Inventory رسید را برمی‌گرداند، سند ضایعات معکوس می‌شود
 func (f *CostFlow) CancelReceipt(ctx context.Context, tenantID, userID, receiptID uuid.UUID) error {
 	var invID *uuid.UUID
+	var scrapInvID *uuid.UUID
+	var defectInvID *uuid.UUID
 	var orderID uuid.UUID
-	var waste decimal.Decimal
+	var waste, scrapRecovery, defectLoss decimal.Decimal
+	var defectValue decimal.Decimal
 	return f.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT production_order_id, status, inventory_transaction_id, waste_cost FROM production_receipts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
-			tenantID, receiptID).Scan(&orderID, &status, &invID, &waste); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT production_order_id, status, inventory_transaction_id, waste_cost, scrap_inventory_transaction_id, scrap_recovery_value, defect_loss, defective_inventory_transaction_id, defective_inventory_value FROM production_receipts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+			tenantID, receiptID).Scan(&orderID, &status, &invID, &waste, &scrapInvID, &scrapRecovery, &defectLoss, &defectInvID, &defectValue); err != nil {
 			return err
 		}
 		if status == "cancelled" {
@@ -970,8 +1150,32 @@ func (f *CostFlow) CancelReceipt(ctx context.Context, tenantID, userID, receiptI
 		if later {
 			return bad("NOT_LAST_RECEIPT", "بهای رسیدها به ترتیب تخصیص یافته؛ فقط آخرین رسید ثبت‌شده‌ی دستور قابل ابطال است")
 		}
+		// Cost absorption belongs to the receipt that first posted the unabsorbed
+		// rows. Reverse it with that receipt, then make those rows available for a
+		// replacement receipt. Source-backed rows have no absorption journal here.
+		var absorbed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_order_costs WHERE tenant_id=$1 AND production_order_id=$2 AND journal_entry_id IS NOT NULL AND journal_entry_id IN
+			(SELECT id FROM journal_entries WHERE tenant_id=$1 AND source_module=$3 AND source_document_type='ORDER_COST_ABSORPTION' AND source_document_id=$4))`,
+			tenantID, orderID, mfgModule, receiptID.String()).Scan(&absorbed); err != nil {
+			return err
+		}
+		if absorbed {
+			if _, _, err := f.poster.Reverse(ctx, tx, tenantID, userID, mfgModule, "ORDER_COST_ABSORPTION", receiptID.String(), time.Now(), "ابطال رسید محصول"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE production_order_costs SET absorbed_at=NULL,journal_entry_id=NULL WHERE tenant_id=$1 AND production_order_id=$2 AND journal_entry_id IN
+				(SELECT id FROM journal_entries WHERE tenant_id=$1 AND source_module=$3 AND source_document_type='ORDER_COST_ABSORPTION' AND source_document_id=$4)`,
+				tenantID, orderID, mfgModule, receiptID.String()); err != nil {
+				return err
+			}
+		}
 		if waste.IsPositive() {
 			if _, _, err := f.poster.Reverse(ctx, tx, tenantID, userID, mfgModule, "RECEIPT_WASTE", receiptID.String(), time.Now(), "ابطال رسید محصول"); err != nil {
+				return err
+			}
+		}
+		if defectLoss.IsPositive() {
+			if _, _, err := f.poster.Reverse(ctx, tx, tenantID, userID, mfgModule, "RECEIPT_DEFECT_LOSS", receiptID.String(), time.Now(), "ابطال رسید معیوب"); err != nil {
 				return err
 			}
 		}
@@ -980,10 +1184,86 @@ func (f *CostFlow) CancelReceipt(ctx context.Context, tenantID, userID, receiptI
 				return err
 			}
 		}
+		if scrapInvID != nil {
+			if err := f.inv.CancelSourceInTx(ctx, tx, tenantID, userID, *scrapInvID, "ابطال رسید ضایعات بازیافتنی"); err != nil {
+				return err
+			}
+		}
+		if defectInvID != nil {
+			if err := f.inv.CancelSourceInTx(ctx, tx, tenantID, userID, *defectInvID, "ابطال رسید محصول معیوب"); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE production_receipts SET status = 'cancelled', updated_at = now() WHERE id = $1`, receiptID); err != nil {
 			return err
 		}
-		if err := auditProduction(ctx, tx, tenantID, userID, receiptID, "production_receipt", "cancelled", nil, map[string]any{"inventory_transaction_id": invID}); err != nil {
+		if scrapInvID != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'scrap_recovery_cancel',$3,CURRENT_DATE,$4,jsonb_build_object('inventory_transaction_id',$5::uuid)) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, scrapRecovery.Neg(), scrapInvID); err != nil {
+				return err
+			}
+		}
+		if defectLoss.IsPositive() {
+			if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'defect_loss_cancel',$3,CURRENT_DATE,$4,'{}'::jsonb) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, defectLoss.Neg()); err != nil {
+				return err
+			}
+		}
+		if defectInvID != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO production_cost_events(tenant_id,production_order_id,source_type,source_id,event_date,allocated_amount,source_snapshot) VALUES($1,$2,'defective_inventory_cancel',$3,CURRENT_DATE,$4,'{}'::jsonb) ON CONFLICT(tenant_id,source_type,source_id) DO NOTHING`, tenantID, orderID, receiptID, defectValue.Neg()); err != nil {
+				return err
+			}
+		}
+		// Costs survive the cancellation. Release their receipt assignment so a
+		// replacement can reuse the same source amounts. Keep the old link in audit.
+		costRows, err := tx.Query(ctx, `SELECT id FROM production_order_costs WHERE tenant_id=$1 AND receipt_id=$2 ORDER BY id`, tenantID, receiptID)
+		if err != nil {
+			return err
+		}
+		var linkedCosts []uuid.UUID
+		for costRows.Next() {
+			var id uuid.UUID
+			if err := costRows.Scan(&id); err != nil {
+				costRows.Close()
+				return err
+			}
+			linkedCosts = append(linkedCosts, id)
+		}
+		err = costRows.Err()
+		costRows.Close()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE production_order_costs SET receipt_id=NULL WHERE tenant_id=$1 AND receipt_id=$2`, tenantID, receiptID); err != nil {
+			return err
+		}
+		for _, id := range linkedCosts {
+			if err := auditProduction(ctx, tx, tenantID, userID, id, "production_cost", "receipt_unlinked", map[string]any{"receipt_id": receiptID}, map[string]any{"receipt_id": nil}); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM material_issues WHERE tenant_id=$1 AND receipt_id=$2 AND status='posted' ORDER BY id`, tenantID, receiptID)
+		if err != nil {
+			return err
+		}
+		var linkedIssues []uuid.UUID
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			linkedIssues = append(linkedIssues, id)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, id := range linkedIssues {
+			if err := f.cancelIssueInTx(ctx, tx, tenantID, userID, id); err != nil {
+				return err
+			}
+		}
+		if err := auditProduction(ctx, tx, tenantID, userID, receiptID, "production_receipt", "cancelled", nil, map[string]any{"inventory_transaction_id": invID, "scrap_inventory_transaction_id": scrapInvID}); err != nil {
 			return err
 		}
 		return refreshOrderCost(ctx, tx, orderID)

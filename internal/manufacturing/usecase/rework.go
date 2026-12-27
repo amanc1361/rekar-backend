@@ -80,10 +80,10 @@ func (f *CostFlow) LinkRework(ctx context.Context, tenant, user, order uuid.UUID
 		var product, variant, warehouse uuid.UUID
 		var sourceQty decimal.Decimal
 		var sourceStatus, kind, defect string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT product_id FROM product_variants WHERE tenant_id=$1 AND id=r.variant_id),o.product_id),COALESCE(r.variant_id,'00000000-0000-0000-0000-000000000000'::uuid),COALESCE(r.warehouse_id,'00000000-0000-0000-0000-000000000000'::uuid),r.quantity,r.status,r.output_kind,r.defect_type FROM production_receipts r JOIN production_orders o ON o.id=r.production_order_id AND o.tenant_id=r.tenant_id WHERE r.tenant_id=$1 AND r.id=$2`, tenant, in.SourceReceiptID).Scan(&product, &variant, &warehouse, &sourceQty, &sourceStatus, &kind, &defect); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT product_id FROM product_variants WHERE tenant_id=$1 AND id=r.variant_id),o.product_id),COALESCE(r.variant_id,'00000000-0000-0000-0000-000000000000'::uuid),COALESCE(CASE WHEN r.defective_quantity>0 THEN r.defective_warehouse_id ELSE r.warehouse_id END,'00000000-0000-0000-0000-000000000000'::uuid),CASE WHEN r.defective_quantity>0 THEN r.defective_quantity ELSE r.quantity END,r.status,r.output_kind,r.defect_type FROM production_receipts r JOIN production_orders o ON o.id=r.production_order_id AND o.tenant_id=r.tenant_id WHERE r.tenant_id=$1 AND r.id=$2`, tenant, in.SourceReceiptID).Scan(&product, &variant, &warehouse, &sourceQty, &sourceStatus, &kind, &defect); err != nil {
 			return err
 		}
-		if sourceStatus != "posted" || kind != "defective" || defect != "reworkable" {
+		if sourceStatus != "posted" || kind != "defective" && !sourceQty.IsPositive() || defect != "reworkable" {
 			return bad("REWORK_SOURCE_NOT_ELIGIBLE", "مبدأ باید رسید قطعی محصول معیوب قابل اصلاح باشد")
 		}
 		var targetProduct uuid.UUID
@@ -137,7 +137,7 @@ func (f *CostFlow) Rework(ctx context.Context, tenant, order uuid.UUID) (json.Ra
 func validateReworkConsumption(ctx context.Context, tx pgx.Tx, tenant, order uuid.UUID, needed ...decimal.Decimal) error {
 	var source, variant, warehouse uuid.UUID
 	var required decimal.Decimal
-	err := tx.QueryRow(ctx, `SELECT r.source_receipt_id,COALESCE(s.variant_id,'00000000-0000-0000-0000-000000000000'::uuid),COALESCE(s.warehouse_id,'00000000-0000-0000-0000-000000000000'::uuid),r.quantity FROM production_rework_links r JOIN production_receipts s ON s.id=r.source_receipt_id WHERE r.tenant_id=$1 AND r.rework_order_id=$2`, tenant, order).Scan(&source, &variant, &warehouse, &required)
+	err := tx.QueryRow(ctx, `SELECT r.source_receipt_id,COALESCE(s.variant_id,'00000000-0000-0000-0000-000000000000'::uuid),COALESCE(CASE WHEN s.defective_quantity>0 THEN s.defective_warehouse_id ELSE s.warehouse_id END,'00000000-0000-0000-0000-000000000000'::uuid),r.quantity FROM production_rework_links r JOIN production_receipts s ON s.id=r.source_receipt_id WHERE r.tenant_id=$1 AND r.rework_order_id=$2`, tenant, order).Scan(&source, &variant, &warehouse, &required)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
@@ -171,12 +171,12 @@ func (f *CostFlow) ReworkSources(ctx context.Context, tenant, order uuid.UUID, p
 		}
 		return nil, 0, err
 	}
-	const filter = ` FROM production_receipts r JOIN production_orders o ON o.id=r.production_order_id AND o.tenant_id=r.tenant_id WHERE r.tenant_id=$1 AND COALESCE((SELECT product_id FROM product_variants WHERE tenant_id=$1 AND id=r.variant_id),o.product_id)=$2 AND o.id<>$3 AND r.status='posted'AND r.output_kind='defective'AND r.defect_type='reworkable'`
+	const filter = ` FROM production_receipts r JOIN production_orders o ON o.id=r.production_order_id AND o.tenant_id=r.tenant_id WHERE r.tenant_id=$1 AND COALESCE((SELECT product_id FROM product_variants WHERE tenant_id=$1 AND id=r.variant_id),o.product_id)=$2 AND o.id<>$3 AND r.status='posted'AND(r.output_kind='defective' OR r.defective_quantity>0)AND r.defect_type='reworkable'`
 	var total int64
 	if err := f.db.QueryRow(ctx, `SELECT count(*)`+filter, tenant, product, order).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := f.db.Query(ctx, `SELECT jsonb_build_object('id',r.id,'order_no',o.order_no,'receipt_no',r.receipt_no,'quantity',r.quantity,'warehouse_id',r.warehouse_id,'warehouse_name',(SELECT name FROM warehouses WHERE tenant_id=$1 AND id=r.warehouse_id),'batch_number',r.batch_number,'serials',r.serials,'reason',r.defect_reason,'allocated_quantity',COALESCE((SELECT SUM(l.quantity)FROM production_rework_links l JOIN production_orders x ON x.id=l.rework_order_id AND x.tenant_id=l.tenant_id WHERE l.tenant_id=$1 AND l.source_receipt_id=r.id AND x.status<>'cancelled'),0))`+filter+` ORDER BY r.receipt_date DESC,r.id LIMIT 50 OFFSET $4`, tenant, product, order, (page-1)*50)
+	rows, err := f.db.Query(ctx, `SELECT jsonb_build_object('id',r.id,'order_no',o.order_no,'receipt_no',r.receipt_no,'quantity',CASE WHEN r.defective_quantity>0 THEN r.defective_quantity ELSE r.quantity END,'warehouse_id',CASE WHEN r.defective_quantity>0 THEN r.defective_warehouse_id ELSE r.warehouse_id END,'warehouse_name',(SELECT name FROM warehouses WHERE tenant_id=$1 AND id=CASE WHEN r.defective_quantity>0 THEN r.defective_warehouse_id ELSE r.warehouse_id END),'batch_number',CASE WHEN r.defective_quantity>0 THEN r.defective_batch_number ELSE r.batch_number END,'serials',CASE WHEN r.defective_quantity>0 THEN r.defective_serials ELSE r.serials END,'reason',r.defect_reason,'allocated_quantity',COALESCE((SELECT SUM(l.quantity)FROM production_rework_links l JOIN production_orders x ON x.id=l.rework_order_id AND x.tenant_id=l.tenant_id WHERE l.tenant_id=$1 AND l.source_receipt_id=r.id AND x.status<>'cancelled'),0))`+filter+` ORDER BY r.receipt_date DESC,r.id LIMIT 50 OFFSET $4`, tenant, product, order, (page-1)*50)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -204,7 +204,7 @@ func reworkSerials(ctx context.Context, tx pgx.Tx, tenant, order, variant uuid.U
 	// defective receipt and a still-net-consumed line of this rework order.
 	var invalid bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM unnest($4::text[])sn JOIN inventory_serials existing ON existing.tenant_id=$1 AND existing.serial_number=sn WHERE NOT EXISTS(
- SELECT 1 FROM production_rework_links rw JOIN production_receipts r ON r.id=rw.source_receipt_id JOIN inventory_transaction_lines origin ON origin.transaction_id=r.inventory_transaction_id JOIN inventory_transaction_line_serials os ON os.line_id=origin.id AND os.serial_number=sn
+ SELECT 1 FROM production_rework_links rw JOIN production_receipts r ON r.id=rw.source_receipt_id JOIN inventory_transaction_lines origin ON origin.transaction_id=COALESCE(r.defective_inventory_transaction_id,r.inventory_transaction_id) JOIN inventory_transaction_line_serials os ON os.line_id=origin.id AND os.serial_number=sn
  JOIN material_issues m ON m.tenant_id=rw.tenant_id AND m.production_order_id=rw.rework_order_id AND m.status='posted' JOIN material_issue_items ii ON ii.issue_id=m.id AND ii.variant_id=$3 JOIN inventory_transaction_line_serials used ON used.line_id=ii.inventory_line_id AND used.serial_number=sn
  WHERE rw.tenant_id=$1 AND rw.rework_order_id=$2 AND NOT EXISTS(SELECT 1 FROM material_return_items ri JOIN material_returns ret ON ret.id=ri.return_id WHERE ri.issue_item_id=ii.id AND ret.status='posted'AND sn=ANY(ri.serials))))`, tenant, order, variant, serials).Scan(&invalid)
 	if err != nil {

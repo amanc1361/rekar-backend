@@ -226,13 +226,13 @@ func (f *CostFlow) TransitionOrderFrom(ctx context.Context, tenantID, userID, or
 			if err != nil {
 				return err
 			}
-			if !c.Received.Add(c.Wasted).IsPositive() {
+			if !c.Received.Add(c.Defective).Add(c.Wasted).IsPositive() {
 				return bad("NO_PRODUCTION", "دستور بدون خروجی ثبت‌شده قابل تکمیل نیست")
 			}
 			if target == domain.OrderStatusClosed {
 				var pendingQuality bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM production_quality_inspections q WHERE tenant_id=$1 AND production_order_id=$2 AND (approved_at IS NULL OR (result<>'pass'AND NOT(target_type='receipt'AND EXISTS(
- SELECT 1 FROM production_receipts handled WHERE handled.tenant_id=$1 AND handled.production_order_id=$2 AND handled.id=q.target_id AND handled.status='posted'AND handled.output_kind='defective'AND((handled.defect_type='reworkable'AND q.disposition='rework')OR(handled.defect_type='irreparable'AND q.disposition='scrap'))))))
+ SELECT 1 FROM production_receipts handled WHERE handled.tenant_id=$1 AND handled.production_order_id=$2 AND handled.id=q.target_id AND handled.status='posted'AND (handled.output_kind='defective' OR handled.defective_quantity>0)AND((handled.defect_type='reworkable'AND q.disposition='rework')OR(handled.defect_type='irreparable'AND q.disposition='scrap'))))))
  AND ((target_type='material'AND EXISTS(SELECT 1 FROM material_issues i WHERE i.tenant_id=$1 AND i.production_order_id=$2 AND i.id=q.target_id AND i.status<>'cancelled'))
  OR(target_type='receipt'AND EXISTS(SELECT 1 FROM production_receipts i WHERE i.tenant_id=$1 AND i.production_order_id=$2 AND i.id=q.target_id AND i.status<>'cancelled'))
  OR target_type='operation') AND NOT EXISTS(SELECT 1 FROM production_quality_inspections n WHERE n.tenant_id=q.tenant_id AND n.supersedes_id=q.id))`, tenantID, orderID).Scan(&pendingQuality); err != nil {

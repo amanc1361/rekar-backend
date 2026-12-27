@@ -26,6 +26,7 @@ type BOMItemRequest struct {
 }
 
 type CreateBOMRequest struct {
+	MinutesPerUnit  decimal.Decimal  `json:"minutes_per_unit"`
 	Purpose         string           `json:"purpose"`
 	OutputVariantID *uuid.UUID       `json:"output_variant_id"`
 	ProductID       uuid.UUID        `json:"product_id"      validate:"required"`
@@ -42,6 +43,7 @@ type CreateBOMRequest struct {
 }
 
 type UpdateBOMRequest struct {
+	MinutesPerUnit  decimal.Decimal  `json:"minutes_per_unit"`
 	Purpose         string           `json:"purpose"`
 	OutputVariantID *uuid.UUID       `json:"output_variant_id"`
 	Name            string           `json:"name"            validate:"required,min=1,max=200"`
@@ -102,6 +104,7 @@ type BOMItemResponse struct {
 }
 
 type BOMResponse struct {
+	MinutesPerUnit  decimal.Decimal   `json:"minutes_per_unit"`
 	Purpose         string            `json:"purpose"`
 	OutputVariantID *uuid.UUID        `json:"output_variant_id"`
 	PublishedAt     *time.Time        `json:"published_at"`
@@ -143,6 +146,7 @@ func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 		})
 	}
 	return BOMResponse{
+		MinutesPerUnit:  b.MinutesPerUnit,
 		OutputVariantID: b.OutputVariantID, Purpose: b.Purpose,
 		PublishedAt: b.PublishedAt, RevisionOfID: uuidPtrStr(b.RevisionOfID),
 		ID:             b.ID.String(),
@@ -164,6 +168,7 @@ func ToBOMResponse(b *domain.BillOfMaterials) BOMResponse {
 }
 
 type OrderResponse struct {
+	EstimatedMinutes       decimal.Decimal `json:"estimated_minutes"`
 	RoutingID              *string         `json:"routing_id"`
 	RoutingFrozen          bool            `json:"routing_frozen"`
 	BOMFrozen              bool            `json:"bom_frozen"`
@@ -217,8 +222,13 @@ func datePtrStr(t *time.Time) *string {
 }
 
 func ToOrderResponse(o *domain.ProductionOrder) OrderResponse {
+	estimated := decimal.Zero
+	if o.BOMSnapshot != nil {
+		estimated = o.BOMSnapshot.MinutesPerUnit.Mul(o.PlannedQuantity)
+	}
 	return OrderResponse{
-		RoutingID: uuidPtrStr(o.RoutingID), RoutingFrozen: o.RoutingSnapshot != nil,
+		EstimatedMinutes: estimated,
+		RoutingID:        uuidPtrStr(o.RoutingID), RoutingFrozen: o.RoutingSnapshot != nil,
 		BOMFrozen: o.BOMSnapshot != nil, SnapshotOrigin: o.SnapshotOrigin, CostStatus: o.CostStatus,
 		ID:                     o.ID.String(),
 		OrderNo:                o.OrderNo,
@@ -362,10 +372,22 @@ func ToIssueResponse(m *domain.MaterialIssue) IssueResponse {
 // ── Production Receipt DTOs ───────────────────────────────────────
 
 type CreateReceiptRequest struct {
-	OrderOutputID *uuid.UUID `json:"order_output_id"`
-	OutputKind    string     `json:"output_kind"`
-	DefectType    string     `json:"defect_type"`
-	DefectReason  string     `json:"defect_reason"`
+	DefectiveBatchNumber    string           `json:"defective_batch_number"`
+	DefectiveSerials        []string         `json:"defective_serials"`
+	DefectiveProductionDate *Date            `json:"defective_production_date"`
+	DefectiveExpirationDate *Date            `json:"defective_expiration_date"`
+	DefectiveQuantity       decimal.Decimal  `json:"defective_quantity"`
+	DefectiveWarehouseID    *uuid.UUID       `json:"defective_warehouse_id"`
+	ActualMinutes           *decimal.Decimal `json:"actual_minutes"`
+	DefectRecoveryValue     *decimal.Decimal `json:"defect_recovery_value"`
+	ScrapValuationMethod    string           `json:"scrap_valuation_method"`
+	ScrapVariantID          *uuid.UUID       `json:"scrap_variant_id"`
+	ScrapWarehouseID        *uuid.UUID       `json:"scrap_warehouse_id"`
+	ScrapRecoveryValue      decimal.Decimal  `json:"scrap_recovery_value"`
+	OrderOutputID           *uuid.UUID       `json:"order_output_id"`
+	OutputKind              string           `json:"output_kind"`
+	DefectType              string           `json:"defect_type"`
+	DefectReason            string           `json:"defect_reason"`
 
 	VariantID            *uuid.UUID      `json:"variant_id"`
 	BatchNumber          string          `json:"batch_number"`
@@ -383,11 +405,28 @@ type CreateReceiptRequest struct {
 }
 
 type ReceiptResponse struct {
-	OrderOutputID      *uuid.UUID      `json:"order_output_id"`
-	AllocationSnapshot json.RawMessage `json:"cost_allocation_snapshot,omitempty"`
-	OutputKind         string          `json:"output_kind"`
-	DefectType         string          `json:"defect_type"`
-	DefectReason       string          `json:"defect_reason"`
+	DefectiveBatchNumber            string           `json:"defective_batch_number"`
+	DefectiveSerials                []string         `json:"defective_serials"`
+	DefectiveProductionDate         *Date            `json:"defective_production_date"`
+	DefectiveExpirationDate         *Date            `json:"defective_expiration_date"`
+	DefectiveQuantity               decimal.Decimal  `json:"defective_quantity"`
+	DefectiveWarehouseID            *uuid.UUID       `json:"defective_warehouse_id"`
+	DefectiveInventoryTransactionID *uuid.UUID       `json:"defective_inventory_transaction_id"`
+	DefectiveInventoryValue         decimal.Decimal  `json:"defective_inventory_value"`
+	ActualMinutes                   *decimal.Decimal `json:"actual_minutes"`
+	DefectRecoveryValue             *decimal.Decimal `json:"defect_recovery_value"`
+	DefectLoss                      decimal.Decimal  `json:"defect_loss"`
+	PricingMode                     string           `json:"pricing_mode"`
+	ScrapValuationMethod            string           `json:"scrap_valuation_method"`
+	ScrapVariantID                  *uuid.UUID       `json:"scrap_variant_id"`
+	ScrapWarehouseID                *uuid.UUID       `json:"scrap_warehouse_id"`
+	ScrapRecoveryValue              decimal.Decimal  `json:"scrap_recovery_value"`
+	ScrapInventoryTransactionID     *uuid.UUID       `json:"scrap_inventory_transaction_id"`
+	OrderOutputID                   *uuid.UUID       `json:"order_output_id"`
+	AllocationSnapshot              json.RawMessage  `json:"cost_allocation_snapshot,omitempty"`
+	OutputKind                      string           `json:"output_kind"`
+	DefectType                      string           `json:"defect_type"`
+	DefectReason                    string           `json:"defect_reason"`
 
 	VariantID              *uuid.UUID      `json:"variant_id"`
 	BatchNumber            string          `json:"batch_number"`
@@ -419,6 +458,11 @@ type ReceiptResponse struct {
 
 func ToReceiptResponse(r *domain.ProductionReceipt) ReceiptResponse {
 	return ReceiptResponse{
+		DefectiveBatchNumber: r.DefectiveBatchNumber, DefectiveSerials: r.DefectiveSerials, DefectiveProductionDate: dateValue(r.DefectiveProductionDate), DefectiveExpirationDate: dateValue(r.DefectiveExpirationDate),
+		DefectiveQuantity: r.DefectiveQuantity, DefectiveWarehouseID: r.DefectiveWarehouseID, DefectiveInventoryTransactionID: r.DefectiveInventoryTransactionID, DefectiveInventoryValue: r.DefectiveInventoryValue, ActualMinutes: r.ActualMinutes,
+		DefectRecoveryValue: r.DefectRecoveryValue, DefectLoss: r.DefectLoss,
+		PricingMode:          r.PricingMode,
+		ScrapValuationMethod: r.ScrapValuationMethod, ScrapVariantID: r.ScrapVariantID, ScrapWarehouseID: r.ScrapWarehouseID, ScrapRecoveryValue: r.ScrapRecoveryValue, ScrapInventoryTransactionID: r.ScrapInventoryTransactionID,
 		VariantID: r.VariantID, BatchNumber: r.BatchNumber, Serials: r.Serials, ProductionDate: dateValue(r.ProductionDate), ExpirationDate: dateValue(r.ExpirationDate),
 		OverproductionReason: r.OverproductionReason,
 		OrderOutputID:        r.OrderOutputID, AllocationSnapshot: r.AllocationSnapshot,

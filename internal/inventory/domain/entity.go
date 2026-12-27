@@ -80,6 +80,7 @@ type VariantSpec struct {
 // ── Warehouse ────────────────────────────────────────────────────
 
 type Warehouse struct {
+	SaleBlocked bool
 	ID          uuid.UUID
 	TenantID    uuid.UUID
 	Code        string
@@ -212,6 +213,7 @@ type CreateCategoryInput struct {
 }
 
 type CreateWarehouseInput struct {
+	SaleBlocked bool
 	TenantID    uuid.UUID
 	Code        string // خالی = کد خودکار
 	Name        string
@@ -244,6 +246,7 @@ func (t InvDocType) String() string { return string(t) }
 
 // UpdateWarehouseInput — ویرایش انبار؛ کد هم قابل تغییر است
 type UpdateWarehouseInput struct {
+	SaleBlocked bool
 	Code        string
 	Name        string
 	Description string

@@ -11,6 +11,7 @@ import (
 // ── Bill of Materials ─────────────────────────────────────────────
 
 type BillOfMaterials struct {
+	MinutesPerUnit  decimal.Decimal `json:"minutes_per_unit"`
 	Purpose         string          `json:"purpose"`
 	OutputVariantID *uuid.UUID      `json:"output_variant_id"`
 	PublishedAt     *time.Time      `json:"published_at"`
@@ -183,6 +184,7 @@ const (
 
 // ProductionOrderCost — ردیف هزینه‌ی اضافی (سربار یا دستمزد) روی سفارش
 type ProductionOrderCost struct {
+	ReceiptID        *uuid.UUID
 	CostDate         time.Time
 	CalculationBasis string
 	BasisQuantity    decimal.Decimal
@@ -328,11 +330,28 @@ const (
 )
 
 type ProductionReceipt struct {
-	OrderOutputID      *uuid.UUID
-	AllocationSnapshot json.RawMessage
-	OutputKind         string
-	DefectType         string
-	DefectReason       string
+	DefectiveQuantity               decimal.Decimal
+	DefectiveWarehouseID            *uuid.UUID
+	DefectiveInventoryTransactionID *uuid.UUID
+	DefectiveInventoryValue         decimal.Decimal
+	DefectiveBatchNumber            string
+	DefectiveSerials                []string
+	DefectiveProductionDate         *time.Time
+	DefectiveExpirationDate         *time.Time
+	ActualMinutes                   *decimal.Decimal
+	PricingMode                     string
+	ScrapValuationMethod            string
+	ScrapVariantID                  *uuid.UUID
+	ScrapWarehouseID                *uuid.UUID
+	ScrapRecoveryValue              decimal.Decimal
+	ScrapInventoryTransactionID     *uuid.UUID
+	OrderOutputID                   *uuid.UUID
+	AllocationSnapshot              json.RawMessage
+	OutputKind                      string
+	DefectType                      string
+	DefectReason                    string
+	DefectRecoveryValue             *decimal.Decimal
+	DefectLoss                      decimal.Decimal
 
 	VariantID            *uuid.UUID
 	BatchNumber          string
@@ -371,6 +390,7 @@ type ProductionReceipt struct {
 // ── Input types ───────────────────────────────────────────────────
 
 type CreateBOMInput struct {
+	MinutesPerUnit  decimal.Decimal
 	Purpose         string
 	OutputVariantID *uuid.UUID `json:"output_variant_id"`
 	ProductID       uuid.UUID
@@ -398,6 +418,7 @@ type CreateBOMItemInput struct {
 }
 
 type UpdateBOMInput struct {
+	MinutesPerUnit  decimal.Decimal
 	Purpose         string
 	OutputVariantID *uuid.UUID `json:"output_variant_id"`
 	Name            string
@@ -443,6 +464,7 @@ type UpdateProductionOrderInput struct {
 
 // AddProductionCostInput — افزودن ردیف هزینه‌ی سربار/دستمزد به سفارش
 type AddProductionCostInput struct {
+	ReceiptID        *uuid.UUID
 	CostDate         *time.Time
 	CalculationBasis string
 	BasisQuantity    decimal.Decimal

@@ -351,7 +351,7 @@ func (f *CostFlow) CloseSubcontract(ctx context.Context, tenant, user, order, su
 			}
 		}
 		var received decimal.Decimal
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(r.quantity+r.wasted_quantity),0)FROM production_subcontract_events e JOIN production_receipts r ON r.id=e.source_id AND r.tenant_id=e.tenant_id WHERE e.tenant_id=$1 AND e.production_order_id=$2 AND e.subcontract_id=$3 AND e.kind='receive'AND e.status='posted'AND r.status='posted'`, tenant, order, sub).Scan(&received); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(r.quantity+r.defective_quantity+r.wasted_quantity),0)FROM production_subcontract_events e JOIN production_receipts r ON r.id=e.source_id AND r.tenant_id=e.tenant_id WHERE e.tenant_id=$1 AND e.production_order_id=$2 AND e.subcontract_id=$3 AND e.kind='receive'AND e.status='posted'AND r.status='posted'`, tenant, order, sub).Scan(&received); err != nil {
 			return err
 		}
 		if received.LessThan(planned) {
