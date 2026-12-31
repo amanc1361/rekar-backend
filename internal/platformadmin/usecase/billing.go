@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/platformadmin/domain"
@@ -20,6 +21,7 @@ type BillingRepo interface {
 	UpdateBillingSettings(ctx context.Context, s *domain.BillingSettings) error
 	GrantModules(ctx context.Context, tenantID uuid.UUID, codes []string, billingType string, months int, pricePaid decimal.Decimal) error
 	RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error
+	ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]domain.ModuleCoverage, error)
 }
 
 type BillingUseCase struct {
@@ -66,6 +68,14 @@ func (uc *BillingUseCase) UpdateSettings(ctx context.Context, s *domain.BillingS
 
 // Quote — محاسبه‌ی قیمت سبد با افزودن خودکار پیش‌نیازها
 func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*domain.Quote, error) {
+	return uc.quote(ctx, uuid.Nil, req)
+}
+
+func (uc *BillingUseCase) QuoteForTenant(ctx context.Context, tenantID uuid.UUID, req domain.QuoteRequest) (*domain.Quote, error) {
+	return uc.quote(ctx, tenantID, req)
+}
+
+func (uc *BillingUseCase) quote(ctx context.Context, tenantID uuid.UUID, req domain.QuoteRequest) (*domain.Quote, error) {
 	mods, periods, err := uc.Catalog(ctx)
 	if err != nil {
 		return nil, err
@@ -80,7 +90,7 @@ func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*
 			break
 		}
 	}
-	if period == nil {
+	if period == nil || period.Months <= 0 || !period.PriceFactor.IsPositive() {
 		return nil, apperror.New("INVALID_PERIOD", "دوره‌ی صورتحساب نامعتبر است", 400)
 	}
 	byCode := make(map[string]*domain.ModulePrice, len(mods))
@@ -110,6 +120,17 @@ func (uc *BillingUseCase) Quote(ctx context.Context, req domain.QuoteRequest) (*
 		return nil, err
 	}
 	q := domain.BuildQuote(req, mods, period, settings)
+	if tenantID != uuid.Nil {
+		owned, err := uc.repo.ModuleExpiries(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		coverage := make(map[string]*time.Time, len(owned))
+		for _, module := range owned {
+			coverage[module.Code] = module.ExpiresAt
+		}
+		q = domain.BuildTenantQuote(req, mods, period, settings, coverage, time.Now())
+	}
 	return &q, nil
 }
 

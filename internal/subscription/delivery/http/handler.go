@@ -477,7 +477,7 @@ func (h *Handler) ModuleQuote(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("NOT_CONFIGURED", "خرید ماژول در دسترس نیست", 503))
 		return
 	}
-	q, err := h.modulePurchase.Quote(r.Context(), req.ModuleCodes, req.PeriodCode)
+	q, err := h.modulePurchase.Quote(r.Context(), tenantID, req.ModuleCodes, req.PeriodCode)
 	if err != nil {
 		response.Error(w, err)
 		return
@@ -487,13 +487,16 @@ func (h *Handler) ModuleQuote(w http.ResponseWriter, r *http.Request) {
 
 // quoteLineJSON / quoteJSON — قالب JSON پیش‌فاکتور خرید ماژول (ساختار دامنه برچسب JSON ندارد)
 type quoteLineJSON struct {
-	ModuleCode     string `json:"module_code"`
-	ModuleName     string `json:"module_name"`
-	UnitPrice      string `json:"unit_price"`
-	LineTotal      string `json:"line_total"`
-	ModuleDiscount string `json:"module_discount"`
-	IsCore         bool   `json:"is_core"`
-	AutoAdded      bool   `json:"auto_added"`
+	ModuleCode     string  `json:"module_code"`
+	ModuleName     string  `json:"module_name"`
+	UnitPrice      string  `json:"unit_price"`
+	LineTotal      string  `json:"line_total"`
+	ModuleDiscount string  `json:"module_discount"`
+	IsCore         bool    `json:"is_core"`
+	AutoAdded      bool    `json:"auto_added"`
+	Covered        bool    `json:"covered"`
+	ExistingUntil  *string `json:"existing_until,omitempty"`
+	GrantUntil     *string `json:"grant_until,omitempty"`
 }
 
 type quoteRespJSON struct {
@@ -515,8 +518,17 @@ func quoteJSON(q *padomain.Quote) quoteRespJSON {
 		Subtotal: q.Subtotal.String(), Total: q.Total.String(), MonthlyEquivalent: q.MonthlyEquivalent.String(), DiscountPercent: q.DiscountPercent.String(),
 		VATEnabled: q.VATEnabled, VATRatePercent: q.VATRatePercent.String(), VATAmount: q.VATAmount.String()}
 	for _, l := range q.Lines {
-		out.Lines = append(out.Lines, quoteLineJSON{ModuleCode: l.ModuleCode, ModuleName: l.ModuleName, UnitPrice: l.UnitPrice.String(),
-			LineTotal: l.LineTotal.String(), ModuleDiscount: l.ModuleDiscount.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded})
+		line := quoteLineJSON{ModuleCode: l.ModuleCode, ModuleName: l.ModuleName, UnitPrice: l.UnitPrice.String(),
+			LineTotal: l.LineTotal.String(), ModuleDiscount: l.ModuleDiscount.String(), IsCore: l.IsCore, AutoAdded: l.AutoAdded, Covered: l.Covered}
+		if l.ExistingUntil != nil {
+			value := l.ExistingUntil.Format(time.RFC3339)
+			line.ExistingUntil = &value
+		}
+		if l.GrantUntil != nil {
+			value := l.GrantUntil.Format(time.RFC3339)
+			line.GrantUntil = &value
+		}
+		out.Lines = append(out.Lines, line)
 	}
 	return out
 }
@@ -656,7 +668,7 @@ func (h *Handler) SetModulePurchase(m ModuleQuoter) { h.modulePurchase = m }
 
 // ModuleQuoter — رابط لازم برای پیش‌نمایش قیمت
 type ModuleQuoter interface {
-	Quote(ctx context.Context, codes []string, periodCode string) (*padomain.Quote, error)
+	Quote(ctx context.Context, tenantID uuid.UUID, codes []string, periodCode string) (*padomain.Quote, error)
 }
 
 // ModuleStatus — GET /subscription/modules/status

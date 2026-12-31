@@ -3,7 +3,6 @@ package usecase_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,16 +10,19 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	paRepo "github.com/saas-accounting/backend/internal/platformadmin/repository"
 	paUC "github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	subHTTP "github.com/saas-accounting/backend/internal/subscription/delivery/http"
 	"github.com/saas-accounting/backend/internal/subscription/domain"
 	repo "github.com/saas-accounting/backend/internal/subscription/repository"
 	uc "github.com/saas-accounting/backend/internal/subscription/usecase"
+	"github.com/shopspring/decimal"
 )
 
 func zibalDB(t *testing.T) (context.Context, *pgxpool.Pool, uuid.UUID, uuid.UUID) {
@@ -179,12 +181,81 @@ func TestZibalModulePurchaseConcurrentAndBoundToPayment(t *testing.T) {
 		t.Fatalf("duplicate grant: rows=%d invalidations=%d", paidRows, invalidations.Load())
 	}
 	payment, err := payments.GetByID(ctx, started.Payment.ID)
-	if err != nil || payment.Status != "paid" || payment.GatewayRefID != "98765432101234567890" || price != fmt.Sprint(started.Payment.AmountIRR)+".00" {
+	if err != nil || payment.Status != "paid" || payment.GatewayRefID != "98765432101234567890" || price != "250000.00" {
 		t.Fatalf("payment not atomically fulfilled from paid quote: %+v price=%s err=%v", payment, price, err)
 	}
 	before := verifies.Load()
 	if err := payUC.VerifyModulePurchase(ctx, tenant, started.Payment.ID, "123456789"); err != nil || verifies.Load() != before {
 		t.Fatalf("repeated callback not idempotent: %v", err)
+	}
+}
+
+func TestModulePurchaseCreditsActivePrerequisiteThroughDependentExpiry(t *testing.T) {
+	ctx, db, user, tenant := zibalDB(t)
+	if _, err := db.Exec(ctx, `DELETE FROM tenant_subscriptions WHERE tenant_id=$1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE module_prices SET monthly_price=CASE module_code WHEN 'ACC' THEN 300000 WHEN 'INV' THEN 600000 ELSE monthly_price END WHERE module_code IN ('ACC','INV')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO tenant_subscriptions(tenant_id,module_code,billing_type,billing_period,expires_at,is_active,is_trial)
+		VALUES($1,'ACC','monthly','monthly',NOW()+interval '3 days',TRUE,FALSE)`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	payments := repo.NewPaymentRepo(db)
+	billing := paUC.NewBillingUseCase(paRepo.NewCatalogRepo(db))
+	purchase := uc.NewModulePurchaseUseCase(billing, payments)
+	if _, err := db.Exec(ctx, `UPDATE tenant_subscriptions SET expires_at=NOW()+interval '40 days' WHERE tenant_id=$1 AND module_code='ACC'`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	fullyCovered, err := purchase.Quote(ctx, tenant, []string{"INV"}, "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range fullyCovered.Lines {
+		if line.ModuleCode == "ACC" && (!line.Covered || !line.LineTotal.IsZero()) {
+			t.Fatalf("fully active prerequisite charged again: %+v", line)
+		}
+	}
+	if _, err := db.Exec(ctx, `UPDATE tenant_subscriptions SET expires_at=NOW()+interval '3 days' WHERE tenant_id=$1 AND module_code='ACC'`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	quote, err := purchase.Quote(ctx, tenant, []string{"INV"}, "monthly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accountLine, inventoryLine *padomain.QuoteLine
+	for i := range quote.Lines {
+		switch quote.Lines[i].ModuleCode {
+		case "ACC":
+			accountLine = &quote.Lines[i]
+		case "INV":
+			inventoryLine = &quote.Lines[i]
+		}
+	}
+	if accountLine == nil || inventoryLine == nil || !accountLine.LineTotal.IsPositive() || !accountLine.LineTotal.LessThan(accountLine.UnitPrice) || accountLine.GrantUntil == nil || inventoryLine.GrantUntil == nil || !accountLine.GrantUntil.Equal(*inventoryLine.GrantUntil) {
+		t.Fatalf("prerequisite not prorated through inventory expiry: %+v", quote.Lines)
+	}
+	id, amount, savedQuote, err := purchase.InitiatePurchase(ctx, tenant, user, []string{"INV"}, "monthly", "zibal")
+	if err != nil || savedQuote == nil || amount != savedQuote.Total.IntPart() {
+		t.Fatalf("wrong amount: %d %v", amount, err)
+	}
+	if err := payments.CompleteModulePayment(ctx, tenant, id, "paid-reference"); err != nil {
+		t.Fatal(err)
+	}
+	var accExpiry, invExpiry time.Time
+	var accPrice decimal.Decimal
+	if err := db.QueryRow(ctx, `SELECT expires_at,price_paid FROM tenant_subscriptions WHERE tenant_id=$1 AND module_code='ACC' AND is_active=TRUE`, tenant).Scan(&accExpiry, &accPrice); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT expires_at FROM tenant_subscriptions WHERE tenant_id=$1 AND module_code='INV' AND is_active=TRUE`, tenant).Scan(&invExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if accExpiry.Before(invExpiry) || !accPrice.IsPositive() || !accPrice.LessThan(decimal.NewFromInt(300000)) {
+		t.Fatalf("paid prerequisite ends too early or charged full price: acc=%s inv=%s price=%s", accExpiry, invExpiry, accPrice)
+	}
+	if err := payments.CompleteModulePayment(ctx, tenant, id, "paid-reference"); err != nil {
+		t.Fatal(err)
 	}
 }
 

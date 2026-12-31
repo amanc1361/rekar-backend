@@ -22,7 +22,7 @@ import (
 // BillingProvider — همان usecase قیمت‌گذاری پنل ادمین.
 // استفاده‌ی مشترک تضمین می‌کند قیمت مشتری و قیمت پشتیبان یکی باشد.
 type BillingProvider interface {
-	Quote(ctx context.Context, req padomain.QuoteRequest) (*padomain.Quote, error)
+	QuoteForTenant(ctx context.Context, tenantID uuid.UUID, req padomain.QuoteRequest) (*padomain.Quote, error)
 	NotifyGrant(tenantID *uuid.UUID)
 }
 
@@ -46,7 +46,10 @@ type ModulePaymentInput struct {
 	PeriodMonths int
 	Gateway      string
 	InitiatedBy  uuid.UUID
+	Grants       []ModuleGrant
 }
+
+type ModuleGrant = padomain.ModuleGrant
 
 type ModuleCartData struct {
 	ModuleCodes  []string
@@ -55,6 +58,7 @@ type ModuleCartData struct {
 	PeriodMonths int
 	AmountIRR    int64
 	Status       string
+	Grants       []ModuleGrant
 }
 
 func NewModulePurchaseUseCase(b BillingProvider, p ModulePaymentRepo) *ModulePurchaseUseCase {
@@ -63,9 +67,12 @@ func NewModulePurchaseUseCase(b BillingProvider, p ModulePaymentRepo) *ModulePur
 
 // Quote — پیش‌نمایش قیمت سبد برای مشتری (بدون ساخت پرداخت)
 func (uc *ModulePurchaseUseCase) Quote(
-	ctx context.Context, codes []string, periodCode string,
+	ctx context.Context, tenantID uuid.UUID, codes []string, periodCode string,
 ) (*padomain.Quote, error) {
-	return uc.billing.Quote(ctx, padomain.QuoteRequest{ModuleCodes: codes, PeriodCode: periodCode})
+	if len(codes) == 0 {
+		return nil, apperror.New("EMPTY_CART", "برای خرید، حداقل یک ماژول انتخاب کنید", 400)
+	}
+	return uc.billing.QuoteForTenant(ctx, tenantID, padomain.QuoteRequest{ModuleCodes: codes, PeriodCode: periodCode})
 }
 
 // InitiatePurchase — ساخت پرداخت و آماده‌سازی برای درگاه.
@@ -75,7 +82,7 @@ func (uc *ModulePurchaseUseCase) InitiatePurchase(
 	ctx context.Context, tenantID, userID uuid.UUID,
 	codes []string, periodCode string, gateway string,
 ) (paymentID uuid.UUID, amount int64, q *padomain.Quote, err error) {
-	q, err = uc.Quote(ctx, codes, periodCode)
+	q, err = uc.Quote(ctx, tenantID, codes, periodCode)
 	if err != nil {
 		return uuid.Nil, 0, nil, err
 	}
@@ -88,8 +95,12 @@ func (uc *ModulePurchaseUseCase) InitiatePurchase(
 	}
 
 	final := make([]string, 0, len(q.Lines))
+	grants := make([]ModuleGrant, 0, len(q.Lines))
 	for _, l := range q.Lines {
-		final = append(final, l.ModuleCode)
+		if l.GrantUntil != nil {
+			final = append(final, l.ModuleCode)
+			grants = append(grants, ModuleGrant{Code: l.ModuleCode, ExpiresAt: *l.GrantUntil, PricePaid: l.LineTotal})
+		}
 	}
 	amount = q.Total.IntPart()
 
@@ -97,7 +108,7 @@ func (uc *ModulePurchaseUseCase) InitiatePurchase(
 	paymentID, err = uc.payments.CreateModulePayment(ctx, &ModulePaymentInput{
 		TenantID: tenantID, AmountIRR: amount, ModuleCodes: final,
 		BillingType: billingType, PeriodMonths: q.Months,
-		Gateway: gateway, InitiatedBy: userID,
+		Gateway: gateway, InitiatedBy: userID, Grants: grants,
 	})
 	if err != nil {
 		return uuid.Nil, 0, nil, err

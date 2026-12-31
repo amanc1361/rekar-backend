@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -75,6 +76,22 @@ type QuoteLine struct {
 	AutoAdded  bool // به‌خاطر وابستگی خودکار اضافه شده
 	// ModuleDiscount — درصد تخفیف خود ماژول
 	ModuleDiscount decimal.Decimal
+	// ExistingUntil is the currently paid coverage; nil with Covered=true means lifetime.
+	ExistingUntil *time.Time
+	GrantUntil    *time.Time
+	Covered       bool
+}
+
+type ModuleCoverage struct {
+	Code      string
+	ExpiresAt *time.Time
+	IsTrial   bool
+}
+
+type ModuleGrant struct {
+	Code      string          `json:"code"`
+	ExpiresAt time.Time       `json:"expires_at"`
+	PricePaid decimal.Decimal `json:"price_paid"`
 }
 
 type Quote struct {

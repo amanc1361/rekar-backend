@@ -366,20 +366,55 @@ func (r *CatalogRepo) GrantModulesTx(ctx context.Context, tx pgx.Tx, tenantID uu
 	return nil
 }
 
+// GrantModuleExpiriesTx applies the exact coverage quoted and paid for.
+// Covered prerequisites are included with zero price so a change while the
+// customer is at the bank cannot leave the purchased module unsupported.
+func (r *CatalogRepo) GrantModuleExpiriesTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, grants []domain.ModuleGrant, billingType string) error {
+	var lockedTenant uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE id=$1 FOR UPDATE`, tenantID).Scan(&lockedTenant); err != nil {
+		return apperror.ErrInternal.Wrap(err)
+	}
+	seen := make(map[string]bool, len(grants))
+	for _, grant := range grants {
+		if grant.Code == "" || seen[grant.Code] || grant.ExpiresAt.IsZero() || grant.PricePaid.IsNegative() {
+			return apperror.New("INVALID_PAYMENT_CART", "سبد پرداخت ثبت‌شده نامعتبر است", 400)
+		}
+		seen[grant.Code] = true
+		var current *time.Time
+		var lifetime bool
+		if err := tx.QueryRow(ctx, `
+			SELECT CASE WHEN COUNT(*) FILTER (WHERE expires_at IS NULL) > 0 THEN NULL ELSE MAX(expires_at) END,
+			       COUNT(*) FILTER (WHERE expires_at IS NULL) > 0
+			FROM tenant_subscriptions
+			WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE AND cancelled_at IS NULL`, tenantID, grant.Code).Scan(&current, &lifetime); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if lifetime || (current != nil && !current.Before(grant.ExpiresAt)) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE tenant_subscriptions SET is_active=FALSE WHERE tenant_id=$1 AND module_code=$2 AND is_active=TRUE`, tenantID, grant.Code); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO tenant_subscriptions
+			  (tenant_id, module_code, billing_type, billing_period, started_at, expires_at, is_active, is_trial, price_paid)
+			VALUES ($1,$2,$3,$3,NOW(),$4,TRUE,FALSE,$5)`, tenantID, grant.Code, billingType, grant.ExpiresAt, grant.PricePaid); err != nil {
+			return apperror.ErrInternal.Wrap(err)
+		}
+	}
+	return nil
+}
+
 // RevokeModule — لغو اشتراک یک ماژول
 func (r *CatalogRepo) RevokeModule(ctx context.Context, tenantID uuid.UUID, code string) error {
 	return r.CancelModuleSubscriptions(ctx, tenantID, []string{code}, "لغو اشتراک ماژول توسط مدیر")
 }
 
 // ModuleExpiry — ماژول فعال شرکت و پایان طرح فعلی آن
-type ModuleExpiry struct {
-	Code      string
-	ExpiresAt *time.Time
-	IsTrial   bool
-}
+type ModuleExpiry = domain.ModuleCoverage
 
 // ModuleExpiries — ماژول‌های فعال شرکت با پایان طرح فعلی هر کدام (برای تمدید از همان تاریخ)
-func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]ModuleExpiry, error) {
+func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([]domain.ModuleCoverage, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT module_code, CASE WHEN count(*) = count(expires_at) THEN MAX(expires_at) END, bool_and(is_trial)
 		  FROM tenant_subscriptions
@@ -391,7 +426,7 @@ func (r *CatalogRepo) ModuleExpiries(ctx context.Context, tenantID uuid.UUID) ([
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	defer rows.Close()
-	out := []ModuleExpiry{}
+	out := []domain.ModuleCoverage{}
 	for rows.Next() {
 		var m ModuleExpiry
 		if err := rows.Scan(&m.Code, &m.ExpiresAt, &m.IsTrial); err != nil {

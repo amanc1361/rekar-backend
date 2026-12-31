@@ -225,6 +225,9 @@ func scanPayments(rows pgx.Rows, total int64) ([]*domain.Payment, int64, error) 
 // به داده‌ی کلاینت وابسته نباشد.
 func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.ModulePaymentInput) (uuid.UUID, error) {
 	cart, err := json.Marshal(in.ModuleCodes)
+	if len(in.Grants) > 0 {
+		cart, err = json.Marshal(moduleCartEnvelope{Codes: in.ModuleCodes, Grants: in.Grants})
+	}
 	if err != nil {
 		return uuid.Nil, apperror.ErrInternal.Wrap(err)
 	}
@@ -240,6 +243,21 @@ func (r *PaymentRepo) CreateModulePayment(ctx context.Context, in *usecase.Modul
 		return uuid.Nil, apperror.ErrInternal.Wrap(err)
 	}
 	return id, nil
+}
+
+type moduleCartEnvelope struct {
+	Codes  []string              `json:"codes"`
+	Grants []usecase.ModuleGrant `json:"grants"`
+}
+
+func decodeModuleCart(raw []byte) (moduleCartEnvelope, error) {
+	var cart moduleCartEnvelope
+	if len(raw) > 0 && raw[0] == '{' {
+		err := json.Unmarshal(raw, &cart)
+		return cart, err
+	}
+	err := json.Unmarshal(raw, &cart.Codes)
+	return cart, err
 }
 
 // GetModuleCart — سبد و وضعیت یک پرداخت ماژولی
@@ -268,7 +286,11 @@ func (r *PaymentRepo) GetModuleCart(ctx context.Context, tenantID, paymentID uui
 		out.PeriodMonths = *months
 	}
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &out.ModuleCodes)
+		cart, err := decodeModuleCart(raw)
+		if err != nil {
+			return nil, apperror.New("INVALID_PAYMENT_CART", "سبد پرداخت ثبت‌شده نامعتبر است", 400)
+		}
+		out.ModuleCodes, out.Grants = cart.Codes, cart.Grants
 	}
 	return out, nil
 }
@@ -302,15 +324,22 @@ func (r *PaymentRepo) CompleteModulePayment(ctx context.Context, tenantID, payme
 		if status == "paid" {
 			return nil
 		}
-		var codes []string
-		if err := json.Unmarshal(raw, &codes); err != nil || len(codes) == 0 || months <= 0 || amount <= 0 {
+		cart, err := decodeModuleCart(raw)
+		if err != nil || len(cart.Codes) == 0 || months <= 0 || amount <= 0 {
 			return apperror.New("INVALID_PAYMENT_CART", "سبد پرداخت ثبت‌شده نامعتبر است", 400)
 		}
 		// Use the immutable cart and period paid for, never today's re-priced quote.
-		if err := catalogrepo.NewCatalogRepo(r.db).GrantModulesTx(ctx, tx, tenantID, codes, billingType, months, decimal.NewFromInt(amount)); err != nil {
-			return err
+		catalog := catalogrepo.NewCatalogRepo(r.db)
+		if len(cart.Grants) > 0 {
+			if err := catalog.GrantModuleExpiriesTx(ctx, tx, tenantID, cart.Grants, billingType); err != nil {
+				return err
+			}
+		} else {
+			if err := catalog.GrantModulesTx(ctx, tx, tenantID, cart.Codes, billingType, months, decimal.NewFromInt(amount)); err != nil {
+				return err
+			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE subscription_payments SET status='paid',gateway_ref_id=$3,paid_at=NOW(),verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID, refID)
+		_, err = tx.Exec(ctx, `UPDATE subscription_payments SET status='paid',gateway_ref_id=$3,paid_at=NOW(),verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND tenant_id=$2`, paymentID, tenantID, refID)
 		return err
 	})
 }
