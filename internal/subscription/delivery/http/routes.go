@@ -8,6 +8,8 @@ import (
 )
 
 func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handler) http.Handler) {
+	r.Get("/public/subscription/zibal/callback/{kind}/{id}", h.ZibalCallback)
+	r.Post("/public/subscription/zibal/callback/{kind}/{id}", h.ZibalCallback)
 	// Plans — لیست عمومی برای صفحه قیمت‌گذاری (فقط نیاز به auth)
 	r.Group(func(r chi.Router) {
 		r.Use(authMW)

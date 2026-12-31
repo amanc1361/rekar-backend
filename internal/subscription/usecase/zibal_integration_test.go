@@ -111,7 +111,7 @@ func TestZibalModulePurchaseConcurrentAndBoundToPayment(t *testing.T) {
 			mu.Lock()
 			order, amount = body.OrderID, body.Amount
 			mu.Unlock()
-			if !strings.Contains(body.Callback, "kind=modules") || !strings.Contains(body.Callback, body.OrderID) {
+			if !strings.Contains(body.Callback, "/api/v1/public/subscription/zibal/callback/") || !strings.HasSuffix(body.Callback, body.OrderID) {
 				t.Errorf("callback is not payment bound: %s", body.Callback)
 			}
 			_, _ = w.Write([]byte(`{"result":100,"trackId":123456789}`))
@@ -252,7 +252,23 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified, err := payUC.Verify(ctx, started.Payment.ID, started.Payment.GatewayAuthority, "1")
+	h := subHTTP.NewHandler(nil, nil, payUC, nil)
+	router := chi.NewRouter()
+	pass := func(next http.Handler) http.Handler { return next }
+	h.RegisterRoutes(router, pass, pass)
+	bad := httptest.NewRecorder()
+	router.ServeHTTP(bad, httptest.NewRequest(http.MethodGet,
+		"/public/subscription/zibal/callback/plan/"+started.Payment.ID.String()+"?trackId=99999", nil))
+	if bad.Code != http.StatusNotFound || calls.Load() != 0 {
+		t.Fatalf("unmatched callback reached gateway: status=%d calls=%d", bad.Code, calls.Load())
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+		"/public/subscription/zibal/callback/plan/"+started.Payment.ID.String()+"?trackId="+started.Payment.GatewayAuthority+"&success=1", nil))
+	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "state=verified") {
+		t.Fatalf("public callback did not verify: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	verified, err := payments.GetByID(ctx, started.Payment.ID)
 	if err != nil || verified.Status != "verified" || verified.GatewayRefID != "987" || verified.GatewayCardPAN != "6274****44" {
 		t.Fatalf("plan not verified: %+v %v", verified, err)
 	}
@@ -272,9 +288,12 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := payUC.Verify(ctx, cancelled.Payment.ID, cancelled.Payment.GatewayAuthority, "0")
-	if err != nil || result.Status != "failed" || calls.Load() != 1 {
-		t.Fatalf("cancelled payment was verified: %+v %v", result, err)
+	gatewayUnavailable.Store(true)
+	_, err = payUC.Verify(ctx, cancelled.Payment.ID, cancelled.Payment.GatewayAuthority, "0")
+	gatewayUnavailable.Store(false)
+	result, getErr := payments.GetByID(ctx, cancelled.Payment.ID)
+	if err == nil || getErr != nil || result.Status != "redirected" {
+		t.Fatalf("unconfirmed callback was finalized: %+v %v", result, err)
 	}
 
 	concurrent, err := payUC.Initiate(ctx, tenant, planID, user, "", "")
@@ -319,5 +338,15 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	verifiedRetry, err := payUC.Verify(ctx, retryable.Payment.ID, retryable.Payment.GatewayAuthority, "1")
 	if err != nil || verifiedRetry.Status != "verified" {
 		t.Fatalf("payment could not recover after gateway error: %+v %v", verifiedRetry, err)
+	}
+	// The browser callback flag can be wrong or stale. Gateway verification
+	// must decide whether money moved.
+	browserFailed, err := payUC.Initiate(ctx, tenant, planID, user, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := payUC.Verify(ctx, browserFailed.Payment.ID, browserFailed.Payment.GatewayAuthority, "0")
+	if err != nil || confirmed.Status != "verified" {
+		t.Fatalf("paid transaction rejected by browser flag: %+v %v", confirmed, err)
 	}
 }

@@ -202,7 +202,7 @@ func (uc *PaymentUseCase) Initiate(
 		return nil, err
 	}
 
-	callbackURL := uc.callbackURL(tenantID, payment.ID, false)
+	callbackURL := uc.callbackURL(tenantID, payment.ID, false, cfg.Provider)
 	authority, redirectURL, _, err := uc.initiateGateway(ctx, cfg, plan.PriceIRR, "خرید اشتراک "+plan.Name+" — رکار", callbackURL, mobile, email, payment.ID.String())
 	if err != nil {
 		_ = uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentFailed, map[string]any{
@@ -253,7 +253,9 @@ func (uc *PaymentUseCase) Verify(
 	if providerName == "" {
 		providerName = "zarinpal"
 	}
-	failedCallback := (providerName == "zarinpal" && zpStatus != "OK") || (providerName == "parsian" && zpStatus != "" && zpStatus != "0") || (providerName == "zibal" && zpStatus != "" && zpStatus != "1")
+	// Zibal's callback flag is only a browser hint. Inquiry/verify is the
+	// authority for money movement, even when the browser reports failure.
+	failedCallback := (providerName == "zarinpal" && zpStatus != "OK") || (providerName == "parsian" && zpStatus != "" && zpStatus != "0")
 	if failedCallback {
 		now := time.Now()
 		_ = uc.paymentRepo.UpdateStatus(ctx, payment.ID, domain.PaymentFailed, map[string]any{
@@ -384,7 +386,7 @@ func (uc *PaymentUseCase) InitiateModulePurchase(
 		return nil, err
 	}
 
-	callbackURL := uc.callbackURL(tenantID, paymentID, true)
+	callbackURL := uc.callbackURL(tenantID, paymentID, true, cfg.Provider)
 
 	desc := "خرید ماژول‌های رکار"
 	if q != nil && len(q.Lines) > 0 {
@@ -464,13 +466,24 @@ func (uc *PaymentUseCase) VerifyModulePurchase(
 	return err
 }
 
-func (uc *PaymentUseCase) callbackURL(tenantID, paymentID uuid.UUID, modules bool) string {
+func (uc *PaymentUseCase) callbackURL(tenantID, paymentID uuid.UUID, modules bool, providerName string) string {
 	callback := strings.TrimRight(uc.frontendURL, "/") + "/tenants/" + tenantID.String() + "/subscription/callback?payment_id=" + paymentID.String()
-	if modules {
+	// Zibal must reach the backend even if the customer's browser session
+	// expires while they are on the bank page.
+	if providerName == "zibal" {
+		kind := "plan"
+		if modules {
+			kind = "modules"
+		}
+		callback = strings.TrimRight(uc.frontendURL, "/") + "/api/v1/public/subscription/zibal/callback/" + kind + "/" + paymentID.String()
+	}
+	if modules && providerName != "zibal" {
 		callback += "&kind=modules"
 	}
 	return callback
 }
+
+func (uc *PaymentUseCase) FrontendURL() string { return strings.TrimRight(uc.frontendURL, "/") }
 
 func (uc *PaymentUseCase) initiateGateway(ctx context.Context, cfg *domain.ZarinpalConfig, amount int64, description, callbackURL, mobile, email, orderID string) (string, string, []byte, error) {
 	providerName := cfg.Provider

@@ -6,6 +6,7 @@ import (
 	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -253,6 +254,44 @@ func (h *Handler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	response.OK(w, resp)
+}
+
+// ZibalCallback verifies on the server, independently of browser cookies.
+// The payment ID and track ID must match our stored transaction; the gateway
+// response is then checked for amount, order and reference before fulfillment.
+func (h *Handler) ZibalCallback(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid callback", http.StatusBadRequest)
+		return
+	}
+	pid, err := uuid.Parse(chi.URLParam(r, "id"))
+	track := r.Form.Get("trackId")
+	if err != nil || track == "" {
+		http.Error(w, "invalid callback", http.StatusBadRequest)
+		return
+	}
+	payment, err := h.payments.Get(r.Context(), pid)
+	if err != nil || payment.Gateway != "zibal" || payment.GatewayAuthority != track {
+		http.Error(w, "payment not found", http.StatusNotFound)
+		return
+	}
+	var verifyErr error
+	kind := chi.URLParam(r, "kind")
+	if kind != "plan" && kind != "modules" {
+		http.Error(w, "invalid callback", http.StatusBadRequest)
+		return
+	}
+	if kind == "modules" {
+		verifyErr = h.payments.VerifyModulePurchase(r.Context(), payment.TenantID, pid, track)
+	} else {
+		_, verifyErr = h.payments.Verify(r.Context(), pid, track, r.Form.Get("success"))
+	}
+	result := "verified"
+	if verifyErr != nil {
+		result = "pending"
+	}
+	query := url.Values{"payment_id": {pid.String()}, "trackId": {track}, "kind": {kind}, "state": {result}}
+	http.Redirect(w, r, h.payments.FrontendURL()+"/payment/result?"+query.Encode(), http.StatusSeeOther)
 }
 
 func (h *Handler) GetPayment(w http.ResponseWriter, r *http.Request) {
