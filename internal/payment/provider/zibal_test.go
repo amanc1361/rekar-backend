@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/saas-accounting/backend/internal/payment/domain"
+	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/shopspring/decimal"
 )
 
@@ -67,6 +68,7 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 		inquiryStatus         int
 		wantCode              string
 		wantError             bool
+		wantErrorCode         string
 	}{
 		{name: "amount mismatch", verify: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "missing amount", verify: `{"result":100,"status":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
@@ -77,11 +79,11 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 		{name: "already verified wrong amount", verify: `{"result":201}`, inquiry: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "already verified without proof", verify: `{"result":201}`, inquiry: `{}`, wantCode: "ZIBAL_0"},
 		{name: "failed", verify: `{"result":202}`, wantCode: "ZIBAL_202"},
-		{name: "invalid JSON", verify: `{`, wantError: true},
+		{name: "invalid JSON", verify: `{`, wantError: true, wantErrorCode: "ZIBAL_INQUIRY_INVALID_JSON"},
 		{name: "invalid verify JSON recovered by inquiry", verify: `{`, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`},
 		{name: "invalid verify JSON cannot bypass amount check", verify: `{`, inquiry: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "HTTP error recovered by inquiry", verify: `gateway error`, httpStatus: 502, inquiryStatus: 200, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`},
-		{name: "HTTP failure", verify: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`, httpStatus: 500, wantError: true},
+		{name: "HTTP failure", verify: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`, httpStatus: 500, wantError: true, wantErrorCode: "ZIBAL_INQUIRY_HTTP_500"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,6 +111,9 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 			if tc.wantError {
 				if err == nil {
 					t.Fatal("invalid response accepted")
+				}
+				if appErr, ok := apperror.IsAppError(err); !ok || appErr.Code != tc.wantErrorCode {
+					t.Fatalf("error code = %v, want %s", err, tc.wantErrorCode)
 				}
 				return
 			}

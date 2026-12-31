@@ -83,19 +83,33 @@ func (p *ZibalProvider) post(ctx context.Context, endpoint string, payload any, 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, apperror.New("GATEWAY_UNREACHABLE", "ارتباط با درگاه زیبال برقرار نشد", 502)
+		return nil, apperror.New(zibalEndpointCode(endpoint, "UNREACHABLE"), "ارتباط با درگاه زیبال برقرار نشد", 502)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(raw) > 1<<20 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		slog.WarnContext(ctx, "zibal API response rejected", "endpoint", endpoint, "status", resp.StatusCode, "content_type", resp.Header.Get("Content-Type"), "body_bytes", len(raw), "read_error", err != nil)
-		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
+		code := zibalEndpointCode(endpoint, "BAD_RESPONSE")
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			code = zibalEndpointCode(endpoint, "HTTP_"+strconv.Itoa(resp.StatusCode))
+		}
+		return nil, apperror.New(code, "پاسخ نامعتبر از زیبال", 502)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		slog.WarnContext(ctx, "zibal API JSON rejected", "endpoint", endpoint, "status", resp.StatusCode, "content_type", resp.Header.Get("Content-Type"), "body_bytes", len(raw), "error", err.Error())
-		return nil, apperror.New("GATEWAY_BAD_RESPONSE", "پاسخ نامعتبر از زیبال", 502)
+		return nil, apperror.New(zibalEndpointCode(endpoint, "INVALID_JSON"), "پاسخ نامعتبر از زیبال", 502)
 	}
 	return raw, nil
+}
+
+func zibalEndpointCode(endpoint, reason string) string {
+	if endpoint == "/v1/verify" {
+		return "ZIBAL_VERIFY_" + reason
+	}
+	if endpoint == "/v1/inquiry" {
+		return "ZIBAL_INQUIRY_" + reason
+	}
+	return "ZIBAL_REQUEST_" + reason
 }
 
 func (p *ZibalProvider) Initiate(ctx context.Context, gw *domain.PaymentGateway, in *domain.InitiateInput) (*domain.InitiateResult, error) {
@@ -163,9 +177,6 @@ func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, i
 		out = zibalVerification{}
 		inquiryRaw, inquiryErr := p.post(ctx, "/v1/inquiry", payload, &out)
 		if inquiryErr != nil {
-			if err != nil {
-				return nil, err
-			}
 			return nil, inquiryErr
 		}
 		raw = inquiryRaw
