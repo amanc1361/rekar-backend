@@ -327,8 +327,11 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	gatewayUnavailable.Store(true)
-	if _, err := payUC.Verify(ctx, retryable.Payment.ID, retryable.Payment.GatewayAuthority, "1"); err == nil {
-		t.Fatal("unreachable gateway was accepted")
+	pending := httptest.NewRecorder()
+	router.ServeHTTP(pending, httptest.NewRequest(http.MethodGet,
+		"/public/subscription/zibal/callback/plan/"+retryable.Payment.ID.String()+"?trackId="+retryable.Payment.GatewayAuthority, nil))
+	if pending.Code != http.StatusSeeOther || !strings.Contains(pending.Header().Get("Location"), "reason=GATEWAY_BAD_RESPONSE") {
+		t.Fatalf("gateway error was not diagnosed: %d %s", pending.Code, pending.Header().Get("Location"))
 	}
 	stillPending, err := payments.GetByID(ctx, retryable.Payment.ID)
 	if err != nil || stillPending.Status != "redirected" {

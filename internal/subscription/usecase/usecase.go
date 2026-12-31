@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -279,7 +278,11 @@ func (uc *PaymentUseCase) Verify(
 		vErr = err
 		if err == nil {
 			if !vr.Success {
-				vErr = fmt.Errorf("%s", vr.FailureReason)
+				code := vr.FailureCode
+				if code == "" {
+					code = "VERIFY_FAILED"
+				}
+				vErr = apperror.New(code, vr.FailureReason, 402)
 			} else {
 				refID, rawResp, cardPAN = vr.RefID, vr.RawResponse, vr.CardPAN
 			}
@@ -296,6 +299,9 @@ func (uc *PaymentUseCase) Verify(
 	if vErr != nil {
 		// A failed verification request does not prove that the bank payment
 		// failed. Keep the payment retryable until Zibal confirms its state.
+		if appErr, ok := apperror.IsAppError(vErr); ok {
+			return nil, apperror.New(appErr.Code, "تأیید پرداخت ناموفق: "+appErr.Message, 502)
+		}
 		return nil, apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق: "+vErr.Error(), 502)
 	}
 
@@ -449,10 +455,17 @@ func (uc *PaymentUseCase) VerifyModulePurchase(
 		provider, credentials := subscriptionProvider(cfg, cart.Gateway)
 		vr, err := provider.Verify(ctx, credentials, &paymentdomain.VerifyInput{Authority: authority, Amount: decimal.NewFromInt(cart.AmountIRR), OrderID: paymentID.String()})
 		if err != nil {
+			if appErr, ok := apperror.IsAppError(err); ok {
+				return apperror.New(appErr.Code, "تأیید پرداخت ناموفق بود: "+appErr.Message, 502)
+			}
 			return apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق بود: "+err.Error(), 402)
 		}
 		if !vr.Success {
-			return apperror.New("VERIFY_FAILED", "تأیید پرداخت ناموفق بود: "+vr.FailureReason, 402)
+			code := vr.FailureCode
+			if code == "" {
+				code = "VERIFY_FAILED"
+			}
+			return apperror.New(code, "تأیید پرداخت ناموفق بود: "+vr.FailureReason, 402)
 		}
 		refID = vr.RefID
 	} else {

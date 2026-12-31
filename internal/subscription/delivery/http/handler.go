@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	padomain "github.com/saas-accounting/backend/internal/platformadmin/domain"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -287,10 +288,19 @@ func (h *Handler) ZibalCallback(w http.ResponseWriter, r *http.Request) {
 		_, verifyErr = h.payments.Verify(r.Context(), pid, track, r.Form.Get("success"))
 	}
 	result := "verified"
+	reason := ""
 	if verifyErr != nil {
 		result = "pending"
+		reason = "VERIFY_FAILED"
+		if appErr, ok := apperror.IsAppError(verifyErr); ok {
+			reason = appErr.Code
+		}
+		slog.WarnContext(r.Context(), "zibal subscription callback pending", "payment_id", pid, "kind", kind, "reason", reason, "error", verifyErr)
 	}
 	query := url.Values{"payment_id": {pid.String()}, "trackId": {track}, "kind": {kind}, "state": {result}}
+	if reason != "" {
+		query.Set("reason", reason)
+	}
 	http.Redirect(w, r, h.payments.FrontendURL()+"/payment/result?"+query.Encode(), http.StatusSeeOther)
 }
 
