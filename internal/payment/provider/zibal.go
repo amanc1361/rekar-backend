@@ -143,13 +143,46 @@ func (p *ZibalProvider) Initiate(ctx context.Context, gw *domain.PaymentGateway,
 }
 
 type zibalVerification struct {
-	Result     int    `json:"result"`
-	Message    string `json:"message"`
-	RefNumber  int64  `json:"refNumber"`
-	Amount     int64  `json:"amount"`
-	Status     int    `json:"status"`
-	OrderID    string `json:"orderId"`
-	CardNumber string `json:"cardNumber"`
+	Result     int            `json:"result"`
+	Message    string         `json:"message"`
+	RefNumber  zibalReference `json:"refNumber"`
+	Amount     int64          `json:"amount"`
+	Status     int            `json:"status"`
+	OrderID    string         `json:"orderId"`
+	CardNumber string         `json:"cardNumber"`
+}
+
+// Zibal has returned refNumber as both a JSON number and a quoted string.
+// Keep its exact digits; bank references need not fit a signed int64.
+type zibalReference string
+
+func (r *zibalReference) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		*r = ""
+		return nil
+	}
+	var value string
+	if len(raw) > 0 && raw[0] == '"' {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+	} else {
+		var number json.Number
+		if err := json.Unmarshal(raw, &number); err != nil {
+			return err
+		}
+		value = number.String()
+	}
+	if len(value) > 64 || value == "" {
+		return fmt.Errorf("invalid Zibal reference")
+	}
+	for _, digit := range value {
+		if digit < '0' || digit > '9' {
+			return fmt.Errorf("invalid Zibal reference")
+		}
+	}
+	*r = zibalReference(value)
+	return nil
 }
 
 func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, in *domain.VerifyInput) (*domain.VerifyResult, error) {
@@ -184,7 +217,7 @@ func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, i
 	if out.Result != 100 {
 		return &domain.VerifyResult{FailureCode: fmt.Sprintf("ZIBAL_%d", out.Result), FailureReason: zibalMessage(out.Result, out.Message), RawResponse: raw}, nil
 	}
-	if out.Status != 1 || out.RefNumber <= 0 {
+	if out.Status != 1 || out.RefNumber == "" || out.RefNumber == "0" {
 		return &domain.VerifyResult{FailureCode: "ZIBAL_UNCONFIRMED", FailureReason: "پرداخت موفق و تأییدشده نیست", RawResponse: raw}, nil
 	}
 	if out.Amount <= 0 || !in.Amount.Equal(decimal.NewFromInt(out.Amount)) {
@@ -193,7 +226,7 @@ func (p *ZibalProvider) Verify(ctx context.Context, gw *domain.PaymentGateway, i
 	if in.OrderID != "" && out.OrderID != in.OrderID {
 		return &domain.VerifyResult{FailureCode: "ORDER_MISMATCH", FailureReason: "شناسه سفارش پرداخت‌شده مطابقت ندارد", RawResponse: raw}, nil
 	}
-	return &domain.VerifyResult{Success: true, RefID: strconv.FormatInt(out.RefNumber, 10), CardPAN: out.CardNumber, RawResponse: raw}, nil
+	return &domain.VerifyResult{Success: true, RefID: string(out.RefNumber), CardPAN: out.CardNumber, RawResponse: raw}, nil
 }
 
 func zibalMessage(code int, fallback string) string {

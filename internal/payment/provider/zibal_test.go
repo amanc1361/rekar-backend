@@ -69,13 +69,16 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 		wantCode              string
 		wantError             bool
 		wantErrorCode         string
+		wantRef               string
 	}{
 		{name: "amount mismatch", verify: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "missing amount", verify: `{"result":100,"status":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "unpaid", verify: `{"result":100,"status":2,"amount":250000,"refNumber":987,"orderId":"order-1"}`, wantCode: "ZIBAL_UNCONFIRMED"},
 		{name: "wrong order", verify: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"other"}`, wantCode: "ORDER_MISMATCH"},
 		{name: "missing ref", verify: `{"result":100,"status":1,"amount":250000,"orderId":"order-1"}`, wantCode: "ZIBAL_UNCONFIRMED"},
+		{name: "quoted reference", verify: `{"result":100,"status":1,"amount":250000,"refNumber":"98765432101234567890","orderId":"order-1"}`, wantRef: "98765432101234567890"},
 		{name: "already verified recovery", verify: `{"result":201}`, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":987,"orderId":"order-1"}`},
+		{name: "already verified quoted reference", verify: `{"result":201}`, inquiry: `{"result":100,"status":1,"amount":250000,"refNumber":"98765432101234567890","orderId":"order-1"}`, wantRef: "98765432101234567890"},
 		{name: "already verified wrong amount", verify: `{"result":201}`, inquiry: `{"result":100,"status":1,"amount":1,"refNumber":987,"orderId":"order-1"}`, wantCode: "AMOUNT_MISMATCH"},
 		{name: "already verified without proof", verify: `{"result":201}`, inquiry: `{}`, wantCode: "ZIBAL_0"},
 		{name: "failed", verify: `{"result":202}`, wantCode: "ZIBAL_202"},
@@ -119,6 +122,9 @@ func TestZibalRejectsUnprovenPayments(t *testing.T) {
 			}
 			if err != nil || result.FailureCode != tc.wantCode || result.Success != (tc.wantCode == "") {
 				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			if tc.wantRef != "" && result.RefID != tc.wantRef {
+				t.Fatalf("reference = %q, want %q", result.RefID, tc.wantRef)
 			}
 			if tc.inquiry != "" && inquiries != 1 {
 				t.Fatalf("missing inquiry: %d", inquiries)

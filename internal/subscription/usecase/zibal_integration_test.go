@@ -123,7 +123,7 @@ func TestZibalModulePurchaseConcurrentAndBoundToPayment(t *testing.T) {
 			mu.Lock()
 			currentOrder, currentAmount := order, amount
 			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]any{"result": 100, "status": 1, "amount": currentAmount, "orderId": currentOrder, "refNumber": 987})
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": 100, "status": 1, "amount": currentAmount, "orderId": currentOrder, "refNumber": "98765432101234567890"})
 		default:
 			t.Errorf("unexpected endpoint: %s", r.URL.Path)
 		}
@@ -179,7 +179,7 @@ func TestZibalModulePurchaseConcurrentAndBoundToPayment(t *testing.T) {
 		t.Fatalf("duplicate grant: rows=%d invalidations=%d", paidRows, invalidations.Load())
 	}
 	payment, err := payments.GetByID(ctx, started.Payment.ID)
-	if err != nil || payment.Status != "paid" || payment.GatewayRefID != "987" || price != fmt.Sprint(started.Payment.AmountIRR)+".00" {
+	if err != nil || payment.Status != "paid" || payment.GatewayRefID != "98765432101234567890" || price != fmt.Sprint(started.Payment.AmountIRR)+".00" {
 		t.Fatalf("payment not atomically fulfilled from paid quote: %+v price=%s err=%v", payment, price, err)
 	}
 	before := verifies.Load()
@@ -330,7 +330,7 @@ func TestZibalPlanPurchaseVerifyAndCancel(t *testing.T) {
 	pending := httptest.NewRecorder()
 	router.ServeHTTP(pending, httptest.NewRequest(http.MethodGet,
 		"/public/subscription/zibal/callback/plan/"+retryable.Payment.ID.String()+"?trackId="+retryable.Payment.GatewayAuthority, nil))
-	if pending.Code != http.StatusSeeOther || !strings.Contains(pending.Header().Get("Location"), "reason=GATEWAY_BAD_RESPONSE") {
+	if pending.Code != http.StatusSeeOther || !strings.Contains(pending.Header().Get("Location"), "reason=ZIBAL_INQUIRY_HTTP_502") {
 		t.Fatalf("gateway error was not diagnosed: %d %s", pending.Code, pending.Header().Get("Location"))
 	}
 	stillPending, err := payments.GetByID(ctx, retryable.Payment.ID)
