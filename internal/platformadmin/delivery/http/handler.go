@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	"github.com/saas-accounting/backend/internal/platformadmin/usecase"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 	"github.com/saas-accounting/backend/pkg/jwt"
 	"github.com/saas-accounting/backend/pkg/validator"
@@ -25,12 +27,14 @@ type Handler struct {
 	jwtSvc      *jwt.Service
 	billing     BillingUC           // SetBilling — قیمت‌گذاری ماژولی (nil-safe)
 	moduleStats ModuleStatsProvider // SetModuleStats (nil-safe)
+	// loginGuard — قفل موقت و تأخیر تلاش‌های ناموفق ورود ادمین
+	loginGuard *loginGuard
 	// protectedRoutes — مسیرهای ماژول‌های دیگر پشت همان AdminMW
 	protectedRoutes []func(chi.Router)
 }
 
 func NewHandler(uc *usecase.AdminUseCase, catalog *usecase.CatalogUseCase, jwtSvc *jwt.Service) *Handler {
-	return &Handler{uc: uc, catalog: catalog, jwtSvc: jwtSvc}
+	return &Handler{uc: uc, catalog: catalog, jwtSvc: jwtSvc, loginGuard: newLoginGuard()}
 }
 
 func decode(r *http.Request, v any) error {
@@ -67,6 +71,13 @@ func (h *Handler) AdminMW(next http.Handler) http.Handler {
 			response.Error(w, apperror.New("FORBIDDEN", "دسترسی غیرمجاز", 403))
 			return
 		}
+		// تغییر رمز ادمین updated_at را تازه می‌کند (ورود موفق دیگر آن را
+		// دست نمی‌زند)؛ توکن صادرشده پیش از آن باطل است تا نشست قبلی با
+		// تغییر رمز زنده نماند.
+		if claims.IssuedAt == nil || issuedBeforePasswordChange(claims.IssuedAt.Time, admin.UpdatedAt) {
+			response.Error(w, apperror.New("INVALID_TOKEN", "نشست منقضی شده است؛ دوباره وارد شوید", 401))
+			return
+		}
 		ctx := contextkey.WithUserID(r.Context(), admin.ID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -99,6 +110,10 @@ func (h *Handler) SubmitContact(w http.ResponseWriter, r *http.Request) {
 
 // ── Admin: Login ──
 // POST /api/v1/platform-admin/login
+//
+// سه لایه روی حدس رمز: RateLimit آی‌پی روی روت، قفل موقت ترکیب
+// IP+نام کاربری پس از چند تلاش ناموفق، و تأخیر پلکانی روی هر شکست.
+// قفل دائمی نیست و ورود موفق شمارنده را پاک می‌کند.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req dto.LoginRequest
 	if err := decode(r, &req); err != nil {
@@ -110,11 +125,24 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guard := h.loginGuard
+	if guard == nil { // Handler ساخته‌شده بدون NewHandler؛ قفل بین درخواست‌ها نمی‌ماند
+		guard = newLoginGuard()
+	}
+	key := middleware.ClientIP(r) + "|" + strings.ToLower(strings.TrimSpace(req.Username))
+	if wait, locked := guard.lockedFor(key); locked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		response.Error(w, apperror.New("TOO_MANY_REQUESTS", "تلاش‌های ناموفق زیاد است؛ کمی بعد دوباره تلاش کنید", http.StatusTooManyRequests))
+		return
+	}
+
 	result, err := h.uc.Login(r.Context(), req.Username, req.Password)
 	if err != nil {
+		guard.sleep(guard.recordFailure(key))
 		response.Error(w, err)
 		return
 	}
+	guard.recordSuccess(key)
 
 	response.OK(w, dto.LoginResponse{
 		Token: result.Token,

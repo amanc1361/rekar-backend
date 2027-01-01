@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,6 +48,14 @@ func (uc *BillingUseCase) Catalog(ctx context.Context) ([]*domain.ModulePrice, [
 	mods, err := uc.repo.ListModulePrices(ctx)
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, m := range mods {
+		if strings.EqualFold(m.ModuleCode, domain.BackupModuleCode) {
+			// فاز ۱: پشتیبان‌گیری داخل برنامه فروشی نیست (بازنویسی: فاز ۷).
+			// حتی اگر ردیف دیتابیس اشتباهی قابل‌خرید شده باشد، کاتالوگ فروش،
+			// قیمت‌گذاری لندینگ و موتور قیمت آن را قابل خرید نمی‌بینند.
+			m.IsPurchasable = false
+		}
 	}
 	periods, err := uc.repo.ListBillingPeriods(ctx)
 	if err != nil {
@@ -137,6 +146,9 @@ func (uc *BillingUseCase) quote(ctx context.Context, tenantID uuid.UUID, req dom
 func (uc *BillingUseCase) UpdateModulePrice(ctx context.Context, p *domain.ModulePrice) error {
 	if p.ModuleCode == "RETAIL" && p.IsCore {
 		return apperror.New("INVALID_INPUT", "نسخه فروشگاهی اختیاری است و باید برای هر شرکت جداگانه انتخاب شود", 400)
+	}
+	if strings.EqualFold(strings.TrimSpace(p.ModuleCode), domain.BackupModuleCode) && p.IsPurchasable {
+		return apperror.New("INVALID_INPUT", "پشتیبان‌گیری داخل برنامه فعلاً قابل فروش نیست و تا بازنویسی کامل آن نباید به‌عنوان امکان قابل خرید عرضه شود", 400)
 	}
 	if p.ModuleCode == "" {
 		return apperror.New("INVALID_INPUT", "کد ماژول الزامی است", 400)

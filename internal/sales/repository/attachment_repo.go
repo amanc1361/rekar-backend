@@ -53,3 +53,24 @@ func (r *attachmentRepo) Delete(ctx context.Context, tenantID, id uuid.UUID) (*d
 	}
 	return a, nil
 }
+
+func (r *attachmentRepo) GetByDocument(ctx context.Context, tenantID, documentID, id uuid.UUID) (*domain.SalesLineAttachment, error) {
+	a := &domain.SalesLineAttachment{}
+	row := r.db.QueryRow(ctx, `SELECT `+attCols+` FROM sales_line_attachments a
+		JOIN sales_document_lines l ON l.id = a.line_id
+		WHERE a.tenant_id = $1 AND l.document_id = $2 AND a.id = $3`, tenantID, documentID, id)
+	if err := row.Scan(&a.ID, &a.TenantID, &a.LineID, &a.FileName, &a.FileURL, &a.StorageKey, &a.ContentType, &a.SizeBytes, &a.Note, &a.CreatedAt); err != nil {
+		return nil, apperror.ErrNotFound
+	}
+	return a, nil
+}
+
+func (r *attachmentRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.SalesLineAttachment, error) {
+	a := &domain.SalesLineAttachment{}
+	row := r.db.QueryRow(ctx, `SELECT `+attCols+` FROM sales_line_attachments a
+		WHERE a.tenant_id = $1 AND a.id = $2`, tenantID, id)
+	if err := row.Scan(&a.ID, &a.TenantID, &a.LineID, &a.FileName, &a.FileURL, &a.StorageKey, &a.ContentType, &a.SizeBytes, &a.Note, &a.CreatedAt); err != nil {
+		return nil, apperror.ErrNotFound
+	}
+	return a, nil
+}

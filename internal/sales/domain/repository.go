@@ -108,6 +108,10 @@ type SettingsRepository interface {
 // SalesLineAttachmentRepository — پیوست فایل روی خط فاکتور
 type SalesLineAttachmentRepository interface {
 	ListByDocument(ctx context.Context, tenantID, documentID uuid.UUID) ([]*SalesLineAttachment, error)
+	// GetByDocument — پیوست فقط اگر مال همین شرکت و ردیفی از همین سند باشد
+	GetByDocument(ctx context.Context, tenantID, documentID, id uuid.UUID) (*SalesLineAttachment, error)
+	// GetByID — برای حذف: کلید storage پیش از حذف ردیف لازم است
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*SalesLineAttachment, error)
 	Create(ctx context.Context, a *SalesLineAttachment) (*SalesLineAttachment, error)
 	Delete(ctx context.Context, tenantID, id uuid.UUID) (*SalesLineAttachment, error)
 }

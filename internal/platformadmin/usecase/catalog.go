@@ -467,6 +467,12 @@ func (uc *CatalogUseCase) PublicCatalog(ctx context.Context) (*PublicCatalogResu
 		if !m.IsActive { // ماژول خاموشِ سراسری در لندینگ نمایش داده نمی‌شود
 			continue
 		}
+		if strings.EqualFold(m.Code, domain.BackupModuleCode) {
+			// فاز ۱: پشتیبان‌گیری داخل برنامه ناقص است و نباید در لندینگ
+			// تبلیغ شود (بازنویسی: فاز ۷). فعال‌بودنش برای دسترسی فعلی
+			// شرکت‌ها سر جایش می‌ماند؛ فقط از نمایش عمومی حذف می‌شود.
+			continue
+		}
 		feats := featByModule[m.Code]
 		if feats == nil {
 			feats = []*domain.ModuleFeature{}

@@ -225,11 +225,14 @@ type Message struct {
 }
 
 type Attachment struct {
-	ID          uuid.UUID
-	TenantID    uuid.UUID
-	TicketID    uuid.UUID
-	MessageID   *uuid.UUID
-	FileURL     string
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	TicketID  uuid.UUID
+	MessageID *uuid.UUID
+	FileURL   string
+	// StorageKey — کلید شیء در storage؛ ردیف‌های قدیمی خالی‌اند و کلیدشان
+	// از FileURL درمی‌آید. هیچ‌کدام به کاربر داده نمی‌شود.
+	StorageKey  string
 	FileName    string
 	ContentType string
 	SizeBytes   int64

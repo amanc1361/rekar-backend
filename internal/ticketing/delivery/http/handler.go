@@ -266,10 +266,7 @@ func (h *Handler) GetThread(w http.ResponseWriter, r *http.Request) {
 	if atts, err := h.tickets.Attachments(r.Context(), tenantID, id); err == nil {
 		for i := range atts {
 			a := atts[i]
-			out.Attachments = append(out.Attachments, dto.AttachmentResponse{
-				ID: a.ID, TicketID: a.TicketID, FileURL: a.FileURL, FileName: a.FileName,
-				ContentType: a.ContentType, SizeBytes: a.SizeBytes, CreatedAt: a.CreatedAt,
-			})
+			out.Attachments = append(out.Attachments, toAttachmentResponse(&a))
 		}
 	}
 	response.OK(w, out)

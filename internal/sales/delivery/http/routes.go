@@ -15,6 +15,11 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// قبلاً فقط منو پنهان می‌شد که امنیت نیست — آدرس مستقیم کار می‌کرد.
 		r.Use(middleware.RequireModule("SAL"))
 
+		// فروش قدیمی: نوشتنی‌ها (ساخت/ویرایش/حذف/تأیید/ابطال سند، پرداخت،
+		// پیوست، تنظیمات) بسته‌اند و 410 می‌دهند؛ خواندن تاریخی و گزارش‌ها
+		// بازند. گیت SAL به‌تنهایی کافی نبود چون همان ماژول زنده‌ی فروشگاه
+		// است. فروش زنده از مسیر store/POS/آنلاین می‌رود و دست‌نخورده است.
+
 		// ── Customers ───────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:customer:read")).Get("/sales/customers/{id}/outstanding-invoices", h.ListOutstandingInvoices)
 
@@ -22,17 +27,18 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents", h.ListSalesDocs)
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}", h.GetSalesDoc)
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/attachments", h.ListAttachments)
-		r.With(middleware.RequirePermission("sales:invoice:update")).Post("/sales/documents/{id}/lines/{lineId}/attachments", h.UploadLineAttachment)
-		r.With(middleware.RequirePermission("sales:invoice:update")).Delete("/sales/attachments/{attId}", h.DeleteLineAttachment)
-		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents", h.CreateSalesDoc)
-		r.With(middleware.RequirePermission("sales:invoice:update")).Put("/sales/documents/{id}", h.UpdateSalesDoc)
-		r.With(middleware.RequirePermission("sales:invoice:delete")).Delete("/sales/documents/{id}", h.DeleteSalesDoc)
-		r.With(middleware.RequirePermission("sales:invoice:confirm")).Post("/sales/documents/{id}/confirm", h.ConfirmSalesDoc)
-		r.With(middleware.RequirePermission("sales:invoice:void")).Post("/sales/documents/{id}/void", h.VoidSalesDoc)
-		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/convert-to-invoice", h.ConvertSalesDocToInvoice)
-		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/duplicate", h.DuplicateSalesDoc)
+		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/attachments/{attId}/download", h.DownloadAttachment)
+		r.With(middleware.RequirePermission("sales:invoice:update")).Post("/sales/documents/{id}/lines/{lineId}/attachments", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:update")).Delete("/sales/attachments/{attId}", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:update")).Put("/sales/documents/{id}", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:delete")).Delete("/sales/documents/{id}", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:confirm")).Post("/sales/documents/{id}/confirm", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:void")).Post("/sales/documents/{id}/void", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/convert-to-invoice", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/duplicate", middleware.LegacyWriteClosed)
 		// Phase 2: Returns
-		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/create-return", h.CreateReturnFromInvoice)
+		r.With(middleware.RequirePermission("sales:invoice:create")).Post("/sales/documents/{id}/create-return", middleware.LegacyWriteClosed)
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/returns", h.ListReturnsForInvoice)
 		r.With(middleware.RequirePermission("sales:invoice:read")).Get("/sales/documents/{id}/returnable-quantities", h.GetReturnableQuantities)
 		// Phase 3.1: Document Agents (split shares persistence)
@@ -41,13 +47,13 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 		// ── Payments ────────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:payment:read")).Get("/sales/payments", h.ListPayments)
 		r.With(middleware.RequirePermission("sales:payment:read")).Get("/sales/payments/{id}", h.GetPayment)
-		r.With(middleware.RequirePermission("sales:payment:create")).Post("/sales/payments", h.CreatePayment)
-		r.With(middleware.RequirePermission("sales:payment:void")).Post("/sales/payments/{id}/void", h.VoidPayment)
+		r.With(middleware.RequirePermission("sales:payment:create")).Post("/sales/payments", middleware.LegacyWriteClosed)
+		r.With(middleware.RequirePermission("sales:payment:void")).Post("/sales/payments/{id}/void", middleware.LegacyWriteClosed)
 		r.With(middleware.RequirePermission("sales:payment:read")).Get("/sales/payments/{id}/allocations", h.GetPaymentAllocations)
 
 		// ── Settings — فقط مدیران ───────────────────────────────
 		r.With(middleware.RequirePermission("sales:settings:read")).Get("/sales/settings", h.GetSettings)
-		r.With(middleware.RequirePermission("sales:settings:update")).Put("/sales/settings", h.UpdateSettings)
+		r.With(middleware.RequirePermission("sales:settings:update")).Put("/sales/settings", middleware.LegacyWriteClosed)
 
 		// ── Reports ─────────────────────────────────────────────
 		r.With(middleware.RequirePermission("sales:report:read")).Get("/sales/reports/summary", h.SalesSummary)

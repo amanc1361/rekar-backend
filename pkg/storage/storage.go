@@ -11,9 +11,41 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
+
+// privatePrefixes — پوشه‌هایی که فایل خصوصی شرکت در آن‌هاست (بکاپ، پیوست
+// تیکت/سند/فاکتور/دارایی ثابت). این‌ها هرگز روی مسیر عمومی /static/uploads
+// سرو نمی‌شوند و روی S3 هم ACL عمومی نمی‌گیرند؛ دسترسی فقط از endpoint
+// احرازشده‌ی خودشان است. تنها پیشوندهای عمومی فعلی products و storefront
+// (تصویر محصول/فروشگاه) هستند.
+var privatePrefixes = map[string]bool{
+	"backups":             true,
+	"ticket-attachments":  true,
+	"sales-attachments":   true,
+	"fixed-assets":        true,
+	"journal-attachments": true,
+	"purchase-invoices":   true,
+	"sale-invoices":       true,
+	"proforma-invoices":   true,
+	"purchase-returns":    true,
+	"sale-returns":        true,
+}
+
+// IsPrivateKey — آیا در مسیر کلید، یکی از پوشه‌های خصوصی هست؟ کلید S3 ممکن
+// است پیشوند namespace (مثل rekar/) داشته باشد، پس همه‌ی بخش‌های مسیر
+// بررسی می‌شوند، نه فقط بخش اول.
+func IsPrivateKey(key string) bool {
+	clean := path.Clean("/" + strings.ReplaceAll(key, "\\", "/"))
+	for _, seg := range strings.Split(clean, "/") {
+		if privatePrefixes[seg] {
+			return true
+		}
+	}
+	return false
+}
 
 // Storage — interface برای ذخیره فایل
 type Storage interface {

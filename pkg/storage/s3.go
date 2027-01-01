@@ -169,20 +169,27 @@ func (s *s3Storage) Save(
 
 	key := path.Join(s.prefix, cleanPrefix, uniqueName)
 
+	// فایل خصوصی (بکاپ/پیوست) حتی روی باکت عمومی هم ACL عمومی نمی‌گیرد و
+	// cache عمومی ندارد؛ خواندنش فقط از endpoint احرازشده‌ی خودش ممکن است.
+	private := IsPrivateKey(cleanPrefix)
+	cacheControl := "public, max-age=31536000, immutable"
+	if private {
+		cacheControl = "private, no-store"
+	}
+
 	// upload
 	input := &s3.PutObjectInput{
-		Bucket:      aws.String(s.bucket),
-		Key:         aws.String(key),
-		Body:        reader,
-		ContentType: aws.String(contentType),
-		// CacheControl — یک سال cache (مناسب برای عکس‌های ثابت)
-		CacheControl: aws.String("public, max-age=31536000, immutable"),
+		Bucket:       aws.String(s.bucket),
+		Key:          aws.String(key),
+		Body:         reader,
+		ContentType:  aws.String(contentType),
+		CacheControl: aws.String(cacheControl),
 	}
 
 	// ACL عمومی فقط وقتی معنی دارد که باکت واقعاً خواندن ناشناس را اجازه
 	// بدهد. روی باکت خصوصی، ست کردنش یا رد می‌شود یا (بدتر) بی‌صدا نادیده
 	// گرفته می‌شود و URLها ۴۰۳ می‌دهند.
-	if s.publicRead {
+	if s.publicRead && !private {
 		input.ACL = types.ObjectCannedACLPublicRead
 	}
 

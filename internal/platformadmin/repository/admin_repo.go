@@ -49,8 +49,10 @@ func (r *AdminRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Platform
 }
 
 func (r *AdminRepo) UpdateLastLogin(ctx context.Context, id uuid.UUID) error {
+	// updated_at عمداً دست نمی‌خورد: نشانه‌ی آخرین تغییر رمز است و AdminMW
+	// توکن‌های صادرشده پیش از آن را باطل می‌کند.
 	_, err := r.db.Exec(ctx,
-		`UPDATE platform_admins SET last_login_at = NOW(), updated_at = NOW() WHERE id = $1`, id)
+		`UPDATE platform_admins SET last_login_at = NOW() WHERE id = $1`, id)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
