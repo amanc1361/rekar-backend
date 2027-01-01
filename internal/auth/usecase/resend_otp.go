@@ -53,6 +53,11 @@ func (uc *ResendOTPUseCase) Execute(ctx context.Context, in ResendOTPInput) (*Re
 		return nil, err
 	}
 
+	// ثبت‌نام ناتمام منقضی — ارسال مجدد کافی نیست، ثبت‌نام تازه لازم است
+	if pendingExpired(user, time.Now()) {
+		return nil, errRegistrationExpired()
+	}
+
 	// قبلاً verify شده — نیازی به resend نیست
 	if user.IsPhoneVerified() {
 		return nil, apperror.New("PHONE_ALREADY_VERIFIED",

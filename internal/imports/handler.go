@@ -108,8 +108,10 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 		r.With(h.perm).Get("/imports/{kind}/template", h.template)
 		r.With(h.perm).Post("/imports/{kind}/inspect", h.inspect)
 		r.With(h.perm).Post("/imports/{kind}/run", h.run)
-		r.With(middleware.RequirePermission("acc:journal:read")).Get("/imports/voucher-batches", h.listBatches)
-		r.With(middleware.RequirePermission("acc:journal:delete")).Delete("/imports/voucher-batches/{id}", h.deleteBatch)
+		// فاز ۲ فقط‌لاگ: دسته‌های سند ورودی حسابداری‌اند؛ شرکت بدون ACC
+		// فقط مشاهده می‌شود و مسیر بسته نمی‌شود.
+		r.With(middleware.ObserveModule("ACC"), middleware.RequirePermission("acc:journal:read")).Get("/imports/voucher-batches", h.listBatches)
+		r.With(middleware.ObserveModule("ACC"), middleware.RequirePermission("acc:journal:delete")).Delete("/imports/voucher-batches/{id}", h.deleteBatch)
 	})
 }
 
@@ -128,8 +130,24 @@ func (h *Handler) perm(next http.Handler) http.Handler {
 			response.Error(w, err)
 			return
 		}
+		// فاز ۲ فقط‌لاگ: ورود اکسل گیت ماژول ندارد؛ ماژول هر نوع از ثبت
+		// آن معلوم است و رسیدن شرکت بدون آن فقط مشاهده می‌شود.
+		middleware.LogMissingModule(r, importModuleCode(k.module))
 		middleware.RequirePermission(k.perm)(next).ServeHTTP(w, r)
 	})
+}
+
+// importModuleCode — کد ماژول اشتراک هر خانواده‌ی ورود اکسل، برای مشاهده‌ی
+// فقط‌لاگ فاز ۲ (accounting→ACC، inventory→INV، store→SAL).
+func importModuleCode(module string) string {
+	switch module {
+	case "accounting":
+		return "ACC"
+	case "inventory":
+		return "INV"
+	default:
+		return "SAL"
+	}
 }
 
 type kindDTO struct {
@@ -139,6 +157,9 @@ type kindDTO struct {
 
 // listKinds GET /imports/kinds?module=accounting|inventory
 func (h *Handler) listKinds(w http.ResponseWriter, r *http.Request) {
+	// فاز ۲ فقط‌لاگ: فهرست نوع‌ها برای هر سه خانواده است؛ فقط وقتی شرکت
+	// هیچ‌یک از ماژول‌های ورود را ندارد مشاهده ثبت می‌شود.
+	middleware.LogMissingModule(r, "ACC", "INV", "SAL")
 	mod := r.URL.Query().Get("module")
 	out := []kindDTO{}
 	for _, key := range h.order {

@@ -100,7 +100,8 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := h.verifyOTP.Execute(r.Context(), usecase.VerifyOTPInput{
-		Phone: req.Phone, Code: req.Code,
+		Phone: req.Phone, Code: req.Code, Password: req.Password,
+		FullName: req.FullName, Email: req.Email,
 	})
 	if err != nil {
 		response.Error(w, err)
@@ -441,6 +442,8 @@ func (h *Handler) GetInvitation(w http.ResponseWriter, r *http.Request) {
 		"expires_at":   inv.ExpiresAt,
 		"has_phone":    inv.Phone != "",
 		"has_email":    inv.Email != "",
+		// true یعنی حساب تأییدشده هست و پذیرش با رمز فعلی همان حساب است
+		"account_exists": h.acceptInvitation.HasExistingVerifiedAccount(r.Context(), inv),
 	})
 }
 

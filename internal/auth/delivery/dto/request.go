@@ -18,6 +18,11 @@ type LoginRequest struct {
 type VerifyOTPRequest struct {
 	Phone string `json:"phone" validate:"required,iran_mobile"`
 	Code  string `json:"code"  validate:"required,len=6,numeric"`
+	// Password رمز حساب است و هنگام تأیید شماره تنظیم می‌شود؛
+	// فرانت همان رمزی را که در فرم ثبت‌نام گرفته این‌جا هم می‌فرستد.
+	Password string `json:"password" validate:"omitempty,min=8,max=72"`
+	FullName string `json:"full_name" validate:"omitempty,min=2,max=100"`
+	Email    string `json:"email"     validate:"omitempty,email,max=255"`
 }
 
 // ResendOTPRequest — درخواست ارسال مجدد

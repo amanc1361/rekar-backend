@@ -3,17 +3,21 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/auth/domain"
 	"github.com/saas-accounting/backend/internal/auth/internal_otp"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
 	"github.com/saas-accounting/backend/pkg/sms"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type RegisterInput struct {
-	Phone    string
+	Phone string
+	// Password در این مرحله فقط برای سازگاری رابط پذیرفته می‌شود و
+	// ذخیره نمی‌شود؛ رمز معتبر هنگام تأیید شماره (verify-otp) تنظیم
+	// می‌شود تا رمزِ ثبتِ تأییدنشده هیچ‌وقت وارد حساب تأییدشده نشود.
 	Password string
 	FullName string
 	Email    string // اختیاری
@@ -43,21 +47,31 @@ func NewRegisterUseCase(
 }
 
 // Execute ثبت‌نام:
-// ۱. کاربر را در دیتابیس می‌سازد (is_verified=false)
-// ۲. اگر موبایل قبلاً ثبت شده ولی verify نشده، اجازه می‌دهد (resend OTP)
-// ۳. اگر موبایل قبلاً ثبت شده و verify شده، خطای duplicate
-// ۴. کد OTP می‌سازد، در Redis ذخیره می‌کند، با SMS می‌فرستد
-// ۵. توکن نمی‌دهد — کاربر باید verify کند
+// ۱. اگر شماره قبلاً تأیید شده باشد خطای duplicate می‌دهد.
+// ۲. اگر ثبت‌نام تأییدنشده‌ای هست (تازه یا منقضی)، با مشخصات همین
+//
+//	درخواست بازنویسی و رمز ذخیره‌شدهٔ قبلی پاک می‌شود؛ وگرنه ردیف
+//	تأییدنشدهٔ تازه بدون رمز ساخته می‌شود.
+//
+// ۳. کد OTP می‌سازد، در Redis ذخیره می‌کند، با SMS می‌فرستد.
+// ۴. توکن نمی‌دهد و هیچ دسترسی‌ای نمی‌سازد — کاربر باید verify کند و
+//
+//	رمز را همان‌جا تنظیم کند.
 func (uc *RegisterUseCase) Execute(ctx context.Context, in RegisterInput) (*RegisterOutput, error) {
 	// rate limit ساعتی قبل از هر چیز
 	if err := uc.otpStore.CheckHourlyLimit(ctx, domain.OTPNamespaceRegistration, in.Phone, uc.cfg.HourlyLimit); err != nil {
 		return nil, err
 	}
-
-	// hash رمز
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	// cooldown ارسال کد — ثبت‌نام دوباره نباید راه دورزدن cooldown
+	// ارسال مجدد و بمباران پیامکی شمارهٔ دیگری باشد
+	remaining, err := uc.otpStore.CheckResendCooldown(ctx, domain.OTPNamespaceRegistration, in.Phone)
 	if err != nil {
-		return nil, apperror.ErrInternal.Wrap(err)
+		return nil, err
+	}
+	if remaining > 0 {
+		return nil, apperror.New("OTP_COOLDOWN",
+			fmt.Sprintf("please wait %d seconds before requesting another code",
+				int(remaining.Seconds())), 429)
 	}
 
 	// آیا کاربر قبلاً وجود دارد؟
@@ -69,20 +83,29 @@ func (uc *RegisterUseCase) Execute(ctx context.Context, in RegisterInput) (*Regi
 	var userID string
 
 	if existing != nil {
-		// کاربر قبلاً verify شده → خطا
 		if existing.IsPhoneVerified() {
 			return nil, apperror.New("PHONE_ALREADY_VERIFIED",
 				"این شماره موبایل قبلاً ثبت شده است", 409)
 		}
-		// در غیر اینصورت اجازه resend می‌دهیم
+		// ثبت‌نام تأییدنشده (حتی منقضی) با مشخصات صاحب واقعی شماره که
+		// حالا درخواست داده بازنویسی می‌شود؛ نام/ایمیل/رمز کاشته‌شدهٔ
+		// قبلی نمی‌ماند.
+		if err := uc.users.ReleaseUnverifiedEmail(ctx, in.Email, existing.ID); err != nil {
+			return nil, err
+		}
+		if err := uc.users.UpdatePendingRegistration(ctx, existing.ID, in.FullName, in.Email); err != nil {
+			return nil, err
+		}
 		userID = existing.ID.String()
 	} else {
-		// ساخت کاربر جدید
+		if err := uc.users.ReleaseUnverifiedEmail(ctx, in.Email, uuid.Nil); err != nil {
+			return nil, err
+		}
 		user, err := uc.users.Create(ctx, &domain.CreateUserInput{
-			Phone:        in.Phone,
-			Email:        in.Email,
-			PasswordHash: string(hash),
-			FullName:     in.FullName,
+			Phone:    in.Phone,
+			Email:    in.Email,
+			FullName: in.FullName,
+			// PasswordHash عمداً خالی است؛ رمز هنگام تأیید شماره تنظیم می‌شود
 		})
 		if err != nil {
 			return nil, err

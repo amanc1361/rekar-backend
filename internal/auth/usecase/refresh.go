@@ -30,14 +30,22 @@ func (uc *RefreshUseCase) Execute(ctx context.Context, refreshToken string) (*Re
 		return nil, apperror.ErrInvalidToken.Wrap(err)
 	}
 
-	// بررسی وجود در Redis — اگر نبود یعنی قبلاً استفاده شده یا revoke شده
-	storedUserID, err := uc.tokenStore.GetRefreshToken(ctx, refreshToken)
+	// مصرف اتمیک (GETDEL) — از دو درخواست هم‌زمان با یک توکن فقط یکی
+	// نشست تازه می‌گیرد؛ دومی توکن را مصرف‌شده می‌بیند.
+	storedUserID, err := uc.tokenStore.ConsumeRefreshToken(ctx, refreshToken)
 	if err != nil || storedUserID != claims.UserID {
 		return nil, apperror.ErrInvalidToken
 	}
 
-	// Token rotation — قدیمی را پاک کن
-	_ = uc.tokenStore.DeleteRefreshToken(ctx, refreshToken)
+	// توکنی که پیش از ابطال کلی نشست‌ها (تغییر/بازیابی رمز) صادر شده
+	// باشد معتبر نیست، حتی اگر در ایندکس حذف نشده باشد (توکن‌های قدیمی).
+	revokedAt, err := uc.tokenStore.SessionsRevokedAt(ctx, claims.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if !revokedAt.IsZero() && !claims.IssuedAtTime().After(revokedAt) {
+		return nil, apperror.ErrTokenRevoked
+	}
 
 	user, err := uc.users.GetByID(ctx, claims.UserID)
 	if err != nil {
@@ -45,6 +53,9 @@ func (uc *RefreshUseCase) Execute(ctx context.Context, refreshToken string) (*Re
 	}
 	if !user.CanLogin() {
 		return nil, apperror.ErrAccountDisabled
+	}
+	if !user.IsPhoneVerified() {
+		return nil, errPhoneNotVerified()
 	}
 
 	tokens, err := issueTokens(ctx, user.ID, uc.tokenStore, uc.jwt)

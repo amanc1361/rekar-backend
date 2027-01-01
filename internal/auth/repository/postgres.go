@@ -19,15 +19,18 @@ func NewPostgresUserRepo(db *pgxpool.Pool) domain.UserRepository {
 	return &postgresUserRepo{db: db}
 }
 
+// Create — ثبت‌نام تأییدنشده. password_hash عمداً خالی ذخیره می‌شود و
+// in.PasswordHash نادیده گرفته می‌شود: رمزِ ثبتِ تأییدنشده نباید معتبر شود
+// (پیش‌تصاحب حساب). رمز فقط در CompletePhoneVerification تنظیم می‌شود.
 func (r *postgresUserRepo) Create(ctx context.Context, in *domain.CreateUserInput) (*domain.User, error) {
 	u := &domain.User{}
 	err := r.db.QueryRow(ctx, `
 		INSERT INTO users (phone, email, password_hash, full_name)
-		VALUES ($1, NULLIF($2,''), $3, $4)
+		VALUES ($1, NULLIF($2,''), '', $3)
 		RETURNING id, phone, email, password_hash, full_name, avatar_url,
 		          is_active, is_verified, phone_verified_at, last_login_at,
 		          created_at, updated_at`,
-		in.Phone, in.Email, in.PasswordHash, in.FullName,
+		in.Phone, in.Email, in.FullName,
 	).Scan(&u.ID, &u.Phone, &u.Email, &u.PasswordHash, &u.FullName, &u.AvatarURL,
 		&u.IsActive, &u.IsVerified, &u.PhoneVerifiedAt, &u.LastLoginAt,
 		&u.CreatedAt, &u.UpdatedAt)
@@ -121,16 +124,60 @@ func (r *postgresUserRepo) UpdateProfile(
 	return u, nil
 }
 
-func (r *postgresUserRepo) MarkPhoneVerified(ctx context.Context, id uuid.UUID) error {
+// UpdatePendingRegistration — ثبت‌نام تأییدنشده با مشخصات درخواست تازه
+// بازنویسی می‌شود و هر رمز ذخیره‌شدهٔ قبلی (از جمله رمز کاشته‌شده پیش از
+// این اصلاح) پاک می‌شود. روی کاربر تأییدشده اثر ندارد.
+func (r *postgresUserRepo) UpdatePendingRegistration(ctx context.Context, id uuid.UUID, fullName, email string) error {
 	res, err := r.db.Exec(ctx, `
 		UPDATE users
-		SET is_verified = true, phone_verified_at = NOW(), updated_at = NOW()
-		WHERE id = $1`, id)
+		SET full_name = $2, email = NULLIF($3,''), password_hash = '', updated_at = NOW()
+		WHERE id = $1 AND phone_verified_at IS NULL`, id, fullName, email)
+	if err != nil {
+		if strings.Contains(err.Error(), "users_email_key") {
+			return apperror.ErrEmailExists
+		}
+		return apperror.ErrInternal.Wrap(err)
+	}
+	if res.RowsAffected() == 0 {
+		return apperror.New("PHONE_ALREADY_VERIFIED", "این شماره موبایل قبلاً ثبت شده است", 409)
+	}
+	return nil
+}
+
+// CompletePhoneVerification — تأیید شماره و تنظیم رمز اتمیک و فقط یک بار:
+// شرط phone_verified_at IS NULL یعنی رمز کاشته‌شده در ثبت تأییدنشده
+// هیچ‌وقت از این مسیر زنده نمی‌ماند؛ یا رمزِ همین درخواستِ تأیید نوشته
+// می‌شود یا خالی (بدون رمز) می‌ماند.
+func (r *postgresUserRepo) CompletePhoneVerification(ctx context.Context, id uuid.UUID, passwordHash, fullName, email string) error {
+	res, err := r.db.Exec(ctx, `
+		UPDATE users
+		SET is_verified = true, phone_verified_at = NOW(),
+		    password_hash = $2,
+		    full_name = COALESCE(NULLIF($3,''), full_name),
+		    email = COALESCE(NULLIF($4,''), email),
+		    updated_at = NOW()
+		WHERE id = $1 AND phone_verified_at IS NULL`, id, passwordHash, fullName, email)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
 	if res.RowsAffected() == 0 {
-		return apperror.ErrUserNotFound
+		return apperror.New("REGISTRATION_ALREADY_COMPLETED",
+			"این شماره قبلاً تأیید شده است — وارد شوید", 409)
+	}
+	return nil
+}
+
+// ReleaseUnverifiedEmail — ایمیل تأییدنشده انحصاری نیست؛ از ثبت‌نام‌های
+// تأییدنشدهٔ دیگر آزاد می‌شود. ایمیل کاربر تأییدشده دست نمی‌خورد.
+func (r *postgresUserRepo) ReleaseUnverifiedEmail(ctx context.Context, email string, exceptUserID uuid.UUID) error {
+	if email == "" {
+		return nil
+	}
+	_, err := r.db.Exec(ctx, `
+		UPDATE users SET email = NULL, updated_at = NOW()
+		WHERE email = $1 AND phone_verified_at IS NULL AND id <> $2`, email, exceptUserID)
+	if err != nil {
+		return apperror.ErrInternal.Wrap(err)
 	}
 	return nil
 }

@@ -16,13 +16,15 @@ func (h *Handler) StartSupport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason      string `json:"reason"`
+		Mode        string `json:"mode"`         // خالی/ read_only = فقط‌خواندنی؛ write = نوشتنی
+		WriteReason string `json:"write_reason"` // فقط برای mode=write، جدا از reason
 	}
 	if err = decode(r, &body); err != nil {
 		response.Error(w, err)
 		return
 	}
-	token, s, err := h.uc.StartSupport(r.Context(), contextkey.UserID(r.Context()), user, body.Reason)
+	token, s, err := h.uc.StartSupport(r.Context(), contextkey.UserID(r.Context()), user, body.Reason, body.Mode, body.WriteReason)
 	if err != nil {
 		response.Error(w, err)
 		return

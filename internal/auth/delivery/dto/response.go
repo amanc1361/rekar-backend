@@ -15,7 +15,10 @@ type UserResponse struct {
 	FullName   string    `json:"full_name"`
 	AvatarURL  *string   `json:"avatar_url"`
 	IsVerified bool      `json:"is_verified"`
-	CreatedAt  time.Time `json:"created_at"`
+	// PasswordSet false یعنی حساب رمز ندارد و ورود با رمز ممکن نیست
+	// تا کاربر با بازیابی رمز، رمز بگذارد.
+	PasswordSet bool      `json:"password_set"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type AuthTokensResponse struct {
@@ -49,13 +52,14 @@ type OTPResponse struct {
 
 func ToUserResponse(u *domain.User) *UserResponse {
 	return &UserResponse{
-		ID:         u.ID,
-		Phone:      u.Phone,
-		Email:      u.Email,
-		FullName:   u.FullName,
-		AvatarURL:  u.AvatarURL,
-		IsVerified: u.IsVerified,
-		CreatedAt:  u.CreatedAt,
+		ID:          u.ID,
+		Phone:       u.Phone,
+		Email:       u.Email,
+		FullName:    u.FullName,
+		AvatarURL:   u.AvatarURL,
+		IsVerified:  u.IsVerified,
+		PasswordSet: u.HasPassword(),
+		CreatedAt:   u.CreatedAt,
 	}
 }
 

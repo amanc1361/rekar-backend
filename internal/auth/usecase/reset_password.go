@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/saas-accounting/backend/internal/auth/domain"
 	"github.com/saas-accounting/backend/internal/shared/apperror"
@@ -19,19 +20,28 @@ type ResetPasswordInput struct {
 type ResetPasswordUseCase struct {
 	users      domain.UserRepository
 	resetStore domain.PasswordResetStore
-	tokenStore domain.TokenStore // برای invalidate کردن session های قبلی
+	tokenStore domain.TokenStore // برای ابطال همهٔ نشست‌های قبلی
+	sessionTTL time.Duration     // عمر epoch ابطال؛ دست‌کم عمر refresh token
 }
 
+// NewResetPasswordUseCase — sessionTTL اختیاری است (پیش‌فرض ۷ روز،
+// برابر عمر پیش‌فرض refresh token).
 func NewResetPasswordUseCase(
 	users domain.UserRepository,
 	resetStore domain.PasswordResetStore,
 	tokenStore domain.TokenStore,
+	sessionTTL ...time.Duration,
 ) *ResetPasswordUseCase {
-	return &ResetPasswordUseCase{
+	uc := &ResetPasswordUseCase{
 		users:      users,
 		resetStore: resetStore,
 		tokenStore: tokenStore,
+		sessionTTL: 7 * 24 * time.Hour,
 	}
+	if len(sessionTTL) > 0 && sessionTTL[0] > 0 {
+		uc.sessionTTL = sessionTTL[0]
+	}
+	return uc
 }
 
 func (uc *ResetPasswordUseCase) Execute(ctx context.Context, in ResetPasswordInput) error {
@@ -49,14 +59,14 @@ func (uc *ResetPasswordUseCase) Execute(ctx context.Context, in ResetPasswordInp
 		return apperror.ErrInternal.Wrap(fmt.Errorf("hash password: %w", err))
 	}
 
-	// به‌روزرسانی رمز در DB
-	if err := uc.users.UpdatePassword(ctx, userID, string(hash)); err != nil {
-		return err
+	// ابطال همهٔ نشست‌های قبلی پیش از تغییر رمز: نشست دزدیده‌شده با
+	// بازیابی رمز می‌میرد. اگر ابطال شکست بخورد رمز عوض نمی‌شود؛
+	// اگر تغییر رمز شکست بخورد، کاربر بازیابی را از نو انجام می‌دهد.
+	if uc.tokenStore != nil {
+		if err := uc.tokenStore.RevokeAllUserSessions(ctx, userID, uc.sessionTTL); err != nil {
+			return err
+		}
 	}
 
-	// نکته امنیتی: تمام refresh token های قبلی این کاربر را invalidate نمی‌کنیم
-	// چون نیاز به ایندکس روی userID داریم. در آینده اگر کاربر بخواهد همه session ها
-	// را خروج بزند، endpoint جداگانه‌ای می‌توان داشت.
-
-	return nil
+	return uc.users.UpdatePassword(ctx, userID, string(hash))
 }

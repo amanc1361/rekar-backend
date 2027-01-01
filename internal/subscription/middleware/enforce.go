@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
+	sharedmw "github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
 )
 
@@ -32,7 +33,15 @@ func EnforceSubscription(checker ActiveChecker) func(http.Handler) http.Handler 
 				return
 			}
 			active, err := checker.HasActiveModule(r.Context(), tenantID)
-			if err != nil || active {
+			if err != nil {
+				// fail-open فعلی حفظ می‌شود (فاز ۲ فقط‌لاگ): خطای بررسی
+				// با محدودسازی نرخ ثبت می‌شود تا معلوم شود چقدر رخ می‌دهد؛
+				// درخواست مثل قبل عبور می‌کند.
+				sharedmw.LogSubscriptionCheckError(r, err)
+				next.ServeHTTP(w, r)
+				return
+			}
+			if active {
 				next.ServeHTTP(w, r)
 				return
 			}

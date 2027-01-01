@@ -39,11 +39,12 @@ func (r *activityRepo) Record(ctx context.Context, in *domain.RecordInput) error
 			entity_id, entity_label, summary, metadata, ip_address
 		) VALUES (
 			$1, $2,
-			COALESCE((SELECT full_name FROM users WHERE id = $2), ''),
+			COALESCE(NULLIF($10, ''), (SELECT full_name FROM users WHERE id = $2), ''),
 			$3, $4, $5, $6, $7, $8, $9
 		)`,
 		in.TenantID, in.UserID, in.Action, in.EntityType,
-		in.EntityID, in.EntityLabel, in.Summary, jsonbOrNil(in.Metadata), ipParam)
+		in.EntityID, in.EntityLabel, in.Summary, jsonbOrNil(in.Metadata), ipParam,
+		in.UserNameOverride)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
 	}
