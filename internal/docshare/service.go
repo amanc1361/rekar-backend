@@ -25,11 +25,22 @@ type DocLoader func(ctx context.Context, tenantID, id uuid.UUID) (any, error)
 // PartyLoader — طرف حساب (هر ساختاری؛ فقط فیلدهای چاپ برداشته می‌شود)
 type PartyLoader func(ctx context.Context, tenantID, id uuid.UUID) (any, error)
 
-// ReadPerm — مجوز خواندن هر نوع سند (ساختن لینک فقط برای کسی که سند را می‌بیند)
+// ReadPerm — مجوز خواندن هر نوع سند (دیدن لینک فعال)
 var ReadPerm = map[string]string{
 	"sale": "store:sale:read", "sale_return": "store:sale:read", "proforma": "store:proforma:read",
 	"purchase": "store:purchase:read", "purchase_return": "store:purchase:read",
 }
+
+// ManagePerm — ساخت/ابطال لینک عمومی افشای سند به بیرون است و مجوز
+// خواندن کافی نیست؛ مجوز ویرایش همان نوع سند لازم است (مالک همیشه).
+var ManagePerm = map[string]string{
+	"sale": "store:sale:update", "sale_return": "store:sale:update", "proforma": "store:proforma:update",
+	"purchase": "store:purchase:update", "purchase_return": "store:purchase:update",
+}
+
+// ShareTTL — عمر هر لینک تازه. لینک‌های پیش از فاز ۲ در مایگریشن
+// 000258 دست‌کم ۳۰ روز مهلت گذار از زمان اجرا گرفته‌اند.
+const ShareTTL = 30 * 24 * time.Hour
 
 // فیلدهای طرف حساب که چاپ لازم دارد (نه یادداشت، سقف اعتبار، …)
 var partyKeys = []string{"legal_kind", "national_id", "economic_code", "mobile", "phone", "postal_code", "address", "province_name", "city_name"}
@@ -38,6 +49,7 @@ type Share struct {
 	ID           uuid.UUID  `json:"id"`
 	Token        string     `json:"token"`
 	CreatedAt    time.Time  `json:"created_at"`
+	ExpiresAt    time.Time  `json:"expires_at"`
 	ViewCount    int        `json:"view_count"`
 	LastViewedAt *time.Time `json:"last_viewed_at"`
 }
@@ -62,11 +74,11 @@ func newToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-const cols = `id, token, created_at, view_count, last_viewed_at`
+const cols = `id, token, created_at, expires_at, view_count, last_viewed_at`
 
 func scan(row pgx.Row) (*Share, error) {
 	s := &Share{}
-	return s, row.Scan(&s.ID, &s.Token, &s.CreatedAt, &s.ViewCount, &s.LastViewedAt)
+	return s, row.Scan(&s.ID, &s.Token, &s.CreatedAt, &s.ExpiresAt, &s.ViewCount, &s.LastViewedAt)
 }
 
 func (s *Service) loader(docType string) (DocLoader, error) {
@@ -79,7 +91,7 @@ func (s *Service) loader(docType string) (DocLoader, error) {
 
 // Active — لینک فعال سند (یا nil)
 func (s *Service) Active(ctx context.Context, tenantID uuid.UUID, docType string, docID uuid.UUID) (*Share, error) {
-	sh, err := scan(s.db.QueryRow(ctx, `SELECT `+cols+` FROM document_shares WHERE tenant_id = $1 AND doc_type = $2 AND doc_id = $3 AND revoked_at IS NULL`, tenantID, docType, docID))
+	sh, err := scan(s.db.QueryRow(ctx, `SELECT `+cols+` FROM document_shares WHERE tenant_id = $1 AND doc_type = $2 AND doc_id = $3 AND revoked_at IS NULL AND expires_at > NOW()`, tenantID, docType, docID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -98,6 +110,12 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, docTyp
 	if _, err := l(ctx, tenantID, docID); err != nil {
 		return nil, err
 	}
+	// لینک منقضیِ باطل‌نشده جای لینک تازه را نگیرد (ایندکس یکتای فعال).
+	if _, err := s.db.Exec(ctx, `UPDATE document_shares SET revoked_at = NOW()
+	      WHERE tenant_id = $1 AND doc_type = $2 AND doc_id = $3
+	        AND revoked_at IS NULL AND expires_at <= NOW()`, tenantID, docType, docID); err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
 	if sh, err := s.Active(ctx, tenantID, docType, docID); err != nil || sh != nil {
 		return sh, err
 	}
@@ -105,12 +123,25 @@ func (s *Service) Create(ctx context.Context, tenantID, userID uuid.UUID, docTyp
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO document_shares (tenant_id, doc_type, doc_id, token, created_by) VALUES ($1, $2, $3, $4, $5)
-	      ON CONFLICT DO NOTHING`, tenantID, docType, docID, tok, userID)
+	_, err = s.db.Exec(ctx, `INSERT INTO document_shares (tenant_id, doc_type, doc_id, token, created_by, expires_at) VALUES ($1, $2, $3, $4, $5, NOW() + make_interval(secs => $6))
+	      ON CONFLICT DO NOTHING`, tenantID, docType, docID, tok, userID, ShareTTL.Seconds())
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
 	}
 	return s.Active(ctx, tenantID, docType, docID)
+}
+
+// Lookup — نوع سند و سازنده‌ی لینک برای بررسی مجوز ابطال
+func (s *Service) Lookup(ctx context.Context, tenantID, id uuid.UUID) (docType string, createdBy *uuid.UUID, err error) {
+	err = s.db.QueryRow(ctx, `SELECT doc_type, created_by FROM document_shares
+	      WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tenantID, id).Scan(&docType, &createdBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, apperror.New("NOT_FOUND", "لینک یافت نشد", 404)
+	}
+	if err != nil {
+		return "", nil, apperror.ErrInternal.Wrap(err)
+	}
+	return docType, createdBy, nil
 }
 
 func (s *Service) Revoke(ctx context.Context, tenantID, id uuid.UUID) error {
@@ -139,7 +170,7 @@ func (s *Service) Valid(ctx context.Context, token string) bool {
 		return false
 	}
 	var ok bool
-	_ = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_shares WHERE token = $1 AND revoked_at IS NULL)`, token).Scan(&ok)
+	_ = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM document_shares WHERE token = $1 AND revoked_at IS NULL AND expires_at > NOW())`, token).Scan(&ok)
 	return ok
 }
 
@@ -153,7 +184,7 @@ func (s *Service) Resolve(ctx context.Context, token string, countView bool) (*P
 	var docType string
 	err := s.db.QueryRow(ctx, `UPDATE document_shares SET view_count = view_count + CASE WHEN $2 THEN 1 ELSE 0 END,
 	        last_viewed_at = CASE WHEN $2 THEN NOW() ELSE last_viewed_at END
-	      WHERE token = $1 AND revoked_at IS NULL RETURNING tenant_id, doc_type, doc_id`, token, countView).Scan(&tenantID, &docType, &docID)
+	      WHERE token = $1 AND revoked_at IS NULL AND expires_at > NOW() RETURNING tenant_id, doc_type, doc_id`, token, countView).Scan(&tenantID, &docType, &docID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFound
 	}
@@ -168,7 +199,7 @@ func (s *Service) Resolve(ctx context.Context, token string, countView bool) (*P
 	if err != nil {
 		return nil, notFound // سند حذف‌شده
 	}
-	out := &Public{DocType: docType, Doc: doc, Party: map[string]any{}, Company: map[string]any{}, Custom: []map[string]string{}}
+	out := &Public{DocType: docType, Doc: sanitizePublicDoc(doc), Party: map[string]any{}, Company: map[string]any{}, Custom: []map[string]string{}}
 	// شرکت
 	var name, legal, nid, tax, logo *string
 	if err := s.db.QueryRow(ctx, `SELECT name, legal_name, national_id, tax_id, logo_url FROM tenants WHERE id = $1`, tenantID).Scan(&name, &legal, &nid, &tax, &logo); err == nil {

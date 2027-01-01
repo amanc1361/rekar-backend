@@ -46,15 +46,19 @@ func (m *authMiddleware) handle(next http.Handler) http.Handler {
 		if err != nil && m.checkSupport != nil {
 			claims, err = m.jwtSvc.ValidateSupport(token)
 			if err == nil {
-				// Support cannot change account identity, password, avatar or logout the customer.
-				if strings.Contains(r.URL.Path, "/auth/") && !(r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/auth/me")) {
-					response.Error(w, apperror.New("SUPPORT_ACCOUNT_PROTECTED", "تغییر حساب کاربری در حالت پشتیبانی مجاز نیست", 403))
+				if ok, code := supportAllowed(r.Method, r.URL.Path, claims.SupportMode); !ok {
+					response.Error(w, apperror.New(code, supportErrorMessage(code), 403))
 					return
 				}
 				if !m.checkSupport(r, claims) {
 					response.Error(w, apperror.ErrInvalidToken)
 					return
 				}
+				mode := claims.SupportMode
+				if mode != jwt.SupportModeWrite {
+					mode = jwt.SupportModeReadOnly
+				}
+				r = r.WithContext(contextkey.WithSupport(r.Context(), claims.ActorID, claims.SupportSessionID, mode))
 			}
 		}
 		if err != nil {

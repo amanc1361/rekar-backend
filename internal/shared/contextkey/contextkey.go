@@ -190,3 +190,39 @@ func FeatureEnabled(ctx context.Context, code string) bool {
 	m, _ := ctx.Value(disabledFeatKey).(map[string]bool)
 	return !m[code]
 }
+
+// ─── جلسه‌ی پشتیبانی پلتفرم ─────────────────────────────────────
+// وقتی درخواست با توکن پشتیبانی آمده، هویت واقعی (ادمین) و حالت
+// جلسه اینجا نگه داشته می‌شود تا لاگ داخل شرکت به نام پشتیبانی
+// ثبت شود، نه مشتری. UserID همچنان کاربر هدف است (عضویت شرکت و
+// مجوزها از او خوانده می‌شود).
+
+const (
+	supportActorKey   key = "support_actor_id"
+	supportSessionKey key = "support_session_id"
+	supportModeKey    key = "support_mode"
+)
+
+func WithSupport(ctx context.Context, actorID, sessionID uuid.UUID, mode string) context.Context {
+	ctx = context.WithValue(ctx, supportActorKey, actorID)
+	ctx = context.WithValue(ctx, supportSessionKey, sessionID)
+	return context.WithValue(ctx, supportModeKey, mode)
+}
+
+// SupportActorID — ادمین پشتیبانی؛ Nil یعنی درخواست پشتیبانی نیست.
+func SupportActorID(ctx context.Context) uuid.UUID {
+	v, _ := ctx.Value(supportActorKey).(uuid.UUID)
+	return v
+}
+
+func SupportSessionID(ctx context.Context) uuid.UUID {
+	v, _ := ctx.Value(supportSessionKey).(uuid.UUID)
+	return v
+}
+
+func SupportMode(ctx context.Context) string {
+	v, _ := ctx.Value(supportModeKey).(string)
+	return v
+}
+
+func IsSupport(ctx context.Context) bool { return SupportActorID(ctx) != uuid.Nil }

@@ -27,7 +27,10 @@ import (
 func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(chimw.RealIP)
+	// IP مشتری فقط از پروکسی داخلی مورداعتماد (Caddy) و آخرین ورودی
+	// X-Forwarded-For خوانده می‌شود؛ chimw.RealIP به X-Real-IP و اولین
+	// ورودی forwarded اعتماد می‌کرد و هر دو جعل‌پذیرند (realip.go).
+	r.Use(trustedProxyRealIP)
 	r.Use(chimw.Timeout(60 * time.Second))
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recovery)
@@ -121,10 +124,16 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 			r.Use(c.AuthMW)
 			r.Use(enforcedTenantMW)
 			notifhttp.RegisterRoutes(r, c.NotificationHandler)
-			pricinghttp.RegisterRoutes(r, c.PricingHandler)
-			agentshttp.RegisterRoutes(r, c.AgentsHandler)
-			// Phase 4: مدیریت credentials visitor توسط مالک (auth کاربر اصلی)
-			visitorauthhttp.RegisterAdminRoutes(r, c.VisitorAuthHandler)
+			// فاز ۲ فقط‌لاگ: قیمت‌گذاری و بازاریاب/کمیسیون قدیمی و مدیریت
+			// credential ویزیتور گیت ماژول ندارند؛ رسیدن شرکت بدون SAL فقط
+			// مشاهده و لاگ می‌شود، هیچ مسیری بسته نمی‌شود.
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.ObserveModule("SAL"))
+				pricinghttp.RegisterRoutes(r, c.PricingHandler)
+				agentshttp.RegisterRoutes(r, c.AgentsHandler)
+				// Phase 4: مدیریت credentials visitor توسط مالک (auth کاربر اصلی)
+				visitorauthhttp.RegisterAdminRoutes(r, c.VisitorAuthHandler)
+			})
 		})
 
 		// ── Phase 4: Visitor Portal routes ─────────────────────────────

@@ -38,7 +38,24 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 
 // canRead — مجوز خواندن نوع سند (مالک همه را دارد)
 func canRead(r *http.Request, docType string) error {
-	perm := ReadPerm[docType]
+	return canWith(r, ReadPerm, docType)
+}
+
+// canManage — ساخت/ابطال لینک عمومی: مجوز ویرایش همان نوع سند
+// (خواندن به‌تنهایی کافی نیست). سازنده‌ی لینک هم می‌تواند لینک
+// خودش را باطل کند (ابطال افشا را کم می‌کند).
+func canManage(r *http.Request, docType string, createdBy *uuid.UUID) error {
+	if createdBy != nil && *createdBy == contextkey.UserID(r.Context()) {
+		if ManagePerm[docType] == "" {
+			return apperror.New("INVALID_DOC_TYPE", "نوع سند نامعتبر است", 400)
+		}
+		return nil
+	}
+	return canWith(r, ManagePerm, docType)
+}
+
+func canWith(r *http.Request, perms map[string]string, docType string) error {
+	perm := perms[docType]
 	if perm == "" {
 		return apperror.New("INVALID_DOC_TYPE", "نوع سند نامعتبر است", 400)
 	}
@@ -79,7 +96,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, apperror.New("INVALID_JSON", "بدنه‌ی درخواست نامعتبر است", 400))
 		return
 	}
-	if err := canRead(r, ref.DocType); err != nil {
+	if err := canManage(r, ref.DocType, nil); err != nil {
 		response.Error(w, err)
 		return
 	}
@@ -95,6 +112,15 @@ func (h *Handler) revoke(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	docType, createdBy, err := h.svc.Lookup(r.Context(), contextkey.TenantID(r.Context()), id)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	if err := canManage(r, docType, createdBy); err != nil {
+		response.Error(w, err)
 		return
 	}
 	if err := h.svc.Revoke(r.Context(), contextkey.TenantID(r.Context()), id); err != nil {

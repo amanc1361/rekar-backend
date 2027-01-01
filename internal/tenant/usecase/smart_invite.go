@@ -123,21 +123,24 @@ func (uc *SmartInviteUseCase) Execute(
 	var targetUserID uuid.UUID
 	var found bool
 
+	// فقط کاربر تأییدشده خودکار عضو می‌شود؛ ثبت تأییدنشده ممکن است
+	// کاشته‌شده باشد، پس برای آن دعوت‌نامه ساخته می‌شود تا مالک شماره
+	// خودش آن را بپذیرد.
 	if in.Phone != "" {
-		uid, err := uc.userLookup.GetByPhone(ctx, in.Phone)
-		if err == nil {
+		uid, verified, err := lookupVerifiedUser(ctx, uc.userLookup, in.Phone, "")
+		if err == nil && verified {
 			targetUserID = uid
 			found = true
-		} else if !isUserNotFound(err) {
+		} else if err != nil && !isUserNotFound(err) {
 			return nil, err // خطای واقعی، نه «یافت نشد»
 		}
 	}
 	if !found && in.Email != "" {
-		uid, err := uc.userLookup.GetByEmail(ctx, in.Email)
-		if err == nil {
+		uid, verified, err := lookupVerifiedUser(ctx, uc.userLookup, "", in.Email)
+		if err == nil && verified {
 			targetUserID = uid
 			found = true
-		} else if !isUserNotFound(err) {
+		} else if err != nil && !isUserNotFound(err) {
 			return nil, err
 		}
 	}

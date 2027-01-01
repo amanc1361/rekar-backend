@@ -44,15 +44,33 @@ func (uc *ActivityUseCase) RecordFromContext(
 	if uid := contextkey.UserID(ctx); uid != uuid.Nil {
 		userID = &uid
 	}
+	nameOverride := ""
+	// جلسه‌ی پشتیبانی: لاگ داخل شرکت به نام پشتیبانی ثبت می‌شود، نه
+	// مشتری؛ کاربر هدف فقط در متادیتا می‌آید.
+	if contextkey.IsSupport(ctx) {
+		if metadata == nil {
+			metadata = map[string]any{}
+		}
+		metadata["support_admin_id"] = contextkey.SupportActorID(ctx).String()
+		metadata["support_session_id"] = contextkey.SupportSessionID(ctx).String()
+		metadata["support_mode"] = contextkey.SupportMode(ctx)
+		if userID != nil {
+			metadata["on_behalf_of_user_id"] = userID.String()
+		}
+		userID = nil
+		nameOverride = "پشتیبانی ریکار"
+		summary = "پشتیبانی ریکار: " + summary
+	}
 	uc.Record(ctx, &domain.RecordInput{
-		TenantID:    tenantID,
-		UserID:      userID,
-		Action:      action,
-		EntityType:  entityType,
-		EntityID:    entityID,
-		EntityLabel: entityLabel,
-		Summary:     summary,
-		Metadata:    metadata,
+		TenantID:         tenantID,
+		UserID:           userID,
+		UserNameOverride: nameOverride,
+		Action:           action,
+		EntityType:       entityType,
+		EntityID:         entityID,
+		EntityLabel:      entityLabel,
+		Summary:          summary,
+		Metadata:         metadata,
 	})
 }
 

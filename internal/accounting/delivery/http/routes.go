@@ -12,6 +12,9 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW func(http.Handler) http.Ha
 	r.Group(func(r chi.Router) {
 		r.Use(authMW)
 		r.Use(tenantMW)
+		// فاز ۲ فقط‌لاگ: حسابداری گیت ماژول ندارد؛ رسیدن شرکت بدون ACC
+		// فقط مشاهده و لاگ می‌شود، هیچ مسیری بسته نمی‌شود.
+		r.Use(middleware.ObserveModule("ACC"))
 		// مسیرهای موتور ثبت سند (و هر زیربخش دیگر) داخل همین گروه احراز و شرکت
 		for _, register := range h.extraRoutes {
 			register(r)

@@ -27,3 +27,8 @@ func (u *User) CanLogin() bool { return u.IsActive }
 
 // IsPhoneVerified آیا موبایل کاربر تایید شده است
 func (u *User) IsPhoneVerified() bool { return u.IsVerified && u.PhoneVerifiedAt != nil }
+
+// HasPassword آیا رمز عبور تنظیم شده است.
+// ثبت‌نام تأییدنشده رمز ندارد و کاربری که هنگام تأیید شماره رمز نداده
+// باشد هم تا وقتی با بازیابی رمز، رمز بگذارد «بدون رمز» است.
+func (u *User) HasPassword() bool { return u.PasswordHash != "" }

@@ -30,7 +30,10 @@ func (h *Handler) RegisterPublicRoutes(r chi.Router) {
 
 	// Accept invitation (Phase 4.7) — کاربر دعوت‌شده اولین ورود
 	r.Get("/auth/invitations/{token}", h.GetInvitation)
-	r.Post("/auth/invitations/{token}/accept", h.AcceptInvitation)
+	// پذیرش دعوت برای حساب موجود رمز همان حساب را می‌خواهد؛ حدس رمز
+	// هم با محدودیت IP و هم با قفل حسابی ورود محدود می‌شود
+	r.With(middleware.RateLimit("auth-invitation-accept", 10, 10*time.Minute)).
+		Post("/auth/invitations/{token}/accept", h.AcceptInvitation)
 }
 
 // RegisterProtectedRoutes — endpoint های نیازمند JWT

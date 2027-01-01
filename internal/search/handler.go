@@ -48,6 +48,20 @@ var entityPermissions = map[string][]string{
 	"cheque_issued":    {"treasury:read", "treasury:cheque:operate"},
 }
 
+// entityModules — ماژول اشتراک هر نوع نتیجه، برای مشاهده‌ی فقط‌لاگ فاز ۲:
+// جستجو گیت ماژول ندارد و فقط با مجوز فیلتر می‌شود، پس شرکت بدون ماژول یک
+// بخش می‌تواند از جستجو به موجودیت‌های آن بخش برسد.
+var entityModules = map[string]string{
+	"party":            "SAL",
+	"product":          "INV",
+	"account":          "ACC",
+	"sales_invoice":    "SAL",
+	"purchase_invoice": "SAL",
+	"journal":          "ACC",
+	"cheque_received":  "TREASURY",
+	"cheque_issued":    "TREASURY",
+}
+
 // allowedTypes — نوع‌هایی که کاربر مجوز دیدنشان را دارد.
 func allowedTypes(ctx context.Context) map[string]bool {
 	allowed := make(map[string]bool, len(entityPermissions))
@@ -64,6 +78,11 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 
 	allowed := allowedTypes(r.Context())
+	// فاز ۲ فقط‌لاگ: برای هر نوع مجاز که ماژولش را شرکت ندارد مشاهده ثبت
+	// می‌شود (با محدودسازی نرخ)؛ نتیجه‌ی جستجو هیچ تغییری نمی‌کند.
+	for typ := range allowed {
+		middleware.LogMissingModule(r, entityModules[typ])
+	}
 	if len(allowed) == 0 {
 		response.OK(w, GlobalSearchResult{Hits: []SearchHit{}})
 		return

@@ -23,6 +23,9 @@ func RequireAnyModule(codes ...string) func(http.Handler) http.Handler {
 					return
 				}
 			}
+			// فقط‌لاگ (فاز ۲): رد شدن به‌خاطر نبود ماژول هم مشاهده می‌شود
+			// تا تصویر کامل دسترسی بدون اشتراک معلوم باشد؛ پاسخ عوض نمی‌شود.
+			logModuleGate(r, "missing_module_blocked", codes, nil)
 			response.Error(w, apperror.ErrModuleNotSubscribed)
 		})
 	}

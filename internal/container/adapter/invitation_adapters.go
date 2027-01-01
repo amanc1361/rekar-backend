@@ -107,6 +107,7 @@ func (a *InvitationStoreAdapter) GetByToken(
 		AcceptedAt: inv.AcceptedAt,
 		RevokedAt:  inv.RevokedAt,
 		RoleIDs:    inv.RoleIDs,
+		Channel:    string(inv.Channel),
 	}, nil
 }
 

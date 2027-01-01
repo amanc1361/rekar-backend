@@ -21,12 +21,30 @@ const (
 type Claims struct {
 	SupportSessionID uuid.UUID `json:"sid,omitempty"`
 	ActorID          uuid.UUID `json:"actor,omitempty"`
-	UserID           uuid.UUID `json:"uid"`
-	TokenType        TokenType `json:"type"`
+	// SupportMode فقط برای SupportToken: "read_only" (پیش‌فرض، شامل
+	// توکن‌های قدیمی بدون این فیلد) یا "write".
+	SupportMode string    `json:"smode,omitempty"`
+	UserID      uuid.UUID `json:"uid"`
+	TokenType   TokenType `json:"type"`
+	// IssuedAtMs زمان صدور با دقت میلی‌ثانیه؛ iat استاندارد ثانیه‌ای است و
+	// برای مقایسه با epoch ابطال نشست (تغییر رمز) دقت کافی ندارد.
+	// توکن‌های قدیمی این فیلد را ندارند و از iat استفاده می‌شود.
+	IssuedAtMs int64 `json:"iat_ms,omitempty"`
 	// CashierID و TenantID فقط برای CashierToken استفاده می‌شوند
 	CashierID *uuid.UUID `json:"cid,omitempty"`
 	TenantID  *uuid.UUID `json:"tid,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// IssuedAtTime زمان صدور توکن؛ برای توکن‌های قدیمی بدون iat_ms از iat.
+func (c *Claims) IssuedAtTime() time.Time {
+	if c.IssuedAtMs > 0 {
+		return time.UnixMilli(c.IssuedAtMs)
+	}
+	if c.IssuedAt != nil {
+		return c.IssuedAt.Time
+	}
+	return time.Time{}
 }
 
 type TokenPair struct {
@@ -77,9 +95,13 @@ func (s *Service) sign(userID uuid.UUID, t TokenType, expiry time.Duration) (str
 	now := time.Now()
 	exp := now.Add(expiry)
 	claims := &Claims{
-		UserID:    userID,
-		TokenType: t,
+		UserID:     userID,
+		TokenType:  t,
+		IssuedAtMs: now.UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
+			// jti یکتا: بدون آن دو توکن هم‌نوعِ صادرشده در یک ثانیه
+			// رشتهٔ یکسان می‌شدند و چرخش refresh همان توکن را برمی‌گرداند.
+			ID:        uuid.NewString(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
 			Issuer:    "saas-accounting",
@@ -166,8 +188,20 @@ func (s *Service) ValidateCashier(token string) (*Claims, error) {
 	return s.parse(token, CashierToken)
 }
 
+const (
+	SupportModeReadOnly = "read_only"
+	SupportModeWrite    = "write"
+)
+
 func (s *Service) GenerateSupport(userID, actorID, sessionID uuid.UUID, expires time.Time) (string, error) {
-	claims := &Claims{UserID: userID, ActorID: actorID, SupportSessionID: sessionID, TokenType: SupportToken,
+	return s.GenerateSupportMode(userID, actorID, sessionID, SupportModeReadOnly, expires)
+}
+
+func (s *Service) GenerateSupportMode(userID, actorID, sessionID uuid.UUID, mode string, expires time.Time) (string, error) {
+	if mode != SupportModeWrite {
+		mode = SupportModeReadOnly
+	}
+	claims := &Claims{UserID: userID, ActorID: actorID, SupportSessionID: sessionID, SupportMode: mode, TokenType: SupportToken,
 		RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(expires), ID: sessionID.String(), Issuer: "saas-accounting"}}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 }

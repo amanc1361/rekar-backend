@@ -322,23 +322,25 @@ func Build(cfg *config.Config) (*Container, error) {
 	// ── حالا AuthHandler با AcceptInvitation که به invitationRepo نیاز دارد ──
 	invitationStore := adapter.NewInvitationStoreAdapter(invitationRepo)
 	tenantAdder := adapter.NewTenantAdderAdapter(memberRepo, roleInitializer)
+	loginGuard := authrepo.NewRedisLoginGuard(rdb)
 	acceptInvitationUC := authusecase.NewAcceptInvitationUseCase(
 		userRepo, invitationStore, tenantAdder, jwtSvc,
+		authusecase.AcceptInvitationDeps{Tokens: tokenStore, Guard: loginGuard},
 	)
 
 	c.AuthHandler = authhttp.NewHandler(
 		authusecase.NewRegisterUseCase(userRepo, otpStore, smsSender, otpCfg),
 		authusecase.NewVerifyOTPUseCase(userRepo, otpStore, tokenStore, jwtSvc),
 		authusecase.NewResendOTPUseCase(userRepo, otpStore, smsSender, otpCfg),
-		authusecase.NewLoginUseCase(userRepo, tokenStore, jwtSvc),
+		authusecase.NewLoginUseCase(userRepo, tokenStore, jwtSvc, loginGuard),
 		authusecase.NewRefreshUseCase(userRepo, tokenStore, jwtSvc),
 		authusecase.NewLogoutUseCase(tokenStore, jwtSvc),
-		authusecase.NewChangePasswordUseCase(userRepo),
+		authusecase.NewChangePasswordUseCase(userRepo, authusecase.ChangePasswordDeps{Tokens: tokenStore, SessionTTL: jwtSvc.RefreshTTL()}),
 		authusecase.NewUpdateProfileUseCase(userRepo),
 		authusecase.NewGetMeUseCase(userRepo),
 		authusecase.NewForgotPasswordRequestUseCase(userRepo, otpStore, smsSender, otpCfg),
 		authusecase.NewForgotPasswordVerifyUseCase(userRepo, otpStore, resetStore),
-		authusecase.NewResetPasswordUseCase(userRepo, resetStore, tokenStore),
+		authusecase.NewResetPasswordUseCase(userRepo, resetStore, tokenStore, jwtSvc.RefreshTTL()),
 		acceptInvitationUC,
 	)
 
@@ -1177,6 +1179,23 @@ func (u *userLookupAdapter) GetByPhone(ctx context.Context, phone string) (uuid.
 		return uuid.Nil, err
 	}
 	return user.ID, nil
+}
+
+// LookupByPhone وضعیت تأیید شماره را هم برمی‌گرداند تا دعوت هوشمند کاربر تأییدنشده را خودکار عضو نکند.
+func (u *userLookupAdapter) LookupByPhone(ctx context.Context, phone string) (uuid.UUID, bool, error) {
+	user, err := u.users.GetByPhone(ctx, phone)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return user.ID, user.IsPhoneVerified(), nil
+}
+
+func (u *userLookupAdapter) LookupByEmail(ctx context.Context, email string) (uuid.UUID, bool, error) {
+	user, err := u.users.GetByEmail(ctx, email)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return user.ID, user.IsPhoneVerified(), nil
 }
 
 func (u *userLookupAdapter) GetByEmail(ctx context.Context, email string) (uuid.UUID, error) {

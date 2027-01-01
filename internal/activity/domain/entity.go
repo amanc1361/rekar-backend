@@ -25,15 +25,18 @@ type ActivityLog struct {
 
 // RecordInput — ورودی ثبت یک فعالیت
 type RecordInput struct {
-	TenantID    uuid.UUID
-	UserID      *uuid.UUID
-	Action      string // create | update | delete | confirm | void | post | ...
-	EntityType  string // invoice | payment | product | customer | journal | ...
-	EntityID    *uuid.UUID
-	EntityLabel string
-	Summary     string
-	Metadata    map[string]any
-	IPAddress   string
+	TenantID uuid.UUID
+	UserID   *uuid.UUID
+	// UserNameOverride — وقتی عامل، کاربر شرکت نیست (جلسه‌ی پشتیبانی):
+	// نام نمایشی صریح به‌جای نام کاربر هدف ثبت می‌شود.
+	UserNameOverride string
+	Action           string // create | update | delete | confirm | void | post | ...
+	EntityType       string // invoice | payment | product | customer | journal | ...
+	EntityID         *uuid.UUID
+	EntityLabel      string
+	Summary          string
+	Metadata         map[string]any
+	IPAddress        string
 }
 
 // ListFilter — فیلترهای نمای صاحب شرکت

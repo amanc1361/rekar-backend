@@ -77,14 +77,22 @@ func (uc *CreateMemberUseCase) Execute(
 	var targetUserID uuid.UUID
 	var found bool
 	if in.Phone != "" {
-		if uid, err := uc.userLookup.GetByPhone(ctx, in.Phone); err == nil {
+		if uid, verified, err := lookupVerifiedUser(ctx, uc.userLookup, in.Phone, ""); err == nil {
+			if !verified {
+				return nil, apperror.New("USER_NOT_VERIFIED",
+					"کاربری با این شماره ثبت‌نام ناتمام دارد؛ از دعوت‌نامه استفاده کنید.", 409)
+			}
 			targetUserID, found = uid, true
 		} else if !isUserNotFound(err) {
 			return nil, err
 		}
 	}
 	if !found && in.Email != "" {
-		if uid, err := uc.userLookup.GetByEmail(ctx, in.Email); err == nil {
+		if uid, verified, err := lookupVerifiedUser(ctx, uc.userLookup, "", in.Email); err == nil {
+			if !verified {
+				return nil, apperror.New("USER_NOT_VERIFIED",
+					"کاربری با این ایمیل ثبت‌نام ناتمام دارد؛ از دعوت‌نامه استفاده کنید.", 409)
+			}
 			targetUserID, found = uid, true
 		} else if !isUserNotFound(err) {
 			return nil, err
