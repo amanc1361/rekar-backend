@@ -15,8 +15,6 @@
 -- را می‌شکست. هیچ داده، مجوز، اشتراک یا overrideای حذف یا تغییر نمی‌کند.
 UPDATE modules
 SET is_sellable = FALSE,
-    price_irr = 0,
-    discount_percent = 0,
     description = 'پشتیبان‌گیری داخل برنامه فعلاً به‌صورت کامل ارائه نمی‌شود و جزو امکانات قابل خرید نیست؛ این قابلیت در حال بازنویسی است.'
 WHERE code = 'BACKUP';
 
