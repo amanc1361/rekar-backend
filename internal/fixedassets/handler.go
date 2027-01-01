@@ -14,6 +14,7 @@ import (
 	"github.com/saas-accounting/backend/internal/shared/contextkey"
 	"github.com/saas-accounting/backend/internal/shared/middleware"
 	"github.com/saas-accounting/backend/internal/shared/response"
+	"github.com/saas-accounting/backend/internal/shared/upload"
 	"github.com/saas-accounting/backend/pkg/storage"
 )
 
@@ -70,6 +71,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, auth, tenant func(http.Handler) h
 
 		// پیوست‌ها
 		r.With(perm("fa:asset:read")).Get("/fixed-assets/assets/{id}/attachments", h.listAttachments)
+		r.With(perm("fa:asset:read")).Get("/fixed-assets/assets/{id}/attachments/{attID}/download", h.downloadAttachment)
 		r.With(perm("fa:asset:update")).Post("/fixed-assets/assets/{id}/attachments", h.addAttachment)
 		r.With(perm("fa:asset:update")).Delete("/fixed-assets/assets/{id}/attachments/{attID}", h.deleteAttachment)
 
@@ -460,6 +462,27 @@ func (h *Handler) addAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Created(w, a)
+}
+
+// downloadAttachment — GET /fixed-assets/assets/{id}/attachments/{attID}/download
+// استریم احرازشده با مجوز fa:asset:read؛ URL عمومی ساخته نمی‌شود.
+func (h *Handler) downloadAttachment(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	att, err := uuid.Parse(chi.URLParam(r, "attID"))
+	if err != nil {
+		response.Error(w, apperror.ErrInvalidID)
+		return
+	}
+	rc, a, err := h.svc.OpenAttachment(r.Context(), h.storage, tenant(r), id, att)
+	if err != nil {
+		response.Error(w, err)
+		return
+	}
+	upload.ServeDownload(w, rc, a.FileName, a.ContentType, a.SizeBytes)
 }
 
 func (h *Handler) deleteAttachment(w http.ResponseWriter, r *http.Request) {

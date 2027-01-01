@@ -106,9 +106,9 @@ func (r *AttachmentRepo) Add(ctx context.Context, a *domain.Attachment) error {
 		a.ID = uuid.New()
 	}
 	err := r.db.QueryRow(ctx, `
-		INSERT INTO ticket_attachments (id, tenant_id, ticket_id, message_id, file_url, file_name, content_type, size_bytes, uploaded_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at`,
-		a.ID, a.TenantID, a.TicketID, a.MessageID, a.FileURL, a.FileName, a.ContentType, a.SizeBytes, a.UploadedBy,
+		INSERT INTO ticket_attachments (id, tenant_id, ticket_id, message_id, file_url, storage_key, file_name, content_type, size_bytes, uploaded_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at`,
+		a.ID, a.TenantID, a.TicketID, a.MessageID, a.FileURL, a.StorageKey, a.FileName, a.ContentType, a.SizeBytes, a.UploadedBy,
 	).Scan(&a.CreatedAt)
 	if err != nil {
 		return apperror.ErrInternal.Wrap(err)
@@ -118,7 +118,7 @@ func (r *AttachmentRepo) Add(ctx context.Context, a *domain.Attachment) error {
 
 func (r *AttachmentRepo) ListByTicket(ctx context.Context, tenantID, ticketID uuid.UUID) ([]domain.Attachment, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, tenant_id, ticket_id, message_id, file_url, file_name, content_type, size_bytes, uploaded_by, created_at
+		SELECT id, tenant_id, ticket_id, message_id, file_url, storage_key, file_name, content_type, size_bytes, uploaded_by, created_at
 		FROM ticket_attachments WHERE tenant_id=$1 AND ticket_id=$2 ORDER BY created_at`, tenantID, ticketID)
 	if err != nil {
 		return nil, apperror.ErrInternal.Wrap(err)
@@ -128,7 +128,7 @@ func (r *AttachmentRepo) ListByTicket(ctx context.Context, tenantID, ticketID uu
 	out := []domain.Attachment{}
 	for rows.Next() {
 		var a domain.Attachment
-		if err := rows.Scan(&a.ID, &a.TenantID, &a.TicketID, &a.MessageID, &a.FileURL,
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.TicketID, &a.MessageID, &a.FileURL, &a.StorageKey,
 			&a.FileName, &a.ContentType, &a.SizeBytes, &a.UploadedBy, &a.CreatedAt); err != nil {
 			return nil, apperror.ErrInternal.Wrap(err)
 		}
@@ -140,9 +140,9 @@ func (r *AttachmentRepo) ListByTicket(ctx context.Context, tenantID, ticketID uu
 func (r *AttachmentRepo) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*domain.Attachment, error) {
 	var a domain.Attachment
 	err := r.db.QueryRow(ctx, `
-		SELECT id, tenant_id, ticket_id, message_id, file_url, file_name, content_type, size_bytes, uploaded_by, created_at
+		SELECT id, tenant_id, ticket_id, message_id, file_url, storage_key, file_name, content_type, size_bytes, uploaded_by, created_at
 		FROM ticket_attachments WHERE tenant_id=$1 AND id=$2`, tenantID, id).
-		Scan(&a.ID, &a.TenantID, &a.TicketID, &a.MessageID, &a.FileURL,
+		Scan(&a.ID, &a.TenantID, &a.TicketID, &a.MessageID, &a.FileURL, &a.StorageKey,
 			&a.FileName, &a.ContentType, &a.SizeBytes, &a.UploadedBy, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperror.New("ATTACHMENT_NOT_FOUND", "پیوست یافت نشد", 404)

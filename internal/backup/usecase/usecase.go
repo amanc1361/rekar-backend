@@ -28,10 +28,11 @@ type BackupUseCase struct {
 	storage  fileStore // اختیاری — برای آپلود backup به S3/storage
 }
 
-// fileStore — زیرمجموعه‌ای از storage.Storage که نیاز داریم (Save/URL/Delete/Open)
+// fileStore — زیرمجموعه‌ای از storage.Storage که نیاز داریم (Save/Delete/Open).
+// عمداً URL ندارد: فایل بکاپ خصوصی است و هیچ آدرس عمومی برایش ساخته نمی‌شود؛
+// دانلود فقط استریم احرازشده از OpenDownload است.
 type fileStore interface {
 	Save(ctx context.Context, prefix, filename, contentType string, reader io.Reader) (string, error)
-	URL(key string) string
 	Delete(ctx context.Context, key string) error
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 }
@@ -110,6 +111,13 @@ func (uc *BackupUseCase) Create(
 	countsJSON, _ := json.Marshal(result.TableCounts)
 	done := time.Now()
 
+	// ایمیل پیش از آپلود فرستاده می‌شود: بعد از آپلود موفق فایل محلی حذف
+	// می‌شود و خواندن از مسیر محلی بی‌صدا شکست می‌خورد.
+	emailSent := false
+	if emailTo != "" {
+		emailSent = uc.sendEmail(emailTo, result.FilePath, tenantID) == nil
+	}
+
 	// آپلود فایل backup به storage (S3) در صورت پیکربندی.
 	// مسیر محلی را با کلید storage جایگزین می‌کنیم تا backup روی S3 بماند.
 	storedPath := result.FilePath
@@ -129,13 +137,9 @@ func (uc *BackupUseCase) Create(
 		"table_counts":    countsJSON,
 		"completed_at":    done,
 	}
-
-	// اگر email خواسته شد
-	if emailTo != "" {
-		if err := uc.sendEmail(emailTo, result.FilePath, tenantID); err == nil {
-			fields["email_sent_to"] = emailTo
-			fields["email_sent_at"] = done
-		}
+	if emailSent {
+		fields["email_sent_to"] = emailTo
+		fields["email_sent_at"] = done
 	}
 
 	if err := uc.backups.UpdateStatus(ctx, b.ID, domain.StatusCompleted, fields); err != nil {
@@ -160,48 +164,55 @@ func (uc *BackupUseCase) Delete(ctx context.Context, id, tenantID uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	// حذف فایل
-	_ = service.DeleteFile(b.FilePath)
+	// اول خود فایل/شیء storage حذف می‌شود؛ اگر نشد ردیف می‌ماند تا حذف
+	// دوباره ممکن باشد و بکاپ «حذف‌شده» روی storage زنده نماند.
+	if err := uc.deleteStoredFile(ctx, b); err != nil {
+		return apperror.New("BACKUP_DELETE_FAILED", "حذف فایل backup ناموفق بود: "+err.Error(), 500)
+	}
 	return uc.backups.Delete(ctx, id, tenantID)
 }
 
-// GetFilePath — برای دانلود، مسیر فایل را برمی‌گرداند
-func (uc *BackupUseCase) GetFilePath(ctx context.Context, id, tenantID uuid.UUID) (string, string, error) {
+// deleteStoredFile — فایل بکاپ را از جایی که واقعاً هست حذف می‌کند:
+// کلید نسبی یعنی شیء storage (محلی یا S3)، مسیر مطلق یعنی فایل روی دیسک.
+func (uc *BackupUseCase) deleteStoredFile(ctx context.Context, b *domain.Backup) error {
+	if b.FilePath == "" {
+		return nil
+	}
+	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
+		return uc.storage.Delete(ctx, b.FilePath)
+	}
+	return service.DeleteFile(b.FilePath)
+}
+
+// OpenDownload — فایل بکاپ را برای استریم مستقیم در پاسخ احرازشده باز
+// می‌کند. مالکیت شرکت با GetByID(id, tenantID) بررسی می‌شود و هیچ URL
+// عمومی یا ریدایرکتی ساخته نمی‌شود. بستن rc با صدا زننده است.
+func (uc *BackupUseCase) OpenDownload(ctx context.Context, id, tenantID uuid.UUID) (io.ReadCloser, string, int64, error) {
 	b, err := uc.backups.GetByID(ctx, id, tenantID)
 	if err != nil {
-		return "", "", err
+		return nil, "", 0, err
 	}
 	if b.Status != domain.StatusCompleted || b.FilePath == "" {
-		return "", "", apperror.New("NOT_READY", "فایل backup هنوز آماده نیست", 400)
+		return nil, "", 0, apperror.New("NOT_READY", "فایل backup هنوز آماده نیست", 400)
 	}
 	filename := fmt.Sprintf("backup_%s_%s.zip",
 		tenantID.String()[:8], b.CreatedAt.Format("20060102_150405"))
-	// اگر فایل روی S3 است، file_path یک کلید storage است (نه مسیر محلی).
-	// در این حالت os.Stat معنی ندارد و دانلود باید از URL انجام شود.
 	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
-		return b.FilePath, filename, nil
+		rc, err := uc.storage.Open(ctx, b.FilePath)
+		if err != nil {
+			return nil, "", 0, apperror.New("FILE_GONE", "فایل backup یافت نشد", 404)
+		}
+		return rc, filename, b.FileSizeBytes, nil
 	}
-	if _, err := os.Stat(b.FilePath); os.IsNotExist(err) {
-		return "", "", apperror.New("FILE_GONE", "فایل backup روی سرور یافت نشد", 404)
-	}
-	return b.FilePath, filename, nil
-}
-
-// GetDownloadURL — اگر backup روی S3 است، URL عمومی را برمی‌گرداند (برای redirect).
-// در غیر این صورت رشته‌ی خالی برمی‌گرداند (یعنی فایل محلی است و باید serve شود).
-func (uc *BackupUseCase) GetDownloadURL(ctx context.Context, id, tenantID uuid.UUID) (string, error) {
-	b, err := uc.backups.GetByID(ctx, id, tenantID)
+	f, err := os.Open(b.FilePath)
 	if err != nil {
-		return "", err
+		return nil, "", 0, apperror.New("FILE_GONE", "فایل backup روی سرور یافت نشد", 404)
 	}
-	if b.Status != domain.StatusCompleted || b.FilePath == "" {
-		return "", apperror.New("NOT_READY", "فایل backup هنوز آماده نیست", 400)
+	size := b.FileSizeBytes
+	if info, err := f.Stat(); err == nil {
+		size = info.Size()
 	}
-	// کلید storage (مسیر نسبی) و storage پیکربندی‌شده → URL عمومی
-	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
-		return uc.storage.URL(b.FilePath), nil
-	}
-	return "", nil // فایل محلی
+	return f, filename, size, nil
 }
 
 // SendEmail — ارسال مجدد ایمیل برای backup موجود
@@ -215,7 +226,17 @@ func (uc *BackupUseCase) SendEmail(
 	if b.Status != domain.StatusCompleted {
 		return apperror.New("NOT_READY", "backup کامل نشده", 400)
 	}
-	if err := uc.sendEmail(emailTo, b.FilePath, tenantID); err != nil {
+	// روی storage، file_path کلید است نه مسیر محلی؛ اول به فایل موقت می‌آید.
+	localPath := b.FilePath
+	if uc.storage != nil && !filepath.IsAbs(b.FilePath) {
+		tmpPath, dlErr := uc.downloadToTemp(ctx, b.FilePath)
+		if dlErr != nil {
+			return apperror.New("EMAIL_FAILED", "خطا در دریافت فایل backup از storage: "+dlErr.Error(), 502)
+		}
+		defer os.Remove(tmpPath)
+		localPath = tmpPath
+	}
+	if err := uc.sendEmail(emailTo, localPath, tenantID); err != nil {
 		return apperror.New("EMAIL_FAILED", "خطا در ارسال: "+err.Error(), 502)
 	}
 	now := time.Now()
@@ -382,7 +403,11 @@ func (uc *ScheduleUseCase) applyRetention(ctx context.Context, tenantID uuid.UUI
 		return
 	}
 	for _, b := range old {
-		_ = service.DeleteFile(b.FilePath)
+		// شیء storage هم حذف می‌شود؛ اگر نشد ردیف می‌ماند تا اجرای بعدی
+		// retention دوباره تلاش کند و فایل یتیم روی storage نماند.
+		if err := uc.backupU.deleteStoredFile(ctx, b); err != nil {
+			continue
+		}
 		_ = uc.backupU.backups.Delete(ctx, b.ID, tenantID)
 	}
 }

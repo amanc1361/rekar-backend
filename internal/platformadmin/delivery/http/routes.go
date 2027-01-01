@@ -1,7 +1,11 @@
 package http
 
 import (
+	"time"
+
 	"github.com/go-chi/chi/v5"
+
+	"github.com/saas-accounting/backend/internal/shared/middleware"
 )
 
 func (h *Handler) RegisterRoutes(r chi.Router) {
@@ -11,8 +15,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	// عمومی — کاتالوگ ماژول‌ها و پلن‌ها برای صفحه‌ی لندینگ (بدون auth)
 	r.Get("/public/catalog", h.PublicCatalog)
 
-	// ورود ادمین (بدون auth)
-	r.Post("/platform-admin/login", h.Login)
+	// ورود ادمین (بدون auth) — محدودیت نرخ آی‌پی؛ قفل موقت ترکیب
+	// IP+نام کاربری و تأخیر شکست داخل خود هندلر است (login_guard.go).
+	r.With(middleware.RateLimit("platform-admin-login", 10, 10*time.Minute)).
+		Post("/platform-admin/login", h.Login)
 
 	// مسیرهای محافظت‌شده ادمین
 	r.Group(func(r chi.Router) {

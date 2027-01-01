@@ -4,7 +4,9 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -171,10 +173,7 @@ func New(c *container.Container, corsCfg config.CORSConfig) http.Handler {
 	//     باشند. اگر باکتی واقعاً عمومی بود، STORAGE_S3_PUBLIC_READ=true
 	//     می‌شود و URLها مستقیم به باکت می‌خورند و این مسیر بی‌استفاده می‌ماند.
 	if rootDir := c.FileStorageRootDir(); rootDir != "" {
-		fileServer := http.FileServer(http.Dir(rootDir))
-		r.Get("/static/uploads/*", privateUploadsGuard(func(w http.ResponseWriter, req *http.Request) {
-			http.StripPrefix("/static/uploads/", fileServer).ServeHTTP(w, req)
-		}))
+		r.Get("/static/uploads/*", privateUploadsGuard(serveLocalUpload(rootDir)))
 	} else if fs := c.FileStorage(); fs != nil {
 		r.Get("/static/uploads/*", privateUploadsGuard(streamStoredFile(fs)))
 	}
@@ -255,20 +254,54 @@ func streamStoredFile(fs storage.Storage) http.HandlerFunc {
 	}
 }
 
-// privateUploadsGuard — پوشه‌های خصوصی روی مسیر عمومی /static/uploads سرو
-// نمی‌شوند. پیوست سند حسابداری فقط از endpoint احرازشده‌ی خودش (با مجوز
-// خواندن سند) دانلود می‌شود؛ کلیدش هیچ‌جا به کاربر داده نمی‌شود و حدس‌زدنی
-// نیست، ولی این لایه‌ی دفاعی دوم است. مسیر پیش از بررسی پاک‌سازی می‌شود تا
-// ترفندهایی مثل ../ از آن عبور نکنند.
+// privateUploadsGuard — پوشه‌های خصوصی (بکاپ شرکت، پیوست تیکت، پیوست فروش
+// قدیمی، پیوست دارایی ثابت، پیوست سند و فاکتورها) روی مسیر عمومی
+// /static/uploads سرو نمی‌شوند؛ دانلودشان فقط از endpoint احرازشده‌ی
+// خودشان است. فهرست پوشه‌ها در pkg/storage (IsPrivateKey) نگه داشته
+// می‌شود تا گارد روتر و ACL آپلود S3 از یک منبع بخوانند. مسیر پیش از
+// بررسی پاک‌سازی می‌شود تا ترفندهایی مثل ../ از آن عبور نکنند.
 func privateUploadsGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		clean := path.Clean("/" + req.URL.Path)
-		for _, prefix := range []string{"journal-attachments", "purchase-invoices", "sale-invoices", "proforma-invoices", "purchase-returns", "sale-returns"} {
-			if strings.Contains(clean, "/"+prefix+"/") || strings.HasSuffix(clean, "/"+prefix) {
-				http.NotFound(w, req)
-				return
-			}
+		if storage.IsPrivateKey(req.URL.Path) {
+			http.NotFound(w, req)
+			return
 		}
 		next(w, req)
+	}
+}
+
+// serveLocalUpload — سرو فایل از دیسک محلی بدون فهرست پوشه.
+//
+// http.FileServer برای پوشه، فهرست فایل‌ها را برمی‌گرداند و مهاجم ناشناس
+// می‌توانست پوشه‌ی بکاپ هر شرکت را بشمارد و به فایلش برسد. اینجا فقط
+// فایل معمولی سرو می‌شود؛ پوشه، مسیر بیرون از ریشه و فایل ناموجود ۴۰۴ است.
+func serveLocalUpload(rootDir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		key := strings.TrimPrefix(req.URL.Path, "/static/uploads/")
+		key = strings.TrimLeft(path.Clean("/"+key), "/")
+		if key == "" || key == "." {
+			http.NotFound(w, req)
+			return
+		}
+		full := filepath.Join(rootDir, filepath.FromSlash(key))
+		rel, err := filepath.Rel(rootDir, full)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			http.NotFound(w, req)
+			return
+		}
+		f, err := os.Open(full)
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || info.IsDir() {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(w, req, info.Name(), info.ModTime(), f)
 	}
 }

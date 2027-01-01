@@ -48,6 +48,7 @@ type Service struct {
 	db      *pgxpool.Pool
 	details DetailProvisioner
 	poster  Poster
+	atts    attachmentStore // فقط تست واحد؛ در اجرا از db ساخته می‌شود
 }
 
 func NewService(db *pgxpool.Pool, details DetailProvisioner, poster Poster) *Service {

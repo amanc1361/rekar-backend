@@ -208,9 +208,12 @@ type ParticipantResponse struct {
 }
 
 type AttachmentResponse struct {
-	ID          uuid.UUID `json:"id"`
-	TicketID    uuid.UUID `json:"ticket_id"`
+	ID       uuid.UUID `json:"id"`
+	TicketID uuid.UUID `json:"ticket_id"`
+	// FileURL و DownloadURL هر دو مسیر endpoint دانلود احرازشده‌اند؛
+	// URL عمومی فایل دیگر ساخته نمی‌شود (پوشه‌ی پیوست خصوصی است).
 	FileURL     string    `json:"file_url"`
+	DownloadURL string    `json:"download_url"`
 	FileName    string    `json:"file_name"`
 	ContentType string    `json:"content_type"`
 	SizeBytes   int64     `json:"size_bytes"`

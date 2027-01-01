@@ -33,8 +33,9 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 
 const perTypeLimit = 6
 
-// Search — همه‌ی موجودیت‌ها را به‌صورت موازی جستجو می‌کند
-func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query string) ([]SearchHit, error) {
+// Search — موجودیت‌های مجاز (allowed از مجوز خواندن هر موجودیت در handler)
+// را به‌صورت موازی جستجو می‌کند؛ نوع بدون مجوز اصلاً کوئری نمی‌شود.
+func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query string, allowed map[string]bool) ([]SearchHit, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return []SearchHit{}, nil
@@ -47,7 +48,10 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 		all []SearchHit
 	)
 
-	run := func(fn func() []SearchHit) {
+	run := func(typ string, fn func() []SearchHit) {
+		if !allowed[typ] {
+			return
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -61,28 +65,28 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 	}
 
 	// طرف حساب‌ها (Store)
-	run(func() []SearchHit {
+	run("party", func() []SearchHit {
 		return r.queryHits(ctx, "party",
 			`SELECT id, name, COALESCE(mobile, phone, code) FROM parties
 			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR mobile ILIKE $2 OR phone ILIKE $2 OR national_id ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// کالاها
-	run(func() []SearchHit {
+	run("product", func() []SearchHit {
 		return r.queryHits(ctx, "product",
 			`SELECT id, name, code FROM products
 			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2 OR barcode ILIKE $2)
 			 ORDER BY name LIMIT $3`, tenantID, like)
 	})
 	// حساب‌ها (کدینگ)
-	run(func() []SearchHit {
+	run("account", func() []SearchHit {
 		return r.queryHits(ctx, "account",
 			`SELECT id, name, code FROM ledger_accounts
 			 WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2)
 			 ORDER BY code LIMIT $3`, tenantID, like)
 	})
 	// فاکتورهای فروش فروشگاه (شماره، شرح، نام یا کد طرف حساب)
-	run(func() []SearchHit {
+	run("sales_invoice", func() []SearchHit {
 		return r.queryHits(ctx, "sales_invoice",
 			`SELECT si.id, 'فاکتور فروش #'||si.invoice_number,
 			        COALESCE(c.name,'') || ' — ' || COALESCE(si.final_amount::text,'0')
@@ -94,7 +98,7 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			 ORDER BY si.invoice_number DESC LIMIT $3`, tenantID, like)
 	})
 	// فاکتورهای خرید
-	run(func() []SearchHit {
+	run("purchase_invoice", func() []SearchHit {
 		return r.queryHits(ctx, "purchase_invoice",
 			`SELECT pi.id, 'فاکتور خرید #'||pi.invoice_number,
 			        COALESCE(s.name,'') || ' — ' || COALESCE(pi.final_amount::text,'0')
@@ -106,7 +110,7 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 			 ORDER BY pi.invoice_number DESC LIMIT $3`, tenantID, like)
 	})
 	// اسناد حسابداری
-	run(func() []SearchHit {
+	run("journal", func() []SearchHit {
 		return r.queryHits(ctx, "journal",
 			`SELECT id, 'سند #'||document_number, COALESCE(description,'')
 			 FROM journal_entries
@@ -116,7 +120,7 @@ func (r *Repository) Search(ctx context.Context, tenantID uuid.UUID, query strin
 	// چک‌ها (خزانه‌داری): نوع cheque_received / cheque_issued برای مسیر صفحه‌ی چک
 	for _, dir := range []string{"received", "issued"} {
 		d := dir
-		run(func() []SearchHit {
+		run("cheque_"+d, func() []SearchHit {
 			return r.queryHits(ctx, "cheque_"+d,
 				`SELECT c.id, 'چک '||c.cheque_number, p.name || ' — ' || c.amount::text
 				 FROM treasury_cheques c JOIN parties p ON p.id = c.party_id

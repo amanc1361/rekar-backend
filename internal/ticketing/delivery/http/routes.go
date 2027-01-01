@@ -54,6 +54,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, authMW, tenantMW func(http.Handle
 		// ── پیوست‌ها ──
 		r.With(middleware.RequirePermission("ticketing:ticket:read")).
 			Get("/support/tickets/{id}/attachments", h.ListAttachments)
+		r.With(middleware.RequirePermission("ticketing:ticket:read")).
+			Get("/support/tickets/{id}/attachments/{attId}/download", h.DownloadAttachment)
 		r.With(middleware.RequirePermission("ticketing:ticket:reply")).
 			Post("/support/tickets/{id}/attachments", h.UploadAttachment)
 		r.With(middleware.RequirePermission("ticketing:ticket:reply")).

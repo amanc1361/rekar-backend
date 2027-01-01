@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -111,6 +112,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /backup/{id}/download  — دانلود فایل zip
+//
+// استریم مستقیم در همین پاسخ احرازشده (مجوز backup:download + بررسی
+// مالکیت شرکت در usecase)؛ هیچ ریدایرکتی به URL عمومی ساخته نمی‌شود تا
+// آدرس دانلود بعداً بدون ورود کار نکند.
 func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	id, err := uuidParam(r, "id")
 	if err != nil {
@@ -119,21 +124,21 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	tenantID := contextkey.TenantID(r.Context())
 
-	// اگر backup روی S3 است، به URL عمومی redirect می‌کنیم
-	if url, urlErr := h.backup.GetDownloadURL(r.Context(), id, tenantID); urlErr == nil && url != "" {
-		http.Redirect(w, r, url, http.StatusFound)
-		return
-	}
-
-	filePath, filename, err := h.backup.GetFilePath(r.Context(), id, tenantID)
+	body, filename, size, err := h.backup.OpenDownload(r.Context(), id, tenantID)
 	if err != nil {
 		response.Error(w, err)
 		return
 	}
+	defer body.Close()
 
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(filename)+`"`)
-	http.ServeFile(w, r, filePath)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if size > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	}
+	_, _ = io.Copy(w, body)
 }
 
 // POST /backup/{id}/email
